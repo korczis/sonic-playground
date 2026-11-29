@@ -25,8 +25,13 @@
   var html = document.documentElement;
   var CHANNEL = 'sonic-viz-projector';
   if (!V || !SA) return; // untested: every page loads the visualiser and its audio first
-  var output = new URL(location.href).searchParams.get('viz.output') === '1';
+  var here = new URL(location.href).searchParams;
+  var output = here.get('viz.output') === '1';
   var channel = 'BroadcastChannel' in window ? new BroadcastChannel(CHANNEL) : null;
+  // One projection, one session: the controller names it in the output's URL (viz.session) and on
+  // every message, so another tab or an old output window never takes the picture over (Codex's
+  // review, 2026-11-29).
+  var session = output ? here.get('viz.session') || '' : '';
 
   // ---- The screen stays awake while the picture is projected. ------------------------------
 
@@ -75,10 +80,11 @@
     if (channel) {
       channel.onmessage = function (e) {
         var d = e.data || {};
+        if (!session || d.session !== session) return;
         if (d.type === 'frame') SA.receive(d.a);
         else if (d.type === 'state') apply(d);
       };
-      channel.postMessage({ type: 'hello' });
+      channel.postMessage({ type: 'hello', session: session });
     }
     return;
   }
@@ -103,12 +109,12 @@
     var s = V.state();
     // While this window shows the picture it changes the mode and the output follows; closed, the
     // output walks the modes by itself.
-    return { type: 'state', mode: s.mode, params: s.params, cycle: open ? false : s.cycle };
+    return { type: 'state', session: session, mode: s.mode, params: s.params, cycle: open ? false : s.cycle };
   }
   function send() {
     raf = requestAnimationFrame(send);
     if (!out || out.closed) { stopSending(); return; }
-    if (channel) channel.postMessage({ type: 'frame', a: SA.analyse() });
+    if (channel) channel.postMessage({ type: 'frame', session: session, a: SA.analyse() });
   }
   function stopSending() {
     cancelAnimationFrame(raf);
@@ -120,7 +126,7 @@
   if (channel) {
     channel.onmessage = function (e) {
       var d = e.data || {};
-      if (d.type === 'hello' && channel) channel.postMessage(state());
+      if (d.type === 'hello' && channel && out && d.session === session) channel.postMessage(state());
     };
   }
   V.onState(function () { if (out && channel) channel.postMessage(state()); });
@@ -130,6 +136,7 @@
     var s = V.state();
     var u = new URL((Sonic.base || '') + '/', location.href);
     u.searchParams.set('viz.output', '1');
+    u.searchParams.set('viz.session', session);
     u.searchParams.set('viz', s.mode);
     Object.keys(s.params).forEach(function (k) { u.searchParams.set('viz.' + k, String(s.params[k])); });
     return u.href;
@@ -154,6 +161,8 @@
   /** The second screen: the largest one that is not this window's. */
   function project() {
     if (out && !out.closed) { out.focus(); return; }
+    // A new projection, a new session: an older output window no longer follows this one.
+    session = Math.random().toString(36).slice(2, 10);
     var w = /** @type {any} */ (window);
     if (window.screen && /** @type {any} */ (window.screen).isExtended) {
       if (typeof w.getScreenDetails === 'function') {
@@ -209,7 +218,8 @@
     if (t.closest && t.closest('[data-viz-project]')) { e.preventDefault(); project(); }
   });
   document.addEventListener('keydown', function (e) {
-    if (!V.mode() || e.metaKey || e.ctrlKey || e.altKey) return;
+    // Plain P only: Shift+P is the player's previous track.
+    if (!V.mode() || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     var t = /** @type {HTMLElement} */ (e.target);
     if (t && t.closest && t.closest('input:not([type=checkbox]), textarea, select, [contenteditable="true"]')) return;
     if (e.key === 'p' || e.key === 'P') { e.preventDefault(); project(); }

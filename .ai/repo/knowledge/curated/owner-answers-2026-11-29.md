@@ -84,3 +84,13 @@ UTC), as messages and through one question dialog. Messages quoted as given (Cze
   other sonic-playground sessions as peers, then independent reviewers (ui-reviewer, diff-only
   reviews, Codex) per branch, and wave deploys with deploy-verifier. How should I proceed?"
   A: "Proceed (Recommended)".
+
+## /orchestrate again, with /evolve at the end (07:40 UTC)
+
+- Order: "nakonci nezapomen na /evolve vse co mozne vcetne generickeho majordomus, zlepseni na
+  zaklade problemu ktere jsme zde facing, tak aby to bylo reseno obecne do budoucna" (at the end,
+  don't forget /evolve on everything possible, including generic Majordomus: improvements based
+  on the problems we are facing here, so that they are solved generally for the future).
+- What follows: the orchestration ends with an /evolve phase fed by the problems logged during
+  this work, each fixed at its most general level (Majordomus, the fleet skills, this repository),
+  proposed through each repository's own workflow.
