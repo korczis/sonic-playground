@@ -179,9 +179,10 @@
       var tr = data.tracks[String(i)];
       return Sonic.base + '/' + ((tr.paths && tr.paths[lang]) || tr.path);
     }
-    // The explorer, scrolled to its results (the router follows the anchor).
+    // The explorer at its filters (a term), or at its results (a term and an artist, the badge
+    // above them); the router follows the anchor.
     function explorer(params) {
-      return home + '?' + new URLSearchParams(params).toString() + '#explorer-title';
+      return home + '?' + new URLSearchParams(params).toString() + (params.length > 1 ? '#explorer-results' : '#explorer-title');
     }
     function years(t) {
       var a = t.first.slice(0, 4);

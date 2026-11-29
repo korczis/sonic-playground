@@ -298,8 +298,9 @@ window.Sonic.module('explorer', function mount() {
         : /** @type {HTMLSelectElement} */ (form.elements.namedItem(k)).value;
       if (v) params.set(k, v);
     });
-    var url = window.location.pathname + (params.toString() ? '?' + params : '');
-    if (url !== window.location.pathname + window.location.search) {
+    // The anchor stays (a link to #explorer-title lands there; the router scrolls to it).
+    var url = window.location.pathname + (params.toString() ? '?' + params : '') + window.location.hash;
+    if (url !== window.location.pathname + window.location.search + window.location.hash) {
       window.history[push ? 'pushState' : 'replaceState'](null, '', url);
     }
     /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('[data-search-input]')).forEach(function (el) {
