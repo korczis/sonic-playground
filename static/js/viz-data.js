@@ -699,12 +699,15 @@
   ];
   // The crystal on black: its edge a line of light in its grain's colour, its inside dark and
   // lit by relief, brighter where it grew in a loud passage; the latent heat glows in the key
-  // at the growing tips; the view breathes on the beat and a kick pushes it in.
+  // at the growing tips; the view turns slowly at the music's pace, breathes on the beat and a
+  // kick pushes it in.
   var EM_SHOW = [
     VIVID,
-    'uniform sampler2D uState; uniform vec2 uSim;',
+    'uniform sampler2D uState; uniform vec2 uSim; uniform float uSpinV;',
     'void main() {',
-    '  vec2 uv = (vUv - 0.5) * (1.0 - (0.05 * uPunch + 0.03 * uPulse) * uMotion * mix(0.4, 1.0, uFlash)) + 0.5;',
+    '  vec2 asp = vec2(uRes.x / uRes.y, 1.0);',
+    '  vec2 uv = rot((vUv - 0.5) * asp, uSpinV) / asp',
+    '    * (1.0 - (0.07 * uPunch + 0.03 * uPulse) * uMotion * mix(0.4, 1.0, uFlash)) + 0.5;',
     '  vec2 px = 1.0 / uSim;',
     '  vec4 s = texture2D(uState, uv);',
     '  float pe = texture2D(uState, uv + vec2(px.x, 0.0)).r, pw = texture2D(uState, uv - vec2(px.x, 0.0)).r;',
@@ -735,7 +738,8 @@
         uSim: { value: new THREE.Vector2(1, 1) }, uSeed: { value: new THREE.Vector4(0, 0, 0, 0) },
         uK: { value: 1.8 }, uBath: { value: 0 }, uRelax: { value: 0.0005 }, uMelt: { value: 0 },
         uRec: { value: 0.5 }, uNoise: { value: 0 } });
-      var show = K.pass(ctx, EM_SHOW.join('\n'), { uState: { value: null }, uSim: { value: new THREE.Vector2(1, 1) } });
+      var show = K.pass(ctx, EM_SHOW.join('\n'), { uState: { value: null }, uSim: { value: new THREE.Vector2(1, 1) },
+        uSpinV: { value: 0 } });
       var a = null, b = null, x = null, detail = -1;
       var carry = 0, melt = 0, quench = 0, life = 0, seeds = 0, rest = 0;
       /** A new habit of growth: four- or six-fold, its axes, its anisotropy, its latent heat. */
@@ -801,6 +805,8 @@
             step.render(b);
             var t = a; a = b; b = t;
           }
+          // The view turns at the music's pace (slower as it falls quiet), a turn in about 50 s.
+          show.u.uSpinV.value = (show.u.uSpinV.value + dt * 0.12 * ctx.pace * s.params.speed * m.motion) % (Math.PI * 2);
           show.u.uState.value = a.texture;
           show.render(null);
         },
