@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{%- block head_extra %}<link rel="stylesheet" href="{{ get_url(path='visualizer-tech.css', cachebust=true) }}">{% endblock head_extra %}
+{%- block content %}
+{% set techdata = load_data(path="data/visualizer-tech.json") %}
+{% set mode = techdata.by_id[page.extra.visualizer_mode] %}
+<div class="{{ <layout part="body" /> }}"><article id="visualizer-tech" data-mode="{{ mode.id }}" class="vt-shell">
+  <header class="vt-heading"><a class="vt-back" href="{{ get_url(path='@/visualizations/_index.md', lang=lang) }}">← {{ <tx key="viztech.back" l={l} /> }}</a><p class="vt-eyebrow">Sonic Playground · {{ <tx key="viztech.brand_lab" l={l} /> }}</p><h1>{{ page.title }}</h1><p>{% if lang == "cs" %}{{ mode.concept_cs }}{% else %}{{ mode.concept }}{% endif %}</p></header>
+  <section class="vt-section" aria-labelledby="vt-preview-title">
+    <h2 id="vt-preview-title">{{ <tx key="viztech.preview" l={l} /> }}</h2>
+    <div class="vt-preview" data-visualizer="{{ mode.id }}" role="img" aria-label="{{ <tr key="viztech.preview_aria" l={l} /> }}"></div>
+    <button type="button" data-visualizer-open="{{ mode.id }}" class="vt-button">{{ <tx key="viztech.open" l={l} /> }}</button>
+  </section>
+  <section class="vt-section" aria-labelledby="vt-youtube-title">
+    <h2 id="vt-youtube-title">{{ <tx key="viztech.connect_title" l={l} /> }}</h2>
+    <p>{{ <tx key="viztech.connect_help" l={l} /> }}</p>
+    <form data-youtube-form class="vt-form">
+      <label for="vt-youtube-url">{{ <tx key="viztech.youtube_url" l={l} /> }}</label>
+      <input id="vt-youtube-url" name="youtube" type="url" inputmode="url" autocomplete="url" placeholder="{{ <tr key="viztech.youtube_placeholder" l={l} /> }}" data-i18n-placeholder="viztech.youtube_placeholder" required>
+      <label for="vt-audio-source">{{ <tx key="viztech.audio_source" l={l} /> }}</label>
+      <select id="vt-audio-source" name="source"><option value="tab">{{ <tx key="viztech.source_tab" l={l} /> }}</option><option value="system">{{ <tx key="viztech.source_system" l={l} /> }}</option><option value="mic">{{ <tx key="viztech.source_mic" l={l} /> }}</option></select>
+      <button type="submit" class="vt-button">{{ <tx key="viztech.connect_button" l={l} /> }}</button>
+      <p class="vt-status" data-youtube-status role="status" aria-live="polite">{{ <tx key="viztech.permission" l={l} /> }}</p>
+    </form>
+    <div hidden aria-hidden="true"><span data-i18n="viztech.invalid_url" data-tech-message="viztech.invalid_url"></span><span data-i18n="viztech.player_not_ready" data-tech-message="viztech.player_not_ready"></span><span data-i18n="viztech.capture_connected" data-tech-message="viztech.capture_connected"></span><span data-i18n="viztech.capture_no_audio" data-tech-message="viztech.capture_no_audio"></span><span data-i18n="viztech.capture_failed" data-tech-message="viztech.capture_failed"></span></div>
+  </section>
+  <section class="vt-section" aria-labelledby="vt-graph-title">
+    <h2 id="vt-graph-title">{{ <tx key="viztech.graph_title" l={l} /> }}</h2>
+    <p>{{ <tx key="viztech.graph_help" l={l} /> }}</p>
+    <div class="vt-graph" role="img" aria-label="{{ <tr key="viztech.flow_aria" l={l} /> }}">
+      <div>{{ <tx key="viztech.node_player" l={l} /> }}</div><span aria-hidden="true">→</span><div>{{ <tx key="viztech.node_capture" l={l} /> }}</div><span aria-hidden="true">→</span><div>{{ <tx key="viztech.graph_sonic" l={l} /> }}</div><span aria-hidden="true">→</span><div>{{ <tx key="viztech.node_smoothing" l={l} /> }}</div><span aria-hidden="true">→</span><div>{{ mode.engine }}{{ <tx key="viztech.node_frame" l={l} /> }}</div>
+    </div>
+    <h3>{{ <tx key="viztech.flow_title" l={l} /> }}</h3>
+    <svg class="vt-flowchart" viewBox="0 0 800 260" role="img" aria-labelledby="vt-flow-title vt-flow-desc">
+      <title id="vt-flow-title">{{ <tr key="viztech.flow_title" l={l} /> }}</title>
+      <desc id="vt-flow-desc">{{ <tr key="viztech.flow_aria" l={l} /> }}</desc>
+      <defs><marker id="vt-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="currentColor"/></marker></defs>
+      <g fill="none" stroke="currentColor" stroke-width="2" marker-end="url(#vt-arrow)"><path d="M150 120 H205"/><path d="M355 120 H395"/><path d="M475 92 C500 50 515 50 545 50"/><path d="M475 148 C500 195 515 195 545 195"/><path d="M675 50 C700 50 690 105 700 112"/><path d="M675 195 C700 195 690 135 700 128"/></g>
+      <g class="vt-flow-node"><rect x="10" y="88" width="140" height="64" rx="10"/><text x="80" y="116">{{ <tr key="viztech.node_audio" l={l} /> }}</text><text x="80" y="136">SonicAudio</text></g>
+      <g class="vt-flow-node"><rect x="205" y="88" width="150" height="64" rx="10"/><text x="280" y="116">{{ <tr key="viztech.node_features" l={l} /> }}</text><text x="280" y="136">bands · flux</text></g>
+      <g class="vt-flow-node vt-flow-decision"><path d="M435 75 L475 120 L435 165 L395 120 Z"/><text x="435" y="116">{{ <tr key="viztech.node_onset" l={l} /> }}</text><text x="435" y="134">{{ <tr key="viztech.node_threshold" l={l} /> }}</text></g>
+      <g class="vt-flow-node"><rect x="545" y="20" width="130" height="60" rx="10"/><text x="610" y="46">{{ <tr key="viztech.node_bounded" l={l} /> }}</text><text x="610" y="65">{{ <tr key="viztech.node_impulse" l={l} /> }}</text></g>
+      <g class="vt-flow-node"><rect x="545" y="165" width="130" height="60" rx="10"/><text x="610" y="191">{{ <tr key="viztech.node_smoothed" l={l} /> }}</text><text x="610" y="210">{{ <tr key="viztech.node_bands" l={l} /> }}</text></g>
+      <g class="vt-flow-node"><rect x="700" y="88" width="95" height="64" rx="10"/><text x="747" y="116">{{ <tr key="viztech.node_flash" l={l} /> }}</text><text x="747" y="136">{{ <tr key="viztech.node_governor" l={l} /> }}</text></g>
+    </svg>
+    <h3>{{ <tx key="viztech.frame_flow" l={l} /> }}</h3>
+    <ol class="vt-flow">{% if lang == "cs" %}{% for node in mode.flow_cs %}<li>{{ node }}</li>{% endfor %}{% else %}{% for node in mode.flow %}<li>{{ node }}</li>{% endfor %}{% endif %}</ol>
+  </section>
+  <section class="vt-section" aria-labelledby="vt-explain-title">
+    <h2 id="vt-explain-title">{{ <tx key="viztech.explain" l={l} /> }}</h2>
+    <p>{% if lang == "cs" %}{{ mode.concept_cs }}{% else %}{{ mode.concept }}{% endif %}</p>
+    <p><strong>{{ <tx key="viztech.engine" l={l} /> }}</strong> {{ mode.engine }}{% if mode.fallback != "none" %}; {{ <tx key="viztech.fallback" l={l} /> }} {{ mode.fallback }}{% endif %}. <strong>{{ <tx key="viztech.controls" l={l} /> }}</strong> {{ mode.controls | join(sep=", ") }}.</p>
+    <h3>{{ <tx key="viztech.meters" l={l} /> }}</h3>
+    <div class="vt-meters">{% for key in ["bass", "mid", "high", "flux"] %}<div class="vt-meter"><span>{% if key == "bass" %}{{ <tx key="viztech.meter.bass" l={l} /> }}{% elif key == "mid" %}{{ <tx key="viztech.meter.mid" l={l} /> }}{% elif key == "high" %}{{ <tx key="viztech.meter.high" l={l} /> }}{% else %}{{ <tx key="viztech.meter.flux" l={l} /> }}{% endif %}</span><meter min="0" max="2" value="0" data-tech-meter="{{ key }}">0</meter><output data-tech-value="{{ key }}">0.00</output></div>{% endfor %}</div>
+  </section>
+  <section class="vt-section" aria-labelledby="vt-algorithm-title">
+    <h2 id="vt-algorithm-title">{{ <tx key="viztech.algorithm" l={l} /> }}</h2>
+    <pre class="vt-code"><code>{{ mode.pseudocode }}</code></pre>
+    <h3>{{ <tx key="viztech.mode_steps" l={l} /> }}</h3>
+    <ol>{% if lang == "cs" %}{% for step in mode.algorithm_cs %}<li>{{ step }}</li>{% endfor %}{% else %}{% for step in mode.algorithm %}<li>{{ step }}</li>{% endfor %}{% endif %}</ol>
+  </section>
+  <section class="vt-section" aria-labelledby="vt-inspiration-title">
+    <h2 id="vt-inspiration-title">{{ <tx key="viztech.lineage" l={l} /> }}</h2>
+    <p>{{ <tx key="viztech.lineage_body" l={l} /> }}</p>
+    <ul>{% for other in techdata.modes %}<li><a href="{{ get_url(path='@/visualizations/' ~ other.id ~ '.md', lang=lang) }}">{% if lang == "cs" %}{{ other.title_cs }}{% else %}{{ other.title }}{% endif %}</a></li>{% endfor %}</ul>
+  </section>
+</article></div>
+{%- endblock content %}

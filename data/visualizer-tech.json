@@ -1,0 +1,2876 @@
+{
+  "schema": "visualizer-tech/v1",
+  "summary": "Technical guides for every visualizer mode registered in data/visualizer.json. Audio features come from SonicAudio; rendering remains in the existing p5/WebGL engines.",
+  "audio_contract": {
+    "input": "User selects a YouTube video in the built-in player, then explicitly grants tab/system audio capture; direct cross-origin iframe audio access is unavailable.",
+    "features": [
+      "level",
+      "bass",
+      "mid",
+      "high",
+      "kick",
+      "snare",
+      "hat",
+      "flux",
+      "centroid",
+      "bpm",
+      "key",
+      "keyStrength",
+      "flatness",
+      "balance",
+      "width"
+    ],
+    "time": "Use the audio clock and frame delta; smooth continuous values, latch short events, and crossfade section changes.",
+    "safety": "Keep brightness on slow energy, limit impulse brightness through the existing flash governor, honor prefers-reduced-motion, and avoid synchronous GPU readback."
+  },
+  "modes": [
+    {
+      "id": "liquid",
+      "title": "Feedback field",
+      "engine": "gl",
+      "fallback": "flux",
+      "controls": [
+        "warp",
+        "trails",
+        "react",
+        "hue"
+      ],
+      "concept": "A warped feedback surface keeps its previous frame; bass controls broad distortion, transient strength adds short ripples, and trails set persistence.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Zkreslená zpětná vazba uchovává předchozí snímky; basy mění velké deformace, údery přidávají krátké vlny a parametr trails určuje doznívání.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Tekutina – vizualizace",
+      "pseudocode": "energy ← smooth(bass, release=0.35s)\nwarp ← clamp(baseWarp + energy × react)\nripple ← boundedImpulse(kick, snare, flashGain)\nfeedback ← reproject(previousFrame, warp + ripple)\ndraw(feedback, trails)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback flux"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "patchbay",
+      "title": "Modular split field",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "symmetry",
+        "trails",
+        "react",
+        "speed"
+      ],
+      "concept": "Mirrored panels and split geometry respond to separate smoothed bands; kick energy controls panel expansion while phrase boundaries change the arrangement.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Modulární dělené plochy reagují na oddělená vyhlazená pásma; kopák roztahuje panely a fráze mění jejich uspořádání.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Zvukový patchbay – vizualizace",
+      "pseudocode": "bands ← smooth([bass, mid, high])\npanels ← splitField(symmetry, beatPhase)\nfor panel in panels: panel.scale ← clamp(base + bands[panel.band] × react)\nblendLayoutOn(sectionChange)\ndraw(panels)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback kaleido"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "prism",
+      "title": "Refracted light field",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "warp",
+        "glow",
+        "react",
+        "hue"
+      ],
+      "concept": "A prismatic field refracts and blooms; centroid shifts color detail, sustained energy scales glow, and onsets move the forms rather than strobing them.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Lomené světlo mění barvu podle spektrálního těžiště, záři podle dlouhodobé energie a tvar podle úderů bez blikání.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Prizma – vizualizace",
+      "pseudocode": "tone ← smooth(centroid, key, keyStrength)\nrefract ← baseWarp + mid × react\nglow ← clamp(baseGlow + levelSlow × glow)\nshapeMotion ← boundedImpulse(kick, snare, flashGain)\ndraw(prismaticField, tone, refract, glow, shapeMotion)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback kaleido"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "ember",
+      "title": "Chromatic feedback",
+      "engine": "gl",
+      "fallback": "swarm",
+      "controls": [
+        "trails",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "A persistent, softly warped field accumulates light; slow energy controls trail weight and transients perturb the field within the flash governor.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Barevná zpětná vazba vrství světlo; pomalá energie řídí stopu a krátké události pole jemně vychylují.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Žhavé uhlíky – vizualizace",
+      "pseudocode": "field ← warp(previousFrame, smooth(mid) × warp)\ntrail ← lerp(trail, bass × trails, deltaTime)\nimpulse ← boundedImpulse(kick, flux, flashGain)\ndraw(feedback(field, trail, impulse))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback swarm"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "flux",
+      "title": "Procedural contour field",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "trails",
+        "warp",
+        "react",
+        "hue"
+      ],
+      "concept": "A lightweight 2D contour scene follows the shared audio map; bass moves large shapes, mids bend the field and highs add fine detail.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Lehká 2D kontura používá sdílenou zvukovou mapu: basy hýbou velkými tvary, středy ohýbají pole a výšky přidávají detail.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Tok – vizualizace",
+      "pseudocode": "largeShape ← bassEnvelope × react\nfieldBend ← midEnvelope × warp\nedgeDetail ← highEnvelope × detail\nphase ← advance(beatPhase, deltaTime)\ndraw(contours(largeShape, fieldBend, edgeDetail, phase))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "tidal",
+      "title": "Procedural wave surface",
+      "engine": "gl",
+      "fallback": "tower",
+      "controls": [
+        "speed",
+        "zoom",
+        "react",
+        "hue"
+      ],
+      "concept": "Layered waves move as a surface; bass controls amplitude, beat phase advances crests and spectral balance adjusts the wave scale.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Vrstvené vlny tvoří pohyblivou plochu; basy určují amplitudu, fáze rytmu posouvá hřebeny a spektrální rovnováha mění měřítko.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Příliv – vizualizace",
+      "pseudocode": "amplitude ← smooth(bass) × react\ncrestPhase ← beatPhase × speed\nspacing ← map(balance, 0, 1, wide, close)\nsurface ← waves(amplitude, crestPhase, spacing)\ndraw(surface)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback tower"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "tower",
+      "title": "Band columns",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "react",
+        "detail",
+        "glow"
+      ],
+      "concept": "Columns expose frequency-band motion directly; per-band levels change height while onsets add a clamped lift and decay.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Sloupce zobrazují pohyb zvukových pásem přímo; jejich úroveň určuje výšku a úder přidá omezený zdvih s dozvukem.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Věž – vizualizace",
+      "pseudocode": "for band in [bass, mid, high]:\n  height[band] ← clamp(smooth(band) × detail)\nlift ← boundedImpulse(kick, snare, flashGain)\ndraw(columns(height + lift), glow)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "hyperloop",
+      "title": "Perspective tunnel",
+      "engine": "gl",
+      "fallback": "starlane",
+      "controls": [
+        "speed",
+        "warp",
+        "react",
+        "hue"
+      ],
+      "concept": "A continuous perspective scene bends and changes speed with the slow energy envelope; beat phase adds a small camera pulse.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Perspektivní tunel mění zakřivení a rychlost podle pomalé energie; fáze rytmu přidá jemný pohyb kamery.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Hyperloop – vizualizace",
+      "pseudocode": "pace ← smooth(levelSlow) × speed\nbend ← smooth(mid) × warp\ncamera ← advancePath(pace, deltaTime)\ncamera.pulse ← boundedImpulse(kick, flashGain)\ndraw(tunnel(camera, bend, zoom))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback starlane"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "chrome",
+      "title": "Reflective material field",
+      "engine": "gl",
+      "fallback": "ripple",
+      "controls": [
+        "warp",
+        "speed",
+        "react",
+        "glow"
+      ],
+      "concept": "A reflective scene changes roughness and glow from timbre; transient input affects shape motion, while brightness stays under the shared safety governor.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Odrazivý materiál mění drsnost podle barvy zvuku; údery hýbou tvarem a jas omezuje společný bezpečnostní regulátor.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Chrom – vizualizace",
+      "pseudocode": "roughness ← clamp(baseRoughness - centroid × detail)\nreflectivity ← smooth(keyStrength)\nglow ← clamp(levelSlow × glow)\nshape ← deform(chromeField, mid, boundedImpulse(kick, flashGain))\ndraw(shape, roughness, reflectivity, glow)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback ripple"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "pocket",
+      "title": "Compact 2D instrument",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "react",
+        "detail",
+        "hue"
+      ],
+      "concept": "A small responsive 2D composition maps bass to scale, midrange to shape and key confidence to restrained palette changes.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Kompaktní 2D kompozice mapuje basy na měřítko, středy na tvar a jistotu tóniny na střídmou paletu.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Miniatura – vizualizace",
+      "pseudocode": "scale ← bassEnvelope × react\nshape ← midEnvelope × detail\npalette ← easeTo(keyColor(key), keyStrength)\naccent ← boundedImpulse(snare, flux, flashGain)\ndraw(compactComposition(scale, shape, palette, accent))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "whirlpool",
+      "title": "Vortex feedback",
+      "engine": "gl",
+      "fallback": "flux",
+      "controls": [
+        "warp",
+        "trails",
+        "react",
+        "hue"
+      ],
+      "concept": "A warped field rotates around a stable center; bass changes rotation strength, flux adds a bounded swirl impulse and trails control persistence.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Zkreslené pole rotuje kolem středu; basy mění rotaci, spektrální tok přidává omezený vír a trails řídí doznívání.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Vír – vizualizace",
+      "pseudocode": "rotation ← smooth(bass) × warp\ncenter ← stableCenter()\nspin ← rotation + boundedImpulse(flux, kick, flashGain)\ntrail ← lerp(previousFrame, currentField, 1 - trails)\ndraw(vortex(center, spin, trail))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback flux"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "choir",
+      "title": "Harmonic particle ensemble",
+      "engine": "gl",
+      "fallback": "starlane",
+      "controls": [
+        "density",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "A point ensemble moves with sustained energy; key and tonal clarity organize its palette and density, while beat phase provides a shared pulse.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Soubor bodů se pohybuje podle energie; tónina a její jistota organizují barvu a hustotu, rytmus dává společný puls.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Sbor – vizualizace",
+      "pseudocode": "density ← clamp(levelSlow × density)\nharmony ← easeTo(keyColor(key), keyStrength)\nphase ← beatPhase × speed\nparticles ← moveEnsemble(density, phase, smooth(mid))\ndraw(particles, harmony)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback starlane"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "garden",
+      "title": "Procedural growth forms",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "Layered forms grow and recede from slow audio energy; high-band detail influences leaf-like texture and sections crossfade variations.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Vrstvené organické tvary rostou a ustupují podle pomalé energie; výšky ovlivňují texturu a fráze plynule mění variantu.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Zahrada – vizualizace",
+      "pseudocode": "growth ← smooth(levelSlow) × detail\ntexture ← smooth(high)\nvariant ← chooseOn(sectionChange)\nforms ← grow(growth, texture, variant, deltaTime)\ndraw(crossfade(forms))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback kaleido"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "kaleido",
+      "title": "Symmetric 2D kaleidoscope",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "symmetry",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "A mirrored wedge repeats a source shape; symmetry is interactive, bass changes scale and beat accents are softened by the flash governor.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Zrcadlený výsek opakuje zdrojový tvar; počet os je interaktivní, basy mění velikost a bezpečnostní regulátor tlumí údery.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Kaleidoskop – vizualizace",
+      "pseudocode": "source ← shapeField(smooth(bass) × react, smooth(mid))\nwedge ← reflect(source, symmetry)\naccent ← boundedImpulse(kick, snare, flashGain)\ndraw(wedge + accent, easedHue(key, hue))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "starlane",
+      "title": "Perspective streak field",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "speed",
+        "density",
+        "react",
+        "hue"
+      ],
+      "concept": "Streaks travel through a controlled perspective; onset energy nudges speed, density follows sustained energy and frame-time controls trail decay.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Světelné čáry cestují perspektivním prostorem; náběhy lehce mění rychlost, energie hustotu a čas snímku doznívání.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Hvězdná dráha – vizualizace",
+      "pseudocode": "density ← clamp(levelSlow × density)\nspeed ← baseSpeed + boundedImpulse(flux, kick, flashGain)\nstreaks ← advance(streaks, speed, deltaTime)\nstreaks ← fadeByTime(streaks, trails, deltaTime)\ndraw(perspective(streaks, density))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "silk",
+      "title": "Flowing feedback ribbons",
+      "engine": "gl",
+      "fallback": "veil",
+      "controls": [
+        "warp",
+        "trails",
+        "react",
+        "hue"
+      ],
+      "concept": "Warped ribbons preserve motion history; midrange drives curvature, bass sets broad movement and trails soften at low frame rates.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Deformované stuhy zachovávají historii pohybu; středy mění zakřivení, basy celkový pohyb a trails změkčuje stopu.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Hedvábí – vizualizace",
+      "pseudocode": "curvature ← smooth(mid) × warp\nflow ← curlField(curvature, beatPhase)\ntrail ← persist(previousFrame, trails, deltaTime)\nimpulse ← boundedImpulse(kick, flux, flashGain)\ndraw(ribbons(flow + impulse, trail, easedHue(key)))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback veil"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "cathedral",
+      "title": "Radial architectural forms",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "symmetry",
+        "zoom",
+        "react",
+        "hue"
+      ],
+      "concept": "Repeated arches form a radial structure; symmetry and zoom are user controls, bass affects depth and sections blend architectural variants.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Opakované oblouky vytvářejí radiální strukturu; osy a přiblížení jsou ovládací prvky, basy řídí hloubku a fráze plynule mění varianty.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Katedrála – vizualizace",
+      "pseudocode": "depth ← smooth(bass) × zoom\narches ← repeat(radialArch, symmetry)\nvariant ← chooseOn(sectionChange)\narches ← easeGeometry(arches, variant, deltaTime)\ndraw(arches, depth, easedHue(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback kaleido"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "rave",
+      "title": "Rhythmic geometric tiles",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "symmetry",
+        "trails",
+        "react",
+        "hue"
+      ],
+      "concept": "A 2D tiled composition changes arrangement on musical phrases; beat impulses remain bounded and trails keep transitions legible.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Rytmická 2D mozaika mění uspořádání podle hudebních frází; údery jsou omezené a stopa zachovává čitelné přechody.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Rave – vizualizace",
+      "pseudocode": "layout ← tileField(symmetry)\nlayout ← changeOn(sectionChange, layout)\npulse ← boundedImpulse(kick, snare, flashGain)\ntrail ← smoothMotion(layout, trails, deltaTime)\ndraw(trail + pulse, easedHue(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "ripple",
+      "title": "Concentric wave field",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "speed",
+        "detail",
+        "react",
+        "hue"
+      ],
+      "concept": "Concentric waves receive kick and snare impulses, decay over time, and use spectral balance to vary spacing and detail.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Soustředné vlny reagují na kopák a virbl, postupně doznívají a spektrální rovnováha mění rozestupy a detail.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Vlnění – vizualizace",
+      "pseudocode": "for event in [kick, snare]:\n  if event > threshold: rings.add(origin, boundedAmplitude(event))\nrings ← expandAndDecay(rings, speed, deltaTime)\nspacing ← map(balance, wide, close)\ndraw(rings, spacing, detail)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "veil",
+      "title": "Calm atmospheric layers",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "speed",
+        "glow",
+        "react",
+        "hue"
+      ],
+      "concept": "Slow layered motion follows sustained energy and tonal color; reduced-motion mode preserves a calm, low-amplitude drift.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Pomalý vrstvený pohyb sleduje trvalou energii a tónovou barvu; režim omezeného pohybu zachovává klidný pohyb.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Závoj – vizualizace",
+      "pseudocode": "drift ← smooth(levelSlow) × speed\ncolor ← easeTo(keyColor(key), keyStrength)\nif reducedMotion: drift ← clamp(drift, calmLimit)\nlayers ← moveSoftLayers(drift, deltaTime)\ndraw(layers, color, glow)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "reef",
+      "title": "Procedural reef surface",
+      "engine": "gl",
+      "fallback": "ripple",
+      "controls": [
+        "speed",
+        "detail",
+        "react",
+        "hue"
+      ],
+      "concept": "Organic forms and a wave surface change slowly with bass and timbre; the WebGL fallback uses the existing 2D ripple scene.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Organické tvary a vlny se mění pomalu podle basů a barvy zvuku; náhradní renderer používá existující 2D ripple.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Útes – vizualizace",
+      "pseudocode": "wave ← smooth(bass) × speed\norganicDetail ← smooth(high) × detail\nforms ← growReefField(wave, organicDetail, deltaTime)\nif webglUnavailable: drawRippleFallback(forms)\nelse: draw(forms, easedHue(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback ripple"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "swarm",
+      "title": "Particle swarm",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "density",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "A point swarm follows smoothed energy and density controls; onsets provide small velocity changes and never dictate full-frame flashes.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Roj částic sleduje vyhlazenou energii a hustotu; údery přidávají malé změny rychlosti, ne záblesk celého obrazu.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Roj – vizualizace",
+      "pseudocode": "density ← clamp(levelSlow × density)\nvelocity ← smooth(mid) × speed\nvelocity += boundedImpulse(kick, flux, flashGain)\nparticles ← advance(particles, velocity, deltaTime)\ndraw(particles, density, easedHue(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "mercury",
+      "title": "Soft metallic forms",
+      "engine": "gl",
+      "fallback": "veil",
+      "controls": [
+        "detail",
+        "glow",
+        "react",
+        "hue"
+      ],
+      "concept": "A smooth material field responds to brightness and timbre; glow is bounded, surface detail is interactive and the fallback is veil.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Měkké kovové tvary reagují na jas a barvu zvuku; záře je omezená, detail lze ovládat a náhradní režim je veil.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Rtuť – vizualizace",
+      "pseudocode": "surfaceDetail ← smooth(high) × detail\nmetalTone ← easedHue(key, keyStrength)\nglow ← clamp(levelSlow × glow)\nsurface ← deform(metalField, smooth(mid))\ndraw(surface, surfaceDetail, metalTone, glow)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback veil"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "fold",
+      "title": "Iterated folded field",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "A repeated folded shape changes detail and scale from slow audio features; phrase boundaries ease into new variants.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Opakovaný lomený tvar mění detail a měřítko podle pomalých zvukových rysů; fráze plynule přepínají varianty.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Lom – vizualizace",
+      "pseudocode": "foldDetail ← smooth(mid) × detail\nscale ← smooth(bass) × speed\nvariant ← chooseOn(sectionChange)\nfield ← foldSpace(foldDetail, scale, variant)\ndraw(crossfade(field), easedHue(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback kaleido"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    {
+      "id": "moire",
+      "title": "Interference lines",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "Two spatial patterns create moving interference bands; speed and detail are controllable, with slow audio modulation to avoid visual beating.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Dvě prostorové mřížky vytvářejí pohyblivý interferenční vzor; rychlost a detail lze ovládat a zvukové změny jsou pomalé.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Moiré – vizualizace",
+      "pseudocode": "phaseA ← advance(phaseA, speed × deltaTime)\nphaseB ← advance(phaseB, smooth(mid) × speed × deltaTime)\nspacing ← clamp(detail × smooth(high))\npattern ← interference(phaseA, phaseB, spacing)\ndraw(pattern, easedHue(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    }
+  ],
+  "by_id": {
+    "liquid": {
+      "id": "liquid",
+      "title": "Feedback field",
+      "engine": "gl",
+      "fallback": "flux",
+      "controls": [
+        "warp",
+        "trails",
+        "react",
+        "hue"
+      ],
+      "concept": "A warped feedback surface keeps its previous frame; bass controls broad distortion, transient strength adds short ripples, and trails set persistence.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Zkreslená zpětná vazba uchovává předchozí snímky; basy mění velké deformace, údery přidávají krátké vlny a parametr trails určuje doznívání.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Tekutina – vizualizace",
+      "pseudocode": "energy ← smooth(bass, release=0.35s)\nwarp ← clamp(baseWarp + energy × react)\nripple ← boundedImpulse(kick, snare, flashGain)\nfeedback ← reproject(previousFrame, warp + ripple)\ndraw(feedback, trails)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback flux"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "patchbay": {
+      "id": "patchbay",
+      "title": "Modular split field",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "symmetry",
+        "trails",
+        "react",
+        "speed"
+      ],
+      "concept": "Mirrored panels and split geometry respond to separate smoothed bands; kick energy controls panel expansion while phrase boundaries change the arrangement.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Modulární dělené plochy reagují na oddělená vyhlazená pásma; kopák roztahuje panely a fráze mění jejich uspořádání.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Zvukový patchbay – vizualizace",
+      "pseudocode": "bands ← smooth([bass, mid, high])\npanels ← splitField(symmetry, beatPhase)\nfor panel in panels: panel.scale ← clamp(base + bands[panel.band] × react)\nblendLayoutOn(sectionChange)\ndraw(panels)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback kaleido"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "prism": {
+      "id": "prism",
+      "title": "Refracted light field",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "warp",
+        "glow",
+        "react",
+        "hue"
+      ],
+      "concept": "A prismatic field refracts and blooms; centroid shifts color detail, sustained energy scales glow, and onsets move the forms rather than strobing them.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Lomené světlo mění barvu podle spektrálního těžiště, záři podle dlouhodobé energie a tvar podle úderů bez blikání.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Prizma – vizualizace",
+      "pseudocode": "tone ← smooth(centroid, key, keyStrength)\nrefract ← baseWarp + mid × react\nglow ← clamp(baseGlow + levelSlow × glow)\nshapeMotion ← boundedImpulse(kick, snare, flashGain)\ndraw(prismaticField, tone, refract, glow, shapeMotion)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback kaleido"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "ember": {
+      "id": "ember",
+      "title": "Chromatic feedback",
+      "engine": "gl",
+      "fallback": "swarm",
+      "controls": [
+        "trails",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "A persistent, softly warped field accumulates light; slow energy controls trail weight and transients perturb the field within the flash governor.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Barevná zpětná vazba vrství světlo; pomalá energie řídí stopu a krátké události pole jemně vychylují.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Žhavé uhlíky – vizualizace",
+      "pseudocode": "field ← warp(previousFrame, smooth(mid) × warp)\ntrail ← lerp(trail, bass × trails, deltaTime)\nimpulse ← boundedImpulse(kick, flux, flashGain)\ndraw(feedback(field, trail, impulse))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback swarm"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "flux": {
+      "id": "flux",
+      "title": "Procedural contour field",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "trails",
+        "warp",
+        "react",
+        "hue"
+      ],
+      "concept": "A lightweight 2D contour scene follows the shared audio map; bass moves large shapes, mids bend the field and highs add fine detail.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Lehká 2D kontura používá sdílenou zvukovou mapu: basy hýbou velkými tvary, středy ohýbají pole a výšky přidávají detail.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Tok – vizualizace",
+      "pseudocode": "largeShape ← bassEnvelope × react\nfieldBend ← midEnvelope × warp\nedgeDetail ← highEnvelope × detail\nphase ← advance(beatPhase, deltaTime)\ndraw(contours(largeShape, fieldBend, edgeDetail, phase))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "tidal": {
+      "id": "tidal",
+      "title": "Procedural wave surface",
+      "engine": "gl",
+      "fallback": "tower",
+      "controls": [
+        "speed",
+        "zoom",
+        "react",
+        "hue"
+      ],
+      "concept": "Layered waves move as a surface; bass controls amplitude, beat phase advances crests and spectral balance adjusts the wave scale.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Vrstvené vlny tvoří pohyblivou plochu; basy určují amplitudu, fáze rytmu posouvá hřebeny a spektrální rovnováha mění měřítko.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Příliv – vizualizace",
+      "pseudocode": "amplitude ← smooth(bass) × react\ncrestPhase ← beatPhase × speed\nspacing ← map(balance, 0, 1, wide, close)\nsurface ← waves(amplitude, crestPhase, spacing)\ndraw(surface)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback tower"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "tower": {
+      "id": "tower",
+      "title": "Band columns",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "react",
+        "detail",
+        "glow"
+      ],
+      "concept": "Columns expose frequency-band motion directly; per-band levels change height while onsets add a clamped lift and decay.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Sloupce zobrazují pohyb zvukových pásem přímo; jejich úroveň určuje výšku a úder přidá omezený zdvih s dozvukem.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Věž – vizualizace",
+      "pseudocode": "for band in [bass, mid, high]:\n  height[band] ← clamp(smooth(band) × detail)\nlift ← boundedImpulse(kick, snare, flashGain)\ndraw(columns(height + lift), glow)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "hyperloop": {
+      "id": "hyperloop",
+      "title": "Perspective tunnel",
+      "engine": "gl",
+      "fallback": "starlane",
+      "controls": [
+        "speed",
+        "warp",
+        "react",
+        "hue"
+      ],
+      "concept": "A continuous perspective scene bends and changes speed with the slow energy envelope; beat phase adds a small camera pulse.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Perspektivní tunel mění zakřivení a rychlost podle pomalé energie; fáze rytmu přidá jemný pohyb kamery.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Hyperloop – vizualizace",
+      "pseudocode": "pace ← smooth(levelSlow) × speed\nbend ← smooth(mid) × warp\ncamera ← advancePath(pace, deltaTime)\ncamera.pulse ← boundedImpulse(kick, flashGain)\ndraw(tunnel(camera, bend, zoom))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback starlane"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "chrome": {
+      "id": "chrome",
+      "title": "Reflective material field",
+      "engine": "gl",
+      "fallback": "ripple",
+      "controls": [
+        "warp",
+        "speed",
+        "react",
+        "glow"
+      ],
+      "concept": "A reflective scene changes roughness and glow from timbre; transient input affects shape motion, while brightness stays under the shared safety governor.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Odrazivý materiál mění drsnost podle barvy zvuku; údery hýbou tvarem a jas omezuje společný bezpečnostní regulátor.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Chrom – vizualizace",
+      "pseudocode": "roughness ← clamp(baseRoughness - centroid × detail)\nreflectivity ← smooth(keyStrength)\nglow ← clamp(levelSlow × glow)\nshape ← deform(chromeField, mid, boundedImpulse(kick, flashGain))\ndraw(shape, roughness, reflectivity, glow)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback ripple"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "pocket": {
+      "id": "pocket",
+      "title": "Compact 2D instrument",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "react",
+        "detail",
+        "hue"
+      ],
+      "concept": "A small responsive 2D composition maps bass to scale, midrange to shape and key confidence to restrained palette changes.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Kompaktní 2D kompozice mapuje basy na měřítko, středy na tvar a jistotu tóniny na střídmou paletu.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Miniatura – vizualizace",
+      "pseudocode": "scale ← bassEnvelope × react\nshape ← midEnvelope × detail\npalette ← easeTo(keyColor(key), keyStrength)\naccent ← boundedImpulse(snare, flux, flashGain)\ndraw(compactComposition(scale, shape, palette, accent))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "whirlpool": {
+      "id": "whirlpool",
+      "title": "Vortex feedback",
+      "engine": "gl",
+      "fallback": "flux",
+      "controls": [
+        "warp",
+        "trails",
+        "react",
+        "hue"
+      ],
+      "concept": "A warped field rotates around a stable center; bass changes rotation strength, flux adds a bounded swirl impulse and trails control persistence.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Zkreslené pole rotuje kolem středu; basy mění rotaci, spektrální tok přidává omezený vír a trails řídí doznívání.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Vír – vizualizace",
+      "pseudocode": "rotation ← smooth(bass) × warp\ncenter ← stableCenter()\nspin ← rotation + boundedImpulse(flux, kick, flashGain)\ntrail ← lerp(previousFrame, currentField, 1 - trails)\ndraw(vortex(center, spin, trail))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback flux"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "choir": {
+      "id": "choir",
+      "title": "Harmonic particle ensemble",
+      "engine": "gl",
+      "fallback": "starlane",
+      "controls": [
+        "density",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "A point ensemble moves with sustained energy; key and tonal clarity organize its palette and density, while beat phase provides a shared pulse.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Soubor bodů se pohybuje podle energie; tónina a její jistota organizují barvu a hustotu, rytmus dává společný puls.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Sbor – vizualizace",
+      "pseudocode": "density ← clamp(levelSlow × density)\nharmony ← easeTo(keyColor(key), keyStrength)\nphase ← beatPhase × speed\nparticles ← moveEnsemble(density, phase, smooth(mid))\ndraw(particles, harmony)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback starlane"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "garden": {
+      "id": "garden",
+      "title": "Procedural growth forms",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "Layered forms grow and recede from slow audio energy; high-band detail influences leaf-like texture and sections crossfade variations.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Vrstvené organické tvary rostou a ustupují podle pomalé energie; výšky ovlivňují texturu a fráze plynule mění variantu.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Zahrada – vizualizace",
+      "pseudocode": "growth ← smooth(levelSlow) × detail\ntexture ← smooth(high)\nvariant ← chooseOn(sectionChange)\nforms ← grow(growth, texture, variant, deltaTime)\ndraw(crossfade(forms))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback kaleido"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "kaleido": {
+      "id": "kaleido",
+      "title": "Symmetric 2D kaleidoscope",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "symmetry",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "A mirrored wedge repeats a source shape; symmetry is interactive, bass changes scale and beat accents are softened by the flash governor.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Zrcadlený výsek opakuje zdrojový tvar; počet os je interaktivní, basy mění velikost a bezpečnostní regulátor tlumí údery.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Kaleidoskop – vizualizace",
+      "pseudocode": "source ← shapeField(smooth(bass) × react, smooth(mid))\nwedge ← reflect(source, symmetry)\naccent ← boundedImpulse(kick, snare, flashGain)\ndraw(wedge + accent, easedHue(key, hue))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "starlane": {
+      "id": "starlane",
+      "title": "Perspective streak field",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "speed",
+        "density",
+        "react",
+        "hue"
+      ],
+      "concept": "Streaks travel through a controlled perspective; onset energy nudges speed, density follows sustained energy and frame-time controls trail decay.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Světelné čáry cestují perspektivním prostorem; náběhy lehce mění rychlost, energie hustotu a čas snímku doznívání.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Hvězdná dráha – vizualizace",
+      "pseudocode": "density ← clamp(levelSlow × density)\nspeed ← baseSpeed + boundedImpulse(flux, kick, flashGain)\nstreaks ← advance(streaks, speed, deltaTime)\nstreaks ← fadeByTime(streaks, trails, deltaTime)\ndraw(perspective(streaks, density))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "silk": {
+      "id": "silk",
+      "title": "Flowing feedback ribbons",
+      "engine": "gl",
+      "fallback": "veil",
+      "controls": [
+        "warp",
+        "trails",
+        "react",
+        "hue"
+      ],
+      "concept": "Warped ribbons preserve motion history; midrange drives curvature, bass sets broad movement and trails soften at low frame rates.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Deformované stuhy zachovávají historii pohybu; středy mění zakřivení, basy celkový pohyb a trails změkčuje stopu.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Hedvábí – vizualizace",
+      "pseudocode": "curvature ← smooth(mid) × warp\nflow ← curlField(curvature, beatPhase)\ntrail ← persist(previousFrame, trails, deltaTime)\nimpulse ← boundedImpulse(kick, flux, flashGain)\ndraw(ribbons(flow + impulse, trail, easedHue(key)))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback veil"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "cathedral": {
+      "id": "cathedral",
+      "title": "Radial architectural forms",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "symmetry",
+        "zoom",
+        "react",
+        "hue"
+      ],
+      "concept": "Repeated arches form a radial structure; symmetry and zoom are user controls, bass affects depth and sections blend architectural variants.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Opakované oblouky vytvářejí radiální strukturu; osy a přiblížení jsou ovládací prvky, basy řídí hloubku a fráze plynule mění varianty.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Katedrála – vizualizace",
+      "pseudocode": "depth ← smooth(bass) × zoom\narches ← repeat(radialArch, symmetry)\nvariant ← chooseOn(sectionChange)\narches ← easeGeometry(arches, variant, deltaTime)\ndraw(arches, depth, easedHue(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback kaleido"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "rave": {
+      "id": "rave",
+      "title": "Rhythmic geometric tiles",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "symmetry",
+        "trails",
+        "react",
+        "hue"
+      ],
+      "concept": "A 2D tiled composition changes arrangement on musical phrases; beat impulses remain bounded and trails keep transitions legible.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Rytmická 2D mozaika mění uspořádání podle hudebních frází; údery jsou omezené a stopa zachovává čitelné přechody.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Rave – vizualizace",
+      "pseudocode": "layout ← tileField(symmetry)\nlayout ← changeOn(sectionChange, layout)\npulse ← boundedImpulse(kick, snare, flashGain)\ntrail ← smoothMotion(layout, trails, deltaTime)\ndraw(trail + pulse, easedHue(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "ripple": {
+      "id": "ripple",
+      "title": "Concentric wave field",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "speed",
+        "detail",
+        "react",
+        "hue"
+      ],
+      "concept": "Concentric waves receive kick and snare impulses, decay over time, and use spectral balance to vary spacing and detail.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Soustředné vlny reagují na kopák a virbl, postupně doznívají a spektrální rovnováha mění rozestupy a detail.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Vlnění – vizualizace",
+      "pseudocode": "for event in [kick, snare]:\n  if event > threshold: rings.add(origin, boundedAmplitude(event))\nrings ← expandAndDecay(rings, speed, deltaTime)\nspacing ← map(balance, wide, close)\ndraw(rings, spacing, detail)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "veil": {
+      "id": "veil",
+      "title": "Calm atmospheric layers",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "speed",
+        "glow",
+        "react",
+        "hue"
+      ],
+      "concept": "Slow layered motion follows sustained energy and tonal color; reduced-motion mode preserves a calm, low-amplitude drift.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Pomalý vrstvený pohyb sleduje trvalou energii a tónovou barvu; režim omezeného pohybu zachovává klidný pohyb.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Závoj – vizualizace",
+      "pseudocode": "drift ← smooth(levelSlow) × speed\ncolor ← easeTo(keyColor(key), keyStrength)\nif reducedMotion: drift ← clamp(drift, calmLimit)\nlayers ← moveSoftLayers(drift, deltaTime)\ndraw(layers, color, glow)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "reef": {
+      "id": "reef",
+      "title": "Procedural reef surface",
+      "engine": "gl",
+      "fallback": "ripple",
+      "controls": [
+        "speed",
+        "detail",
+        "react",
+        "hue"
+      ],
+      "concept": "Organic forms and a wave surface change slowly with bass and timbre; the WebGL fallback uses the existing 2D ripple scene.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Organické tvary a vlny se mění pomalu podle basů a barvy zvuku; náhradní renderer používá existující 2D ripple.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Útes – vizualizace",
+      "pseudocode": "wave ← smooth(bass) × speed\norganicDetail ← smooth(high) × detail\nforms ← growReefField(wave, organicDetail, deltaTime)\nif webglUnavailable: drawRippleFallback(forms)\nelse: draw(forms, easedHue(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback ripple"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "swarm": {
+      "id": "swarm",
+      "title": "Particle swarm",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "density",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "A point swarm follows smoothed energy and density controls; onsets provide small velocity changes and never dictate full-frame flashes.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Roj částic sleduje vyhlazenou energii a hustotu; údery přidávají malé změny rychlosti, ne záblesk celého obrazu.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Roj – vizualizace",
+      "pseudocode": "density ← clamp(levelSlow × density)\nvelocity ← smooth(mid) × speed\nvelocity += boundedImpulse(kick, flux, flashGain)\nparticles ← advance(particles, velocity, deltaTime)\ndraw(particles, density, easedHue(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "mercury": {
+      "id": "mercury",
+      "title": "Soft metallic forms",
+      "engine": "gl",
+      "fallback": "veil",
+      "controls": [
+        "detail",
+        "glow",
+        "react",
+        "hue"
+      ],
+      "concept": "A smooth material field responds to brightness and timbre; glow is bounded, surface detail is interactive and the fallback is veil.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Měkké kovové tvary reagují na jas a barvu zvuku; záře je omezená, detail lze ovládat a náhradní režim je veil.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Rtuť – vizualizace",
+      "pseudocode": "surfaceDetail ← smooth(high) × detail\nmetalTone ← easedHue(key, keyStrength)\nglow ← clamp(levelSlow × glow)\nsurface ← deform(metalField, smooth(mid))\ndraw(surface, surfaceDetail, metalTone, glow)",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback veil"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "fold": {
+      "id": "fold",
+      "title": "Iterated folded field",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "A repeated folded shape changes detail and scale from slow audio features; phrase boundaries ease into new variants.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing WebGL renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Opakovaný lomený tvar mění detail a měřítko podle pomalých zvukových rysů; fráze plynule přepínají varianty.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Lom – vizualizace",
+      "pseudocode": "foldDetail ← smooth(mid) × detail\nscale ← smooth(bass) × speed\nvariant ← chooseOn(sectionChange)\nfield ← foldSpace(foldDetail, scale, variant)\ndraw(crossfade(field), easedHue(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing gl mode; fallback kaleido"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "moire": {
+      "id": "moire",
+      "title": "Interference lines",
+      "engine": "p5",
+      "fallback": "none",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "Two spatial patterns create moving interference bands; speed and detail are controllable, with slow audio modulation to avoid visual beating.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot once per frame.",
+        "Smooth bass, mid and high envelopes with frame-rate independent attack/release.",
+        "Map continuous bands to slow size, movement and detail controls.",
+        "Latch kick/snare and flux as short, bounded motion events.",
+        "Blend phrase variants and pass the result to the existing p5 renderer."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing p5 renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Dvě prostorové mřížky vytvářejí pohyblivý interferenční vzor; rychlost a detail lze ovládat a zvukové změny jsou pomalé.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Moiré – vizualizace",
+      "pseudocode": "phaseA ← advance(phaseA, speed × deltaTime)\nphaseB ← advance(phaseB, smooth(mid) × speed × deltaTime)\nspacing ← clamp(detail × smooth(high))\npattern ← interference(phaseA, phaseB, spacing)\ndraw(pattern, easedHue(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes",
+        "events": "Rate-limited kick/snare/flux impulses",
+        "structure": "Beat phase and section changes",
+        "render": "Existing p5 mode; fallback none"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď basy, středy a výšky nezávisle na snímkové frekvenci.",
+        "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
+        "Krátké údery omez a podřiď společnému regulátoru záblesků.",
+        "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    }
+  }
+}

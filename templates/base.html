@@ -176,5 +176,6 @@
 {%- for script in ["core", "i18n", "site", "router", "player", "track-menu", "explorer", "charts", "viz-audio", "viz-map", "visualizer", "viz-projector", "hero"] %}
 <script src="{{ get_url(path='js/' ~ script ~ '.js', cachebust=true) }}" defer></script>
 {%- endfor %}
+<script src="{{ get_url(path='visualizer-tech.js', cachebust=true) }}" defer></script>
 </body>
 </html>

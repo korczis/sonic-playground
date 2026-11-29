@@ -88,6 +88,11 @@ path = "@/pages/insights.md"
 icon = "chart"
 
 [[extra.menu]]
+key = "menu.visualizations"
+path = "@/visualizations/_index.md"
+icon = "chart"
+
+[[extra.menu]]
 key = "menu.yearbooks"
 path = "yearbook/"
 icon = "calendar"

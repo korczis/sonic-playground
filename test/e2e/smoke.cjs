@@ -258,7 +258,7 @@ const SHARD = (() => {
 const SWEEP_ONLY = process.env.SMOKE_SWEEP === 'only';
 
 // SMOKE_ONLY=<regex>: only the feature checks whose part's label it matches run (each top-level
-// block is labelled: 'site', 'viz', 'viz projector', 'viz gl-music', 'viz flashes', 'player viz-reset', 'wcag',
+// block is labelled: 'site', 'viz', 'viz projector', 'viz gl-music', 'viz flashes', 'player viz-reset', 'viz tech', 'wcag',
 // 'sweep'), to iterate on one block in minutes instead of the whole run's half hour. A run that
 // skipped parts says how many and never reads as a full pass.
 const ONLY = process.env.SMOKE_ONLY ? new RegExp(process.env.SMOKE_ONLY) : null;
@@ -5102,6 +5102,63 @@ async function shot(page, name) {
       .filter((h) => h.startsWith(site) && /\/(genre|sentiment|concept)\/$/.test(h) && !h.startsWith(site + 'cs/')), base);
     check(english.length === 0, `cs home: facet and glossary links stay in Czech${english.length ? ' — ' + english.join(', ') : ''}`);
     check(errors.length === 0, `contents and anchors: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
+
+  // The visualizer landing, bilingual technical guides, YouTube URL parsing, and consent API wiring.
+  if (part('viz tech')) {
+    const { context, page, errors } = await open(browser, at('visualizations/'), desktop);
+    await page.waitForSelector('#visualizer-directory');
+    check(await page.locator('#visualizer-directory .vt-mode-card').count() === 25,
+      'visualizer lab: all 25 modes are listed on the landing');
+    check(await page.locator('aside [data-i18n="menu.visualizations"]').isVisible(),
+      'visualizer lab: bilingual navigation entry is visible');
+    await page.locator('#visualizer-directory a[href*="/visualizations/liquid/"]').first().click();
+    await page.waitForSelector('#visualizer-tech');
+    check(new URL(page.url()).pathname.endsWith('/visualizations/liquid/'),
+      'visualizer guide: mode card opens the corresponding technical page');
+    check(await page.locator('#visualizer-tech [data-visualizer="liquid"]').count() === 1
+      && await page.locator('.vt-flowchart').count() === 1
+      && await page.locator('.vt-code code').textContent().then((t) => t.includes('feedback')),
+      'visualizer guide: real preview, flowchart and mode-specific pseudocode render');
+    check(new URL(await page.locator('.vt-back').getAttribute('href')).pathname.endsWith('/visualizations/'),
+      'visualizer guide: back link returns to the landing');
+
+    await page.evaluate(() => {
+      window.__techPlayed = null; window.__techOpened = null; window.__techSource = null;
+      window.SonicPlayer.playNow = (item) => { window.__techPlayed = item; };
+      window.SonicVisualizer.open = (mode) => { window.__techOpened = mode; };
+      window.SonicVisualizer.listen = (source) => { window.__techSource = source; return Promise.resolve(); };
+    });
+    await page.waitForFunction(() => !!document.querySelector('[data-tech-message="viztech.capture_connected"]').textContent);
+    const youtubeForms = [
+      ['https://music.youtube.com/watch?v=AbCdEfGhI12', 'AbCdEfGhI12'],
+      ['https://youtu.be/ZaYxWvUtSrQ', 'ZaYxWvUtSrQ'],
+      ['https://www.youtube.com/embed/aBcDeFgHiJ1', 'aBcDeFgHiJ1'],
+      ['https://www.youtube.com/shorts/QwErTyUiOp1', 'QwErTyUiOp1'],
+      ['https://www.youtube.com/live/ZxCvBnMaSdF', 'ZxCvBnMaSdF'],
+    ];
+    let accepted = true;
+    for (const [url, id] of youtubeForms) {
+      await page.locator('[name="youtube"]').fill(url);
+      await page.locator('[name="source"]').selectOption('system');
+      await page.locator('[data-youtube-form] button[type="submit"]').click();
+      await page.waitForFunction((expected) => window.__techPlayed && window.__techPlayed.youtube === expected
+        && window.__techSource === 'system', id);
+      const connected = await page.evaluate(() => ({ played: window.__techPlayed, mode: window.__techOpened, source: window.__techSource }));
+      accepted = accepted && connected.played.youtube === id && connected.mode === 'liquid' && connected.source === 'system';
+    }
+    check(accepted, 'visualizer YouTube: watch, youtu.be, embed, shorts, live and music URLs reach player and explicit capture source');
+    check((await page.locator('[data-youtube-status]').textContent()).includes('Audio capture is connected'),
+      'visualizer YouTube: successful capture reports status to assistive technology');
+
+    await page.goto(at('cs/visualizations/liquid/'), { waitUntil: 'load' });
+    await page.waitForSelector('#visualizer-tech');
+    check(await page.locator('html').getAttribute('lang') === 'cs'
+      && (await page.locator('#vt-youtube-title').textContent()).includes('YouTube')
+      && (await page.locator('#vt-explain-title').textContent()).includes('funguje'),
+      'visualizer guide: Czech counterpart and controls render in Czech');
+    check(errors.length === 0, `visualizer pages: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
     await context.close();
   }
 
