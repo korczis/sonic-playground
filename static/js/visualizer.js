@@ -23,6 +23,11 @@
 // fullscreen; focus returns to the opener. Reduced motion: a calm mode, slowed, that never
 // changes by itself.
 //
+// The reader's own video (files, a camera, a shared screen) is blended into the full screen's
+// WebGL picture, and an opt-in overlay lays the picture over the player: static/js/viz-video.js
+// (data/visualizer.json "video"); this file hands its layer() to the picture as s.video. Neither
+// is ever in the URL: a link carries the picture, never a video or the overlay.
+//
 // The URL is the state (everything shareable): ?viz=<mode>, viz.<param>=<value> for every live
 // control away from its default, viz.video=cinema; the player adds play=<track>&t=<seconds>
 // (static/js/player.js). "Copy link" copies exactly that.

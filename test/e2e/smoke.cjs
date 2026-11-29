@@ -258,7 +258,7 @@ const SHARD = (() => {
 const SWEEP_ONLY = process.env.SMOKE_SWEEP === 'only';
 
 // SMOKE_ONLY=<regex>: only the feature checks whose part's label it matches run (each top-level
-// block is labelled: 'site', 'viz', 'viz projector', 'viz gl-music', 'viz flashes', 'player viz-reset', 'wcag',
+// block is labelled: 'site', 'viz', 'viz projector', 'viz video', 'viz gl-music', 'viz flashes', 'player viz-reset', 'wcag',
 // 'sweep'), to iterate on one block in minutes instead of the whole run's half hour. A run that
 // skipped parts says how many and never reads as a full pass.
 const ONLY = process.env.SMOKE_ONLY ? new RegExp(process.env.SMOKE_ONLY) : null;
@@ -269,7 +269,7 @@ const skipped = [];
 // sweeps of shards 2-4, which have room. Unsharded (1/1, a local run) every part runs here.
 const PART_SHARD = {
   'viz projector': 2, 'viz club-stage': 2, 'viz club-demo': 3, 'viz club-data': 3,
-  'viz club-sdf': 4, 'viz club-sim': 4,
+  'viz club-sdf': 4, 'viz club-sim': 4, 'viz video': 3,
 };
 /** Whether the part with this label runs (in this shard, and under SMOKE_ONLY). */
 function part(label) {
@@ -708,8 +708,11 @@ async function vizControlsOnTop(page, what) {
 // it, and the box must be on screen; a covered video passed every earlier check because they
 // compared boxes of two panels, not what is on top (2026-11-15: the open queue covered the
 // default small video on every desktop; then a review found a 3 % strip the corners missed).
-async function videoSeen(page, what) {
-  const hits = await page.evaluate(() => {
+// The reader's opt-in overlay (#viz-overlay, static/js/viz-video.js) lets the pointer through, so
+// elementFromPoint never meets it: it counts as covering the video wherever it is shown over it,
+// unless the check is told the reader switched it on ({ overlay: true }).
+async function videoSeen(page, what, { overlay = false } = {}) {
+  const hits = await page.evaluate((allowOverlay) => {
     // The video's own box: in cinema the panel fills the screen and only its child is the video.
     const panel = document.getElementById('player-panel');
     const r = (panel.firstElementChild || panel).getBoundingClientRect();
@@ -722,8 +725,13 @@ async function videoSeen(page, what) {
       const e = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y);
       if (!(e && panel.contains(e))) out.push(e ? e.id || e.tagName.toLowerCase() : 'nothing');
     }
+    const ov = document.getElementById('viz-overlay');
+    if (!allowOverlay && ov && !ov.hidden && Number(getComputedStyle(ov).opacity) > 0) {
+      const o = ov.getBoundingClientRect();
+      if (o.width && o.height && o.left < r.right && o.right > r.left && o.top < r.bottom && o.bottom > r.top) out.push('viz-overlay');
+    }
     return out;
-  });
+  }, overlay);
   check(hits.length === 0, `${what}: the playing video is not covered${hits.length ? ' (under ' + [...new Set(hits)].join(', ') + ')' : ''}`);
 }
 
@@ -2509,6 +2517,317 @@ async function shot(page, name) {
     const said = await page.evaluate(() => document.querySelector('#visualizer-full [data-viz-live]').textContent);
     check(said === await page.evaluate(() => window.Sonic.t('viz.project_blocked')), `projector (two screens): a blocked output window is said ("${said}")`);
     check(errors.length === 0, `projector (two screens): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
+  // The reader's own video (data/visualizer.json "video", static/js/viz-video.js and the blend
+  // pass of static/js/viz-gl.js), the owner's decision of 2026-11-29: files, a camera and a shared
+  // screen blended into a WebGL picture; every blend changes the picture, black stays black, the
+  // amount never jumps (no flash), a p5 picture says it draws without the video; a projector's
+  // output opens its own input; the opt-in overlay over the YouTube player is off by default and
+  // from a link, on only by the reader, gone when the picture closes.
+  const CLIP = { white: path.join(__dirname, '../fixtures/viz-white.webm'), black: path.join(__dirname, '../fixtures/viz-black.webm') };
+  const blendOf = (page) => page.evaluate(() => {
+    const v = (document.querySelector('#visualizer-full [data-visualizer-stage]').getAttribute('data-visualizer-blend') || '').split(' ');
+    return { op: v[0] || '', amount: v[1] === undefined ? -1 : Number(v[1]) };
+  });
+  const blendAt = (page, op, amount) => page.waitForFunction(([o, a]) => {
+    const v = (document.querySelector('#visualizer-full [data-visualizer-stage]').getAttribute('data-visualizer-blend') || '').split(' ');
+    return v[0] === o && Math.abs(Number(v[1]) - a) < 0.002;
+  }, [op, amount], { timeout: 10000 }).catch(() => {});
+  // Every frame's blend amount and the picture's mean luminance for ms milliseconds.
+  const rampOf = (page, ms) => page.evaluate((span) => new Promise((done) => {
+    const stage = document.querySelector('#visualizer-full [data-visualizer-stage]');
+    const g = document.createElement('canvas'); g.width = 32; g.height = 18;
+    const x = g.getContext('2d', { willReadFrequently: true });
+    const out = [];
+    const t0 = performance.now();
+    const tick = () => {
+      const v = (stage.getAttribute('data-visualizer-blend') || '').split(' ');
+      x.drawImage(stage.querySelector('canvas'), 0, 0, 32, 18);
+      const d = x.getImageData(0, 0, 32, 18).data;
+      let y = 0;
+      for (let i = 0; i < d.length; i += 4) y += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+      out.push({ t: performance.now() - t0, op: v[0] || '', a: Number(v[1] || 0), y: y / (d.length / 4) });
+      if (performance.now() - t0 < span) requestAnimationFrame(tick); else done(out);
+    };
+    requestAnimationFrame(tick);
+  }), ms);
+  /** The brightest channel of the whole picture, at its full resolution (0 is no light at all). */
+  const brightest = (page) => page.evaluate(() => {
+    const c = document.querySelector('#visualizer-full [data-visualizer-stage] canvas');
+    const g = document.createElement('canvas'); g.width = c.width; g.height = c.height;
+    const x = g.getContext('2d', { willReadFrequently: true });
+    x.drawImage(c, 0, 0);
+    const d = x.getImageData(0, 0, c.width, c.height).data;
+    let max = 0;
+    for (let i = 0; i < d.length; i += 4) max = Math.max(max, d[i], d[i + 1], d[i + 2]);
+    return max;
+  });
+  const pickClips = async (page, files) => {
+    const chooser = page.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null);
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-video-input="file"]');
+    const fc = await chooser;
+    if (fc) await fc.setFiles(files);
+    await page.waitForFunction((n) => window.SonicVizVideo.kind() === 'file' && !!window.SonicVizVideo.layer()
+      && window.SonicVizVideo.state().files.length === n, files.length, { timeout: 8000 }).catch(() => {});
+    return !!fc;
+  };
+  if (part('viz video')) {
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
+    await page.goto(at(''), { waitUntil: 'load' });
+    const sel = '[data-visualizer-stage] canvas';
+    await page.evaluate(() => { window.SonicVisualizer.open('prism'); window.SonicVisualizer.cycle(false); });
+    await page.waitForFunction(() => !!window.SonicVizGL && window.SonicVisualizer.engine() === 'gl', null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(1200);
+    const none = await page.evaluate(() => ({ kind: window.SonicVizVideo.kind(), layer: window.SonicVizVideo.layer(), overlay: window.SonicVizVideo.overlay(),
+      ops: window.SonicVizGL.ops(), state: document.documentElement.getAttribute('data-viz-video-input-state') }));
+    check(none.kind === '' && none.layer === null && none.overlay === false && none.state === 'none' && (await blendOf(page)).amount === -1,
+      `viz video: nothing starts by itself, no blend, no overlay (${JSON.stringify(none)})`);
+    const base = await page.evaluate(pictureStats, sel);
+    // Files: two clips picked as the reader does, played one after another, muted, never uploaded.
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-settings]');
+    const picked = await pickClips(page, [CLIP.white, CLIP.black]);
+    const files = await page.evaluate(() => ({ s: window.SonicVizVideo.state(), muted: window.SonicVizVideo.layer().el.muted,
+      inPage: document.contains(window.SonicVizVideo.layer().el), status: document.querySelector('[data-viz-video-status]').textContent,
+      checked: document.querySelector('[data-viz-video-input="file"]').getAttribute('aria-checked') }));
+    check(picked && files.s.files.length === 2 && files.s.files.every((u) => u.startsWith('blob:')) && files.muted && !files.inPage
+      && files.checked === 'true' && files.status.includes('viz-white.webm'),
+      `viz video: two clips picked play as a loop list, muted, from this computer (${JSON.stringify(files)})`);
+    // Every blend changes the picture measurably against no video: with the white clip, screen,
+    // add, luma, mix and difference; multiply with white is the picture itself.
+    await page.evaluate(() => { window.SonicVizVideo.music(0); window.SonicVizVideo.amount(1); });
+    const lumas = {};
+    for (const op of ['screen', 'add', 'luma', 'mix', 'difference']) {
+      await page.evaluate((o) => window.SonicVizVideo.blend(o), op);
+      await blendAt(page, op, 1);
+      lumas[op] = (await page.evaluate(pictureStats, sel)).luma;
+    }
+    check(['screen', 'add', 'luma', 'mix'].every((o) => lumas[o] > base.luma + 0.3) && Math.abs(lumas.difference - base.luma) > 0.2,
+      `viz video: every blend changes the picture against no video (none ${base.luma.toFixed(2)}: ${JSON.stringify(lumas)})`);
+    // No flash: from amount 0 to 1 the blend takes its time (slew 1.5/s), frame by frame; a change
+    // of blend fades through the picture alone.
+    await page.evaluate(() => { window.SonicVizVideo.blend('screen'); window.SonicVizVideo.amount(0); });
+    await blendAt(page, 'screen', 0);
+    await page.evaluate(() => window.SonicVizVideo.amount(1));
+    const ramp = await rampOf(page, 1500);
+    const fps = ramp.length / 1.5;
+    const steps = ramp.slice(1).map((r, i) => ({ da: r.a - ramp[i].a, dt: (r.t - ramp[i].t) / 1000, dy: Math.abs(r.y - ramp[i].y) }));
+    const fastest = Math.max(...steps.map((s) => s.da - 1.5 * s.dt));
+    const reached = ramp.find((r) => r.a >= 0.999);
+    check(fastest < 0.06 && (!reached || reached.t > 550), `viz video: the amount never changes faster than its slew (excess ${fastest.toFixed(3)}, full at ${reached ? Math.round(reached.t) : '-'} ms)`);
+    if (fps >= 30) check(Math.max(...steps.map((s) => s.dy)) < 0.1, `viz video: no frame of the blend jumps in light (${Math.max(...steps.map((s) => s.dy)).toFixed(3)} at ${Math.round(fps)} fps)`);
+    else console.log(`note viz video: light steps not judged below 30 fps (${Math.round(fps)} fps)`);
+    await page.evaluate(() => window.SonicVizVideo.blend('multiply'));
+    const turn = await rampOf(page, 2200);
+    const low = turn.findIndex((r) => r.a <= 0.001);
+    check(low >= 0 && turn.slice(0, low).every((r) => r.op === 'screen') && turn.slice(low + 1).some((r) => r.op === 'multiply'),
+      `viz video: a change of blend fades through the picture alone (${turn.filter((r, i) => i % 8 === 0).map((r) => r.op + r.a.toFixed(2)).join(' ')})`);
+    // The next clip (N) and the next blend (B).
+    await page.mouse.move(70, 70);
+    await page.keyboard.press('n');
+    await page.keyboard.press('b');
+    const keyed = await page.evaluate(() => ({ s: window.SonicVizVideo.state(), status: document.querySelector('[data-viz-video-status]').textContent }));
+    check(keyed.s.blend === 'luma' && keyed.status.includes('2'), `viz video: N plays the next clip, B the next blend (${JSON.stringify(keyed)})`);
+    // Black stays black: a black clip (its grey black crushed) multiplied, or mixed in full, leaves
+    // no light at all anywhere, the dither included.
+    await pickClips(page, [CLIP.black]);
+    for (const op of ['multiply', 'mix']) {
+      await page.evaluate((o) => window.SonicVizVideo.blend(o), op);
+      await blendAt(page, op, 1);
+      await page.waitForTimeout(150);
+      const max = await brightest(page);
+      check(max === 0, `viz video: a black clip by ${op} leaves the screen exactly black (brightest channel ${max})`);
+    }
+    // A p5 picture is drawn without the video, and says so.
+    await page.evaluate(() => window.SonicVisualizer.set('kaleido'));
+    await page.waitForFunction(() => window.SonicVisualizer.engine() === 'p5', null, { timeout: 10000 }).catch(() => {});
+    await page.evaluate(() => window.SonicVizVideo.blend('screen'));
+    check(await page.evaluate(() => document.querySelector('[data-viz-video-status]').textContent === window.Sonic.t('viz.video.status_p5')),
+      'viz video: a p5 picture says it is drawn without the video');
+    await page.evaluate(() => window.SonicVisualizer.set('prism'));
+    // A camera (Chrome's fake device): asked on a click, chosen among the cameras the browser names.
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-video-input="camera"]');
+    await page.waitForFunction(() => window.SonicVizVideo.kind() === 'camera' && !!window.SonicVizVideo.layer(), null, { timeout: 8000 }).catch(() => {});
+    await page.evaluate(() => { const b = document.querySelector('[data-viz-camera]'); if (b) b.click(); });
+    await page.waitForFunction(() => document.querySelector('[data-viz-camera][aria-checked="true"]') && !!window.SonicVizVideo.layer(), null, { timeout: 8000 }).catch(() => {});
+    const cam = await page.evaluate(() => ({ kind: window.SonicVizVideo.kind(), device: window.SonicVizVideo.state().device,
+      chips: document.querySelectorAll('[data-viz-camera]').length, status: document.querySelector('[data-viz-video-status]').textContent === window.Sonic.t('viz.video.status_camera') }));
+    await blendAt(page, 'screen', 1);
+    check(cam.kind === 'camera' && cam.device.length > 0 && cam.chips >= 1 && cam.status && (await blendOf(page)).amount === 1,
+      `viz video: a camera blends, chosen among the cameras (${JSON.stringify(cam)})`);
+    // A shared screen: blended until the reader stops sharing, then faded out on its last frame.
+    await page.evaluate(() => { navigator.mediaDevices.getDisplayMedia = (c) => navigator.mediaDevices.getUserMedia({ video: true }); });
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-video-input="capture"]');
+    await page.waitForFunction(() => window.SonicVizVideo.kind() === 'capture' && !!window.SonicVizVideo.layer(), null, { timeout: 8000 }).catch(() => {});
+    const cap = await page.evaluate(() => document.querySelector('[data-viz-video-status]').textContent === window.Sonic.t('viz.video.status_capture'));
+    await page.evaluate(() => window.SonicVizVideo.layer().el.srcObject.getVideoTracks()[0].dispatchEvent(new Event('ended')));
+    await page.waitForFunction(() => !document.querySelector('#visualizer-full [data-visualizer-stage]').hasAttribute('data-visualizer-blend'), null, { timeout: 5000 }).catch(() => {});
+    const ended = await page.evaluate(() => ({ kind: window.SonicVizVideo.kind(), blend: document.querySelector('#visualizer-full [data-visualizer-stage]').hasAttribute('data-visualizer-blend') }));
+    check(cap && ended.kind === '' && !ended.blend, `viz video: a shared screen blends, and ends with the share (${cap}, ${JSON.stringify(ended)})`);
+    // A refused source is said; "No video" stops one.
+    await page.evaluate(() => { navigator.mediaDevices.getDisplayMedia = () => Promise.reject(new DOMException('denied', 'NotAllowedError')); });
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-video-input="capture"]');
+    await page.waitForTimeout(300);
+    check(await page.evaluate(() => document.querySelector('#visualizer-full [data-viz-live]').textContent === window.Sonic.t('viz.video.denied') && window.SonicVizVideo.kind() === ''),
+      'viz video: a refused source is said');
+    await pickClips(page, [CLIP.white]);
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-video-input=""]');
+    check(await page.evaluate(() => window.SonicVizVideo.kind() === '' && window.SonicVizVideo.layer() === null), 'viz video: "No video" stops it');
+    // The live controls: a slider sets the amount and is remembered; nothing of it in the URL.
+    await page.evaluate(() => { const r = document.querySelector('[data-viz-video-param="amount"]'); r.value = '0.4'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); });
+    const kept = await page.evaluate(() => ({ amount: window.SonicVizVideo.amount(), saved: JSON.parse(localStorage.getItem('sonic.visualizer.video')).amount,
+      out: document.querySelector('[data-viz-video-value="amount"]').textContent, url: [...new URL(location.href).searchParams.keys()] }));
+    check(kept.amount === 0.4 && kept.saved === 0.4 && kept.out === '0.4' && !kept.url.some((k) => /video|overlay|blend/.test(k)),
+      `viz video: the amount is a remembered control, never in the link (${JSON.stringify(kept)})`);
+    check(errors.length === 0, `viz video: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
+  // Reduced motion: the blend is calm (its slew is 'calm', and the music swings nothing).
+  if (part('viz video')) {
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark', { reducedMotion: 'reduce' });
+    await page.goto(at(''), { waitUntil: 'load' });
+    await page.evaluate(() => { window.SonicVisualizer.open(); window.SonicVisualizer.set('prism'); window.SonicVizVideo.music(1); window.SonicVizVideo.amount(1); });
+    await page.waitForFunction(() => window.SonicVisualizer.engine() === 'gl', null, { timeout: 15000 }).catch(() => {});
+    await pickClips(page, [CLIP.white]);
+    const calm = await rampOf(page, 1200);
+    const rate = Math.max(...calm.slice(1).map((r, i) => (r.a - calm[i].a) / Math.max(1e-3, (r.t - calm[i].t) / 1000 + 0.05)));
+    check(calm.length > 2 && calm[calm.length - 1].a > 0 && calm[calm.length - 1].a < 0.6 && rate < 0.45,
+      `viz video (reduced motion): the blend comes in calmly (${calm[calm.length - 1].a} after 1.2 s, rate ${rate.toFixed(2)}/s)`);
+    check(errors.length === 0, `viz video (reduced motion): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
+  // The opt-in overlay over the playing YouTube video.
+  if (part('viz video')) {
+    const t = catalog.tracks.find((x) => x.youtube && !x.video_gone);
+    const key = t.source.replace(/\.md$/, '');
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark', {}, true);
+    await page.goto(at(''), { waitUntil: 'load' });
+    await page.evaluate((src) => Sonic.playIndex().then((c) => window.SonicPlayer.playNow(c.tracks.find((x) => x.source === src))), t.source);
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-player-state') === 'playing' && !document.getElementById('player-panel').hidden, null, { timeout: 10000 }).catch(() => {});
+    await page.evaluate(() => window.SonicVisualizer.open('prism'));
+    await page.waitForTimeout(600);
+    const off = await page.evaluate(() => ({ on: window.SonicVizVideo.overlaid(), attr: document.documentElement.getAttribute('data-viz-overlay-state'),
+      sw: document.querySelector('[data-viz-overlay-switch]').checked }));
+    check(!off.on && off.attr === null && !off.sw, `viz overlay: off by default (${JSON.stringify(off)})`);
+    await videoSeen(page, 'viz overlay (default: off)');
+    // A negative control: the check sees the overlay when it is there.
+    await page.mouse.move(80, 80);
+    await page.keyboard.press('o');
+    await page.waitForTimeout(400);
+    const on = await page.evaluate(() => {
+      const v = document.querySelector('#player-panel > div').getBoundingClientRect();
+      const o = document.getElementById('viz-overlay').getBoundingClientRect();
+      const ov = document.getElementById('viz-overlay');
+      const hit = document.elementFromPoint(v.left + v.width / 2, v.top + v.height / 2);
+      return { on: window.SonicVizVideo.overlaid(), attr: document.documentElement.getAttribute('data-viz-overlay-state'),
+        fits: Math.abs(o.left - v.left) < 2 && Math.abs(o.top - v.top) < 2 && Math.abs(o.width - v.width) < 2 && Math.abs(o.height - v.height) < 2,
+        pointer: getComputedStyle(ov).pointerEvents, blend: getComputedStyle(ov).mixBlendMode, opacity: Number(getComputedStyle(ov).opacity),
+        usable: !!hit && document.getElementById('player-panel').contains(hit),
+        saved: JSON.parse(localStorage.getItem('sonic.visualizer.video')).overlay, url: [...new URL(location.href).searchParams.keys()],
+        said: document.querySelector('#visualizer-full [data-viz-live]').textContent === window.Sonic.t('viz.video.overlay_on') };
+    });
+    const lit = await page.evaluate(litShare, '#viz-overlay canvas');
+    check(on.on && on.attr === 'on' && on.fits && on.pointer === 'none' && on.blend === 'screen' && on.opacity > 0 && on.usable && lit > 0 && on.said,
+      `viz overlay: O lays the picture over the playing video, the player still usable (${JSON.stringify(on)}, lit ${lit})`);
+    check(on.saved === true && !on.url.some((k) => /overlay/.test(k)), `viz overlay: remembered, never written into the link (${JSON.stringify(on.url)})`);
+    await videoSeen(page, 'viz overlay (switched on by the reader)', { overlay: true });
+    const seen = await page.evaluate(() => {
+      const ov = document.getElementById('viz-overlay');
+      return !ov.hidden;
+    });
+    check(seen, 'viz overlay: the "never covered" check would see it (negative control)');
+    // Closing the picture takes it away; the reader opening the picture again brings it back.
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !window.SonicVisualizer.mode(), null, { timeout: 3000 }).catch(() => {});
+    const closed = await page.evaluate(() => ({ on: window.SonicVizVideo.overlaid(), attr: document.documentElement.getAttribute('data-viz-overlay-state') }));
+    check(!closed.on && closed.attr === null, `viz overlay: gone when the picture closes (${JSON.stringify(closed)})`);
+    await videoSeen(page, 'viz overlay (picture closed)');
+    await page.evaluate(() => window.SonicVisualizer.open('prism'));
+    await page.waitForTimeout(300);
+    check(await page.evaluate(() => window.SonicVizVideo.overlaid()), 'viz overlay: the reader\'s choice comes back when the reader opens the picture');
+    // A link never turns it on, not even with the reader's choice remembered: the picture and the
+    // song come from the link, the overlay waits for the reader's switch in this page.
+    await page.goto(at(`?play=${key}&viz=prism&viz.overlay=on&overlay=1`), { waitUntil: 'load' });
+    await page.waitForFunction(() => window.SonicVisualizer && window.SonicVisualizer.mode() === 'prism', null, { timeout: 10000 }).catch(() => {});
+    await page.click('#player [data-player-toggle]');
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-player-state') === 'playing' && !document.getElementById('player-panel').hidden, null, { timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(400);
+    const linked = await page.evaluate(() => ({ on: window.SonicVizVideo.overlaid(), sw: document.querySelector('[data-viz-overlay-switch]').checked, api: window.SonicVizVideo.overlay() }));
+    check(!linked.on && !linked.sw && !linked.api, `viz overlay: a link never turns it on (${JSON.stringify(linked)})`);
+    await videoSeen(page, 'viz overlay (opened from a link)');
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-settings]');
+    await page.evaluate(() => document.querySelector('[data-viz-overlay-switch]').scrollIntoView({ block: 'center' }));
+    await vizClick(page, '#visualizer-full [data-viz-overlay-switch] + span');
+    await page.waitForTimeout(300);
+    check(await page.evaluate(() => window.SonicVizVideo.overlaid() && document.querySelector('[data-viz-overlay-switch]').checked),
+      'viz overlay: the switch in the settings turns it on');
+    await page.evaluate(() => window.SonicVisualizer.close());
+    await page.waitForTimeout(200);
+    check(await page.evaluate(() => !window.SonicVizVideo.overlaid()), 'viz overlay: off when the picture closes');
+    await videoSeen(page, 'viz overlay (closed after the switch)');
+    check(errors.length === 0, `viz overlay: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
+  // A projector's output window opens its own input, following its controller's choice.
+  if (part('viz video')) {
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
+    await context.addInitScript(() => {
+      Object.defineProperty(screen, 'isExtended', { configurable: true, get: () => true });
+      const here = { availLeft: 0, availTop: 0, availWidth: 1440, availHeight: 900, width: 1440, height: 900 };
+      const projector = { availLeft: 1440, availTop: 0, availWidth: 1920, availHeight: 1080, width: 1920, height: 1080 };
+      window.getScreenDetails = () => Promise.resolve({ currentScreen: here, screens: [here, projector] });
+      navigator.mediaDevices.getDisplayMedia = () => navigator.mediaDevices.getUserMedia({ video: true });
+    });
+    await page.goto(at('?viz=prism'), { waitUntil: 'load' });
+    await page.waitForFunction(() => window.SonicProjector && window.SonicVisualizer.mode() === 'prism', null, { timeout: 10000 }).catch(() => {});
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-settings]');
+    await pickClips(page, [CLIP.white]);
+    await page.evaluate(() => window.SonicVizVideo.blend('add'));
+    const popup = context.waitForEvent('page', { timeout: 10000 }).catch(() => null);
+    await page.evaluate(() => window.SonicProjector.project());
+    const out = await popup;
+    check(!!out, 'viz video (projector): an output window opens');
+    if (out) {
+      await out.waitForLoadState('load');
+      const view = await context.newPage();
+      const viewErrors = watch(view);
+      await view.goto(out.url(), { waitUntil: 'load' });
+      await page.evaluate(() => window.SonicVizVideo.amount(0.9));
+      await view.waitForFunction(() => window.SonicVizVideo && window.SonicVizVideo.kind() === 'file' && !!window.SonicVizVideo.layer()
+        && document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-blend'), null, { timeout: 15000 }).catch(() => {});
+      const o = await view.evaluate(() => ({ kind: window.SonicVizVideo.kind(), s: window.SonicVizVideo.state(),
+        blend: document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-blend') }));
+      check(o.kind === 'file' && o.s.blend === 'add' && o.s.amount === 0.9 && /^add /.test(o.blend || ''),
+        `viz video (projector): the output plays the controller's clips with its blend (${JSON.stringify(o)})`);
+      // A camera: the output opens the same camera itself.
+      await page.evaluate(() => window.SonicVizVideo.start('camera'));
+      await view.waitForFunction(() => window.SonicVizVideo.kind() === 'camera' && !!window.SonicVizVideo.layer(), null, { timeout: 10000 }).catch(() => {});
+      const oc = await view.evaluate(() => window.SonicVizVideo.state());
+      const pc = await page.evaluate(() => window.SonicVizVideo.state());
+      check(oc.kind === 'camera' && oc.device === pc.device, `viz video (projector): the output opens the controller's camera itself (${oc.device === pc.device})`);
+      // A shared screen: the output asks for its own at its first click or key there.
+      await page.evaluate(() => window.SonicVizVideo.start('capture'));
+      await view.waitForFunction(() => window.SonicVizVideo.kind() === 'capture', null, { timeout: 10000 }).catch(() => {});
+      const waiting = await view.evaluate(() => ({ layer: window.SonicVizVideo.layer(), status: document.querySelector('[data-viz-video-status]').getAttribute('data-i18n') }));
+      await view.keyboard.press('x');
+      await view.waitForFunction(() => window.SonicVizVideo.kind() === 'capture' && !!window.SonicVizVideo.layer(), null, { timeout: 10000 }).catch(() => {});
+      check(waiting.layer === null && waiting.status === 'viz.video.status_waiting' && await view.evaluate(() => !!window.SonicVizVideo.layer()),
+        `viz video (projector): a shared screen waits for a gesture in the output, then blends there (${JSON.stringify(waiting)})`);
+      await page.evaluate(() => window.SonicVizVideo.stop());
+      await view.waitForFunction(() => window.SonicVizVideo.kind() === '', null, { timeout: 10000 }).catch(() => {});
+      check(await view.evaluate(() => window.SonicVizVideo.kind() === ''), 'viz video (projector): the output stops with its controller');
+      check(viewErrors.length === 0, `viz video (output window): no console error${viewErrors.length ? ': ' + viewErrors.join(' | ') : ''}`);
+      await page.evaluate(() => window.SonicProjector.stop());
+    }
+    check(errors.length === 0, `viz video (projector): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
   // Every WebGL mode follows the music (static/js/viz-gl.js through the grammar of
