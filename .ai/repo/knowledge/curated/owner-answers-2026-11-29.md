@@ -1,0 +1,74 @@
+---
+schema: knowledge/v1
+id: owner-answers-2026-11-29
+kind: knowledge
+class: fact
+title: "The owner's orders of 2026-11-29: 25 club and demoscene visualisations for a projector, a bare projector output, views for every facet list, the welcome and author pages rebuilt"
+description: "Before adding or tuning a visualiser mode, building the projector output, changing a facet list page (genre, sentiment, mood, concept, instrument), or the welcome and author pages."
+status: verified
+epistemics: observed
+date: 2026-11-29
+tags:
+  - decisions
+  - visualiser
+  - ui
+provenance:
+  origin: authored
+---
+
+# The owner's orders of 2026-11-29
+
+Given in Claude Code session `843f6752-c3de-4083-aaaa-b1d71eb26060` on 2026-11-29 (06:30-06:55
+UTC), as messages and through one question dialog. Messages quoted as given (Czech, unaccented).
+
+## The orders (messages)
+
+- "Nastuduj si jake visualiace pouzivali nejvetsi nejlepsi rave parties live concerts electro
+  music; chci dostat dalsich 25 visualizaci, maximalne vylazenych, aby se to dalo promitat v klubu
+  na projektoru; proste jiz hluzbis demoscena like visualizace" (study which visuals the biggest
+  and best rave parties, live concerts and electronic music shows used; I want 25 more
+  visualisations, tuned to the maximum, so that they can be projected in a club; demoscene-like).
+- "a aby se dala visualizace pustit uplne fullscreen - bez ovladacich prvku, ramecku, cehokoliv"
+  (and the visualisation can run entirely fullscreen, without controls, frames, anything).
+- "tohle by melo mit prepinac zobrazeni - to co ma ted, list, dlazdice, tabulka, nahledy,
+  sorting, filtering, ordering, flowbite pro ui/ux extra mile -
+  https://korczis.github.io/sonic-playground/cs/genre/" (this should have a view switch: what it
+  has now, list, tiles, table, previews; sorting, filtering, ordering; Flowbite Pro UI/UX, the
+  extra mile).
+- "https://korczis.github.io/sonic-playground/cs/author/ https://korczis.github.io/sonic-playground/cs/welcome/
+  ma rozbity layout (container), obsolete content a neni linked se zbytkem" (have a broken layout
+  (the container), obsolete content, and are not linked with the rest).
+
+## The question dialog (questions and answers verbatim)
+
+1. Q: "Bare projector fullscreen vs YouTube: a project rule (player-and-background-playback, from
+   YouTube's API terms) says a playing YouTube video must stay visible. A bare fullscreen with
+   nothing on screen would hide it. How should projector mode work?"
+   A: "Second screen + line-in (Recommended)": 'Project' opens a bare output window, fullscreen on
+   the projector (Window Management API); the laptop keeps the controls and the visible video, and
+   the analysis is streamed to the projector. On one screen, bare mode follows an audio input
+   (mixer line-in, mic or loopback) and pauses YouTube.
+2. Q: "Strobe and flashes: every mode keeps WCAG 2.3.1, at most 3 flashes a second. Clubs often
+   strobe harder. What should projector mode allow?"
+   A: "Keep WCAG always (Recommended)": the same flash governor everywhere; the punch reads through
+   motion, scale and colour instead of light.
+3. Q: "Views for the facet pages (e.g. /cs/genre/): current grouped view, list, tiles, table,
+   previews, plus sorting, filtering and ordering, state in the URL. Which pages get them?"
+   A: "All facet lists (Recommended)": one generic component for every taxonomy list; grouping by
+   family where a facet has families.
+4. Q: "Delivery order for both features: the facet-page views and the 25 club/demoscene modes with
+   projector mode."
+   A: "Views + projector first, then waves (Recommended)": the views and the bare projector mode
+   with 5 modes first, then 4 waves of 5 modes, each tested at 60/44/15/4 fps and deployed;
+   parallel agents.
+
+## What follows
+
+- The playing YouTube video is never hidden (rule of player-and-background-playback stands): the
+  projector output is a second window holding only the picture; single-screen bare output takes
+  an audio input and pauses the player.
+- The flash governor of static/js/viz-map.js binds every new mode, in every output.
+- Codex was consulted on the design (2026-11-29): new modes live in a few lazily loaded family
+  files with an explicit registration contract, projector rules (black stays black, minimum line
+  width in output pixels, dithered gradients, steady pacing, 1080p and 4K), broad scan bands
+  instead of fine copper bars, and Playwright checks at 1920x1080 and 3840x2160.

@@ -391,6 +391,39 @@
     }).catch(function () { return false; });
   }
 
+  // The remote source: a projector's output window (static/js/viz-projector.js) hears nothing of
+  // its own; the window that holds the sound sends its analysis every frame, and this one draws
+  // from the latest. A beat between two of its frames is kept until it is read. Without a word for
+  // REMOTE_STALE seconds it falls back to the clock (a closed or frozen sender).
+  var REMOTE_STALE = 2;
+  var remote = { on: false, msg: /** @type {Record<string, any> | null} */ (null), at: -1, beat: false };
+  /** @param {boolean} on */
+  function setRemote(on) {
+    if (remote.on === on) return;
+    remote.on = on;
+    remote.msg = null;
+    remote.at = -1;
+    changed();
+  }
+  /** @param {Record<string, any>} msg a sender's SonicVizAnalysis, structured-cloned */
+  function receive(msg) {
+    if (!remote.on || !msg) return;
+    remote.msg = msg;
+    remote.at = performance.now();
+    remote.beat = remote.beat || !!msg.beat;
+  }
+  function fromRemote() {
+    var msg = /** @type {Record<string, any>} */ (remote.msg);
+    Object.keys(msg).forEach(function (k) {
+      if (k === 't' || k === 'dt' || k === 'source' || k === 'beat' || !(k in A)) return;
+      var own = /** @type {any} */ (A)[k];
+      if (own instanceof Float32Array) own.set(msg[k].length === own.length ? msg[k] : own);
+      else if (typeof own === typeof msg[k]) /** @type {any} */ (A)[k] = msg[k];
+    });
+    A.beat = remote.beat;
+    remote.beat = false;
+  }
+
   var analysedAt = -1;
   /** @returns {SonicVizAnalysis} */
   function analyse() {
@@ -399,6 +432,15 @@
     // the background) would otherwise read the spectrum twice within a few milliseconds, and the
     // rise of an onset would be split between two near-identical frames.
     if (analysedAt >= 0 && now - analysedAt < 12) return A;
+    if (remote.on && remote.msg && (now - remote.at) / 1000 < REMOTE_STALE) {
+      var rdt = analysedAt < 0 ? 1 / 60 : Math.min(0.3, (now - analysedAt) / 1000);
+      analysedAt = now;
+      A.t = now / 1000;
+      A.dt = rdt;
+      A.source = 'remote';
+      fromRemote();
+      return A;
+    }
     // The analysis steps by the time that really passed, so its averages (the key's 8 s and its
     // 2 s hold, the decays) keep real time at any frame rate. Capped at 0.1 s, they ran at 40% of
     // real time at 4 fps (CI's software GPU drawing fold), and a C to F# change no longer turned
@@ -1161,6 +1203,12 @@
     analyse: analyse,
     /** The live features, as last analysed (the same object analyse() returns). */
     features: A,
+    /** Draw from another window's analysis (a projector's output): on or off. */
+    remote: setRemote,
+    /** True while the remote source is on (whether or not its sender is heard now). */
+    isRemote: function () { return remote.on; },
+    /** One frame of the sender's analysis (static/js/viz-projector.js). */
+    receive: receive,
     /** 'tab', 'system', 'device', 'mic' or 'clock'. */
     source: function () { return audio.kind; },
     /** The input heard (a device or the microphone): its id and label; null otherwise. */
