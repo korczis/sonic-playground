@@ -4690,8 +4690,17 @@ async function shot(page, name) {
         canonical: (document.querySelector('link[rel="canonical"]') || {}).href || '', ld,
         xdefault: !!document.querySelector('link[rel="alternate"][hreflang="x-default"]'),
         links: [...document.querySelectorAll('#sidebar a[href]')].map((a) => a.href),
+        values: [...document.querySelectorAll('meta[content]')].map((m) => m.content),
+        siteName: all('og:site_name')[0] || '', docTitle: document.title,
       };
     });
+    // A value escaped twice reads "&amp;" after the browser has decoded it once; JSON-LD is not
+    // HTML, so any entity in it is one. A cut text never ends on a stopword of its language.
+    const strings = (node) => (typeof node === 'string' ? [node] : node && typeof node === 'object'
+      ? Object.values(node).flatMap(strings) : []);
+    const entity = /&(?:amp|quot|apos|lt|gt|nbsp|#\d+|#x[0-9a-f]+);/i;
+    const endsOnStopword = (text, lang) => /…$/.test(text) && (bundle.locales[lang].strings['seo.stopwords'] || '')
+      .split(' ').includes((text.slice(0, -1).split(/\s+/).pop() || '').toLowerCase());
     const site = new URL(at('')).href;
     const concept = (catalog.concepts || [])[0];
     const year = (catalog.yearbooks || [])[0];
@@ -4732,6 +4741,9 @@ async function shot(page, name) {
         check(h.desc.length >= 50 && h.desc.length <= 160 && !/\s…$/.test(h.desc) && !!h.alt && h.alt !== h.title
           && /max-image-preview:large/.test(h.robots) && h.xdefault,
           `social meta (${cls}, ${lang}): description of ${h.desc.length} chars, a card alt of its own, robots, x-default`);
+        const escaped = [...h.values, ...strings(h.ld)].filter((v) => entity.test(v));
+        check(!escaped.length && !endsOnStopword(h.desc, lang),
+          `social meta (${cls}, ${lang}): no value escaped twice, no cut on a stopword${escaped.length ? ' — ' + escaped[0].slice(0, 60) : ''}`);
         check(h.ld.every(Boolean) && !!pageNode && pageNode.inLanguage === lang
           && (cls === 'home' || (trail.length >= 2 && trail[trail.length - 1].item === h.canonical)),
           `social meta (${cls}, ${lang}): JSON-LD ${pageNode ? pageNode['@type'] : 'without the page'}, a trail of ${trail.length}`);
@@ -4740,6 +4752,35 @@ async function shot(page, name) {
     check(byClass.size >= 8, `social meta: ${byClass.size} page classes (${[...byClass.keys()].join(', ')})`);
     check(Object.values(alts).every((a) => new Set(Object.values(a)).size === langs.length),
       'social meta: every class\'s card alt text is in its page\'s language (they differ)');
+    // A later page of a listing is a page of its own: its title and description name the page,
+    // its canonical is itself (the concept with the most tracks has more than one page).
+    const long = [...(catalog.concepts || [])].sort((a, b) => b.tracks.length - a.tracks.length)[0];
+    if (long && long.tracks.length > 24) {
+      for (const lang of langs) {
+        const pre = lang === bundle.default ? '' : `${lang}/`;
+        await page.goto(at(`${pre}concept/${long.slug}/`), { waitUntil: 'domcontentloaded' });
+        const first = await head();
+        await page.goto(at(`${pre}concept/${long.slug}/page/2/`), { waitUntil: 'domcontentloaded' });
+        const second = await head();
+        const n = bundle.locales[lang].strings['seo.page_n'].replace('{page}', '2');
+        check(second.desc !== first.desc && second.desc.endsWith(n) && second.docTitle.includes(n)
+          && second.canonical.endsWith(`concept/${long.slug}/page/2/`) && second.desc.length <= 160,
+          `social meta (page 2, ${lang}): "${second.desc.slice(-40)}", its own canonical`);
+      }
+    }
+    // The player names the site as the album of what plays (Media Session), on the home page too,
+    // whose title leads with the pitch: static/js/player.js reads the last " · " segment.
+    for (const lang of langs) {
+      const pre = lang === bundle.default ? '' : `${lang}/`;
+      const fake = await open(browser, at(pre), desktop, 'light', {}, true);
+      const track = catalog.tracks.find((x) => x.youtube && !x.video_gone);
+      await fake.page.evaluate((src) => Sonic.playIndex().then((c) => window.SonicPlayer.playNow(c.tracks.find((t) => t.source === src))), track.source);
+      const album = await fake.page.waitForFunction(() => navigator.mediaSession && navigator.mediaSession.metadata
+        && navigator.mediaSession.metadata.album, null, { timeout: 15000 }).then((v) => v.jsonValue(), () => '');
+      const name = await fake.page.getAttribute('meta[property="og:site_name"]', 'content');
+      check(!!album && album === name, `social meta (home, ${lang}): the Media Session album is the site, ${album}`);
+      await fake.context.close();
+    }
     // The 404 is never indexed and names no counterparts.
     await page.goto(at('404.html'), { waitUntil: 'domcontentloaded' });
     const nf = await head();
