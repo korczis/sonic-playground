@@ -4665,6 +4665,88 @@ async function shot(page, name) {
     await context.close();
   }
 
+  // The share and search metadata of every page class, in every language (rule
+  // project.social-preview): one page of each class - the catalogue's own pages and those the
+  // sidebar links, one per path shape, grouped by <meta name="page-class"> - is read in a real
+  // browser in each language. Its og:type is its class's, og:locale its language's with every
+  // other one as an alternate, its description fits a search result, its card's alt text is its
+  // own and in its language, its structured data parses and names the page in that language,
+  // and the trail ends at its canonical URL. scripts/check-built.py holds every page of the build
+  // to the full per-class table.
+  if (part('social meta')) {
+    const bundle = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/i18n.json'), 'utf8'))
+      : await (await get(at('data/i18n.json'))).json();
+    const langs = Object.keys(bundle.locales);
+    const { context, page } = await open(browser, at(''), desktop);
+    const head = () => page.evaluate(() => {
+      const all = (s) => [...document.querySelectorAll(`meta[property="${s}"], meta[name="${s}"]`)].map((m) => m.content);
+      const ld = [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => {
+        try { return JSON.parse(s.textContent); } catch (e) { return null; }
+      });
+      return {
+        lang: document.documentElement.lang, cls: all('page-class')[0] || '', ogType: all('og:type')[0] || '',
+        locale: all('og:locale')[0] || '', alternates: all('og:locale:alternate'), desc: all('description')[0] || '',
+        alt: all('og:image:alt')[0] || '', title: all('og:title')[0] || '', robots: all('robots')[0] || '',
+        canonical: (document.querySelector('link[rel="canonical"]') || {}).href || '', ld,
+        xdefault: !!document.querySelector('link[rel="alternate"][hreflang="x-default"]'),
+        links: [...document.querySelectorAll('#sidebar a[href]')].map((a) => a.href),
+      };
+    });
+    const site = new URL(at('')).href;
+    const concept = (catalog.concepts || [])[0];
+    const year = (catalog.yearbooks || [])[0];
+    const derived = ['', sample.path, ...(concept ? [`concept/${concept.slug}/`] : []),
+      ...(year ? [`yearbook/${year.year}/`] : [])];
+    await page.goto(at(''), { waitUntil: 'domcontentloaded' });
+    const linked = (await head()).links.filter((h) => h.startsWith(site) && !/[#?]/.test(h) && h.endsWith('/'))
+      .map((h) => h.slice(site.length)).filter((r) => !langs.some((c) => r.startsWith(c + '/')));
+    // One candidate per path shape (first segment, depth): a facet list, a term, a fixed page.
+    const shapes = new Map();
+    for (const rel of [...derived, ...linked]) {
+      const seg = rel.split('/').filter(Boolean);
+      const shape = seg.length ? `${seg.length === 1 && rel === sample.path ? 'track' : seg[0]}/${seg.length}` : '';
+      if (!shapes.has(shape)) shapes.set(shape, rel);
+    }
+    const byClass = new Map();
+    for (const rel of shapes.values()) {
+      await page.goto(at(rel), { waitUntil: 'domcontentloaded' });
+      const h = await head();
+      if (h.cls && !byClass.has(h.cls)) byClass.set(h.cls, rel);
+    }
+    // The type a class shares as (ogp.me); a website otherwise.
+    const ogTypes = { track: 'music.song', 'term concept': 'article', 'page author': 'profile', 'page yearbook': 'music.playlist' };
+    const alts = {};
+    for (const [cls, rel] of byClass) {
+      for (const lang of langs) {
+        await page.goto(at(lang === bundle.default ? rel : `${lang}/${rel}`), { waitUntil: 'domcontentloaded' });
+        const h = await head();
+        const s = bundle.locales[lang].strings;
+        const others = langs.filter((c) => c !== lang).map((c) => bundle.locales[c].strings['seo.locale']).sort();
+        const nodes = h.ld.flatMap((b) => (b && b['@graph']) || (b ? [b] : []));
+        const pageNode = nodes.find((n) => n['@id'] === h.canonical + '#page');
+        const trail = pageNode && pageNode.breadcrumb ? pageNode.breadcrumb.itemListElement : [];
+        alts[cls] = { ...(alts[cls] || {}), [lang]: h.alt };
+        check(h.cls === cls && h.lang === lang && h.ogType === (ogTypes[cls] || 'website') && h.locale === s['seo.locale']
+          && JSON.stringify([...h.alternates].sort()) === JSON.stringify(others),
+          `social meta (${cls}, ${lang}): og:type ${h.ogType}, og:locale ${h.locale} + ${h.alternates.join(',')}`);
+        check(h.desc.length >= 50 && h.desc.length <= 160 && !/\s…$/.test(h.desc) && !!h.alt && h.alt !== h.title
+          && /max-image-preview:large/.test(h.robots) && h.xdefault,
+          `social meta (${cls}, ${lang}): description of ${h.desc.length} chars, a card alt of its own, robots, x-default`);
+        check(h.ld.every(Boolean) && !!pageNode && pageNode.inLanguage === lang
+          && (cls === 'home' || (trail.length >= 2 && trail[trail.length - 1].item === h.canonical)),
+          `social meta (${cls}, ${lang}): JSON-LD ${pageNode ? pageNode['@type'] : 'without the page'}, a trail of ${trail.length}`);
+      }
+    }
+    check(byClass.size >= 8, `social meta: ${byClass.size} page classes (${[...byClass.keys()].join(', ')})`);
+    check(Object.values(alts).every((a) => new Set(Object.values(a)).size === langs.length),
+      'social meta: every class\'s card alt text is in its page\'s language (they differ)');
+    // The 404 is never indexed and names no counterparts.
+    await page.goto(at('404.html'), { waitUntil: 'domcontentloaded' });
+    const nf = await head();
+    check(nf.cls === '404' && /noindex/.test(nf.robots) && !nf.xdefault, `social meta (404): robots ${nf.robots}`);
+    await context.close();
+  }
+
   // YouTube stills (rule project.media-budget): a row offers the stills of data/media.toml
   // [youtube] as a srcset and the browser takes the smallest sharp one, never the 4:3 hqdefault
   // with its bars for a 64 px row. A still that fails (a video removed from YouTube) becomes the
