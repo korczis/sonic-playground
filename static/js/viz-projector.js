@@ -17,6 +17,10 @@
 //
 // Both keep the screen awake (Screen Wake Lock) while they show. The flash governor of
 // static/js/viz-map.js binds the output as every picture (the owner kept WCAG 2.3.1).
+//
+// What plays: SonicProjector.playing() names the track that plays (its artist and title), for a
+// picture that sets it in type (marquee, static/js/viz-data.js): the player's current track here,
+// the controller's in an output window (its state message carries it, sent again when it changes).
 (function () {
   'use strict';
   var Sonic = window.Sonic;
@@ -32,6 +36,20 @@
   // every message, so another tab or an old output window never takes the picture over (Codex's
   // review, 2026-11-29).
   var session = output ? here.get('viz.session') || '' : '';
+
+  // ---- What plays. -----------------------------------------------------------------------------
+
+  /** @type {{artist: string, title: string} | null} the controller's track (an output window) */
+  var heard = null;
+  /** The track that plays (the player's current one; in an output window the controller's), or
+   *  null when nothing is queued. @returns {{artist: string, title: string} | null} */
+  function playing() {
+    if (output) return heard;
+    var P = window.SonicPlayer;
+    var s = P && P.state ? P.state() : null;
+    var t = s && s.queue[s.index];
+    return t ? { artist: t.artist || '', title: t.track || '' } : null;
+  }
 
   // ---- The screen stays awake while the picture is projected. ------------------------------
 
@@ -77,6 +95,8 @@
     wake(true);
     if (!V.mode()) V.open();
     V.cycle(true);
+    window.SonicProjector = { project: function () {}, bare: function () { return false; },
+      projecting: function () { return false; }, stop: function () {}, playing: playing };
     if (channel) {
       channel.onmessage = function (e) {
         var d = e.data || {};
@@ -89,8 +109,9 @@
     return;
   }
 
-  /** The controller's state, followed by the output. @param {{mode: string, params: Record<string, number>, cycle: boolean}} d */
+  /** The controller's state, followed by the output. @param {{mode: string, params: Record<string, number>, cycle: boolean, track?: {artist: string, title: string} | null}} d */
   function apply(d) {
+    heard = d.track || null;
     if (d.mode && d.mode !== V.mode()) V.set(d.mode);
     var now = V.params() || {};
     Object.keys(d.params || {}).forEach(function (k) {
@@ -109,12 +130,21 @@
     var s = V.state();
     // While this window shows the picture it changes the mode and the output follows; closed, the
     // output walks the modes by itself.
-    return { type: 'state', session: session, mode: s.mode, params: s.params, cycle: open ? false : s.cycle };
+    return { type: 'state', session: session, mode: s.mode, params: s.params, cycle: open ? false : s.cycle, track: playing() };
   }
+  // The track is looked at twice a second while the output shows, and the state sent again when
+  // it changed (the player tells nobody; its state() is a copy, too large to take every frame).
+  var trackAt = 0, trackKey = '';
   function send() {
     raf = requestAnimationFrame(send);
     if (!out || out.closed) { stopSending(); return; }
-    if (channel) channel.postMessage({ type: 'frame', session: session, a: SA.analyse() });
+    if (!channel) return; // untested: every browser the smoke runs has BroadcastChannel
+    channel.postMessage({ type: 'frame', session: session, a: SA.analyse() });
+    var now = performance.now();
+    if (now - trackAt < 500) return;
+    trackAt = now;
+    var key = JSON.stringify(playing());
+    if (key !== trackKey) { trackKey = key; channel.postMessage(state()); }
   }
   function stopSending() {
     cancelAnimationFrame(raf);
@@ -230,5 +260,6 @@
     bare: function (on) { bare(!!on); return isBare; },
     projecting: function () { return !!out && !out.closed; },
     stop: function () { if (out && !out.closed) out.close(); stopSending(); },
+    playing: playing,
   };
 })();

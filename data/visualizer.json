@@ -1,7 +1,7 @@
 {
   "$comment": "The visualiser's modes, one list read by templates/partials/visualizer.html (load_data), static/js/visualizer.js (the JSON the template embeds), scripts/i18n.py (viz.mode.<id>, viz.hint.<id>, viz.param.<id>) and test/test_visualizer.py. Each mode is an original picture in homage to one Winamp-era visualisation, credited in its hint (viz.hint.<id>). 'engine' is p5 (static/js/viz-2d.js) or gl (three.js, static/js/viz-gl.js); a gl mode falls back to its p5 'fallback' where WebGL is missing. 'groups' are the settings' sections in order; 'pack' names a mode's family file static/js/viz-<pack>.js (listed in 'packs'), loaded after viz-gl.js only when one of its modes is shown. 'params' are the live controls, from the vocabulary below; 'defaults' overrides a parameter's default for that mode.",
-  "groups": ["plugin", "preset"],
-  "packs": [],
+  "groups": ["plugin", "preset", "club"],
+  "packs": ["data"],
   "calm": "veil",
   "background": ["veil", "swarm"],
   "aliases": {
@@ -45,6 +45,11 @@
     { "id": "swarm",     "engine": "p5", "group": "preset", "params": ["density", "speed", "react", "hue"] },
     { "id": "mercury",   "engine": "gl", "group": "preset", "fallback": "veil",     "params": ["detail", "glow", "react", "hue"] },
     { "id": "fold",      "engine": "gl", "group": "preset", "fallback": "kaleido", "params": ["detail", "speed", "react", "hue"] },
-    { "id": "moire",     "engine": "p5", "group": "preset", "params": ["detail", "speed", "react", "hue"] }
+    { "id": "moire",     "engine": "p5", "group": "preset", "params": ["detail", "speed", "react", "hue"] },
+    { "id": "datamatrix", "engine": "gl", "group": "club", "pack": "data", "fallback": "moire",  "params": ["density", "speed", "react", "detail"] },
+    { "id": "glitch",     "engine": "gl", "group": "club", "pack": "data", "fallback": "flux",   "params": ["warp", "trails", "react", "hue"] },
+    { "id": "scope",      "engine": "gl", "group": "club", "pack": "data", "fallback": "ripple", "params": ["trails", "glow", "react", "hue"] },
+    { "id": "marquee",    "engine": "gl", "group": "club", "pack": "data", "fallback": "rave",   "params": ["speed", "density", "react", "hue"] },
+    { "id": "emergence",  "engine": "gl", "group": "club", "pack": "data", "fallback": "swarm",  "params": ["detail", "speed", "react", "hue"] }
   ]
 }
