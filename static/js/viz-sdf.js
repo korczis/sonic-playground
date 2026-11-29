@@ -228,12 +228,18 @@
         uBall: { value: balls }, uCount: { value: 0 }, uK: { value: 0.3 }, uBound: { value: 1 },
         uEye: { value: new THREE.Vector3(0, 0, 3) }, uT: { value: 0 },
       });
-      var merge = 0, clock = 0;
+      var merge = 0, clock = 0, v0 = -1, v1 = -1, vmix = 1;
       return {
         frame: function (a, s) {
           var U = ctx.U, m = s.m, mo = m.motion;
-          clock += tick(ctx, a, s);
-          var t = clock, v = K.varied(m);
+          var step = tick(ctx, a, s);
+          clock += step;
+          // A new section's orbits are flown into at the clock's pace: a silence that starts one
+          // holds still (crossfaded by the shared morph, the blobs swung round in the silence).
+          if (v1 < 0) v0 = v1 = m.variant;
+          if (m.variant !== v1) { v0 = vmix < 0.5 ? v0 : v1; v1 = m.variant; vmix = 0; }
+          vmix = Math.min(1, vmix + step * 0.5);
+          var t = clock, v = v0 + (v1 - v0) * vmix * vmix * (3 - 2 * vmix);
           pass.u.uT.value = t;
           // The beat's and the kick's growth of the blobs is impulse light: scaled by the flash
           // gain.
@@ -318,9 +324,10 @@
     '  vec3 ro = path(z);',
     '  vec3 ta = path(z + 1.0) + vec3(0.35 * (fvary(3.0) - 0.5) * sin(uSpin * 0.2), 0.0, 0.0);',
     '  float roll = uSpin * 0.3 * (fvary(2.0) - 0.5) + 0.15 * sin(uBar * TAU) * uPace * uMotion * loud() * min(uReact, 1.0)',
-    // A big event rolls the corridor an eighth of a turn: a quarter turn in the engine's 0.12 s
-    // ease changed 54% of the field in one frame with the most detail.
-    '    + uTurn * PI * 0.125 * step(0.5, uMotion) + uPan * 0.4;',
+    // No snap roll on a big event: turning a field of thin lines even an eighth of a turn in the
+    // engine's 0.12 s ease changed half the field in one frame (a hidden cut); the punch widens
+    // the view instead.
+    '    + uPan * 0.4;',
     '  vec3 rd = look(p, ro, ta, roll, fl);',
     '  float far = 7.5, t = 0.01; bool hit = false;',
     '  int maxSteps = int(min(96.0, 36.0 + 24.0 * uDetail));',
@@ -349,7 +356,10 @@
     '    float lit = (0.7 + 0.5 * loud()) * (1.0 - 0.2 * uPre) + (0.35 * uPulse + 0.3 * uSnap + 0.25 * max(uHigh, 0.0)) * uFlash;',
     // A white-hot core in a coloured line: a projector shows saturated colour dimmer.
     // More levels draw more lines: each a little dimmer, so the field's light stays the same.
-    '    lit /= 0.6 + 0.4 * uDetail;',
+    '    lit /= 0.4 + 0.6 * uDetail;',
+    // Drawn below 1080p (a slow GPU's lower scale) every line keeps its pixels and covers more of
+    // the screen: dimmer by as much, or the field washed out (a mean luminance of 0.43 at 15 fps).
+    '    lit *= sqrt(clamp(min(uRes.x, uRes.y) / 1080.0, 0.25, 1.0));',
     '    col += mix(ink, vec3(1.0), 0.3 * smoothstep(0.9, 1.0, edge)) * edge * lit;',
     '    float wall = exp(-abs(pos.z - ro.z - uShock * 5.0) * 2.5) * exp(-uShock * 1.2);',
     '    col += accentC() * edge * wall * 0.9 * uFlash;',
@@ -531,7 +541,9 @@
     '}',
   ]));
 
-  G.define('monolith', { palette: [0.87, K.SPLIT], build: flight(MONOLITH) });
+  // An analogous harmony: the rim lights of a split one sat on opposite sides of the wheel, and
+  // the form's colour no longer read as the key (0.01 round the wheel for F# to C at 44 fps).
+  G.define('monolith', { palette: [0.87, K.ANALOG], build: flight(MONOLITH) });
 
   // ---- gridrun: the neon grid to the horizon. ------------------------------------------------
 
