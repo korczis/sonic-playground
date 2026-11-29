@@ -273,10 +273,10 @@
     '  float glint = step(0.9, hash(mod(id, 64.0) + floor(mod(uTime * 19.0, 1021.0)))) * uShimmer * uFlash;',
     // Dim plates, the light in the lines: drawn at a quarter of the resolution (a slow GPU), the
     // lines' pixel minimum widens them, and the mean luminance read 0.37 at 1.3x this light.
-    '  vec3 c = ink * body * (0.03 + 0.12 * b) * (1.0 - par * 0.6);',
+    '  vec3 c = ink * body * (0.025 + 0.1 * b) * (1.0 - par * 0.6);',
     '  float core = lineT(d, 0.007, 1.5);',
-    '  c += ink * rim * (0.36 + 0.45 * glint) + mix(ink, vec3(1.0), 0.6) * core * 0.28',
-    '    + mix(ink2, accentC(), 0.35 * uPunch) * em * (0.5 + 0.22 * b);',
+    '  c += ink * rim * (0.32 + 0.4 * glint) + mix(ink, vec3(1.0), 0.6) * core * 0.26',
+    '    + mix(ink2, accentC(), 0.35 * uPunch) * em * (0.45 + 0.2 * b);',
     '  return c;',
     '}',
     // This section's view: none, or a kaleidoscope of three, four or six mirrored wedges.
@@ -398,7 +398,12 @@
         var amp = (0.24 + 0.05 * ld + 0.05 * U.uPulse.value) * (0.7 + 0.3 * m.motion);
         // This section's arrangement: how far apart the bars ride on their circle, whether every
         // other one rides opposite (a split), how many circles a bar takes.
-        var gap = 0.5 + 0.5 * v, split = clamp((v - 0.55) * 4, 0, 1);
+        // Each section's own arrangement, crossfaded over the section's change: read off the
+        // crossfaded variant, the split's steep ramp threw half the bars across the screen in a
+        // few frames (half the field changing in one).
+        var mo = clamp(m.morph, 0, 1), e = mo * mo * (3 - 2 * mo);
+        var gap = 0.5 + 0.5 * (m.prevVariant + (m.variant - m.prevVariant) * e);
+        var split = (m.prevVariant > 0.6 ? 1 : 0) * (1 - e) + (m.variant > 0.6 ? 1 : 0) * e;
         for (var i = 0; i < n; i++) {
           var ph = Math.PI * 2 * (ride + i / n * gap) + (i % 2) * Math.PI * split;
           y[i] = amp * Math.sin(ph) + 0.05 * jump * m.motion * (1 - (i % 2) * 2 * split);
@@ -671,8 +676,8 @@
         // A snare spins it on (a push that decays over half a second).
         jolt = Math.max(jolt * Math.exp(-dt / 0.5), U.uSnap.value * 2.5 * m.motion);
         var paced = pacedStep(ctx, an, s);
-        spin += paced * (0.45 + 0.6 * ld) + dt * jolt * m.motion;
-        tilt += paced * 0.23;
+        spin += paced * (0.45 + 1.2 * ld) + dt * jolt * m.motion;
+        tilt += paced * (0.15 + 0.3 * ld);
         // The outer solid is this section's, morphed from the last section's.
         var now = Math.floor(m.variant * 4) % 4, was = Math.floor(m.prevVariant * 4) % 4;
         radii(was, now, mo * mo * (3 - 2 * mo), p.u.uR0.value);

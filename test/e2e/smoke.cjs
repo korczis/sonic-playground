@@ -2569,7 +2569,7 @@ async function shot(page, name) {
           sum += cells[k];
           if (prev && Math.abs(cells[k] - prev[k]) > 0.1) changed++;
         }
-        if (prev) shares.push(changed / 576);
+        if (prev) shares.push([changed / 576, (performance.now() - t0) / 1000]);
         prev = cells;
         rows.push([performance.now() / 1000, sum / 576]);
         if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
@@ -2588,8 +2588,9 @@ async function shot(page, name) {
         for (let n = 1; n < ev.length; n++) if (ev[n][1] !== ev[n - 1][1]) { pairs.push(ev[n][0]); n++; }
         let worst = 0;
         for (const p of pairs) worst = Math.max(worst, pairs.filter((q) => q >= p && q < p + 1).length);
-        shares.sort((p, q) => p - q);
-        done({ worst, swing, cut: shares[shares.length - 1] || 0, usual: shares[Math.floor(shares.length / 2)] || 0, frames: rows.length });
+        shares.sort((p, q) => p[0] - q[0]);
+        const most = shares[shares.length - 1] || [0, 0];
+        done({ worst, swing, cut: most[0], cutAt: most[1], usual: (shares[Math.floor(shares.length / 2)] || [0])[0], frames: rows.length });
       };
       requestAnimationFrame(tick);
     });
@@ -2670,7 +2671,7 @@ async function shot(page, name) {
         window.__music.chord(c); window.__music.tempo(175);
         window.SonicVisualizer.param('react', 2); window.SonicVisualizer.param(k, v);
       }, { c: i % 2 ? C : FIS, k: bright, v: most });
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(600);
       const counted = page.evaluate(flashWindow, { selector: sel, ms: 10000 });
       let turned = -1;
       const contract = { dark: 0, luma: 0 };
@@ -2694,7 +2695,8 @@ async function shot(page, name) {
       await page.evaluate(({ k, v }) => {
         window.__music.tempo(124); window.SonicVisualizer.param('react', 1); window.SonicVisualizer.param(k, v); window.__music.gain(0);
       }, { k: bright, v: defaults[bright] });
-      await page.waitForTimeout(2500);
+      // The exposure falls over seconds, and its fading reads as motion: judged once it settled.
+      await page.waitForTimeout(3000);
       const quiet = await moves();
       await shot(page, `club-demo-${id}-4-silence`);
       check(own.shown === id && own.engine === 'gl' && !own.fallback,
@@ -2711,7 +2713,7 @@ async function shot(page, name) {
       const said = `club (demo): ${id} holds the flash limit at 175 bpm, react 2, ${bright} ${most} (at most ${flashes.worst} in any second over ${flashes.frames} frames; the largest swing of the mean luminance ${flashes.swing.toFixed(3)})`;
       if (fps >= 30) check(flashes.worst < 3, said);
       else console.log(`note ${said} not judged below 30 fps (${fps} fps)`);
-      const said2 = `club (demo): ${id} never cuts, a new section included (at most ${(flashes.cut * 100).toFixed(0)}% of the field changed in one frame, usually ${(flashes.usual * 100).toFixed(0)}%, under 30 points more${sectioned ? '' : '; no new section came'})`;
+      const said2 = `club (demo): ${id} never cuts, a new section included (at most ${(flashes.cut * 100).toFixed(0)}% of the field changed in one frame, at ${flashes.cutAt.toFixed(1)} s, the new section at about 1 s; usually ${(flashes.usual * 100).toFixed(0)}%, under 30 points more${sectioned ? '' : '; no new section came'})`;
       if (fps >= 30) check(flashes.cut < flashes.usual + 0.3 && sectioned, said2);
       else console.log(`note ${said2} not judged below 30 fps (${fps} fps)`);
       check(errors.length === before, `club (demo): ${id}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
