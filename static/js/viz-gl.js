@@ -167,18 +167,23 @@
     '}',
     // The projector's screen (the club and demo families): a projector shows black as no light, so
     // black stays exactly black (no grain, no vignette lift on it); the exposure and the filmic
-    // curve as finish(); a static dither of a quarter step, scaled by the light, breaks the bands
-    // of 8-bit gradients without a shimmer.
+    // curve as finish(); a static dither, scaled by the light, breaks the bands of 8-bit gradients
+    // without a shimmer.
     'vec3 club(vec3 c, vec2 uv) {',
     '  c = aces(max(c, 0.0) * uExpo);',
     '  vec2 q = uv - 0.5; c *= 1.0 - dot(q, q) * 0.35;',
     '  c = pow(c, vec3(0.4545));',
     '  float l = max(c.r, max(c.g, c.b));',
-    '  return c + (hash(floor(uv * uRes)) - 0.5) * (1.0 / 255.0) * smoothstep(0.0, 0.02, l);',
+    // Triangular noise of about 2 steps (two hashes summed) hides 8-bit banding without the
+    // patterned look of a uniform dither; scaled by the light, so black stays exactly black.
+    '  vec2 px = floor(uv * uRes);',
+    '  float tri = hash(px) + hash(px + 17.31) - 1.0;',
+    '  return c + tri * (2.0 / 255.0) * smoothstep(0.0, 0.02, l);',
     '}',
-    // A line at least px output pixels wide, whatever the resolution scale (Codex, 2026-11-29: a
-    // hairline vanishes on a projector). d is a distance in centred units.
-    'float pxw(float px) { return px / min(uRes.x, uRes.y); }',
+    // A line px pixels wide at 1080p, and as wide a share of the screen above it (4 px at 4K): a
+    // hairline vanishes at projection distance (Codex and the club-visuals research, 2026-11-29);
+    // below 1080p it never falls under px pixels. d is a distance in centred units.
+    'float pxw(float px) { return max(px / min(uRes.x, uRes.y), px / 1080.0); }',
     'float stroke(float d, float px) { float w = pxw(px); return 1.0 - smoothstep(w * 0.5, w * 0.5 + pxw(1.5), abs(d)); }',
     '',
   ].join('\n');
