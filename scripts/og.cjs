@@ -388,7 +388,7 @@ function welcomeCard(c, html) {
   return collection({
     lang, accent: 'page', pill: site, kicker: t(lang, 'home.recurring', { n: catalog.recurring.length }),
     title: meta(html, 'og:title'), lead: meta(html, 'og:description'),
-    chips: [[s.tracks, 'stat.tracks'], [s.artists, 'stat.artists'], [s.concept_terms, 'stat.concepts']]
+    chips: [[s.tracks, 'stat.tracks'], [s.artists, 'stat.artists'], [catalog.concepts.length, 'stat.concepts']]
       .map(([n, k]) => countChip(n, t(lang, k))),
     // The songs back in the most yearbooks first.
     tracks: catalog.recurring.map((x) => bySource.get(x)).filter(Boolean)
