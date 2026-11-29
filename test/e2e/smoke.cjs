@@ -263,8 +263,17 @@ const SWEEP_ONLY = process.env.SMOKE_SWEEP === 'only';
 // skipped parts says how many and never reads as a full pass.
 const ONLY = process.env.SMOKE_ONLY ? new RegExp(process.env.SMOKE_ONLY) : null;
 const skipped = [];
-/** Whether the part with this label runs. */
+// The feature parts the sweep-only shards run besides their share of the sweep (SMOKE_SHARD k/n
+// with n > 1): the job of shard 1 holds every other feature check within its CI deadline (55
+// min, about 45 of them used before these parts came, run 46176620990), so these run beside the
+// sweeps of shards 2-4, which have room. Unsharded (1/1, a local run) every part runs here.
+const PART_SHARD = {
+  'viz projector': 2, 'viz club-stage': 2, 'viz club-demo': 3, 'viz club-data': 3,
+  'viz club-sdf': 4, 'viz club-sim': 4,
+};
+/** Whether the part with this label runs (in this shard, and under SMOKE_ONLY). */
 function part(label) {
+  if (SHARD.n > 1 && label !== 'sweep' && (PART_SHARD[label] || 1) !== SHARD.k) return false;
   if (!ONLY || ONLY.test(label)) return true;
   skipped.push(label);
   return false;
@@ -757,7 +766,8 @@ async function shot(page, name) {
   }
   const desktop = { width: 1440, height: 900 };
   const phone = { width: 390, height: 844 };
-  if (SWEEP_ONLY) {
+  // A sweep-only shard that holds feature parts (PART_SHARD) runs them first, then its sweep.
+  if (SWEEP_ONLY && !Object.values(PART_SHARD).includes(SHARD.k)) {
     await sweep(browser);
     return done(browser);
   }
@@ -2352,8 +2362,11 @@ async function shot(page, name) {
     const left = await page.evaluate(() => ({ bare: document.documentElement.hasAttribute('data-viz-bare'), released: window.__wake.released,
       cluster: getComputedStyle(document.querySelector('[data-viz-cluster]')).display, open: window.SonicVisualizer.mode() }));
     check(!left.bare && left.released === 1 && left.cluster !== 'none' && left.open === 'veil', `projector (one screen): Escape (leaving fullscreen) ends it, the picture stays (${JSON.stringify(left)})`);
-    // P starts it; a player that starts playing ends it (the video shows again).
+    // Shift+P is the player's previous track, never the projector; P starts it; a player that
+    // starts playing ends it (the video shows again).
     await page.mouse.move(60, 60);
+    await page.keyboard.press('Shift+P');
+    check(await page.evaluate(() => !document.documentElement.hasAttribute('data-viz-bare')), 'projector (one screen): Shift+P does not start it');
     await page.keyboard.press('p');
     await page.waitForFunction(() => document.documentElement.hasAttribute('data-viz-bare'), null, { timeout: 3000 }).catch(() => {});
     const byKey = await page.evaluate(() => document.documentElement.hasAttribute('data-viz-bare'));
@@ -2421,6 +2434,19 @@ async function shot(page, name) {
       check(o.output && o.shown.length === 0 && o.cluster === 'none' && o.mode === 'veil' && o.url === '1',
         `projector (two screens): the output window shows the picture alone (${JSON.stringify(o)})`);
       check(o.remote && o.source === 'remote', `projector (two screens): the output draws from the controller's analysis (${o.source})`);
+      // Another session's window (an old output, a second projection) follows nothing of this one,
+      // and an output never starts the input the controller remembered.
+      const stranger = await context.newPage();
+      const strangerErrors = watch(stranger);
+      await stranger.addInitScript(() => { try { localStorage.setItem('sonic.visualizer', JSON.stringify({ device: 'remembered-input' })); } catch (e) { /* private */ } });
+      const wrong = new URL(out.url());
+      wrong.searchParams.set('viz.session', 'someone-else');
+      await stranger.goto(wrong.href, { waitUntil: 'load' });
+      await stranger.waitForTimeout(1500);
+      const st2 = await stranger.evaluate(() => ({ source: window.SonicVisualizer.analysis().source, heard: window.SonicAudio.listening(), session: new URL(location.href).searchParams.get('viz.session') }));
+      check(st2.source === 'clock' && !st2.heard && st2.session === 'someone-else',
+        `projector (two screens): another session's output follows nothing of this one, hears no input of its own (${JSON.stringify(st2)})`);
+      check(strangerErrors.length === 0, `projector (stranger output): no console error${strangerErrors.length ? ': ' + strangerErrors.join(' | ') : ''}`);
       await view.waitForFunction(() => window.SonicVisualizer.analysis().level > 0.05, null, { timeout: 8000 }).catch(() => {});
       check(await view.evaluate(() => window.SonicVisualizer.analysis().level > 0.05), 'projector (two screens): the output hears the controller\'s music');
       // It follows the controller's mode and live controls.
@@ -4598,7 +4624,7 @@ async function shot(page, name) {
   // page's video, then every playable version; the playing row is ringed and shows pause; the
   // Czech page carries the Czech notes and kind labels; every control is named; nothing overflows
   // at 390 px; no console errors. Everything expected is read from the catalogue and the strings.
-  {
+  if (part('site')) {
     const vt = catalog.tracks.find((t) => t.versions && t.versions.length);
     const strings = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/i18n.json'), 'utf8'))
       : await (await get(at('data/i18n.json'))).json();

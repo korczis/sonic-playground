@@ -400,6 +400,8 @@
   /** @param {boolean} on */
   function setRemote(on) {
     if (remote.on === on) return;
+    // A window drawing from another hears nothing of its own: a stale sender means the clock.
+    if (on) stopAudio();
     remote.on = on;
     remote.msg = null;
     remote.at = -1;
