@@ -185,13 +185,14 @@ interface SonicVizMap {
 /** One reader of the analysis (static/js/viz-audio.js): when it last read, the kicks it saw. */
 interface SonicAudioReader { at: number; beats: number }
 
-/** The flash meter's reading of a picture (static/js/viz-map.js, WCAG 2.3.1): flashes in the
- *  last second, the most of any field window, by the field-mean and the concurrent readings;
- *  n the most transitions of either; their peaks since the last reset; the samples read, a
- *  sample's cost in ms, the time of the last (s), the grid, the field window in cells and the
- *  cells a quarter of a field takes. */
+/** The flash meter's reading of a picture (static/js/viz-map.js, WCAG 2.3.1): flashes in the last
+ *  second, the most of any field window, by the field-mean and the concurrent readings; n the most
+ *  transitions of either (swings of 0.1), guard the same at a margin (0.08); their peaks since the
+ *  last reset; the samples read, a sample's cost in ms, the time of the last (s), the grid, the
+ *  field window in cells and the cells a quarter of a field takes. */
 interface SonicFlashReading {
-  field: number; concurrent: number; n: number; peakField: number; peakConcurrent: number;
+  field: number; concurrent: number; n: number; guard: number; peakField: number;
+  peakConcurrent: number;
   samples: number; ms: number; at: number; grid: number[]; window: number[]; need: number;
 }
 
@@ -219,6 +220,8 @@ interface SonicVizMapper {
   meter: SonicFlashMeter;
   /** The flash governor's depth of the music's fast swing, 0..1 (1 ungoverned). */
   depth(): number;
+  /** A new picture: the meter and the governor start afresh. */
+  restart(): void;
 }
 
 /** A mode's own state, fresh at every mode change and resize. */

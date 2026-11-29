@@ -113,9 +113,10 @@
   }
 
   /** The flash meter of one picture. layout() says the grid a renderer reads, feed() takes it.
-   *  It reads twice: at WCAG's swing of 0.1 (the reading it reports) and at 0.08, the margin
-   *  the governor acts on, so that it holds a picture's swings under the limit, not at it (its
-   *  grid's box filter reads fewer swings than a sharper sampling of the same picture does). */
+   *  It reads twice: at WCAG's swing of 0.1 (the reading it reports, n) and at 0.08, the margin
+   *  the governor acts on (guard), so that it holds a picture's swings under the limit, not at it
+   *  (its grid's box filter reads fewer swings than a sharper sampling of the same picture does,
+   *  and it reads a frame or two late). */
   function meter() {
     var gw = 0, gh = 0, fw = 0, fh = 0, need = 0, nx = 0, ny = 0, cssKey = '', last = 0;
     /** @type {any[]} */
@@ -123,7 +124,8 @@
     /** @type {any} */
     var S, lum;
     var R = {
-      field: 0, concurrent: 0, n: 0, peakField: 0, peakConcurrent: 0, samples: 0, ms: 0, at: 0,
+      field: 0, concurrent: 0, n: 0, guard: 0, peakField: 0, peakConcurrent: 0, samples: 0, ms: 0,
+      at: 0,
       grid: [0, 0], window: [0, 0], need: 0,
     };
     /** The grid for a canvas of cssW x cssH CSS pixels: 64 cells along its longer side. */
@@ -152,7 +154,7 @@
       });
       last = 0;
       R.grid = [gw, gh]; R.window = [fw, fh]; R.need = need;
-      R.field = R.concurrent = R.n = 0;
+      R.field = R.concurrent = R.n = R.guard = 0;
       return R.grid;
     }
     /** The transitions of window w within the second up to t (a ring of the last KEEP). */
@@ -223,7 +225,8 @@
       count(reads[0], t);
       count(reads[1], t);
       R.field = reads[0].field / 2; R.concurrent = reads[0].concurrent / 2;
-      R.n = Math.max(reads[1].field, reads[1].concurrent);
+      R.n = Math.max(reads[0].field, reads[0].concurrent);
+      R.guard = Math.max(reads[1].field, reads[1].concurrent);
       R.peakField = Math.max(R.peakField, R.field);
       R.peakConcurrent = Math.max(R.peakConcurrent, R.concurrent);
       R.samples += 1; R.at = t;
@@ -247,7 +250,7 @@
       dyn: 0, punch: 0, latched: -10, snap: 0, snapAt: -10, shimmer: 0, shimAt: -10,
       section: -1, variant: 0, prevVariant: 0,
       glints: /** @type {number[]} */ ([]), shimGain: 1, rate: 1, lastPunch: 0,
-      heard: 0, silent: 0, peak: 0, depth: 1, shown: 0.4, easing: false, gain: 1,
+      heard: 0, silent: 0, peak: 0, depth: 1, shown: 0.4, easing: false, gain: 1, cutFor: 0, low: 0,
       bands: /** @type {Float32Array | null} */ (null),
     };
     var gauge = meter();
@@ -284,14 +287,16 @@
       // last second of any field by either reading, at the meter's margin (swings of 0.08).
       // Nearing three flashes (five transitions, or four while already governed) the depth of
       // the music's fast swing falls to 0 within a tenth of a second; it holds at four and comes
-      // back over 2 s once three or fewer remain. The cut is the fall of the flash already under
-      // way, never a new one, and the slow return brightens a field by 0.1 in far more than the
-      // 167 ms that three flashes a second leave a swing. The depth scales every fast term that
+      // back over 2 s once three or fewer remain. Governed at WCAG's own swing and count (six of
+      // 0.1), the meter's lag let pictures past the limit at 175 bpm, react 3 and density 2:
+      // tidal and starlane 6 flashes a second, choir 5 (2026-11-29). The cut is the fall of the
+      // flash already under way, never a new one, and the slow return brightens a field by 0.1 in
+      // far more than the 167 ms that three flashes a second leave a swing. The depth scales every fast term that
       // moves or lights the picture: the levels against their last seconds, the beat's shapes,
       // the impulses and their brightness share, the onset envelopes, the waveform and the
       // spectrum the modes read (picture() below), and the react control and the pace they see
       // (static/js/visualizer.js).
-      var n = gauge.reading.n;
+      var n = gauge.reading.guard;
       if (n >= 5 || (n >= 4 && st.depth < 1)) st.depth = Math.max(0, st.depth - dt / 0.1);
       else if (n <= 3) st.depth = Math.min(1, st.depth + dt / 2);
       // What still flashes once the depth is down is the mode's own light and motion (choir's
@@ -299,7 +304,17 @@
       // picture, 0.6 a second at most (a swing of 0.1 in 167 ms), to 0.35 at the least, and
       // comes back at 0.15 a second. Dimmed only once the depth was at 0, choir and chrome
       // still flashed 4 and 3.5 times a second (the depth came back between the cuts).
-      if (n >= 5 && st.depth < 0.5) st.gain = Math.max(0.35, st.gain - 0.6 * dt);
+      // "Still" is a transition counted after the cut (the count rose above its least since), or
+      // five within a second that lies wholly after it: dimmed on the count alone, the second of
+      // transitions that made the cut dimmed every governed picture, and prism, which only
+      // flashed until its swing was cut, was darker when loud than when quiet (0.08-0.16 against
+      // 0.05-0.10 of median luminance; 0.24-0.42 against 0.09-0.12 on main, 2026-11-29).
+      if (st.depth < 0.5) {
+        st.low = st.cutFor > 0 ? Math.min(st.low, n) : n;
+        st.cutFor += dt;
+      } else st.cutFor = 0;
+      var still = st.cutFor > 0 && n >= 5 && (n > st.low || st.cutFor > 1);
+      if (still) st.gain = Math.max(0.35, st.gain - 0.6 * dt);
       else if (n <= 3) st.gain = Math.min(1, st.gain + 0.15 * dt);
       M.gain = st.gain;
       var D = st.depth;
@@ -461,6 +476,12 @@
     return {
       frame: frame, map: M, picture: picture, meter: gauge,
       depth: function () { return st.depth; },
+      /** A new picture (a mode change): metered afresh, and the governor lets go of the last one
+       *  (its depth and gain were the old picture's flashes). */
+      restart: function () {
+        gauge.restart();
+        st.depth = 1; st.gain = 1; st.cutFor = 0;
+      },
     };
   }
 

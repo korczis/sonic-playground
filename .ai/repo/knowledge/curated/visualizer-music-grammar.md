@@ -242,8 +242,9 @@ from the recordings themselves, and on the page.
     A step is now the real time passed, and only a gap of over a second restarts the detectors
     and counts as one ordinary frame. The page's clock is used, not the audio clock, which
     advances in blocks: some frames would read a step of 0.
-  - A.dt stays the picture's step (since the last frame a picture read), and a beat found in a
-    frame no picture drew is kept for the next one that does. Its cap rose from 0.1 to 0.3 s:
+  - A.dt stays the picture's step (since the last frame that picture read; each picture is a
+    reader of its own since the integration below), and a beat found in a frame no picture drew
+    is kept for the next one that does. Its cap rose from 0.1 to 0.3 s:
     the pictures ease to the key's hue over 3 s on A.dt, and with every frame capped at 0.1 s
     that ran at 40% at 4 fps. The whole WebGL music block at a capped 4 fps then failed the
     harmony check in 9 of 15 modes, 3 with the cap at 0.3 (ember, whirlpool, silk). A key turns
@@ -292,8 +293,9 @@ a second), `SMOKE_ONLY=<regex>` (one labelled part of the smoke: `viz gl-music`,
   across two frames and rose in two halves, each under the threshold: of 58 kicks at 175 bpm it
   found 59, 48 and 44 at 60, 44 and 30 fps (an echo at 60). The flash governor counts the kicks
   it hears; between missed ones its gain came back to 0.9 and the next punches flashed at full
-  light, 3-4 times a second at 44 fps. Below 50 fps (the analysis's mean step over 20 ms) an onset
-  is now also judged on the rise from the lowest level of the last 80 ms: 58, 53 and 54 found at
+  light, 3-4 times a second at 44 fps (that governor counted events; the integration below
+  replaced it by a meter of the picture). Below 50 fps (the analysis's mean step over 20 ms) an
+  onset is now also judged on the rise from the lowest level of the last 80 ms: 58, 53 and 54 found at
   60, 44 and 30 fps, the gain held at 0.31-0.36 as at 60 fps. At 60 fps the rule found a loud
   room's noise a kick 7 times in 8 s instead of 2, so it stays off there. Cutting the third flash
   on its own frame instead (no 50 ms ease) did not help: 2-4 at worst either way.
@@ -301,3 +303,90 @@ a second), `SMOKE_ONLY=<regex>` (one labelled part of the smoke: `viz gl-music`,
   fps need an AudioWorklet. At a capped 4 fps tidal and reef fail "moves with the music" before
   and after these changes (the picture drawn at a quarter of its resolution there); CI's runner
   draws them faster and passes.
+
+## Round 2 pass 2 integrated with the clock (2026-11-29)
+
+Round 2 pass 2 (36b26be3, left uncommitted on 2026-11-25) was rescued and merged onto ce0cfd84's
+real-time step ([[owner-answers-2026-11-29]]). Both had fixed the 0.1 s step cap, each its own way;
+the merge keeps one mechanism each, after an independent review of the rescued work.
+
+- **One design per mechanism.**
+  - The analysis step is ce0cfd84's: the real time passed, a gap over a second restarts the
+    detectors, and `dsp.step` (the mean step) turns the 80 ms low-history onset rule on below
+    50 fps. Its history is a ring of five levels, not an array allocated every frame.
+  - The analysis frames are pass 2's: its own animation frames while a stream is heard, so a
+    picture drawn below the page's rate (reduced motion draws at 24 fps) is analysed at the page's.
+  - The pictures' step and beat are per reader (`SonicAudio.reader()`, one per sketch): A.dt is
+    the time since that reader last read, capped at 0.3 s, and A.beat is true on that reader's
+    first frame after a kick. Pass 2's single shared step halved the second sketch's step in a
+    frame, and its shared beat flag was used up by the first reader.
+  - The WebGL clocks and `uFr` are ce0cfd84's (0.3 s, uncapped `uFr`), also on chrome's and
+    choir's new snare turns.
+  - Flash safety is pass 2's meter of the picture, not the count of events (below).
+  - The smoke's frame-rate tools are ce0cfd84's `SMOKE_FPS` hold (`capFrames`) and `part()`
+    labels; pass 2's own 4 fps hold is that hold now, and its new parts are labelled
+    `viz analysis`, `viz flashes` and `viz scale`.
+- **The flash meter (static/js/viz-map.js).** Each picture's frame is read back as a grid of 64
+  cells along its longer side (WebGL: blitted, mipmapped to a box filter and read through a
+  pixel-pack buffer and a fence two frames later; p5: drawn at 4 px a cell into an atlas and read every
+  second frame), each cell's relative luminance a signal and each 10-degree field's mean another. A
+  transition is a swing of 0.1 whose darker state is below 0.8; the concurrent reading counts a
+  quarter of a field swinging the same way within 50 ms (time, not frames), the field reading the
+  field's mean. Nearing three flashes a second (five transitions within a second at a margin,
+  swings of 0.08) the depth of the music's fast swing falls to 0 within 0.1 s and comes back over
+  2 s once three or fewer remain; what still flashes after the cut (a transition counted after it,
+  or five within a second wholly after it) is dimmed by an output gain down to 0.35. The depth scales the relative levels, the beat shapes, the
+  impulses, the onset envelopes, the waveform and the spectrum the modes see, and the react and
+  speed controls they read; the exposure moves at most 0.6 a second while governed and until it has
+  caught up after. A frame smaller than the grid is refused (the tests had fed 32x24 bytes to a
+  64x48 grid, two thirds NaN, so the field reading never counted). A mode change meters the new
+  picture afresh and lets the governor go.
+  - The margin costs pictures that follow ordinary music. At 124 bpm (a kick on every beat, a
+    snare on two and four, react 1) it held 9 of 15 WebGL modes: tidal moved 0.023 a cell against
+    0.070 on main, prism 0.083 against 0.200, hyperloop sat at depth 0 and gain 0.52, and flux,
+    pocket and swarm read 0.3-0.6 of their light, so main's look checks (lit, moves with the
+    music, loud) fail under it. Governed at WCAG's own reading instead (six transitions of 0.1)
+    those passed, but the meter's lag let pictures past the limit at 175 bpm, react 3 and density
+    2 (tidal and starlane 6 flashes a second, choir 5); taking back only the impulses' share on
+    the margin did not hold them either. Open: an owner decision (the look checks re-measured
+    under the governor, or the modes' own light calmed), not settled by this integration.
+    Dimmed on the count alone (the second of transitions that made the cut), every governed
+    picture darkened, and prism was darker loud than quiet: the gain now waits for a flash after
+    the cut.
+- **The snares drawn as motion.** Pass 2 found snares that moved nothing (a change 0.70-1.18x
+  the change before them) and gave tower, pocket, veil, hyperloop, chrome, tidal, fold and reef a
+  snare motion of its own (a lean, a hop, a gust, a kink, a bell, a roll, a refold, a surge), each
+  thrown to the other side on each snare: the side is latched at the snare's onset (`uSide` in
+  WebGL), not read from the beat count, which turned it mid-envelope where a snare fell off the
+  grid. kaleido's snare step is a quarter sector and choir's and ember's snare half what they were:
+  the snare moved them as much as the kick or more (kaleido 1.57x the change before a snare
+  against the kick's 1.03x on techno, ember's fire 2.03x the kick's on rock, choir 1.24x against
+  1.25x).
+- **Throws eased in, not jumped.** A one-frame jump on each beat put 65-69% of mercury's and 66% of
+  reef's motion above 8 Hz. The kick's throw now eases in over 50 ms from its onset (`uHit`), the
+  beat's pulse over the first tenth of its phase; pass 2 gated both on the phase, which threw a
+  kick just before the wrap at once and took it back at the wrap.
+- **More counts by the clock** (from a read-only analysis of the low-rate failures, its numbers
+  from an offline Node harness and contended runs; folded in here, then measured in the page):
+  - tidal's history takes a row every sixtieth of a second, the rows of a long frame eased from
+    the last spectrum (a row a frame held 16 s of it at 4 fps); reef's reaction steps by the
+    clock, at most 64 a frame;
+  - the flux, the centroid and the clock source's bars ease by a share a sixtieth of a second,
+    the section rows keep a 0.25 s cadence (`st.at += 0.25`), and the loudness ring the dynamics
+    read holds 512 frames (256 held 2.1 s of its 3 s on a 120 Hz display);
+  - the smoke's checks sample by time: the glow waits for three drawn frames, the bass jump
+    counts only kicks with a frame in both windows, the clock's bar and the stereo phases allow
+    for the frames a low rate gives.
+  - An onset reader of its own (a second AnalyserNode replaying the skipped steps, 36 of 36 kicks
+    at 4 fps offline) is the next step, not taken here: below 30 fps the onset checks stay notes.
+- **One gate for the frame rate (test/e2e/smoke.cjs `judgeAtRate`).** Every visualiser check whose
+  verdict depends on the rate goes through it: judged at its minimum rate (30 by default, 55 for
+  the GL scale's step up, 18 for pictures drawn under reduced motion), a note below it, never a
+  pass. test/test_smoke_rates.py refuses a comparison of a measured rate anywhere else; before the
+  helper it named 11 such gates, each in its own words.
+- **The WebGL scale steps back up.** A frame was calm below 0.7 of the budget, 15.75 ms, under a
+  60 Hz frame, so the scale only ever stepped down (seven modes at 0.38-0.47 while running at 60
+  fps). Calm is now below 1.11 of the frame rate's frame or 0.7 of the budget (18.5 ms at 60 fps,
+  about 54 fps), a step up that cannot hold waits twice as long,
+  and a phone keeps 0.58 unless frames are truly slow. A slower renderer (CI's) never steps up, so
+  the smoke judges that half at 55 fps or more.

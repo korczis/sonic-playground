@@ -593,6 +593,22 @@ async function vizFps(page) {
   return (await frame()) - a;
 }
 
+// Every visualiser check bound to the frame rate is judged here, and nowhere else: where the
+// picture drew at least minFps frames a second (vizFps, or the rate the check measured itself:
+// `fps`) `ok` is checked, otherwise the check is reported as a note, never passed. `unless`, a
+// reason, reports it whatever the rate (a picture drawn below its full resolution). A count
+// inside such a check is in time (ms or s), never in frames: three frames were 50 ms at 60 fps
+// and 68 ms at 44, and checks counted in frames failed CI's software GPU at 4-44 fps while a Mac
+// at 60 passed (rule project.viz-checks-by-time; test/test_smoke_rates.py refuses a frame-rate
+// comparison outside this helper). Returns whether it judged.
+async function judgeAtRate(page, { minFps = 30, fps, unless = '', ok, said }) {
+  const rate = fps === undefined ? await vizFps(page) : fps;
+  if (unless) console.log(`note ${said}: ${unless}`);
+  else if (rate >= minFps) check(ok, said);
+  else console.log(`note ${said}: not judged below ${minFps} fps`);
+  return !unless && rate >= minFps;
+}
+
 // Music handed over as the microphone, for the checks that the pictures follow it: a kick on
 // every beat, a snare on two and four, hats on the off-beats (or every 16th: hats 16), a bass
 // on the chord's root and a pad on the chord, through a compressor.
@@ -862,10 +878,18 @@ async function shot(page, name) {
       return { hue: m ? Number(m[1]) : -1, want: map ? Math.round(map.hue * 360) : -2, engine };
     });
     const near = (g) => g.hue >= 0 && Math.min(Math.abs(g.hue - g.want), 360 - Math.abs(g.hue - g.want)) <= 3;
-    await page.waitForTimeout(400);
+    // The glow is written every 125 ms from the map the picture's last frame made: judged after
+    // three frames and a glow tick (400 ms were one or two frames at 4 fps, and the glow still
+    // showed the map before the picture had drawn: 330 against 19 degrees).
+    const settled = async () => {
+      const f0 = await page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0));
+      await page.waitForFunction((f) => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0) >= f + 3, f0, { timeout: 5000 }).catch(() => {});
+      await page.waitForTimeout(400);
+    };
+    await settled();
     const glowGl = await glowOf();
     await page.evaluate(() => window.SonicVisualizer.set('kaleido'));
-    await page.waitForTimeout(400);
+    await settled();
     const glow2d = await glowOf();
     check(near(glowGl) && near(glow2d) && glow2d.engine === 'p5',
       `shared link: the glow is the picture's palette from its map, WebGL and p5 alike (${glowGl.engine} ${glowGl.hue}/${glowGl.want}, ${glow2d.engine} ${glow2d.hue}/${glow2d.want})`);
@@ -1430,22 +1454,26 @@ async function shot(page, name) {
     // Below 30 fps the frame-sampled analysis loses onsets (a snare's rise falls between frames):
     // production's verify read 3 of 6 snares at 23 fps (run 46176620990) where CI read 6 of 6 at
     // 32. As the other frame-rate bound checks, such a half is reported and not judged.
-    ['loud', 'quiet'].forEach((label, h) => {
+    for (const [h, label] of ['loud', 'quiet'].entries()) {
       const s = { kick: score('kick', halves[h]), snare: score('snare', halves[h]), hat: score('hat', halves[h]) };
       const good = (x) => x.played > 0 && x.hit >= x.played * 0.6 && x.stray <= Math.max(1, x.hit * 0.2);
       const said = `visualiser: a mastered mix (${label}): its kicks, snares and hats are found where they were played (${JSON.stringify(s)}; ${pace(halves[h])})`;
-      if (fpsOf(halves[h]) >= 30) check(good(s.kick) && good(s.snare) && good(s.hat), said);
-      else console.log(`note ${said}: not judged below 30 fps`);
-    });
+      await judgeAtRate(page, { fps: fpsOf(halves[h]), ok: good(s.kick) && good(s.snare) && good(s.hat), said });
+    }
     const bpm = run.frames[run.frames.length - 1].bpm;
     check(bpm >= 121 && bpm <= 127, `visualiser: a mastered mix at 124 bpm reads as ${bpm} bpm`);
     // The bars jump on the kick: the bass in the 80 ms after a kick arrives (played plus the
     // measured latency) stands above the bass in the 60 ms before it arrives.
     const mean = (xs) => xs.reduce((s, x) => s + x, 0) / Math.max(1, xs.length);
     const kicks = run.truth.kick.filter((t) => t > halves[0][0] && t < halves[0][1] - 0.2).map((t) => t + lag);
-    const before = mean(kicks.map((t) => mean(run.frames.filter((f) => f.t > t - 0.07 && f.t <= t - 0.01).map((f) => f.bass))));
-    const after = mean(kicks.map((t) => mean(run.frames.filter((f) => f.t > t && f.t <= t + 0.08).map((f) => f.bass))));
-    check(after - before > 0.05, `visualiser: the bass bars jump on the kick (${before.toFixed(2)} -> ${after.toFixed(2)}; latency ${Math.round(lag * 1000)} ms)`);
+    // Only kicks with a frame in both windows count: below about 17 fps most windows hold none, and
+    // an empty window's mean (0) was averaged in, as low before the kick as after it (4 fps:
+    // 0.23 -> 0.27 where 0.62 -> 0.73 at 44).
+    const bassIn = (from, to) => run.frames.filter((f) => f.t > from && f.t <= to).map((f) => f.bass);
+    const sampled = kicks.filter((t) => bassIn(t - 0.07, t - 0.01).length && bassIn(t, t + 0.08).length);
+    const before = mean(sampled.map((t) => mean(bassIn(t - 0.07, t - 0.01))));
+    const after = mean(sampled.map((t) => mean(bassIn(t, t + 0.08))));
+    check(sampled.length >= 3 && after - before > 0.05, `visualiser: the bass bars jump on the kick (${before.toFixed(2)} -> ${after.toFixed(2)} over ${sampled.length} of ${kicks.length} kicks; latency ${Math.round(lag * 1000)} ms)`);
     }
     check(errors.length === 0, `visualiser (mastered mix): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -1865,8 +1893,7 @@ async function shot(page, name) {
       // onsets need 30 (the mastered mix's note), so a slower page is reported, not judged.
       const fps = { picture: await vizFps(page), page: await rafFps(page) };
       const said = `visualiser: under reduced motion a kick on every beat at 175 bpm is heard as in motion: every kick found, the tempo 175 or 88 (${k.found} of ${k.played} kicks; ${seen.join(' ')}; the picture at ${fps.picture} fps, the page at ${fps.page})`;
-      if (fps.page >= 30) check(right >= 9 && k.found >= k.played - 1 && k.played >= 10, said);
-      else console.log(`note ${said}: not judged below 30 fps`);
+      await judgeAtRate(page, { fps: fps.page, ok: right >= 9 && k.found >= k.played - 1 && k.played >= 10, said });
     }
     check(errors.length === 0, `visualiser (analysis at ${label}): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -2006,10 +2033,15 @@ async function shot(page, name) {
       return w.__frames.splice(0);
     });
     const bars = clock.map((f) => f.bar);
+    // The bar advances 0.5 a second at the clock's 120 bpm: a frame's sample of it may lie up to
+    // half its longest gap from the ends (0.12 at 4 fps, where 10 frames in 2.6 s read 0.00-0.88).
+    const gapMax = clock.slice(1).reduce((m, f, i) => Math.max(m, f.t - clock[i].t), 0);
+    const slack = Math.min(0.25, gapMax * 0.5);
+    const span = clock.length ? clock[clock.length - 1].t - clock[0].t : 0;
     const downs = clock.filter((f) => f.downbeat > 0.9).map((f) => f.bar);
-    check(clock.length > 20 && clock.every((f) => f.source === 'clock' && f.chroma.every((c) => c === 0) && f.balance === 0
+    check(clock.length >= 5 && span > 2 && clock.every((f) => f.source === 'clock' && f.chroma.every((c) => c === 0) && f.balance === 0
       && f.width === 0 && f.keyStrength === 0 && f.brightness >= 0 && f.brightness <= 1 && f.rolloff >= 0 && f.rolloff <= 1
-      && f.loudness === f.level) && Math.min(...bars) < 0.1 && Math.max(...bars) > 0.9 && downs.length > 0 && downs.every((b) => b < 0.05),
+      && f.loudness === f.level) && Math.min(...bars) < 0.1 + slack && Math.max(...bars) > 0.9 - slack && downs.length > 0 && downs.every((b) => b < 0.05 + slack),
     `visualiser: the clock has no pitch and no stereo, its bar runs over four beats from the downbeat (${clock.length} frames, bar ${Math.min(...bars).toFixed(2)}-${Math.max(...bars).toFixed(2)}, downbeats at ${downs.map((b) => b.toFixed(2)).join(' ')})`);
     // The controls faded while the pointer rested; a move shows them.
     await showViz(page);
@@ -2028,10 +2060,14 @@ async function shot(page, name) {
           brightness: mean('brightness'), loudness: mean('loudness'), lufs: mean('lufs'), dyn: mean('dynamicsDb') };
       };
       const [left, quiet, loud] = run.ends.map(phase);
+      // A phase's 0.7 s holds 42 frames at 60 fps and 2-3 at 4, the features smoothed over 0.2-0.4
+      // s either way: at least 6 frames, or 60% of what the rate gives, and never fewer than 2.
+      const rate = run.frames.length / Math.max(1e-3, run.frames[run.frames.length - 1].t - run.frames[0].t);
+      const least = Math.max(2, Math.min(6, Math.floor(0.7 * rate * 0.6)));
       const say = (x) => JSON.stringify(Object.fromEntries(Object.entries(x).map(([k, v]) => [k, Math.round(v * 100) / 100])));
-      check(left.n > 5 && left.balance < -0.9 && left.width > 0.4 && left.width < 0.6,
+      check(left.n >= least && left.balance < -0.9 && left.width > 0.4 && left.width < 0.6,
         `visualiser: a tone panned hard left reads balance -1, width 0.5 (${say(left)})`);
-      check(quiet.n > 5 && Math.abs(quiet.balance) < 0.1 && quiet.width < 0.1,
+      check(quiet.n >= least && Math.abs(quiet.balance) < 0.1 && quiet.width < 0.1,
         `visualiser: noise in the centre reads balance 0, width 0 (${say(quiet)})`);
       check(left.flatness < 0.1 && quiet.flatness > 0.8 && loud.flatness > 0.8,
         `visualiser: a tone is tonal, white noise flat (flatness ${left.flatness.toFixed(2)} vs ${quiet.flatness.toFixed(2)})`);
@@ -2040,7 +2076,10 @@ async function shot(page, name) {
       check(Math.abs(loud.lufs - quiet.lufs - 24) < 3 && Math.abs(loud.loudness - quiet.loudness - 24 / 54) < 0.08 && loud.loudness < 1,
         `visualiser: a passage 24 dB louder reads 24 dB louder (${quiet.lufs.toFixed(1)} -> ${loud.lufs.toFixed(1)} LUFS, loudness ${quiet.loudness.toFixed(2)} -> ${loud.loudness.toFixed(2)})`);
       // The dynamics read 3 s: at the end of the loud passage nearly all of them are its noise.
-      const steady = run.frames.filter((f) => f.t > run.ends[2] - 0.3 && f.t < run.ends[2] - 0.1).map((f) => f.dynamicsDb);
+      // The last 0.2 s before the end, or below 5 fps its last frame there (the window held none).
+      const tail = run.frames.filter((f) => f.t > run.ends[2] - 0.3 && f.t < run.ends[2] - 0.1);
+      const steady = (tail.length ? tail : run.frames.filter((f) => f.t > run.ends[2] - 0.4 && f.t < run.ends[2] - 0.1).slice(-1))
+        .map((f) => f.dynamicsDb);
       check(steady.length > 0 && Math.max(...steady) < 3, `visualiser: a steady noise has next to no dynamics (${steady.map((x) => x.toFixed(1)).join(' ')} dB)`);
       // A second stream, mono: the analysis starts again from it.
       await page.evaluate(() => window.SonicVisualizer.stop());
@@ -2445,7 +2484,7 @@ async function shot(page, name) {
       for (let i = 0; i < 60; i++) step(dark);
       // A transition every 0.1 s: the fifth comes 0.4 s in.
       const seq = [];
-      for (let i = 0; i < 36; i++) seq.push(step(Math.floor(i / 6) % 2 ? dark : lit));
+      for (let i = 0; i < 48; i++) seq.push(step(Math.floor(i / 6) % 2 ? dark : lit));
       const cut = seq[24 + 6]; // 0.1 s after the fifth transition
       let back = 0;
       for (let i = 0; i < 90 && back < 1e-3; i++) back = step(dark); // until the second empties
@@ -2635,6 +2674,11 @@ async function shot(page, name) {
       const shown = await page.evaluate(() => window.SonicVisualizer.shown());
       const from = await page.evaluate(pictureStats, sel);
       const loud = await moves();
+      // The flash governor's hold on the picture while it moved (1: none).
+      const held = await page.evaluate(() => {
+        const f = window.SonicVisualizer.flashes && window.SonicVisualizer.flashes();
+        return f ? `depth ${f.depth.toFixed(2)}, gain ${window.SonicVisualizer.map().gain.toFixed(2)}` : '';
+      });
       await page.evaluate((c) => window.__music.chord(c), i % 2 ? C : FIS);
       // The key is read over about 8 s and held against a newcomer for 2 s, and the palette turns
       // to it over 3 s: a change of key shows within about 10 s, never from chord to chord. The key
@@ -2657,7 +2701,7 @@ async function shot(page, name) {
       await page.waitForTimeout(3000);
       const quiet = await moves();
       check((!gl || shown === mode) && loud > quiet * 1.5 && loud > 0.012,
-        `visualiser (gl, music): ${mode} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence${gl ? '' : ', drawn by ' + shown})`);
+        `visualiser (gl, music): ${mode} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence${gl ? '' : ', drawn by ' + shown}${held ? '; governor ' + held : ''})`);
       check(from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
         `visualiser (gl, music): ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${turned < 0 ? 'more than 10' : turned} s, ${fps.toFixed(0)} fps)`);
       check(errors.length === before, `visualiser (gl, music): ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
@@ -2817,14 +2861,14 @@ async function shot(page, name) {
       await page.evaluate(() => window.__music.gain(1.6));
       await page.waitForTimeout(800);
       const loud = await watch();
-      const fluent = await vizFps(page) >= 30;
+      const fps = await vizFps(page);
       if (mode === 'moire') {
         const said = `visualiser (moire): with loud music it turns no less, and fast (cell change ${loud.moved.toFixed(4)} at gain 1.6, ${usual.moved.toFixed(4)} at gain 1)`;
-        if (fluent) check(loud.moved >= usual.moved * 0.85 && loud.moved > 0.085, said); else console.log(`note ${said}: not judged below 30 fps`);
+        await judgeAtRate(page, { fps, ok: loud.moved >= usual.moved * 0.85 && loud.moved > 0.085, said });
       } else {
         const kick = await onKick();
         const said = `visualiser (${mode}): with loud music the bars move no less and jump on the kick (cell change ${loud.moved.toFixed(4)} at gain 1.6, ${usual.moved.toFixed(4)} at gain 1; ${kick.toFixed(2)}x just after a kick)`;
-        if (fluent) check(loud.moved >= usual.moved * 0.85 && kick > jump, said); else console.log(`note ${said}: not judged below 30 fps`);
+        await judgeAtRate(page, { fps, ok: loud.moved >= usual.moved * 0.85 && kick > jump, said });
       }
     }
     await page.evaluate(() => window.__music.gain(1));
@@ -2836,8 +2880,8 @@ async function shot(page, name) {
       // frames a second) is darker and blockier: its look is judged at full resolution only, and
       // otherwise reported with what was measured.
       const scale = await page.evaluate(() => (window.SonicVisualizer.memory() || { scale: 1 }).scale);
-      if (scale < 1 || await vizFps(page) < 30) console.log(`note visualiser (${mode}): drawn at ${scale} of its resolution or below 30 fps here, its luminance not judged (median ${seen.luma.toFixed(3)})`);
-      else check(seen.luma > least, `visualiser (${mode}): with music it is not nearly black (median luminance ${seen.luma.toFixed(3)}, above ${least})`);
+      await judgeAtRate(page, { unless: scale < 1 ? `drawn at ${scale} of its resolution here, its luminance not judged` : '',
+        ok: seen.luma > least, said: `visualiser (${mode}): with music it is not nearly black (median luminance ${seen.luma.toFixed(3)}, above ${least})` });
     }
     check(errors.length === 0, `visualiser (loud and sparse modes): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -2908,7 +2952,7 @@ async function shot(page, name) {
       await page.waitForTimeout(2000);
       lit[mode] = await lumaOf();
       const said = `visualiser (${mode}): with music it is lit (median luminance ${lit[mode].toFixed(3)}, above ${least})`;
-      if (await vizFps(page) >= 30) check(lit[mode] > least, said); else console.log(`note ${said}: not judged below 30 fps`);
+      await judgeAtRate(page, { ok: lit[mode] > least, said });
     }
     await page.evaluate(() => { window.__music.gain(0.3); window.SonicVisualizer.set('pocket'); });
     await page.waitForTimeout(3500);
@@ -3006,14 +3050,14 @@ async function shot(page, name) {
       return { jump: no && nf && off > 0 ? (on / no) / (off / nf) : 0, n };
     };
     const jumps = [];
-    let fluent = true, mean = 0, fewest = Infinity;
+    let slowest = Infinity, mean = 0, fewest = Infinity;
     for (const mode of ['ember', 'ripple', 'liquid']) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForTimeout(2500);
       const { jump, n } = await onSnare();
       jumps.push(`${mode} ${jump.toFixed(2)}x (${n} snares)`);
       fewest = Math.min(fewest, n);
-      fluent = fluent && await vizFps(page) >= 30;
+      slowest = Math.min(slowest, await vizFps(page));
       mean += jump / 3;
     }
     check(fewest >= 3,
@@ -3021,8 +3065,7 @@ async function shot(page, name) {
     const said = `visualiser (snare): a snare moves the picture (cell change 100-250 ms after a `
       + `snare against 50-200 ms before it, a mean of ${mean.toFixed(2)}x over `
       + `${jumps.join(', ')}; above 1.25)`;
-    if (fluent) check(mean > 1.25, said);
-    else console.log(`note ${said}: not judged below 30 fps`);
+    await judgeAtRate(page, { fps: slowest, ok: mean > 1.25, said });
     check(errors.length === 0,
       `visualiser (snare): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -3101,18 +3144,16 @@ async function shot(page, name) {
       };
       requestAnimationFrame(tick);
     }), stage);
-    const fluent = await vizFps(page) >= 30;
+    const fps = await vizFps(page);
     const said = `visualiser (starlane): fewer than three flashes a second (at most `
       + `${flashes.worst} in any second over ${flashes.frames} frames, ${(flashes.frames / 8).toFixed(0)} fps; `
       + `the largest swing of the mean luminance ${flashes.swing.toFixed(3)})`;
-    if (fluent) check(flashes.worst < 3, said);
-    else console.log(`note ${said}: not judged below 30 fps`);
+    await judgeAtRate(page, { fps, ok: flashes.worst < 3, said });
     // The floor under that ceiling: the field still rushes with the music (the mean change of a
     // cell's linear luminance from frame to frame).
     const said3 = `visualiser (starlane): under the flash limit it still moves with the music (a `
       + `cell changes ${flashes.moved.toFixed(4)} a frame, above 0.002)`;
-    if (fluent) check(flashes.moved > 0.002, said3);
-    else console.log(`note ${said3}: not judged below 30 fps`);
+    await judgeAtRate(page, { fps, ok: flashes.moved > 0.002, said: said3 });
     // prism at gain 1 and 0.3, twice each: its light follows the loudness.
     await page.evaluate(() => {
       window.SonicVisualizer.param('density', 1);
@@ -3146,8 +3187,7 @@ async function shot(page, name) {
       + `${quiet.map((v) => v.toFixed(3)).join(', ')} at gain 0.3; the least loud `
       + `${ratio.toFixed(2)}x the most quiet, above 1.1; the flash governor's least gain `
       + `${held.toFixed(2)})`;
-    if (await vizFps(page) < 30) console.log(`note ${said2}: not judged below 30 fps`);
-    else check(ratio > 1.1, said2);
+    await judgeAtRate(page, { ok: ratio > 1.1, said: said2 });
     const errs = errors.length ? ': ' + errors.join(' | ') : '';
     check(errors.length === 0, `visualiser (flashes, prism): no console error${errs}`);
     await context.close();
@@ -3331,39 +3371,39 @@ async function shot(page, name) {
         `visualiser (field flashes, ${kind}): no console error or warning${errs}`);
       await context.close();
     }
-    // Judged where the picture draws at 30 fps or more, or under reduced motion at 18 or more (it
-    // draws at 24 by design, 20 in practice): a starved renderer's frame is longer than the 50 ms
-    // a transition is counted within, and neither the meter nor this reading sees a swing whole.
-    const judged = (r) => r.fps >= 30 || (r.kind === 'reduced' && r.fps >= 18);
-    const fluent = rows.filter(judged), slow = rows.filter((r) => !judged(r));
-    const said = rows.map((r) => `${r.kind} ${r.mode} ${r.wcag.concurrent}/${r.wcag.field}`
-      + ` (${r.frames} frames, ${r.fps} fps)`).join(', ');
-    const ceiling = `visualiser (field flashes): at 175 bpm, react 3 and density 2 no field flashes `
-      + `more than 3 times a second, concurrent/field mean: ${said}`;
-    if (fluent.length) check(fluent.every((r) => r.wcag.concurrent <= 3 && r.wcag.field <= 3), ceiling);
-    if (slow.length) console.log(`note ${ceiling}: ${slow.length} picture(s) not judged below 30 fps`);
-    // The meter's own peaks against the same readings made here, on the same grid, within one
-    // flash; and it read something (a meter that reads 0 agrees with a still picture only).
+    // Judged where every picture of a kind drew at 30 fps or more, under reduced motion at 18 or
+    // more (it draws at 24 by design, 20 in practice): a starved renderer's frame is longer than
+    // the 50 ms a transition is counted within, and neither the meter nor this reading sees a
+    // swing whole. The meter must have read something in some of them (a meter that reads 0
+    // agrees with a still picture only), and its peaks agree with the readings made here, on the
+    // same grid, within one flash.
     const same = (r) => r.meter && r.meter.grid.join() === '64,48'
       && r.meter.window.join() === '21,16' && r.meter.need === 85;
-    const off = fluent.filter((r) => !same(r)
-      || Math.abs(r.meter.peakConcurrent - r.wcag.concurrent) > 1
-      || Math.abs(r.meter.peakField - r.wcag.field) > 1);
-    const read = fluent.filter((r) => r.meter && r.meter.peakConcurrent + r.meter.peakField >= 1);
-    const told = rows.map((r) => `${r.kind} ${r.mode} ` + (same(r)
-      ? `${r.meter.peakConcurrent}/${r.meter.peakField}` : 'no meter on this grid')
-      + ` (${r.fps} fps)`).join(', ');
-    const agrees = `visualiser (flash meter): the page's meter agrees with the picture read here `
-      + `(its peaks, concurrent/field mean): ${told}`;
-    if (fluent.length >= 3) check(off.length === 0 && read.length >= 3, agrees);
-    else console.log(`note ${agrees}: not judged below 30 fps`);
-    // Its cost, judged at a fluent rate only (a software GPU reads back slowly), with this test's
-    // own reading of every frame competing for the GPU.
-    const cost = rows.filter((r) => r.meter && r.fps >= 30).map((r) => r.meter.ms);
-    const priced = `visualiser (flash meter): a read costs little (`
-      + `${rows.map((r) => (r.meter ? r.meter.ms.toFixed(2) : '-')).join(', ')} ms a frame)`;
-    if (cost.length) check(Math.max(...cost) < 3, priced);
-    else console.log(`note ${priced}: not judged below 30 fps`);
+    for (const [kind, minFps, reads] of [['normal', 30, 3], ['reduced', 18, 1]]) {
+      const of = rows.filter((r) => r.kind === kind);
+      const fps = Math.min(...of.map((r) => r.fps));
+      const said = of.map((r) => `${r.mode} ${r.wcag.concurrent}/${r.wcag.field}`
+        + ` (${r.frames} frames, ${r.fps} fps)`).join(', ');
+      await judgeAtRate(null, { fps, minFps, said: `visualiser (field flashes, ${kind}): at 175 bpm, `
+        + `react 3 and density 2 no field flashes more than 3 times a second, concurrent/field `
+        + `mean: ${said}`, ok: of.every((r) => r.wcag.concurrent <= 3 && r.wcag.field <= 3) });
+      const off = of.filter((r) => !same(r)
+        || Math.abs(r.meter.peakConcurrent - r.wcag.concurrent) > 1
+        || Math.abs(r.meter.peakField - r.wcag.field) > 1);
+      const read = of.filter((r) => r.meter && r.meter.peakConcurrent + r.meter.peakField >= 1);
+      const told = of.map((r) => `${r.mode} ` + (same(r)
+        ? `${r.meter.peakConcurrent}/${r.meter.peakField}` : 'no meter on this grid')).join(', ');
+      await judgeAtRate(null, { fps, minFps, ok: off.length === 0 && read.length >= reads,
+        said: `visualiser (flash meter, ${kind}): the page's meter agrees with the picture read `
+          + `here (its peaks, concurrent/field mean): ${told}` });
+    }
+    // Its cost, judged where the pictures draw fluently (a software GPU reads back slowly), with
+    // this test's own reading of every frame competing for the GPU.
+    const normal = rows.filter((r) => r.kind === 'normal' && r.meter);
+    await judgeAtRate(null, { fps: Math.min(...normal.map((r) => r.fps)),
+      ok: Math.max(...normal.map((r) => r.meter.ms)) < 3,
+      said: `visualiser (flash meter): a read costs little (`
+        + `${rows.map((r) => (r.meter ? r.meter.ms.toFixed(2) : '-')).join(', ')} ms a frame)` });
     check(rows.every((r) => r.meter), 'visualiser (flash meter): every picture is metered');
   }
   // The governor at work, on both engines, made to act rather than left to a picture that
@@ -3475,13 +3515,11 @@ async function shot(page, name) {
     await page.waitForFunction((l) => (window.SonicVisualizer.memory() || { scale: 0 }).scale > l,
       low, { timeout: 12000, polling: 250 }).catch(() => {});
     const back = await scale();
-    const fps = await vizFps(page);
     check(low < start, `visualiser (GL scale): slow frames step it down (${start} -> ${low})`);
-    // A frame is calm below 18.5 ms, about 54 fps: a slower renderer (CI's software GPU) never
-    // steps back up, so that half is judged at 55 fps or more.
-    const up = `visualiser (GL scale): fluent frames step it back up (${low} -> ${back}, ${fps} fps)`;
-    if (fps >= 55) check(back > low, up);
-    else console.log(`note ${up}: not judged below 55 fps`);
+    // A frame is calm below 1.11 of a 60 Hz frame (18.5 ms, about 54 fps): a slower renderer (CI's
+    // software GPU) never steps back up, so that half is judged at 55 fps or more.
+    await judgeAtRate(page, { minFps: 55, ok: back > low,
+      said: `visualiser (GL scale): fluent frames step it back up (${low} -> ${back})` });
     // A resize lays the flash meter's grid out afresh, and the renderer's eye follows it.
     const grid = async () => (await page.evaluate(() => window.SonicVisualizer.flashes())).grid.join('x');
     const wide = await grid();

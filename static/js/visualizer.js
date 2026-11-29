@@ -422,8 +422,9 @@
         st.started = performance.now();
         st.params = paramsFor(id);
         scratch = { t: 0, params: st.params, m: mapper.map };
-        // The new picture is metered afresh: the switch is no flash of the music's.
-        mapper.meter.restart();
+        // The new picture is metered afresh (the switch is no flash of the music's), and the
+        // governor holds it only for its own flashes.
+        mapper.restart();
         el.setAttribute('data-visualizer-mode', id);
         flash();
         mount();

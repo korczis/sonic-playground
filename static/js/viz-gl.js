@@ -703,6 +703,9 @@
 
   // ---- The reaction-diffusion (reef). -----------------------------------------------------------
 
+  // The most reaction steps one frame takes: a frame at 4 fps owes 105 at speed 1 (each a pass over
+  // the small grid, 150-260 cells long); beyond this the reef grows slower than the clock.
+  var REEF_MOST = 64;
   var REEF_INIT = [
     'uniform vec2 uSim;',
     'void main() {',
@@ -1106,7 +1109,7 @@
         uSeed: { value: new THREE.Vector4(0, 0, 0, 0) }, uFeed: { value: 0.046 }, uKill: { value: 0.063 },
       });
       var show = pass(ctx, REEF_SHOW.join('\n'), { uState: { value: null }, uSim: { value: new THREE.Vector2(1, 1) } });
-      var a = null, b = null, detail = -1, bar = 0, axis = 0.4, along = 0.4, punch = 0;
+      var a = null, b = null, detail = -1, bar = 0, axis = 0.4, along = 0.4, punch = 0, growth = 0;
       function make() {
         if (a) { a.dispose(); b.dispose(); }
         var long = Math.round(150 + 110 * detail);
@@ -1129,7 +1132,13 @@
           sim.u.uKill.value = 0.0649 + (0.062 - 0.0649) * along;
           var rise = m.punch > punch + 0.2 && s.params.react > 0;
           punch = m.punch;
-          var steps = Math.max(1, Math.min(16, Math.round(7 * s.params.speed * ctx.pace * ctx.pace)));
+          // The reaction steps by the clock: 7 steps a sixtieth of a second at speed 1 and full
+          // pace, at most 16 a sixtieth and REEF_MOST a frame. Counted a frame, the reef grew at a
+          // fifteenth of its pace at 4 fps (and twice it at 120) and stood still with the music.
+          growth += Math.min(0.3, an.dt || 1 / 60) * 60
+            * Math.min(16, 7 * s.params.speed * ctx.pace * ctx.pace);
+          var steps = Math.max(1, Math.min(REEF_MOST, Math.floor(growth)));
+          growth = Math.max(0, Math.min(1, growth - steps));
           for (var i = 0; i < steps; i++) {
             if (i === 0 && rise) sim.u.uSeed.value.set(0.5 + m.pan * 1.6 + (Math.random() - 0.5) * (0.3 + 0.6 * m.spread), Math.random(), 0.03 + 0.03 * Math.max(0, m.drive.bass), 0);
             else if (i === 0 && an.hat > 0.9 && m.rough > 0.3 && s.params.react > 0) sim.u.uSeed.value.set(Math.random(), Math.random(), 0.008, 0);
@@ -1179,17 +1188,30 @@
       land.frustumCulled = false;
       var st = stage(ctx, 55);
       st.scene.add(land);
-      var head = 0, side = 1, snapWas = 0, rock = 0;
+      // The history runs by the clock, a row every sixtieth of a second (ROWS: about a second of
+      // it), the rows a long frame spans eased from the last spectrum to this one. A row a frame
+      // held 16 s at 4 fps and half a second at 120: at a capped 4 fps the ridges crawled and the
+      // terrain moved with the music 1.2x as much as in silence (SMOKE_FPS=4).
+      var head = 0, due = 0, was = new Float32Array(COLS), side = 1, snapWas = 0, rock = 0;
       return {
         frame: function (an, s) {
-          head = (head + 1) % ROWS;
           var react = s.params.react;
-          for (var k = 0; k < COLS; k++) {
-            var o = (head * COLS + k) * 4;
-            hist[o] = hist[o + 1] = hist[o + 2] = Math.min(255, an.bands[k] * react * 255);
-            hist[o + 3] = 255;
+          due += Math.min(0.3, an.dt || 1 / 60) * 60;
+          var rows = Math.min(ROWS, Math.floor(due));
+          due -= rows;
+          for (var j = 1; j <= rows; j++) {
+            head = (head + 1) % ROWS;
+            for (var k = 0; k < COLS; k++) {
+              var o = (head * COLS + k) * 4, now = Math.min(1, an.bands[k] * react);
+              hist[o] = hist[o + 1] = hist[o + 2] =
+                Math.min(255, (was[k] + (now - was[k]) * j / rows) * 255);
+              hist[o + 3] = 255;
+            }
           }
-          tex.needsUpdate = true;
+          if (rows) {
+            for (var c = 0; c < COLS; c++) was[c] = Math.min(1, an.bands[c] * react);
+            tex.needsUpdate = true;
+          }
           mat.uniforms.uHead.value = head / ROWS;
           var m = s.m, U = ctx.U;
           // The camera: this section's height and side, a sway at the tempo's pace, a swing on
@@ -1367,18 +1389,19 @@
       if (mode) mode.resize(buf.x, buf.y);
     }
     // Fewer pixels when frames run long (quickly), more after three calm seconds (slowly). A frame
-    // is calm below 18.5 ms (or 0.82 of the budget, at a lower frame rate): calm was once below
-    // 0.7 of the budget, 15.75 ms, and a 60 Hz frame is 16.7 ms, so the scale only ever stepped
-    // down (no step up in 60 phone runs; seven modes sat at 0.38-0.47 while running at 60 fps,
-    // round 2 pass 2). A step up that cannot hold (a step down within 2 s of it) waits twice as
-    // long before the next try. A phone keeps at least 0.58 unless frames are truly slow.
+    // is calm below 1.11 of the frame rate's frame (18.5 ms at 60 fps) or 0.7 of the budget: calm
+    // was once below 0.7 of the budget alone, 15.75 ms, and a 60 Hz frame is 16.7 ms, so the scale
+    // only ever stepped down (no step up in 60 phone runs; seven modes sat at 0.38-0.47 while
+    // running at 60 fps, round 2 pass 2). A step up that cannot hold (a step down within 2 s of
+    // it) waits twice as long before the next try. A phone keeps at least 0.58 unless frames are
+    // truly slow.
     var wait = 3000, upAt = -1e9;
     function adapt(dt) {
       var ms = dt * 1000;
       slow = slow ? slow * 0.9 + ms * 0.1 : ms;
       var now = performance.now();
       var budget = Math.max(22, 1000 / (opt.fps || 60) * 1.35);
-      if (slow < Math.max(18.5, budget * 0.82)) {
+      if (slow < Math.max(budget * 0.7, 1000 / (opt.fps || 60) * 1.11)) {
         if (now - calmSince > wait && level > 0 && now - changedAt > wait) {
           level -= 1;
           changedAt = upAt = now;
@@ -1535,8 +1558,8 @@
     // The clocks the modes share: time paced by the tempo (and slowed with the picture under
     // reduced motion), the beats counted, the age of the last big event's shockwave, the
     // symmetry steps it took, and the exposure.
-    var clock = { last: 0, t: 0, travel: 0, beats: 0, phase: 0, shock: 9, punch: 0, turn: 0, turnTo: 0, expo: 0.7,
-      kick: 0, hitAt: -10, snap: 0, side: 1 };
+    var clock = { last: 0, t: 0, travel: 0, beats: 0, phase: 0, shock: 9, punch: 0, turn: 0,
+      turnTo: 0, expo: 0.7, kick: 0, hitAt: -10, snap: 0, side: 1 };
     var noteSum = [0, 0, 0];
     function updateUniforms(a, s) {
       var p = s.params, m = s.m, U = ctx.U;

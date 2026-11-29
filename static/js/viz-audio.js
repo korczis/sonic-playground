@@ -148,7 +148,8 @@
     raw: new Float32Array(12), slow: new Float32Array(12), keyChroma: new Float32Array(12), ctop: -110, key: 0, cand: -1, candT: 0,
     // The loudness: the mean square (EBU's 0.4 s), in LUFS, and each frame's for the dynamics.
     ms: 1e-7, lufs: -70, dynDb: 0,
-    hist: { ms: new Float32Array(256), t: new Float32Array(256).fill(-100), i: 0 },
+    // 512 frames: 3 s at up to 170 fps (256 held only 2.1 s of it on a 120 Hz display).
+    hist: { ms: new Float32Array(512), t: new Float32Array(512).fill(-100), i: 0 },
     // The bar: the beat of the last kick on the grid (0-3), when it was, which beat is the
     // downbeat, each beat's accent (dB above the kicks' mean) and the accent being measured.
     beatN: 0, beatAt: -10, down: 0, acc: [0, 0, 0, 0], accMean: -200, downLast: -10,
@@ -457,7 +458,7 @@
     var t = now / 1000;
     A.t = t;
     A.source = audio.analyser ? audio.kind : 'clock';
-    if (audio.analyser) fromAudio(dt, t); else fromClock();
+    if (audio.analyser) fromAudio(dt, t); else fromClock(dt);
     features(dt, t, !audio.analyser);
     // What the analysis costs: the mean milliseconds of a frame's analysis, over about 20 frames.
     dsp.cost += (performance.now() - now - dsp.cost) * 0.05;
@@ -508,7 +509,8 @@
     if (dsp.primed) {
       var rise = 0;
       for (var x = 0; x < BANDS; x++) rise += Math.max(0, Math.max(dsp.db[x], floor) - Math.max(dsp.prevDb[x], floor));
-      A.flux = A.flux * 0.6 + Math.min(1, rise / BANDS / 4 / (dt * 60)) * 0.4;
+      var keepF = Math.pow(0.6, dt * 60);
+      A.flux = A.flux * keepF + Math.min(1, rise / BANDS / 4 / (dt * 60)) * (1 - keepF);
       // The beat's novelty leans on the bass, where the kick carries it: a riff on dotted eighths
       // in the mids made a 124 bpm techno track read as 166 (2026-11-24).
       // Each band's rise is taken over the loudest of its neighbours a frame ago (SuperFlux, Böck and
@@ -830,7 +832,10 @@
     sum[GROUPS + 2] += A.brightness;
     st.n++;
     if (t - st.at < 0.25) return;
-    st.at = t;
+    // Rows keep their 0.25 s cadence by the clock: restarted from each frame, a picture drawing
+    // every 233-267 ms (4 fps on a 60 Hz display) skipped the rows of its shorter frames, so the
+    // ring held more than 9 s and the Page-Hinkley test counted rows slower than the clock.
+    st.at = t - st.at > 0.5 ? t : st.at + 0.25;
     for (var d = 0; d < ROW; d++) { st.ring[st.i * ROW + d] = sum[d] / st.n; sum[d] = 0; }
     st.n = 0;
     st.i = (st.i + 1) % ROWS;
@@ -888,7 +893,8 @@
   // No sound to read: a calm, honest motion driven by the player's time at 120 bpm while it
   // plays (a kick on every beat, a snare on two and four, hats on the eighths), settling to a slow
   // drift when it is paused or stopped. The onsets are scheduled, not detected.
-  function fromClock() {
+  /** @param {number} dt */
+  function fromClock(dt) {
     syncClock();
     var c = dsp.clock;
     var on = c.playing;
@@ -904,6 +910,9 @@
     }
     if (on && half !== c.half) { c.half = half; onset('hat', A.t); }
     var gain = on ? 0.6 : 0.3;
+    // The clock's bars ease by 0.3 a sixtieth of a second, at any frame rate (0.3 a frame eased
+    // them over 0.7 s at 4 fps instead of 47 ms).
+    var keepB = Math.pow(0.7, dt * 60);
     for (var i = 0; i < BANDS; i++) {
       var f = i / BANDS;
       var shape = (1 - f) * 0.75 + 0.25;
@@ -911,7 +920,7 @@
         * Math.cos(drift * 0.37 + i * 1.3);
       var hit = i < BASS_END ? A.kick * 0.5 : i < MID_END ? A.snare * 0.25 : A.hat * 0.3;
       var v = gain * shape * (0.35 + 0.65 * wobble) + (on ? hit : 0);
-      A.bands[i] = A.bands[i] * 0.7 + Math.min(1, v) * 0.3;
+      A.bands[i] = A.bands[i] * keepB + Math.min(1, v) * (1 - keepB);
     }
     for (var j = 0; j < A.wave.length; j++) {
       var x = j / A.wave.length;
@@ -1181,9 +1190,12 @@
     A.bass = bass / BASS_END;
     A.mid = mid / (MID_END - BASS_END);
     A.high = high / (BANDS - MID_END);
-    A.centroid = A.centroid * 0.8 + (sum > 0.01 ? moment / sum / (BANDS - 1) : 0) * 0.2;
+    // The centroid and the clock's novelty ease by a share a sixtieth of a second, as the other
+    // features do by the clock: a share a frame eased them 15 times slower at 4 fps.
+    var keepC = Math.pow(0.8, dt * 60), keepF = Math.pow(0.6, dt * 60);
+    A.centroid = A.centroid * keepC + (sum > 0.01 ? moment / sum / (BANDS - 1) : 0) * (1 - keepC);
     // The sound's novelty is measured in dB by fromAudio; the clock's from its own bands.
-    if (clock) A.flux = A.flux * 0.6 + Math.min(1, flux / (BANDS * 0.08)) * 0.4;
+    if (clock) A.flux = A.flux * keepF + Math.min(1, flux / (BANDS * 0.08)) * (1 - keepF);
     A.energy += (A.level - A.energy) * (1 - Math.exp(-dt / 4));
     ['kick', 'snare', 'hat'].forEach(function (name) {
       if (dsp[name].last !== t) A[name] *= Math.exp(-dt / dsp[name].tau);
