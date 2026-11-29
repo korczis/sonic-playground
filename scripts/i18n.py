@@ -77,7 +77,7 @@ DYNAMIC = {
     # in the settings, the parameters' labels beside their sliders.
     "viz.mode.": [m["id"] for m in VIZ["modes"]], "viz.hint.": [m["id"] for m in VIZ["modes"]],
     "viz.param.": list(VIZ["params"]),
-    "viz.group.": sorted({m["group"] for m in VIZ["modes"]}),
+    "viz.group.": list(VIZ["groups"]),
     "yearbook.page_": ["title", "description"],  # scripts/catalog.py, the derived yearbook pages
 }
 

@@ -258,13 +258,22 @@ const SHARD = (() => {
 const SWEEP_ONLY = process.env.SMOKE_SWEEP === 'only';
 
 // SMOKE_ONLY=<regex>: only the feature checks whose part's label it matches run (each top-level
-// block is labelled: 'site', 'viz', 'viz gl-music', 'viz flashes', 'player viz-reset', 'wcag',
+// block is labelled: 'site', 'viz', 'viz projector', 'viz gl-music', 'viz flashes', 'player viz-reset', 'wcag',
 // 'sweep'), to iterate on one block in minutes instead of the whole run's half hour. A run that
 // skipped parts says how many and never reads as a full pass.
 const ONLY = process.env.SMOKE_ONLY ? new RegExp(process.env.SMOKE_ONLY) : null;
 const skipped = [];
-/** Whether the part with this label runs. */
+// The feature parts the sweep-only shards run besides their share of the sweep (SMOKE_SHARD k/n
+// with n > 1): the job of shard 1 holds every other feature check within its CI deadline (55
+// min, about 45 of them used before these parts came, run 46176620990), so these run beside the
+// sweeps of shards 2-4, which have room. Unsharded (1/1, a local run) every part runs here.
+const PART_SHARD = {
+  'viz projector': 2, 'viz club-stage': 2, 'viz club-demo': 3, 'viz club-data': 3,
+  'viz club-sdf': 4, 'viz club-sim': 4,
+};
+/** Whether the part with this label runs (in this shard, and under SMOKE_ONLY). */
 function part(label) {
+  if (SHARD.n > 1 && label !== 'sweep' && (PART_SHARD[label] || 1) !== SHARD.k) return false;
   if (!ONLY || ONLY.test(label)) return true;
   skipped.push(label);
   return false;
@@ -757,7 +766,8 @@ async function shot(page, name) {
   }
   const desktop = { width: 1440, height: 900 };
   const phone = { width: 390, height: 844 };
-  if (SWEEP_ONLY) {
+  // A sweep-only shard that holds feature parts (PART_SHARD) runs them first, then its sweep.
+  if (SWEEP_ONLY && !Object.values(PART_SHARD).includes(SHARD.k)) {
     await sweep(browser);
     return done(browser);
   }
@@ -2300,6 +2310,197 @@ async function shot(page, name) {
     const calm = await page.evaluate(() => ({ mode: window.SonicVisualizer.mode(), url: new URL(location.href).searchParams.get('viz') }));
     check(calm.mode === 'veil' && calm.url === 'veil', `visualiser (reduced motion): a shared link opens the calm mode, not its own (${JSON.stringify(calm)})`);
     check(errors.length === 0, `visualiser (reduced motion, shared link): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
+  // The projector (static/js/viz-projector.js; the owner, 2026-11-29): on one screen the picture
+  // goes bare (nothing else shown, the player paused, the room's input heard, the screen kept
+  // awake) and ends with fullscreen, a playing player or a closed picture; with a second screen an
+  // output window shows the picture alone, draws from this window's analysis and follows its mode
+  // and controls, and the controller notices when it is closed. A fake wake lock stands in for the
+  // headless browser's.
+  const fakeWake = () => {
+    window.__wake = { requests: 0, released: 0 };
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: () => {
+      window.__wake.requests += 1;
+      const ls = [];
+      return Promise.resolve({ addEventListener: (n, f) => ls.push(f),
+        release: () => { window.__wake.released += 1; ls.forEach((f) => f()); return Promise.resolve(); } });
+    } } });
+  };
+  if (part('viz projector')) {
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
+    await page.addInitScript(fakeWake);
+    await page.goto(at('?viz=veil'), { waitUntil: 'load' });
+    await page.waitForFunction(() => window.SonicVisualizer && window.SonicVisualizer.mode() === 'veil' && window.SonicProjector, null, { timeout: 10000 }).catch(() => {});
+    // A playing player is paused first: the video is never hidden.
+    await page.evaluate(() => {
+      window.__toggles = 0;
+      window.SonicPlayer.toggle = () => { window.__toggles += 1; document.documentElement.setAttribute('data-player-state', 'paused'); };
+      document.documentElement.setAttribute('data-player-state', 'playing');
+    });
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-project]');
+    await page.waitForFunction(() => window.SonicAudio.source() === 'mic' && window.__wake.requests > 0, null, { timeout: 5000 }).catch(() => {});
+    const bare = await page.evaluate(() => {
+      const html = document.documentElement;
+      const shown = [...document.body.children].filter((e) => e.id !== 'visualizer-full' && getComputedStyle(e).display !== 'none').map((e) => e.id || e.tagName);
+      const full = document.getElementById('visualizer-full').getBoundingClientRect();
+      const hit = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+      return { bare: html.hasAttribute('data-viz-bare'), toggles: window.__toggles, state: html.getAttribute('data-player-state'),
+        source: window.SonicAudio.source(), awake: html.hasAttribute('data-viz-awake'), fs: document.fullscreenElement === html,
+        shown, cluster: getComputedStyle(document.querySelector('[data-viz-cluster]')).display,
+        cover: full.width >= innerWidth && full.height >= innerHeight, hit: !!hit && !!hit.closest('#visualizer-full'),
+        pressed: document.querySelector('[data-viz-project]').getAttribute('aria-pressed'), cursor: getComputedStyle(document.getElementById('visualizer-full')).cursor };
+    });
+    check(bare.bare && bare.shown.length === 0 && bare.cluster === 'none' && bare.cover && bare.hit && bare.cursor === 'none',
+      `projector (one screen): the picture alone, no shell, player, controls or pointer (${JSON.stringify(bare)})`);
+    check(bare.toggles === 1 && bare.state === 'paused', `projector (one screen): the playing player paused first (${bare.toggles}, ${bare.state})`);
+    check(bare.source === 'mic' && bare.awake && bare.fs && bare.pressed === 'true', `projector (one screen): hears the room's input, fills the screen, stays awake (${JSON.stringify(bare)})`);
+    // Leaving fullscreen ends it, and the lock goes.
+    await page.evaluate(() => document.exitFullscreen());
+    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-viz-bare'), null, { timeout: 3000 }).catch(() => {});
+    const left = await page.evaluate(() => ({ bare: document.documentElement.hasAttribute('data-viz-bare'), released: window.__wake.released,
+      cluster: getComputedStyle(document.querySelector('[data-viz-cluster]')).display, open: window.SonicVisualizer.mode() }));
+    check(!left.bare && left.released === 1 && left.cluster !== 'none' && left.open === 'veil', `projector (one screen): Escape (leaving fullscreen) ends it, the picture stays (${JSON.stringify(left)})`);
+    // Shift+P is the player's previous track, never the projector; P starts it; a player that
+    // starts playing ends it (the video shows again).
+    await page.mouse.move(60, 60);
+    await page.keyboard.press('Shift+P');
+    check(await page.evaluate(() => !document.documentElement.hasAttribute('data-viz-bare')), 'projector (one screen): Shift+P does not start it');
+    await page.keyboard.press('p');
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-viz-bare'), null, { timeout: 3000 }).catch(() => {});
+    const byKey = await page.evaluate(() => document.documentElement.hasAttribute('data-viz-bare'));
+    await page.evaluate(() => document.documentElement.setAttribute('data-player-state', 'playing'));
+    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-viz-bare') && !document.fullscreenElement, null, { timeout: 3000 }).catch(() => {});
+    const played = await page.evaluate(() => !document.documentElement.hasAttribute('data-viz-bare') && !document.fullscreenElement);
+    check(byKey && played, `projector (one screen): P starts it, a playing player ends it (${byKey}, ${played})`);
+    // Closing the picture ends it too; a remembered input is the one heard.
+    await page.evaluate(() => { document.documentElement.setAttribute('data-player-state', 'paused'); window.SonicProjector.bare(true); });
+    await page.evaluate(() => window.SonicVisualizer.close());
+    check(await page.evaluate(() => !document.documentElement.hasAttribute('data-viz-bare') && !window.SonicProjector.bare(false)),
+      'projector (one screen): closing the picture ends it');
+    // No input allowed: it says so, and the picture still goes bare (from the clock).
+    await page.evaluate(() => {
+      window.SonicAudio.stop();
+      navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('denied', 'NotAllowedError'));
+      window.SonicVisualizer.open('veil');
+      window.SonicProjector.bare(true);
+    });
+    await page.waitForFunction(() => document.querySelector('#visualizer-full [data-viz-live]').textContent === window.Sonic.t('viz.denied'), null, { timeout: 5000 }).catch(() => {});
+    const denied = await page.evaluate(() => ({ said: document.querySelector('#visualizer-full [data-viz-live]').textContent === window.Sonic.t('viz.denied'),
+      bare: document.documentElement.hasAttribute('data-viz-bare'), source: window.SonicAudio.source() }));
+    check(denied.said && denied.bare && denied.source === 'clock', `projector (one screen): a refused input is said, the picture still bare (${JSON.stringify(denied)})`);
+    await page.evaluate(() => window.SonicProjector.bare(false));
+    check(errors.length === 0, `projector (one screen): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
+  if (part('viz projector')) {
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
+    await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
+    await context.addInitScript(fakeWake);
+    // Two screens: this one and a projector to its right.
+    await page.addInitScript(() => {
+      Object.defineProperty(screen, 'isExtended', { configurable: true, get: () => true });
+      const here = { availLeft: 0, availTop: 0, availWidth: 1440, availHeight: 900, width: 1440, height: 900 };
+      const projector = { availLeft: 1440, availTop: 0, availWidth: 1920, availHeight: 1080, width: 1920, height: 1080 };
+      window.__screens = { refuse: false, asked: 0 };
+      window.getScreenDetails = () => { window.__screens.asked += 1;
+        return window.__screens.refuse ? Promise.reject(new Error('denied')) : Promise.resolve({ currentScreen: here, screens: [here, projector] }); };
+    });
+    await page.goto(at('?viz=veil'), { waitUntil: 'load' });
+    await page.waitForFunction(() => window.SonicProjector && window.SonicVisualizer.mode() === 'veil', null, { timeout: 10000 }).catch(() => {});
+    await page.evaluate(() => window.SonicVisualizer.listen('mic'));
+    const popupOpened = context.waitForEvent('page', { timeout: 10000 }).catch(() => null);
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-project]');
+    const out = await popupOpened;
+    check(!!out, 'projector (two screens): Project opens an output window');
+    if (out) {
+      await out.waitForLoadState('load');
+      check(await out.evaluate(() => document.documentElement.hasAttribute('data-viz-output')), 'projector (two screens): the window opened is an output');
+      // The output's checks run on a page the test opened at the output's URL, in the same
+      // browser: it hears the same channel, and its coverage is recorded from its first line (a
+      // pop-up's is not).
+      const view = await context.newPage();
+      const outErrors = watch(view);
+      await view.goto(out.url(), { waitUntil: 'load' });
+      await view.waitForFunction(() => window.SonicVisualizer && window.SonicVisualizer.mode() && window.SonicVisualizer.analysis().source === 'remote', null, { timeout: 10000 }).catch(() => {});
+      const o = await view.evaluate(() => {
+        const shown = [...document.body.children].filter((e) => e.id !== 'visualizer-full' && getComputedStyle(e).display !== 'none').map((e) => e.id || e.tagName);
+        return { output: document.documentElement.hasAttribute('data-viz-output'), shown, mode: window.SonicVisualizer.mode(),
+          remote: window.SonicAudio.isRemote(), source: window.SonicVisualizer.analysis().source,
+          cluster: getComputedStyle(document.querySelector('[data-viz-cluster]')).display, url: new URL(location.href).searchParams.get('viz.output') };
+      });
+      check(o.output && o.shown.length === 0 && o.cluster === 'none' && o.mode === 'veil' && o.url === '1',
+        `projector (two screens): the output window shows the picture alone (${JSON.stringify(o)})`);
+      check(o.remote && o.source === 'remote', `projector (two screens): the output draws from the controller's analysis (${o.source})`);
+      // Another session's window (an old output, a second projection) follows nothing of this one,
+      // and an output never starts the input the controller remembered.
+      const stranger = await context.newPage();
+      const strangerErrors = watch(stranger);
+      await stranger.addInitScript(() => { try { localStorage.setItem('sonic.visualizer', JSON.stringify({ device: 'remembered-input' })); } catch (e) { /* private */ } });
+      const wrong = new URL(out.url());
+      wrong.searchParams.set('viz.session', 'someone-else');
+      await stranger.goto(wrong.href, { waitUntil: 'load' });
+      await stranger.waitForTimeout(1500);
+      const st2 = await stranger.evaluate(() => ({ source: window.SonicVisualizer.analysis().source, heard: window.SonicAudio.listening(), session: new URL(location.href).searchParams.get('viz.session') }));
+      check(st2.source === 'clock' && !st2.heard && st2.session === 'someone-else',
+        `projector (two screens): another session's output follows nothing of this one, hears no input of its own (${JSON.stringify(st2)})`);
+      check(strangerErrors.length === 0, `projector (stranger output): no console error${strangerErrors.length ? ': ' + strangerErrors.join(' | ') : ''}`);
+      await view.waitForFunction(() => window.SonicVisualizer.analysis().level > 0.05, null, { timeout: 8000 }).catch(() => {});
+      check(await view.evaluate(() => window.SonicVisualizer.analysis().level > 0.05), 'projector (two screens): the output hears the controller\'s music');
+      // It follows the controller's mode and live controls.
+      await page.evaluate(() => { window.SonicVisualizer.set('kaleido'); window.SonicVisualizer.param('speed', 2); });
+      await view.waitForFunction(() => window.SonicVisualizer.mode() === 'kaleido' && window.SonicVisualizer.params().speed === 2, null, { timeout: 5000 }).catch(() => {});
+      const follows = await view.evaluate(() => ({ mode: window.SonicVisualizer.mode(), speed: window.SonicVisualizer.params().speed }));
+      check(follows.mode === 'kaleido' && follows.speed === 2, `projector (two screens): the output follows the mode and the controls (${JSON.stringify(follows)})`);
+      // Escape there leaves fullscreen only; a key or a click fills its screen; it stays awake.
+      await view.keyboard.press('Escape');
+      await view.keyboard.press('x');
+      await view.waitForFunction(() => document.documentElement.hasAttribute('data-viz-filled'), null, { timeout: 3000 }).catch(() => {});
+      const kept = await view.evaluate(() => ({ open: window.SonicVisualizer.mode(), filled: document.documentElement.hasAttribute('data-viz-filled'), awake: document.documentElement.hasAttribute('data-viz-awake') }));
+      check(kept.open === 'kaleido' && kept.filled && kept.awake, `projector (two screens): Escape never closes it, a key fills the screen, it stays awake (${JSON.stringify(kept)})`);
+      // Project again while it is open: no second window.
+      let second = false;
+      const onPage = () => { second = true; };
+      context.on('page', onPage);
+      await showViz(page);
+      await vizClick(page, '#visualizer-full [data-viz-project]');
+      await page.waitForTimeout(800);
+      context.off('page', onPage);
+      check(!second, 'projector (two screens): Project again focuses the one output window');
+      // The controller closed: the output falls back to the clock after two seconds.
+      await page.evaluate(() => window.SonicAudio.stop());
+      await out.close();
+      await page.waitForFunction(() => !document.documentElement.hasAttribute('data-viz-projecting'), null, { timeout: 3000 }).catch(() => {});
+      check(await page.evaluate(() => !document.documentElement.hasAttribute('data-viz-projecting') && !window.SonicProjector.projecting()),
+        'projector (two screens): closing the output window ends projecting');
+      check(outErrors.length === 0, `projector (output window): no console error${outErrors.length ? ': ' + outErrors.join(' | ') : ''}`);
+    }
+    // Refused screen details: a plain output window still opens; a blocked pop-up is said.
+    await page.evaluate(() => { window.__screens.refuse = true; });
+    const plain = context.waitForEvent('page', { timeout: 8000 }).catch(() => null);
+    await page.evaluate(() => window.SonicProjector.project());
+    const out2 = await plain;
+    check(!!out2, 'projector (two screens): without screen details a plain output window opens');
+    if (out2) {
+      await out2.waitForLoadState('load');
+      // Nothing heard from the controller (frozen, or gone): after two seconds the output draws
+      // from its own clock. Then Stop closes the output window.
+      await out2.waitForFunction(() => window.SonicVisualizer && window.SonicVisualizer.analysis().source === 'remote', null, { timeout: 6000 }).catch(() => {});
+      await out2.evaluate(() => { window.SonicAudio.receive = () => {}; });
+      await out2.waitForFunction(() => window.SonicVisualizer.analysis().source === 'clock', null, { timeout: 6000 }).catch(() => {});
+      check(await out2.evaluate(() => window.SonicVisualizer.analysis().source === 'clock' && window.SonicAudio.isRemote()),
+        'projector (output window): a silent controller falls back to the clock');
+      await page.evaluate(() => window.SonicProjector.stop());
+      await out2.waitForEvent('close', { timeout: 3000 }).catch(() => {});
+      check(out2.isClosed() && await page.evaluate(() => !window.SonicProjector.projecting()), 'projector (two screens): Stop closes the output window');
+    }
+    await page.evaluate(() => { window.open = () => null; });
+    await page.evaluate(() => window.SonicProjector.project());
+    const said = await page.evaluate(() => document.querySelector('#visualizer-full [data-viz-live]').textContent);
+    check(said === await page.evaluate(() => window.Sonic.t('viz.project_blocked')), `projector (two screens): a blocked output window is said ("${said}")`);
+    check(errors.length === 0, `projector (two screens): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
   // Every WebGL mode follows the music (static/js/viz-gl.js through the grammar of
@@ -4239,7 +4440,7 @@ async function shot(page, name) {
   // page's video, then every playable version; the playing row is ringed and shows pause; the
   // Czech page carries the Czech notes and kind labels; every control is named; nothing overflows
   // at 390 px; no console errors. Everything expected is read from the catalogue and the strings.
-  {
+  if (part('site')) {
     const vt = catalog.tracks.find((t) => t.versions && t.versions.length);
     const strings = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/i18n.json'), 'utf8'))
       : await (await get(at('data/i18n.json'))).json();

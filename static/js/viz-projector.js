@@ -1,0 +1,242 @@
+// The projector: the visualiser on a club's projector, with nothing else on it (the owner,
+// 2026-11-29: "uplne fullscreen - bez ovladacich prvku, ramecku, cehokoliv"). Two ways, chosen by
+// the screens the computer has (.ai/repo/knowledge/curated/owner-answers-2026-11-29.md):
+//
+//   output  A second screen (a projector) is attached: "Project" opens an output window on it
+//           (?viz.output=1), placed with the Window Management API where the browser has it, and
+//           filling that screen at its first click or key (a browser enters fullscreen only on a
+//           gesture in that window). The output window shows the picture alone: no shell, no
+//           player, no controls, no cursor; it draws from this window's analysis, sent every frame
+//           over a BroadcastChannel (SonicAudio's remote source), and follows this window's mode
+//           and live controls. This window keeps the controls and the playing video: YouTube's
+//           terms require a visible player (player-and-background-playback).
+//   bare    One screen: the picture fills it, bare, from an audio input (a mixer's line-in, a
+//           loopback or the microphone: the remembered device, else the default input), and the
+//           player is paused, because a playing video is never hidden. Escape (leaving
+//           fullscreen) ends it; so does the player starting to play.
+//
+// Both keep the screen awake (Screen Wake Lock) while they show. The flash governor of
+// static/js/viz-map.js binds the output as every picture (the owner kept WCAG 2.3.1).
+(function () {
+  'use strict';
+  var Sonic = window.Sonic;
+  var SA = window.SonicAudio;
+  var V = window.SonicVisualizer;
+  var html = document.documentElement;
+  var CHANNEL = 'sonic-viz-projector';
+  if (!V || !SA) return; // untested: every page loads the visualiser and its audio first
+  var here = new URL(location.href).searchParams;
+  var output = here.get('viz.output') === '1';
+  var channel = 'BroadcastChannel' in window ? new BroadcastChannel(CHANNEL) : null;
+  // One projection, one session: the controller names it in the output's URL (viz.session) and on
+  // every message, so another tab or an old output window never takes the picture over (Codex's
+  // review, 2026-11-29).
+  var session = output ? here.get('viz.session') || '' : '';
+
+  // ---- The screen stays awake while the picture is projected. ------------------------------
+
+  /** @type {any} */
+  var lock = null;
+  var wantLock = false;
+  function wake(on) {
+    wantLock = on;
+    var nav = /** @type {any} */ (navigator);
+    if (!on) {
+      if (lock) lock.release().catch(function () {});
+      lock = null;
+      return;
+    }
+    if (lock || !nav.wakeLock || document.hidden) return;
+    nav.wakeLock.request('screen').then(function (l) {
+      lock = l;
+      html.setAttribute('data-viz-awake', '');
+      l.addEventListener('release', function () { lock = null; html.removeAttribute('data-viz-awake'); });
+      if (!wantLock) wake(false);
+    }).catch(function () { /* refused (battery saver, a policy): the screen may sleep */ });
+  }
+  // A hidden page loses its lock; it is asked again when the page shows.
+  document.addEventListener('visibilitychange', function () { if (wantLock && !document.hidden) wake(true); });
+
+  function fill() {
+    if (document.fullscreenElement || !html.requestFullscreen) return Promise.resolve();
+    return html.requestFullscreen({ navigationUI: 'hide' }).catch(function () {});
+  }
+
+  // ---- The output window. --------------------------------------------------------------------
+
+  if (output) {
+    html.setAttribute('data-viz-output', '');
+    SA.remote(true);
+    // The first click or key fills the screen; after that only Escape (the browser's) leaves it.
+    var gesture = function () { fill(); };
+    window.addEventListener('pointerdown', gesture);
+    window.addEventListener('keydown', gesture);
+    document.addEventListener('fullscreenchange', function () {
+      html.toggleAttribute('data-viz-filled', !!document.fullscreenElement);
+    });
+    wake(true);
+    if (!V.mode()) V.open();
+    V.cycle(true);
+    if (channel) {
+      channel.onmessage = function (e) {
+        var d = e.data || {};
+        if (!session || d.session !== session) return;
+        if (d.type === 'frame') SA.receive(d.a);
+        else if (d.type === 'state') apply(d);
+      };
+      channel.postMessage({ type: 'hello', session: session });
+    }
+    return;
+  }
+
+  /** The controller's state, followed by the output. @param {{mode: string, params: Record<string, number>, cycle: boolean}} d */
+  function apply(d) {
+    if (d.mode && d.mode !== V.mode()) V.set(d.mode);
+    var now = V.params() || {};
+    Object.keys(d.params || {}).forEach(function (k) {
+      if (now[k] !== d.params[k]) V.param(k, d.params[k]);
+    });
+    V.cycle(!!d.cycle);
+  }
+
+  // ---- The controller: the window that holds the sound and the controls. ----------------------
+
+  /** @type {Window | null} */
+  var out = null;
+  var raf = 0;
+  function state() {
+    var open = !!V.mode();
+    var s = V.state();
+    // While this window shows the picture it changes the mode and the output follows; closed, the
+    // output walks the modes by itself.
+    return { type: 'state', session: session, mode: s.mode, params: s.params, cycle: open ? false : s.cycle };
+  }
+  function send() {
+    raf = requestAnimationFrame(send);
+    if (!out || out.closed) { stopSending(); return; }
+    if (channel) channel.postMessage({ type: 'frame', session: session, a: SA.analyse() });
+  }
+  function stopSending() {
+    cancelAnimationFrame(raf);
+    raf = 0;
+    out = null;
+    html.removeAttribute('data-viz-projecting');
+    V.notify();
+  }
+  if (channel) {
+    channel.onmessage = function (e) {
+      var d = e.data || {};
+      if (d.type === 'hello' && channel && out && d.session === session) channel.postMessage(state());
+    };
+  }
+  V.onState(function () { if (out && channel) channel.postMessage(state()); });
+
+  /** The URL of the output: the site's root with the picture's keys. */
+  function outputUrl() {
+    var s = V.state();
+    var u = new URL((Sonic.base || '') + '/', location.href);
+    u.searchParams.set('viz.output', '1');
+    u.searchParams.set('viz.session', session);
+    u.searchParams.set('viz', s.mode);
+    Object.keys(s.params).forEach(function (k) { u.searchParams.set('viz.' + k, String(s.params[k])); });
+    return u.href;
+  }
+
+  /** @param {any} screenInfo the screen to place the window on, or null */
+  function openOutput(screenInfo) {
+    var features = 'popup';
+    if (screenInfo) {
+      features += ',left=' + screenInfo.availLeft + ',top=' + screenInfo.availTop
+        + ',width=' + screenInfo.availWidth + ',height=' + screenInfo.availHeight;
+    }
+    var w = window.open(outputUrl(), 'sonic-projector', features);
+    if (!w) { V.say(Sonic.t('viz.project_blocked'), true); return; }
+    out = w;
+    html.setAttribute('data-viz-projecting', '');
+    if (!raf) raf = requestAnimationFrame(send);
+    V.say(Sonic.t('viz.project_on'), true);
+    V.notify();
+  }
+
+  /** The second screen: the largest one that is not this window's. */
+  function project() {
+    if (out && !out.closed) { out.focus(); return; }
+    // A new projection, a new session: an older output window no longer follows this one.
+    session = Math.random().toString(36).slice(2, 10);
+    var w = /** @type {any} */ (window);
+    if (window.screen && /** @type {any} */ (window.screen).isExtended) {
+      if (typeof w.getScreenDetails === 'function') {
+        w.getScreenDetails().then(function (/** @type {any} */ details) {
+          var others = details.screens.filter(function (/** @type {any} */ s) { return s !== details.currentScreen; });
+          others.sort(function (/** @type {any} */ a, /** @type {any} */ b) { return b.width * b.height - a.width * a.height; });
+          openOutput(others[0] || null);
+        }, function () { openOutput(null); });
+      } else openOutput(null); // untested: a second screen in a browser without the Window Management API
+      return;
+    }
+    bare(true);
+  }
+
+  // ---- Bare, on one screen. ----------------------------------------------------------------
+
+  var isBare = false;
+  // Whether bare has filled the screen: only leaving a fullscreen it was in ends it (a refused
+  // request, or a late event of an earlier exit, leaves it bare on the page).
+  var bareFilled = false;
+  /** @param {boolean} on */
+  function bare(on) {
+    if (on === isBare) return;
+    isBare = on;
+    bareFilled = on && !!document.fullscreenElement;
+    html.toggleAttribute('data-viz-bare', on);
+    wake(on);
+    if (!on) {
+      if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+      V.notify();
+      return;
+    }
+    if (!V.mode()) V.open();
+    // A playing video is never hidden: it pauses first.
+    if (html.getAttribute('data-player-state') === 'playing' && window.SonicPlayer) window.SonicPlayer.toggle();
+    // The sound of the room or the mixer: the remembered input, else the default one.
+    if (SA.source() === 'clock') {
+      var remembered = V.state().device;
+      (remembered ? SA.listen('device', remembered) : SA.listen('mic')).catch(function () {
+        V.say(Sonic.t('viz.denied'), true);
+      });
+    }
+    fill();
+    V.notify();
+  }
+  document.addEventListener('fullscreenchange', function () {
+    if (!isBare) return;
+    if (document.fullscreenElement) bareFilled = true;
+    else if (bareFilled) bare(false);
+  });
+  // The player starts (a media key, the lock screen): the video shows again.
+  new MutationObserver(function () {
+    if (isBare && html.getAttribute('data-player-state') === 'playing') bare(false);
+  }).observe(html, { attributes: true, attributeFilter: ['data-player-state'] });
+  // The picture closes: so does bare.
+  V.onState(function () { if (isBare && !V.mode()) bare(false); });
+
+  // The cluster's button and P.
+  document.addEventListener('click', function (e) {
+    var t = /** @type {HTMLElement} */ (e.target);
+    if (t.closest && t.closest('[data-viz-project]')) { e.preventDefault(); project(); }
+  });
+  document.addEventListener('keydown', function (e) {
+    // Plain P only: Shift+P is the player's previous track.
+    if (!V.mode() || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    var t = /** @type {HTMLElement} */ (e.target);
+    if (t && t.closest && t.closest('input:not([type=checkbox]), textarea, select, [contenteditable="true"]')) return;
+    if (e.key === 'p' || e.key === 'P') { e.preventDefault(); project(); }
+  });
+
+  window.SonicProjector = {
+    project: project,
+    bare: function (on) { bare(!!on); return isBare; },
+    projecting: function () { return !!out && !out.closed; },
+    stop: function () { if (out && !out.closed) out.close(); stopSending(); },
+  };
+})();

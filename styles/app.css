@@ -410,3 +410,17 @@ html[data-viz-video="cinema"]:not([data-player-queue-state="open"]):not([data-tr
 @media (prefers-reduced-motion: reduce) {
   html[data-viz-video="cinema"] #player-panel > div { transition: none; }
 }
+
+/* The projector (static/js/viz-projector.js): the picture alone, nothing else on the screen.
+   html[data-viz-output] is a projector's output window on a second screen (?viz.output=1; set
+   before the first paint by the inline script in templates/base.html); html[data-viz-bare] is the
+   picture bare on this screen, while the player is paused (a playing video is never hidden). The
+   picture's layer rises over everything; the shell, the player, the cluster and the pointer go. */
+html[data-viz-output] body > :not(#visualizer-full),
+html[data-viz-bare] body > :not(#visualizer-full) { display: none !important; }
+html[data-viz-output] #visualizer-full,
+html[data-viz-bare] #visualizer-full { z-index: 60; cursor: none; }
+html[data-viz-output] [data-viz-cluster],
+html[data-viz-bare] [data-viz-cluster] { display: none !important; }
+html[data-viz-output],
+html[data-viz-output] body { background: #000; overflow: hidden; }
