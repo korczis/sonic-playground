@@ -678,12 +678,12 @@
   ];
   // The crystal on black: its edge a line of light in its grain's colour, its inside dark and
   // lit by relief, brighter where it grew in a loud passage; the latent heat glows in the accent
-  // at the growing tips; a kick pushes the view in a little.
+  // at the growing tips; the view breathes on the beat and a kick pushes it in.
   var EM_SHOW = [
     VIVID,
     'uniform sampler2D uState; uniform vec2 uSim;',
     'void main() {',
-    '  vec2 uv = (vUv - 0.5) * (1.0 - 0.05 * uPunch * uMotion) + 0.5;',
+    '  vec2 uv = (vUv - 0.5) * (1.0 - (0.05 * uPunch + 0.03 * uPulse) * uMotion) + 0.5;',
     '  vec2 px = 1.0 / uSim;',
     '  vec4 s = texture2D(uState, uv);',
     '  float pe = texture2D(uState, uv + vec2(px.x, 0.0)).r, pw = texture2D(uState, uv - vec2(px.x, 0.0)).r;',
@@ -758,9 +758,9 @@
           step.u.uMelt.value = melt > 0 ? 0.003 : 0;
           step.u.uRec.value = rr * Math.max(0, Math.min(1, (m.level - 0.4) / 1.1)) + (1 - rr) * 0.5;
           // A kick nucleates a seed (five a crystal at most); at react 0 one comes every 4 s; the
-          // first two come at once.
+          // first three come at once (a crystal to see within a second of the mode or the melt).
           rest += dt;
-          var seed = growing && seeds < 5 && (seeds < 2 || (rr > 0 ? ev.kick : rest > 4));
+          var seed = growing && seeds < 5 && (seeds < 3 || (rr > 0 ? ev.kick : rest > 4));
           // The steps of the simulation follow the clock (520 a second at the tempo's pace, slower
           // as the music falls quiet), at most 24 a frame.
           carry += 520 * s.params.speed * ctx.pace * dt;
@@ -768,7 +768,7 @@
           carry = Math.min(carry - steps, 1);
           for (var i = 0; i < steps; i++) {
             if (i === 0 && seed) {
-              step.u.uSeed.value.set(0.12 + 0.76 * Math.random() + m.pan, 0.15 + 0.7 * Math.random(), 2.5, Math.random());
+              step.u.uSeed.value.set(0.12 + 0.76 * Math.random() + m.pan, 0.15 + 0.7 * Math.random(), 4, Math.random());
               seeds += 1;
               rest = 0;
             } else step.u.uSeed.value.set(0, 0, 0, 0);
