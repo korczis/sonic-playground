@@ -202,9 +202,9 @@
     '    if (p.x > wx) col = fields(p, uPrevVariant, uCut, W);',
     '    col = mix(col, vivid(even(tone(0.0))) * 1.2, step(abs(p.x - wx), 4.0));',
     '  }',
-    // A scan line sweeps down twice a bar while the music sounds.
+    // A scan line in the key's colour sweeps down twice a bar while the music sounds.
     '  float sy = (1.0 - fract(barPh() * 2.0)) * 1080.0;',
-    '  col = max(col, vec3(0.75) * step(abs(p.y - sy), 4.0) * clamp(lvl(), 0.0, 1.0));',
+    '  col = mix(col, vivid(even(tone(0.0))) * 1.1, step(abs(p.y - sy), 4.0) * clamp(lvl(), 0.0, 1.0));',
     '  gl_FragColor = vec4(club(col, vUv), 1.0);',
     '}',
   ];
