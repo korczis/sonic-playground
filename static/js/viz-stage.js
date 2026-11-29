@@ -94,7 +94,7 @@
     'vec3 beam(float perp, float along, vec3 ink) {',
     '  if (along <= 0.0) return vec3(0.0);',
     '  float core = stroke(perp, 2.5);',
-    '  float halo = pow(max(0.0, 1.0 - abs(perp) / (4.0 * (pxw(6.0) + along * 0.014))), 3.0);',
+    '  float halo = pow(max(0.0, 1.0 - abs(perp) / (4.0 * (0.0056 + along * 0.014))), 3.0);',
     '  float hot = stroke(perp, 1.0);',
     '  return exp(-along * 0.45) * (mix(ink, vec3(1.0), 0.55 * hot) * core * (0.6 + 0.4 * gHaze) + ink * halo * 0.5 * gHaze);',
     '}',
@@ -261,27 +261,31 @@
     '    float y = abs(q.y);',
     '    float on = step(y, h);',
     '    float cap = step(abs(y - h - pitch), pitch * 0.5);',
-    '    return vivid(tone(y / 0.5 * 2.0 - 1.0), 2.0) * on + accentC() * 0.75 * cap;',
+    '    return vivid(tone(y / 0.5 * 2.0 - 1.0), 2.6) * on + accentC() * 0.75 * cap;',
     '  }',
     '  if (kind < 1.5) {',
     '    float k = 2.0 + floor(varyNow(8.0) * 3.0);',
     '    float v = (abs(q.x) + q.y * (varyNow(9.0) < 0.5 ? 1.0 : -1.0)) * k;',
     '    float ph = fract(v - fract(uBeats * 0.5) * uLive * uMotion - uTime * 0.12);',
     '    float on = step(ph, 0.26 + 0.12 * kick) + 0.3 * step(ph, 0.45) * (1.0 - step(ph, 0.26 + 0.12 * kick));',
-    '    return vivid(tone(sin(q.x * 2.0 + uTime * 0.2)), 2.0) * on;',
+    '    return vivid(tone(sin(q.x * 2.0 + uTime * 0.2)), 2.6) * on;',
     '  }',
     '  if (kind < 2.5) {',
-    '    float ys = mix(0.45 * sin(uTime * 0.3), 0.5 - tri(uBar * 0.5) * 1.0, uLive * uMotion);',
+    // Scanning bars, mirrored: two rows sweeping out from the centre line and back every two
+    // beats, two pairs of columns sweeping across every four, a trail behind each.
+    '    float ys = 0.48 * mix(0.5 + 0.45 * sin(uTime * 0.3), tri(uBeats * 0.5), uLive * uMotion);',
     '    float xs = hw * mix(0.5 + 0.4 * sin(uTime * 0.23), tri(uBeats * 0.25), uLive * uMotion);',
-    '    float on = pow(max(0.0, 1.0 - abs(q.y - ys) / (pitch * 4.5)), 2.0)',
-    '      + 0.8 * pow(max(0.0, 1.0 - abs(abs(q.x) - xs) / (pitch * 4.5)), 2.0);',
-    '    return vivid(mix(tone(-0.8), tone(0.8), step(0.0, q.y - ys)), 2.0) * min(on, 1.2) * (1.0 + 0.5 * kick);',
+    '    float bw = pitch * (5.0 + 3.0 * kick);',
+    '    float hy = pow(max(0.0, 1.0 - abs(abs(q.y) - ys) / bw), 1.5);',
+    '    float vx = max(pow(max(0.0, 1.0 - abs(abs(q.x) - xs) / bw), 1.5),',
+    '      pow(max(0.0, 1.0 - abs(abs(q.x) - (hw - xs)) / bw), 1.5));',
+    '    return vivid(tone(-0.8), 2.6) * hy + vivid(tone(0.8), 2.6) * vx * (1.0 - 0.5 * hy);',
     '  }',
     '  if (kind < 3.5) {',
     '    float d = max(abs(q.x) * 0.56, abs(q.y));',
     '    float ph = fract(d * (4.0 + 2.0 * varyNow(10.0)) - fract(uBeats) * uLive * uMotion - uTime * 0.1);',
     '    float on = step(ph, 0.3 + 0.15 * kick);',
-    '    return vivid(tone(cos(d * 9.0 - uTime * 0.3)), 2.0) * on;',
+    '    return vivid(tone(cos(d * 9.0 - uTime * 0.3)), 2.6) * on;',
     '  }',
     // The pyramid: its apex near the top, its base near the bottom, the faces either side of the
     // ridge in two of the harmony's hues, stripes running up them on the beat, its edges in the
@@ -293,7 +297,7 @@
     '  float st = fract(t * 6.0 - fract(uBeats * 0.5) * uLive * uMotion - uTime * 0.1);',
     '  float edge = step(abs(abs(q.x) - wAt), pitch * 0.75) * step(0.0, t) * step(t, 1.0)',
     '    + step(abs(q.y - base), pitch * 0.5) * step(abs(q.x), half_);',
-    '  vec3 face = vivid(q.x < 0.0 ? tone(-0.9) : tone(0.9), 2.0);',
+    '  vec3 face = vivid(q.x < 0.0 ? tone(-0.9) : tone(0.9), 2.6);',
     '  float star = step(0.985, hash(cell * 0.37 + 3.1)) * (0.5 + 0.5 * sin(uTime * 2.0 + hash(cell) * TAU));',
     '  return face * inside * (0.12 + 0.88 * step(st, 0.34)) + accentC() * 0.8 * min(edge, 1.0)',
     '    + tone(0.0) * star * 0.5 * (1.0 - inside);',
@@ -304,7 +308,7 @@
     '  vec2 g = p / pitch; vec2 cell = floor(g); vec2 f = fract(g) - 0.5;',
     '  vec2 q = (cell + 0.5) * pitch;',
     '  float aa = pxw(1.2) / pitch;',
-    '  float dd = length(f) - 0.33;',
+    '  float dd = length(f) - 0.36;',
     '  float led = 1.0 - smoothstep(-aa, aa, dd);',
     '  float bleed = exp(-max(dd, 0.0) / 0.1) * 0.1;',
     '  float kn = kindNow(5.0, 5.0), kp = kindPrev(5.0, 5.0);',
@@ -419,7 +423,7 @@
   // ---- holo. ------------------------------------------------------------------------------------
 
   // The middle layer: a vast wireframe form (an icosphere whose every triangle draws its edges at
-  // a constant 2-3 output pixels from its barycentric coordinates) projected on a gauze, drawn
+  // a constant 2-3 output pixels from its barycentric coordinates, at any render scale) projected on a gauze, drawn
   // additively into a buffer of its own. Its shape is this section's (a sphere, a star, a
   // crystal), crossfaded; it swells with its band, the beat and a kick, and it emerges: a new
   // section's form is scanned in from the bottom up.
@@ -451,8 +455,9 @@
     'void main() {',
     '  float e = min(vB.x, min(vB.y, vB.z));',
     '  float w = fwidth(e);',
-    '  float ln = 1.0 - smoothstep(w * 1.1, w * 2.4, e);',
-    '  float halo = exp(-e / max(w * 7.0, 1e-4)) * 0.22;',
+    '  float lw = max(1.2, 2.4 * uRes.y / 1080.0);',
+    '  float ln = 1.0 - smoothstep(w * lw * 0.45, w * lw, e);',
+    '  float halo = exp(-e / max(w * lw * 3.0, 1e-4)) * 0.22;',
     // The far side of the form is dimmer, as a gauze holds back what is behind the image.
     '  float near = clamp(1.7 - vDepth * 0.42, 0.25, 1.0);',
     // A new section's form is scanned in from the bottom up.
@@ -487,7 +492,7 @@
     'vec3 frontMesh(vec2 p) {',
     '  float pitch = 1.0 / 28.0;',
     '  vec2 g = p / pitch; vec2 cell = floor(g); vec2 f = (fract(g) - 0.5) * pitch;',
-    '  float dot_ = 1.0 - smoothstep(pxw(2.2), pxw(3.7), length(f));',
+    '  float dot_ = 1.0 - smoothstep(max(pxw(1.0), 2.2 / 1080.0), max(pxw(2.0), 3.7 / 1080.0), length(f));',
     '  float sp = 0.5 + h1(cell.x * 1.37) * 0.9;',
     '  float y = fract(cell.y * pitch * 0.7 + uTime * 0.25 * sp + h1(cell.x * 3.1));',
     '  float rain = smoothstep(0.7, 1.0, y) * step(0.45, h1(cell.x * 7.7 + floor(uTime * 0.1)));',
@@ -556,7 +561,7 @@
   // The bar's composition is chosen here: a new one on every bar line while music is heard (at
   // react 0, every eighth bar, by the clock), wiped in over 45% of the bar.
   G.define('chroma', {
-    palette: [0.05, K.COMPL],
+    palette: [0.05, K.ANALOG],
     build: function (ctx) {
       var bar = 0, bars = 0, n = 1;
       return single(CHROMA, function () {
