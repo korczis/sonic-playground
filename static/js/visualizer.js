@@ -33,7 +33,7 @@
   var html = document.documentElement;
   var CONF = readConf();
   var MODES = CONF.modes.map(function (m) { return m.id; });
-  /** @type {Record<string, {id: string, engine: string, group: string, params: string[], fallback?: string, pack?: string, defaults?: Record<string, number>}>} */
+  /** @type {Record<string, {id: string, engine: string, group: string, params: string[], fallback?: string, pack?: string, needs?: string[], defaults?: Record<string, number>}>} */
   var BY = {};
   CONF.modes.forEach(function (m) { BY[m.id] = m; });
   var PARAMS = CONF.params;
@@ -166,22 +166,31 @@
   }
   // WebGL 2 is asked once, before three.js is downloaded for nothing.
   var glState = /** @type {boolean | null} */ (null);
+  // Whether float or half-float targets can be rendered to: a mode declaring "needs": ["float"]
+  // (signed simulation state: a fluid's velocity and pressure, particle positions) draws its p5
+  // fallback without them, never a clamped, broken picture (the sim family's review, 2026-11-29).
+  var floatState = false;
   function glOk() {
     if (glState === null) {
       try {
         var c = document.createElement('canvas');
         var g = /** @type {WebGL2RenderingContext | null} */ (c.getContext('webgl2'));
         glState = !!g;
+        floatState = !!g && !!(g.getExtension('EXT_color_buffer_float') || g.getExtension('EXT_color_buffer_half_float'));
         var lose = g && g.getExtension('WEBGL_lose_context');
         if (lose) lose.loseContext();
       } catch (e) { glState = false; }
     }
     return glState;
   }
-  /** The mode that actually draws: a gl mode's p5 fallback where WebGL 2 or its family is missing. */
+  /**
+   * The mode that actually draws: a gl mode's p5 fallback where WebGL 2, its family or a capability
+   * it declares ("needs" in data/visualizer.json) is missing.
+   */
   function effective(mode) {
     var m = BY[mode];
-    var broken = !glOk() || (!!m.pack && packFailed[m.pack]);
+    var lacks = (m.needs || []).some(function (n) { return n === 'float' && !floatState; });
+    var broken = !glOk() || lacks || (!!m.pack && packFailed[m.pack]);
     return m.engine === 'gl' && broken && m.fallback ? m.fallback : mode;
   }
 
