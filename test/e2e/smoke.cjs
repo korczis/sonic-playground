@@ -2523,10 +2523,9 @@ async function shot(page, name) {
   // than in silence, where black stays black too; switching through all five and back leaves no
   // GPU memory behind. Every sample is taken through a smoothed 480x270 step (a 32x18 sample read
   // straight off thin neon lines lands in their dark gaps). Frame-rate bound judgements are
-  // reported, not judged, below 30 fps, and so is the resolution drawn at 60 fps (at least 0.85 of
-  // 1080p: viz-gl.js adapt() steps back up only on fix/visualizer-r2p3). A family that fails to
-  // load is drawn by each mode's p5 fallback. SCREENSHOT_DIR keeps a loud, a new-key and a
-  // silent frame of each.
+  // reported, not judged, below 30 fps, and the resolution (at least 0.85 of 1080p, the steady
+  // 60 fps contract) below 55 fps. A family that fails to load is drawn by each mode's p5
+  // fallback. SCREENSHOT_DIR keeps a loud, a new-key and a silent frame of each.
   if (part('viz club-sdf')) {
     const started = Date.now();
     const family = ['metaballs', 'menger', 'lattice', 'monolith', 'gridrun'];
@@ -2681,7 +2680,8 @@ async function shot(page, name) {
         if (fluent) check(w.worst < 3 && w.cut < 0.35, said);
         else console.log(`note ${said} not judged below 30 fps (${fps.toFixed(0)} fps)`);
         const said2 = `visualiser (club, sdf): ${mode} is drawn at 1080p (scale ${scale} at ${fps.toFixed(0)} fps, at least 0.85)`;
-        console.log(`note ${said2} not judged: viz-gl.js adapt() steps back up only with fix/visualizer-r2p3 (${fps.toFixed(0)} fps)`);
+        if (fps >= 55) check(scale >= 0.85, said2);
+        else console.log(`note ${said2} not judged below 55 fps (${fps.toFixed(0)} fps)`);
         check(errors.length === before, `visualiser (club, sdf): ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
       }
       await context.close();

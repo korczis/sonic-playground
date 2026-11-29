@@ -166,14 +166,19 @@
   ].concat(probe('field'), [
     'vec3 env(vec3 R) {',
     '  R.xz = rot(R.xz, uT * 0.09);',
-    // Two tall soft boxes either side, a light overhead, the floor of the studio glowing in the
-    // key, and the classic chrome's horizon line.
-    '  vec2 a1 = abs(vec2(atan(R.x, R.z) - 1.2, R.y - 0.15)), a2 = abs(vec2(atan(R.x, R.z) + 1.9, R.y - 0.05));',
-    '  vec3 c = neon(-0.9) * 1.4 * (1.0 - smoothstep(0.0, 0.05, max(a1.x - 0.22, a1.y - 0.55)));',
-    '  c += neon(0.9) * 1.4 * (1.0 - smoothstep(0.0, 0.05, max(a2.x - 0.3, a2.y - 0.4)));',
-    '  c += neon(0.0) * 1.1 * smoothstep(0.86, 0.9, R.y);',
-    '  c += neon(-0.4) * 0.18 * smoothstep(-0.05, -0.7, R.y);',
-    '  c += neon(0.4) * 1.0 * smoothstep(0.035, 0.015, abs(R.y + 0.02));',
+    // Chrome's own studio: a sky of the key brightening to a white-hot horizon, the ground below
+    // it dark with a glow of the harmony, two tall soft boxes either side with white-hot cores, a
+    // light overhead. Lit like this the metal reads bright on black (with dimmer boxes on a black
+    // sky it read as dark metal, a mean luminance of 0.08).
+    '  float h = R.y, az = atan(R.x, R.z);',
+    '  vec3 c = neon(0.0) * (0.25 + 0.75 * exp(-max(h, 0.0) * 3.5)) * step(0.0, h);',
+    '  c += vec3(1.0) * 0.9 * exp(-abs(h) * 45.0);',
+    '  c += neon(-0.4) * 0.22 * smoothstep(-0.02, -0.6, h);',
+    '  vec2 a1 = abs(vec2(az - 1.2, h - 0.15)), a2 = abs(vec2(az + 1.9, h - 0.05));',
+    '  float b1 = max(a1.x - 0.22, a1.y - 0.55), b2 = max(a2.x - 0.3, a2.y - 0.4);',
+    '  c += mix(neon(-0.9), vec3(1.0), 0.6 * smoothstep(-0.06, -0.14, b1)) * 1.5 * (1.0 - smoothstep(0.0, 0.04, b1));',
+    '  c += mix(neon(0.9), vec3(1.0), 0.6 * smoothstep(-0.06, -0.14, b2)) * 1.5 * (1.0 - smoothstep(0.0, 0.04, b2));',
+    '  c += mix(neon(0.3), vec3(1.0), 0.5) * 1.2 * smoothstep(0.88, 0.92, h);',
     '  c += accentC() * 0.6 * smoothstep(0.88, 0.91, dot(R, normalize(vec3(0.1, -0.3, -1.0))));',
     '  return c;',
     '}',
@@ -199,10 +204,12 @@
     '      float fres = pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 4.0);',
     // A thin film over the metal, shifting round the key's hue with the surface.
     '      vec3 film = mix(vec3(1.0), neon(sin(dot(n, vec3(2.1, 1.3, 0.7)) * 2.0 + uT * 0.3)), 0.35);',
-    '      col = env(R) * film * (0.45 + 0.75 * fres) + deep(0.015) * (0.5 + 0.5 * n.y);',
+    '      col = env(R) * film * (0.6 + 0.6 * fres);',
     // The hats glint along the highlight, a big event lights it: both light, scaled by the flash.
     '      float sp = pow(max(dot(R, normalize(vec3(-0.4, 0.8, 0.5))), 0.0), 60.0);',
     '      col += mix(vec3(1.0), accentC(), 0.4) * sp * (0.45 + (0.5 * uPunch + 0.7 * uShimmer) * uFlash);',
+    // The highlight's white-hot core.
+    '      col += vec3(1.6) * pow(max(dot(R, normalize(vec3(-0.4, 0.8, 0.5))), 0.0), 500.0);',
     '    } else {',
     '      float halo = smoothstep(0.07, 0.0, dmin);',
     '      col = neon(0.0) * halo * halo * halo * 0.25 * uGlow;',
