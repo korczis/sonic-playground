@@ -10,7 +10,8 @@
 // footprint, and detail that would fall under a few pixels is left out: the sponge's levels, the
 // grid's far lines), and never flashes the whole screen: brightness rides the slow loudness
 // (club()'s uExpo, loud()), impulses move, scale and colour, and any light they add is scaled by
-// uFlash. Every time constant follows the clock (uTime, uTravel, uBeats, a.dt), never frames.
+// uFlash. Every time constant follows the clock (a.dt: the family's own clocks; uBeats), never
+// frames.
 //
 // The frame budget (60 fps at 1920x1080 on a laptop GPU): every march is bounded (a bounding
 // sphere where there is one object, a step cap, an exit past the fog's far end), the edge probe is
@@ -76,9 +77,69 @@
 
   function frag(parts) { return [].concat(LIB, parts).join('\n'); }
   /** One-pole ease towards x over tau seconds (the clock's step, never the frame count). */
-  function ease(y, x, dt, tau) { return x + (y - x) * Math.exp(-Math.max(0, Math.min(0.3, dt)) / tau); }
+  function ease(y, x, dt, tau) {
+    return x + (y - x) * Math.exp(-Math.max(0, Math.min(0.3, dt)) / tau);
+  }
+  /** The family's own clock step: the tempo's pace as far as the mode reacts, and at react 0 a
+   *  steady second a second that no longer follows the tempo or the music; slowed under reduced
+   *  motion. */
+  function tick(ctx, a, s) {
+    var m = s.m, rr = Math.min(1, s.params.react);
+    var dt = Math.max(0, Math.min(0.3, a.dt));
+    return dt * (rr * m.rate * ctx.pace + (1 - rr)) * (m.reduced ? 0.35 : 1);
+  }
   /** How far the camera backs off as the screen narrows (a phone in portrait sees it whole). */
   function fit(ctx) { return 1 / Math.pow(Math.min(1, ctx.w / ctx.h), 0.85); }
+
+  // A flight's own clocks, uZ (the distance flown), uSpin (the camera's drift) and uT (the mode's
+  // time, see tick()), for the modes that fly or turn: as fast as the passage is loud against its
+  // last seconds and the kick, at the tempo's rate and the speed control, and all but still in a
+  // silence. The shared travel keeps a twentieth of its pace there, which a lattice of thin struts
+  // flown past at arm's length still shows as motion (lattice moved 0.094 a cell in silence
+  // against 0.140 with the music).
+  // react 0 flies at a steady resting pace; reduced motion at a twentieth. A new section's shape
+  // (fvary(), the flight's own crossfade of the variant) is flown into at the same pace: a
+  // silence that starts a section waits, still, and the music's return carries the new cell in
+  // (a breather, then the drop snaps to the new configuration). Crossfaded by the shared morph,
+  // the lattice's cells slid while the music was silent (0.084 a cell against 0.121 with it).
+  var FLIGHT_GLSL = [
+    'uniform float uZ, uSpin, uT, uV0, uV1, uVMix;',
+    'float fvary(float k) { return mix(h1(uV0 * 91.7 + k), h1(uV1 * 91.7 + k), smoothstep(0.0, 1.0, uVMix)); }',
+  ].join('\n');
+  function flight(frag, extra) {
+    return function (ctx) {
+      var own = Object.assign({ uZ: { value: 0 }, uSpin: { value: 0 }, uT: { value: 0 },
+        uV0: { value: 0 }, uV1: { value: 0 }, uVMix: { value: 1 } }, extra ? extra.uniforms : {});
+      var pass = K.pass(ctx, frag, own);
+      var z = 0, spin = 0, t = 0, v0 = -1, v1 = -1, mix = 1;
+      var mode = {
+        frame: function (a, s) {
+          var m = s.m, rr = Math.min(1, s.params.react), dt = Math.max(0, Math.min(0.3, a.dt));
+          // At react 0 a resting pace that follows neither the music nor the tempo.
+          var drive = 0.004 + 0.75 * Math.min(1.5, m.level) + 0.6 * Math.min(1, ctx.U.uKick.value);
+          var go = rr * drive * m.rate + (1 - rr) * 0.8;
+          go *= m.reduced ? 0.05 : 1;
+          t += tick(ctx, a, s);
+          pass.u.uT.value = t;
+          z += dt * (s.params.speed || 1) * go;
+          spin += dt * go;
+          if (v1 < 0) v0 = v1 = m.variant;
+          if (m.variant !== v1) { v0 = mix < 0.5 ? v0 : v1; v1 = m.variant; mix = 0; }
+          mix = Math.min(1, mix + dt * go * 0.5);
+          pass.u.uV0.value = v0;
+          pass.u.uV1.value = v1;
+          pass.u.uVMix.value = mix;
+          pass.u.uZ.value = z;
+          pass.u.uSpin.value = spin;
+          if (extra) extra.frame(a, s, pass);
+          pass.render(null);
+        },
+        resize: function () {},
+        dispose: function () { if (extra) extra.dispose(); pass.dispose(); },
+      };
+      return mode;
+    };
+  }
 
   // ---- metaballs: liquid chrome. ---------------------------------------------------------------
 
@@ -90,7 +151,7 @@
   // its edge (the glow control) light the screen.
   var MAX_BALLS = 10;
   var METABALLS = frag([
-    'uniform vec4 uBall[' + MAX_BALLS + ']; uniform float uCount, uK, uBound; uniform vec3 uEye;',
+    'uniform vec4 uBall[' + MAX_BALLS + ']; uniform float uCount, uK, uBound, uT; uniform vec3 uEye;',
     'float field(vec3 p) {',
     '  float d = 1e3;',
     '  for (int i = 0; i < ' + MAX_BALLS + '; i++) {',
@@ -101,7 +162,7 @@
     '}',
   ].concat(probe('field'), [
     'vec3 env(vec3 R) {',
-    '  R.xz = rot(R.xz, uTime * 0.09);',
+    '  R.xz = rot(R.xz, uT * 0.09);',
     // Two tall soft boxes either side, a light overhead, the floor of the studio glowing in the
     // key, and the classic chrome's horizon line.
     '  vec2 a1 = abs(vec2(atan(R.x, R.z) - 1.2, R.y - 0.15)), a2 = abs(vec2(atan(R.x, R.z) + 1.9, R.y - 0.05));',
@@ -134,7 +195,7 @@
     '      vec3 R = reflect(rd, n);',
     '      float fres = pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 4.0);',
     // A thin film over the metal, shifting round the key's hue with the surface.
-    '      vec3 film = mix(vec3(1.0), neon(sin(dot(n, vec3(2.1, 1.3, 0.7)) * 2.0 + uTime * 0.3)), 0.35);',
+    '      vec3 film = mix(vec3(1.0), neon(sin(dot(n, vec3(2.1, 1.3, 0.7)) * 2.0 + uT * 0.3)), 0.35);',
     '      col = env(R) * film * (0.45 + 0.75 * fres) + deep(0.015) * (0.5 + 0.5 * n.y);',
     // The hats glint along the highlight, a big event lights it: both light, scaled by the flash.
     '      float sp = pow(max(dot(R, normalize(vec3(-0.4, 0.8, 0.5))), 0.0), 60.0);',
@@ -155,19 +216,25 @@
       for (var i = 0; i < MAX_BALLS; i++) balls.push(new THREE.Vector4(0, 0, 0, 0));
       var pass = K.pass(ctx, METABALLS, {
         uBall: { value: balls }, uCount: { value: 0 }, uK: { value: 0.3 }, uBound: { value: 1 },
-        uEye: { value: new THREE.Vector3(0, 0, 3) },
+        uEye: { value: new THREE.Vector3(0, 0, 3) }, uT: { value: 0 },
       });
-      var merge = 0;
+      var merge = 0, clock = 0;
       return {
         frame: function (a, s) {
           var U = ctx.U, m = s.m, mo = m.motion;
-          var t = U.uTime.value, v = K.varied(m);
+          clock += tick(ctx, a, s);
+          var t = clock, v = K.varied(m);
+          pass.u.uT.value = t;
+          // The beat's and the kick's growth of the blobs is impulse light: scaled by the flash
+          // gain.
+          var fl = 0.4 + 0.6 * m.flashGain;
           var n = Math.max(4, Math.min(MAX_BALLS, Math.round(3 + 3.5 * s.params.density)));
           // The kick melts them together: the union's radius grows and the orbits pull in, eased
           // over the clock (fast in, slow out).
           var hit = Math.max(U.uPunch.value, 0.6 * Math.min(1, U.uKick.value));
           merge = hit > merge ? ease(merge, hit, a.dt, 0.03) : ease(merge, hit, a.dt, 0.45);
-          var orbit = (0.8 + 0.2 * m.spread + 0.12 * Math.min(1.5, m.level) * Math.min(1, s.params.react))
+          var lv = Math.min(1.5, m.level) * Math.min(1, s.params.react);
+          var orbit = (0.8 + 0.2 * m.spread + 0.12 * lv)
             * (1 - 0.42 * merge * mo);
           var size = 0.36 - 0.016 * n, bound = 0;
           for (var i = 0; i < n; i++) {
@@ -177,7 +244,7 @@
             b.set(Math.sin(t * (0.31 + 0.07 * i) + ph * 1.7) * orbit,
               Math.cos(t * (0.27 + 0.05 * i) + ph * 2.3) * orbit * 0.75,
               Math.sin(t * (0.23 + 0.04 * i) + ph) * orbit * 0.7,
-              size * (0.8 + 0.45 * band) + (0.05 * U.uPulse.value + 0.04 * merge) * mo);
+              size * (0.8 + 0.45 * band) + (0.05 * U.uPulse.value + 0.04 * merge) * mo * fl);
             bound = Math.max(bound, Math.sqrt(b.x * b.x + b.y * b.y + b.z * b.z) + b.w);
           }
           var k = 0.18 + 0.5 * merge * Math.max(0.35, mo);
@@ -186,7 +253,8 @@
           pass.u.uBound.value = bound + k * 0.25 + 0.12;
           // The camera circles this section's way round them, as far as fits the screen.
           var ang = t * 0.12 + v * 2.5, D = 3.4 * fit(ctx);
-          pass.u.uEye.value.set(Math.sin(ang) * D, 0.45 * Math.sin(t * 0.09 + v), Math.cos(ang) * D);
+          pass.u.uEye.value.set(Math.sin(ang) * D, 0.45 * Math.sin(t * 0.09 + v),
+            Math.cos(ang) * D);
           pass.render(null);
         },
         resize: function () {},
@@ -206,6 +274,7 @@
   // that distance is left out (no shimmer far down the corridor); the detail control sets how
   // many levels there are and how many steps the march takes.
   var MENGER = frag([
+    FLIGHT_GLSL,
     'float gLv;',
     'float de(vec3 p) {',
     '  float s = 1.0, d = -1e3;',
@@ -225,26 +294,26 @@
     '  return clamp(min(2.0 + floor(uDetail * 1.6), floor(log(1.0 / f) / log(3.0))), 1.0, 5.0);',
     '}',
     'vec3 path(float z) {',
-    '  float r = 0.13 * vary(4.0), w = 0.7 + 1.2 * vary(5.0);',
-    '  return vec3(r * cos(z * w) + 0.1 * (vary(1.0) - 0.5), r * sin(z * w) + 0.08 * (vary(6.0) - 0.5), z);',
+    '  float r = 0.13 * fvary(4.0), w = 0.7 + 1.2 * fvary(5.0);',
+    '  return vec3(r * cos(z * w) + 0.1 * (fvary(1.0) - 0.5), r * sin(z * w) + 0.08 * (fvary(6.0) - 0.5), z);',
     '}',
     'void main() {',
     '  float fl = 1.0 + 0.15 * uPunch * uMotion;',
     '  vec2 p = centred(vUv);',
-    '  float z = uTravel * 0.8;',
+    '  float z = uZ * 0.8;',
     '  vec3 ro = path(z);',
-    '  vec3 ta = path(z + 1.0) + vec3(0.35 * (vary(3.0) - 0.5) * sin(uTime * 0.2), 0.0, 0.0);',
-    '  float roll = uTime * 0.3 * (vary(2.0) - 0.5) + 0.15 * sin(uBar * TAU) * uPace * uMotion',
+    '  vec3 ta = path(z + 1.0) + vec3(0.35 * (fvary(3.0) - 0.5) * sin(uSpin * 0.2), 0.0, 0.0);',
+    '  float roll = uSpin * 0.3 * (fvary(2.0) - 0.5) + 0.15 * sin(uBar * TAU) * uPace * uMotion * loud() * min(uReact, 1.0)',
     '    + uTurn * PI * 0.25 * step(0.5, uMotion) + uPan * 0.4;',
     '  vec3 rd = look(p, ro, ta, roll, fl);',
-    '  float far = 9.0, t = 0.01, steps = 0.0; bool hit = false;',
-    '  int maxSteps = int(min(96.0, 44.0 + 24.0 * uDetail));',
+    '  float far = 7.5, t = 0.01; bool hit = false;',
+    '  int maxSteps = int(min(96.0, 36.0 + 24.0 * uDetail));',
     '  for (int i = 0; i < 96; i++) {',
     '    if (i >= maxSteps) break;',
     '    gLv = levels(t, fl);',
     '    float d = de(ro + rd * t);',
-    '    if (d < pxAt(t, 0.4, fl)) { hit = true; break; }',
-    '    t += d; steps += 1.0;',
+    '    if (d < pxAt(t, 0.8, fl)) { hit = true; break; }',
+    '    t += d;',
     '    if (t > far) break;',
     '  }',
     '  vec3 col = vec3(0.0);',
@@ -253,17 +322,17 @@
     '    vec4 pr = probe(pos, max(pxAt(t, 1.6, fl), 6e-4), de(pos));',
     '    vec3 n = pr.xyz, an = abs(n);',
     '    float edge = smoothstep(0.08, 0.5, abs(pr.w));',
-    // Each face's lines in its own hue of the harmony, by the axis it faces.
+    // Each face's lines in its own hue of the (analogous) harmony, by the axis it faces: a wider
+    // harmony spread the three axes round the wheel, and the picture's colour no longer read as
+    // the key (its mean hue moved 0.08 for C to F#).
     '    float axis = an.x > an.y && an.x > an.z ? -0.9 : (an.y > an.z ? 0.0 : 0.9);',
     '    vec3 ink = neon(axis);',
-    '    float ao = 1.0 - steps / float(maxSteps);',
-    '    float dif = 0.3 + 0.7 * max(dot(n, normalize(vec3(0.3, 0.8, -0.5))), 0.0);',
-    '    col = deep(0.012) * dif * ao;',
+    // The faces stay black: the sponge is drawn by its edges alone, sparse light on true black.
     // The edges glow as far as the passage is loud; the treble and the beat light them (light,
     // scaled by the flash); a big event sends a wall of light down the corridor.
     '    float lit = (0.7 + 0.5 * loud()) * (1.0 - 0.2 * uPre) + (0.35 * uPulse + 0.3 * uSnap + 0.25 * max(uHigh, 0.0)) * uFlash;',
     // A white-hot core in a coloured line: a projector shows saturated colour dimmer.
-    '    col += mix(ink, vec3(1.0), 0.45 * smoothstep(0.75, 1.0, edge)) * edge * lit;',
+    '    col += mix(ink, vec3(1.0), 0.3 * smoothstep(0.9, 1.0, edge)) * edge * lit;',
     '    float wall = exp(-abs(pos.z - ro.z - uShock * 5.0) * 2.5) * exp(-uShock * 1.2);',
     '    col += accentC() * edge * wall * 0.9 * uFlash;',
     '    col *= fogB(t, far, 0.16);',
@@ -272,7 +341,7 @@
     '}',
   ]));
 
-  G.define('menger', { palette: [0.62, K.SPLIT], heavy: true, build: K.shader([MENGER]) });
+  G.define('menger', { palette: [0.62, K.ANALOG], heavy: true, build: flight(MENGER) });
 
   // ---- lattice: neon struts. ------------------------------------------------------------------
 
@@ -284,6 +353,7 @@
   // the beat and with the bass, light runs along them on every beat as far as the passage is
   // loud, and a halo gathers round them along each ray (the glow control); fog to black.
   var LATTICE = frag([
+    FLIGHT_GLSL,
     'float gC, gCz, gR, gB, gN;',
     // The three families' distances: the axes, the diagonals, the nodes.
     'vec3 parts(vec3 p) {',
@@ -300,19 +370,19 @@
   ].concat(probe('de'), [
     'void main() {',
     '  gC = 1.4 / (0.55 + 0.45 * uDensity);',
-    '  gCz = gC * (1.0 + 0.9 * vary(3.0));',
-    '  gB = smoothstep(0.4, 0.6, vary(1.0));',
-    '  gN = smoothstep(0.35, 0.65, vary(2.0));',
-    '  gR = gC * (0.014 + (0.008 * uPulse + 0.005 * max(uBass, 0.0)) * uMotion);',
+    '  gCz = gC * (1.0 + 0.9 * fvary(3.0));',
+    '  gB = smoothstep(0.4, 0.6, fvary(1.0));',
+    '  gN = smoothstep(0.35, 0.65, fvary(2.0));',
+    '  gR = gC * (0.014 + (0.008 * uPulse + 0.005 * max(uBass, 0.0)) * uMotion * mix(0.4, 1.0, uFlash));',
     '  float fl = 1.1;',
     '  vec2 p = centred(vUv);',
-    '  float z = uTravel * 1.1;',
+    '  float z = uZ * 1.1;',
     '  vec3 w = vec3(0.16 * sin(z * 0.6), 0.16 * cos(z * 0.47), 0.0) * gC;',
     '  vec3 ro = vec3(0.5 * gC, 0.5 * gC, z) + w;',
     '  vec3 ta = vec3(0.5 * gC + 0.16 * gC * sin((z + 1.0) * 0.6), 0.5 * gC + 0.16 * gC * cos((z + 1.0) * 0.47), z + 1.0);',
-    '  float roll = uTime * 0.08 + uTurn * PI * 0.5 * step(0.5, uMotion) + uPan * 0.4;',
+    '  float roll = uSpin * 0.08 + uTurn * PI * 0.5 * step(0.5, uMotion) + uPan * 0.4;',
     '  vec3 rd = look(p, ro, ta, roll, fl);',
-    '  float far = 7.0 * gC, t = 0.02, g = 0.0, gw = gC * 0.025 * (0.4 + 0.6 * uGlow); bool hit = false;',
+    '  float far = 6.0 * gC, t = 0.02, g = 0.0, gw = gC * 0.02 * (0.4 + 0.6 * uGlow); bool hit = false;',
     '  for (int i = 0; i < 80; i++) {',
     '    float d = de(ro + rd * t);',
     '    g += exp(-max(d, 0.0) / gw) * fogB(t, far, 0.1 / gC);',
@@ -320,7 +390,8 @@
     '    t += d * 0.9;',
     '    if (t > far) break;',
     '  }',
-    '  vec3 col = neon(-0.3) * min(g, 6.0) * 0.03 * uGlow * (0.6 + 0.4 * loud());',
+    // The halo only where a ray passed close by a strut: black between them stays black.
+    '  vec3 col = neon(-0.3) * max(min(g, 6.0) - 0.6, 0.0) * 0.022 * uGlow * (0.6 + 0.4 * loud());',
     '  if (hit) {',
     '    vec3 pos = ro + rd * t;',
     '    vec3 d = parts(pos);',
@@ -332,7 +403,7 @@
     '    vec3 ink = d.x <= min(d.y, d.z) ? neon(along - 1.0) : (d.y <= d.z ? neon(0.6) : accentC() * 0.8);',
     // Light runs along the struts once a beat, as far as the passage is loud.
     '    float s = along < 0.5 ? pos.x / gC : (along < 1.5 ? pos.y / gC : pos.z / gCz);',
-    '    float run = pow(0.5 + 0.5 * sin((s * 0.5 - uBeats) * TAU), 8.0) * loud();',
+    '    float run = pow(0.5 + 0.5 * sin((s * 0.5 - uBeats) * TAU), 8.0) * loud() * min(uReact, 1.0);',
     '    float face = pow(clamp(dot(n, -rd), 0.0, 1.0), 2.0);',
     // A neon tube: a hot core where it faces the eye, its sides falling to dark.
     '    col = mix(ink, vec3(1.0), 0.35 * pow(face, 6.0)) * (0.15 + 1.1 * pow(face, 3.0))',
@@ -343,7 +414,7 @@
     '}',
   ]));
 
-  G.define('lattice', { palette: [0.37, K.COMPL], build: K.shader([LATTICE]) });
+  G.define('lattice', { palette: [0.37, K.COMPL], build: flight(LATTICE) });
 
   // ---- monolith: one vast form. -----------------------------------------------------------------
 
@@ -355,6 +426,7 @@
   // (waves running up the twist), the form breathes on the beat and turns a little on a big
   // event; the glow control sets an aura at its silhouette. The zoom control brings it closer.
   var MONOLITH = frag([
+    FLIGHT_GLSL,
     'float gF0, gF1, gMo, gRip;',
     'float form(vec3 p, float f) {',
     '  if (f < 0.5) {',
@@ -376,21 +448,22 @@
     'float de(vec3 p) {',
     '  float d = form(p, gF1);',
     '  if (gMo < 0.999) d = mix(form(p, gF0), d, gMo);',
-    '  return d + gRip * sin(p.y * 9.0 - uTime * 5.0 + 3.0 * atan(p.z, p.x)) * 0.7;',
+    '  return d + gRip * sin(p.y * 9.0 - uT * 5.0 + 3.0 * atan(p.z, p.x)) * 0.7;',
     '}',
   ].concat(probe('de'), [
     'void main() {',
-    '  gF0 = floor(h1(uPrevVariant * 91.7 + 1.0) * 2.999);',
-    '  gF1 = floor(h1(uVariant * 91.7 + 1.0) * 2.999);',
-    '  gMo = gF0 == gF1 ? 1.0 : smoothstep(0.0, 1.0, uMorph);',
+    '  gF0 = floor(h1(uV0 * 91.7 + 1.0) * 2.999);',
+    '  gF1 = floor(h1(uV1 * 91.7 + 1.0) * 2.999);',
+    '  gMo = gF0 == gF1 ? 1.0 : smoothstep(0.0, 1.0, uVMix);',
     '  gRip = (0.004 + 0.022 * max(uBass, 0.0) + 0.012 * uPulse) * uMotion;',
     '  float fl = 1.6;',
     '  vec2 p = centred(vUv) - panC() * 0.2;',
     '  float D = 4.3 / uZoom * max(1.0, pow(uRes.y / uRes.x, 0.85));',
     // The turn of the form: slow, a nudge on a big event; the camera looks at it level.
-    '  float yaw = uTime * 0.11 + vary(2.0) * 3.0 + uTurn * 0.2 * uMotion;',
-    '  float tilt = 0.22 * sin(uTime * 0.05) + 0.25 * (vary(3.0) - 0.5);',
-    '  float sc = 1.0 + 0.035 * uPulse * uMotion;',
+    '  float yaw = uT * 0.11 + fvary(2.0) * 3.0 + uTurn * 0.2 * uMotion;',
+    '  float tilt = 0.22 * sin(uT * 0.05) + 0.25 * (fvary(3.0) - 0.5);',
+    // The beat's breath grows the lit area: impulse light, scaled by the flash gain.
+    '  float sc = 1.0 + 0.035 * uPulse * uMotion * mix(0.4, 1.0, uFlash);',
     // A low camera looking up at it sells its scale.
     '  vec3 ro = vec3(0.0, -0.45, D), rd = look(p, ro, vec3(0.0, 0.1, 0.0), 0.0, fl);',
     '  mat3 Ry = mat3(cos(yaw), 0.0, -sin(yaw), 0.0, 1.0, 0.0, sin(yaw), 0.0, cos(yaw));',
@@ -417,7 +490,7 @@
     '      float rim = pow(1.0 - ndv, 2.5);',
     // Two rim lights behind the form, orbiting it; brighter as the passage is loud and, by the
     // flash's share, on the beat.
-    '      float la = uTime * 0.23;',
+    '      float la = uT * 0.23;',
     '      vec3 L1 = normalize(vec3(-cos(la), 0.35 + 0.3 * sin(la * 0.7), -0.6));',
     '      vec3 L2 = normalize(vec3(cos(la), -0.2 + 0.3 * cos(la * 0.6), -0.55));',
     '      float lit = 0.75 + 0.45 * loud() + 0.35 * uPulse * uFlash;',
@@ -439,9 +512,9 @@
     '}',
   ]));
 
-  G.define('monolith', { palette: [0.87, K.SPLIT], build: K.shader([MONOLITH]) });
+  G.define('monolith', { palette: [0.87, K.SPLIT], build: flight(MONOLITH) });
 
-  // ---- gridrun: the neon grid to the horizon. ----------------------------------------------------
+  // ---- gridrun: the neon grid to the horizon. ------------------------------------------------
 
   // An infinite floor grid racing to the horizon at the travel's pace (bending left or right per
   // section), its lines three pixels wide at every distance and dissolved where they would crowd
@@ -452,6 +525,7 @@
   // band of light down the grid towards the viewer.
   var ROWS = 64, BANDS = 48, PER_ROW = 1 / 24;
   var GRIDRUN = frag([
+    FLIGHT_GLSL,
     'uniform sampler2D uHist; uniform float uHead;',
     // The ridge of the mountains layer i at x: a broken line between knots of the spectrum of
     // `back` (0..1 of the history) ago.
@@ -467,7 +541,7 @@
     'void main() {',
     '  vec2 p = centred(vUv);',
     '  float hw = 0.5 * uRes.x / min(uRes.x, uRes.y);',
-    '  float yh = -0.04 + 0.05 * (vary(4.0) - 0.5) - 0.018 * uPulse * uMotion;',
+    '  float yh = -0.04 + 0.05 * (fvary(4.0) - 0.5) - 0.018 * uPulse * uMotion;',
     '  vec3 col = vec3(0.0);',
     '  if (p.y >= yh) {',
     // The sun: a disc of the harmony, from its warm side at the top to its cool side at the
@@ -476,9 +550,10 @@
     '    float sr = 0.2, sd = length(p - sc) - sr;',
     '    float g = clamp((p.y - sc.y + sr) / (2.0 * sr), 0.0, 1.0);',
     '    float cutAt = clamp((sc.y + 0.08 - p.y) / (sr + 0.08), 0.0, 1.0);',
-    '    float band = fract((p.y - uTime * 0.035) * 22.0);',
+    '    float band = fract((p.y - uSpin * 0.035) * 22.0);',
     '    float bw = pxw(1.5) * 22.0;',
-    '    float cut = smoothstep(cutAt * 0.6 - bw, cutAt * 0.6, band) * step(0.001, cutAt) + step(cutAt, 0.0);',
+    // The dark slit centred in its period (a duty touching fract's wrap had one hard edge).
+    '    float cut = smoothstep(cutAt * 0.3, cutAt * 0.3 + bw, abs(band - 0.5));',
     '    float disc = 1.0 - smoothstep(-pxw(1.5), 0.0, sd);',
     '    vec3 sun = mix(neon(-0.8), neon(0.6), smoothstep(0.1, 0.9, g));',
     '    col = sun * disc * cut * (0.4 + 0.25 * loud());',
@@ -506,10 +581,11 @@
     // this section's curve.
     '    float dy = yh - p.y, fl = 1.0;',
     '    float zz = 0.3 * fl / dy;',
-    '    float curve = (vary(1.0) - 0.5) * 0.02 + 0.006 * sin(uTime * 0.15);',
+    '    float curve = (fvary(1.0) - 0.5) * 0.02 + 0.006 * sin(uSpin * 0.15);',
     '    float x = p.x * zz / fl + curve * zz * zz;',
-    // About a cell a beat (a line passes a pixel under three times a second at 175 bpm).
-    '    vec2 gg = vec2(x / 0.5, (zz + uTravel * 1.2) / 0.5);',
+    // Under a cell a beat: a line passes a pixel at most about 2.5 times a second at 175 bpm (high
+    // contrast stripes at 3 Hz flicker).
+    '    vec2 gg = vec2(x / 0.5, (zz + uZ * 0.6) / 0.5);',
     '    vec2 fw = max(fwidth(gg), vec2(1e-4));',
     '    vec2 a = abs(fract(gg + 0.5) - 0.5) / fw;',
     '    float lx = (1.0 - smoothstep(1.0, 2.0, a.x)) * (1.0 - smoothstep(0.15, 0.4, fw.x));',
@@ -538,10 +614,10 @@
       tex.wrapS = THREE.ClampToEdgeWrapping;
       tex.wrapT = THREE.RepeatWrapping;
       tex.needsUpdate = true;
-      var pass = K.pass(ctx, GRIDRUN, { uHist: { value: tex }, uHead: { value: 0 } });
       var head = 0, due = 0;
-      return {
-        frame: function (a, s) {
+      return flight(GRIDRUN, {
+        uniforms: { uHist: { value: tex }, uHead: { value: 0 } },
+        frame: function (a, s, pass) {
           // A row of the spectrum's history every 24th of a second of the clock (never per frame:
           // the mountains' age is the same at 4 fps as at 60), scaled by react.
           due += Math.max(0, Math.min(0.3, a.dt));
@@ -559,11 +635,9 @@
           }
           if (pushed) tex.needsUpdate = true;
           pass.u.uHead.value = (head + 0.5) / ROWS;
-          pass.render(null);
         },
-        resize: function () {},
-        dispose: function () { tex.dispose(); pass.dispose(); },
-      };
+        dispose: function () { tex.dispose(); },
+      })(ctx);
     },
   });
 })();
