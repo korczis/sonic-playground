@@ -866,13 +866,19 @@ src="{{ get_url(path=t.thumbnail) }}"
 {%- set btn = "inline-flex items-center justify-center rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-900 hover:bg-gray-100 hover:text-primary-700 focus:outline-none focus:ring-4 focus:ring-gray-100 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white dark:focus:ring-gray-700" -%}
 {%- if groups | length > 0 %}{% set grouped_key = "facet.view.grouped" %}{% set views = [["grouped", "layers"], ["list", "list"], ["tiles", "grid"], ["table", "table"], ["previews", "photo"]] %}{% else %}{% set grouped_key = "facet.view.flat" %}{% set views = [["grouped", "pills"], ["list", "list"], ["tiles", "grid"], ["table", "table"], ["previews", "photo"]] %}{% endif -%}
 {%- if groups | length > 0 %}{% set sorts = ["count", "name", "family", "newest", "first", "artists"] %}{% else %}{% set sorts = ["count", "name", "newest", "first", "artists"] %}{% endif -%}
+{%- if n_terms > 0 %}
+{#- Where the toolbar stands while it is pinned under the navbar (a phone, scrolled past it): it
+    keeps the toolbar's height and its gap, so nothing below moves. Outside the views' stack, so
+    its own gap is never added. -#}
+<div data-fv-spacer aria-hidden="true"></div>
+{%- endif %}
 <div data-facet-views="{{ kind }}" data-src="{{ get_url(path='data/facets.json', cachebust=true) }}" class="space-y-6">
   {%- if n_terms > 0 %}
+  {#- When the data of the other views cannot be had, the page says so (Pro alert) and stays the
+      grouped view; the toolbar, which would act on nothing, is hidden. -#}
+  <div data-fv-failed hidden role="alert" class="flex items-center gap-3 rounded-lg border border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-800 dark:border-yellow-800 dark:bg-gray-800 dark:text-yellow-300">{{ <icon name="info" cls="h-5 w-5 shrink-0" /> }}{{ <tx key="facet.failed" l={l} /> }}</div>
   {#- The toolbar (Pro CRUD table header). Below md: one sticky row under the navbar, the filters in
       a panel the Filters button opens; from md the panel is the toolbar's second row. -#}
-  {#- Where the toolbar stands while it is pinned under the navbar (a phone, scrolled past it): it
-      keeps the toolbar's height, so nothing below moves. -#}
-  <div data-fv-spacer aria-hidden="true"></div>
   <form data-fv-toolbar inert role="search" aria-label="{{ <tr key="facet.toolbar" l={l} /> }}" data-i18n-aria-label="facet.toolbar" action="" method="get" class="group/tb relative z-20 rounded-lg border border-gray-200 bg-white shadow-sm data-[stuck]:fixed data-[stuck]:inset-x-4 data-[stuck]:top-16 data-[stuck]:mt-0 data-[stuck]:shadow-md dark:border-gray-700 dark:bg-gray-800">
     <div class="flex items-center gap-2 p-2 md:gap-3 md:p-4">
       <div class="min-w-0 flex-1 md:max-w-sm">

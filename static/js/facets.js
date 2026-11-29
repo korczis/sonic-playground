@@ -100,7 +100,10 @@
     facetData(page.dataset.src || '').then(function (data) {
       if (alive) cleanup.push(start(page, toolbar, data));
     }).catch(function () {
-      delete html.dataset.fvPending; // the grouped view, as the build made it
+      // The grouped view, as the build made it, says why it is the only one.
+      delete html.dataset.fvPending;
+      toolbar.hidden = true;
+      /** @type {HTMLElement} */ (page.querySelector('[data-fv-failed]')).hidden = false;
     });
     return function unmount() {
       alive = false;
@@ -176,8 +179,9 @@
       var tr = data.tracks[String(i)];
       return Sonic.base + '/' + ((tr.paths && tr.paths[lang]) || tr.path);
     }
+    // The explorer, scrolled to its results (the router follows the anchor).
     function explorer(params) {
-      return home + '?' + new URLSearchParams(params).toString();
+      return home + '?' + new URLSearchParams(params).toString() + '#explorer-title';
     }
     function years(t) {
       var a = t.first.slice(0, 4);
@@ -514,15 +518,18 @@
     }
     // Below md the toolbar stays under the navbar while the page scrolls past it (the page's
     // shell clips overflow, so CSS sticky has nothing to stick to): fixed there, its place held.
-    var spacer = /** @type {HTMLElement} */ (el('[data-fv-spacer]'));
+    var spacer = /** @type {HTMLElement} */ (root.previousElementSibling);
     var wide = window.matchMedia('(min-width: 768px)');
     var pinning = 0;
     function pin() {
       pinning = 0;
       var stuck = !wide.matches && spacer.getBoundingClientRect().top < 64;
       if (stuck === form.hasAttribute('data-stuck')) return;
-      spacer.style.height = stuck ? form.offsetHeight + 'px' : '';
+      var gap = parseFloat(getComputedStyle(form).marginBottom) || 0;
+      spacer.style.height = stuck ? form.offsetHeight + gap + 'px' : '';
       form.toggleAttribute('data-stuck', stuck);
+      // The player's toast keeps clear of the pinned toolbar (static/js/player.js placeToast).
+      if (window.SonicPlayer && window.SonicPlayer.placeToast) window.SonicPlayer.placeToast();
     }
     function onPageScroll() { if (!pinning) pinning = requestAnimationFrame(pin); }
     // Back and Forward within the page (the router leaves a change of query on the same page to

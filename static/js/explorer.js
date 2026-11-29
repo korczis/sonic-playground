@@ -357,6 +357,7 @@ window.Sonic.module('explorer', function mount() {
       artist.value = '';
       limit = PAGE;
       render(true);
+      query.focus(); // the button is gone with its badge
     });
   }
   window.addEventListener('popstate', load);

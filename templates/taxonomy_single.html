@@ -13,7 +13,7 @@
 <div class="{{ <layout part="body" /> }} space-y-4">
   <div class="flex flex-wrap gap-2">
     {{ <play_all target="term-grid" l={l} lkey="tax.play" vars={ {"term": tl} } /> }}
-    <a href="{{ get_url(path='@/_index.md', lang=lang) }}?{{ taxonomy.name }}={{ term.name | urlencode }}" class="{{ btn }}">{{ <icon name="search" cls="mr-2 h-4 w-4" /> }}{{ <tx key="tax.combine" l={l} /> }}</a>
+    <a href="{{ get_url(path='@/_index.md', lang=lang) }}?{{ taxonomy.name }}={{ term.name | urlencode }}#explorer-title" class="{{ btn }}">{{ <icon name="search" cls="mr-2 h-4 w-4" /> }}{{ <tx key="tax.combine" l={l} /> }}</a>
     <a href="{{ term.permalink }}atom.xml" class="{{ btn }}">{{ <icon name="rss" cls="mr-2 h-4 w-4" /> }}{{ <tx key="tax.feed" l={l} /> }}</a>
   </div>
   {%- if taxonomy.name == "genre" %}

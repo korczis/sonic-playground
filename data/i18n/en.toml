@@ -236,7 +236,7 @@
 # Facet list views (templates/components.html facet_views, static/js/facets.js).
 "facet.toolbar" = "Arrange the terms"
 "facet.search" = "Filter terms"
-"facet.search_placeholder" = "Filter by name…"
+"facet.search_placeholder" = "Filter…"
 "facet.view" = "View"
 "facet.view.grouped" = "Grouped"
 "facet.view.flat" = "Overview"
@@ -261,6 +261,7 @@
 "facet.order.desc" = "Descending"
 "facet.order.asc" = "Ascending"
 "facet.reset" = "Reset filters and sort"
+"facet.failed" = "The list views could not be loaded, so the terms are shown grouped. Reload the page to try again."
 "facet.filters" = "Filters"
 "facet.showing" = { one = "Showing {shown} of {n} term", other = "Showing {shown} of {n} terms" }
 "facet.top_link" = "{artist}, {total} of them in the explorer"
