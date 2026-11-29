@@ -157,7 +157,8 @@
       var pack = m.pack;
       if (!packLoaders[pack]) {
         var p = PACKS[pack] ? Sonic.script(PACKS[pack]) : Promise.reject(new Error('no pack ' + pack));
-        p.catch(function () { packLoaders[pack] = null; packFailed[pack] = true; });
+        // A family that failed stays failed for this page: its modes draw their fallbacks.
+        p.catch(function () { packFailed[pack] = true; });
         packLoaders[pack] = p;
       }
       return packLoaders[pack];
@@ -428,8 +429,9 @@
     urlTimer = 0;
     var u = new URL(location.href);
     Array.from(u.searchParams.keys()).forEach(function (k) {
-      // viz.output marks a projector's output window (static/js/viz-projector.js): it stays.
-      if ((k === 'viz' || k.indexOf('viz.') === 0) && k !== 'viz.output') u.searchParams.delete(k);
+      // viz.output and viz.session mark a projector's output window (static/js/viz-projector.js):
+      // they stay, so that a reload of it still follows its controller.
+      if ((k === 'viz' || k.indexOf('viz.') === 0) && k !== 'viz.output' && k !== 'viz.session') u.searchParams.delete(k);
     });
     if (full && isOpen()) {
       var m = full.get();
@@ -1027,8 +1029,10 @@
   // A newly allowed input names every device: the list follows the source and the hardware.
   SA.onChange(refreshDevices);
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', refreshDevices);
-  // A loopback device chosen on an earlier visit starts again, without asking (SonicAudio.resume).
-  SA.resume(prefs().device);
+  // A loopback device chosen on an earlier visit starts again, without asking (SonicAudio.resume);
+  // never in a projector's output window, which hears its controller only (it shares this
+  // origin's remembered input).
+  if (!OUTPUT) SA.resume(prefs().device);
   wire();
   syncBackground();
   // A shared link: ?viz=<mode>, its live controls and cinema.
