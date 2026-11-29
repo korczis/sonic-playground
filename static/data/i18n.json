@@ -336,7 +336,9 @@
 "seo.label_tracks": "Skladby",
 "seo.locale": "cs_CZ",
 "seo.page_n": "strana {page}",
+"seo.quotes": "„“",
 "seo.site_tail": "{tracks} ručně vybraných skladeb od {artists} interpretů, ke každé recenze a průvodce poslechem.",
+"seo.stopwords": "a ale i jako k ke na nebo o od po pro při s se u v ve z za ze že",
 "seo.taxonomy": {
 "few": "Hřiště – {kind}: {n} pojmy, nejčastější první.",
 "one": "Hřiště – {kind}: {n} pojem.",
@@ -1434,7 +1436,9 @@
 "seo.label_tracks": "Tracks",
 "seo.locale": "en_US",
 "seo.page_n": "page {page}",
+"seo.quotes": "“”",
 "seo.site_tail": "{tracks} hand-picked tracks from {artists} artists, each with a review and a listening guide.",
+"seo.stopwords": "a an and as at by for from in into of on or the to with",
 "seo.taxonomy": {
 "one": "The playground's {kind}: {n}.",
 "other": "All {n} {kind} of the playground, most used first."

@@ -295,6 +295,8 @@
 "seo.label_released" = "Vydáno"
 "seo.label_length" = "Délka"
 "seo.label_tracks" = "Skladby"
+"seo.stopwords" = "a ale i jako k ke na nebo o od po pro při s se u v ve z za ze že"
+"seo.quotes" = "„“"
 "action.play" = "Přehrát"
 "action.pause" = "Pozastavit"
 "action.play_next" = "Přehrát jako další"

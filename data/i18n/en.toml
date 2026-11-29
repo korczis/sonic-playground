@@ -299,6 +299,8 @@
 "seo.label_released" = "Released"
 "seo.label_length" = "Length"
 "seo.label_tracks" = "Tracks"
+"seo.stopwords" = "a an and as at by for from in into of on or the to with"
+"seo.quotes" = "“”"
 "action.play" = "Play"
 "action.pause" = "Pause"
 "action.play_next" = "Play next"
