@@ -10,7 +10,7 @@ class: blocking
 depends_on: [project.deploy-gate@1]
 tags: [seo, social, open-graph, deploy, i18n]
 x-majordomus:
-  tests: [scripts/check-built.py, test/e2e/smoke.cjs, scripts/og.cjs, test/test_og_cards.py, test/e2e/live.cjs]
+  tests: [scripts/check-built.py, test/e2e/smoke.cjs, scripts/og.cjs, test/test_og_cards.py, test/e2e/live.cjs, test/cases/71_all_cards.sh]
 ---
 
 # Rationale
@@ -26,7 +26,9 @@ page in both languages. A card a reader shares has to show what the page is.
 
 - `templates/base.html` derives the title and description of every page class (track, page,
   taxonomy, term, 404) from its data and the interface strings (`seo.*`), and points `og:image`
-  and `twitter:image` at `og/<page path slugified>.<ext>` ("home" for the root), in the format,
+  and `twitter:image` at `og/<page path slugified>.<ext>?v=<version>` ("home" for the root; the
+  version of `[social]`, raised when every card changes, so a network that cached a card by its
+  URL fetches the new one), in the format,
   quality and size budget of `data/media.toml` `[social]` (JPEG, `card_kb`), carried to the
   renderer and the template by `static/data/images.json`.
 - `scripts/og.cjs` renders one card per sitemap page (and the 404) in the build, in CI before the
@@ -39,21 +41,34 @@ page in both languages. A card a reader shares has to show what the page is.
     from its own data (a term's family, count and neighbours; a concept's category and
     definition; a yearbook's ranks), showing only the stills of the tracks the page lists;
   - a page of no known kind fails the run: its class gets a card, never the generic one.
-  The host line carries the language prefix. `og/manifest.json` records every card's kind,
-  language, path, track, still and the tracks it shows.
+  The host line carries the language prefix, counts are written in the language's digits, and a
+  credit is cut into its artists. Every still is fetched once per run through one cache, with a
+  timeout and one retry; a still that fails or is YouTube's 120x90 placeholder falls back to the
+  record art and is recorded, and more than `still_failures_max` fail the run; a card that will
+  not render is retried once and never stops the others. `og/manifest.json`, written after the
+  cards are rendered, records every card's kind, language, path, track, still (and whether it
+  loaded), the tracks it shows, the size its titles were fitted to, its bytes and their sha256;
+  `--plan` writes `og/plan.json` instead and renders nothing.
 - `scripts/check-built.py` refuses a page with any of the tags missing or empty, an `og:image`
   that is not an absolute URL of the site or not a file of the build, `og:image` and
   `twitter:image` that differ, a missing `og/manifest.json`, a page without its manifest entry,
   a card of another path or language, a kind outside the designed ones, a track page (any
-  language) whose card is not the track card of that track or has no still though the track has
-  a video, and a term, concept or yearbook card showing a track the page does not list.
+  language) whose card is not the track card of that track or shows no still or another video's
+  though the track has a video (unless its still failed and is recorded), a term, concept or
+  yearbook card showing a track the page's `<main>` does not list or not in its order, a card
+  file under `card_min_kb` or other than the bytes whose digest the manifest records, an
+  `og:image` without `?v=<version>`, and more failed stills than `still_failures_max`.
 - The smoke test fetches the home card and a track's card in each of its languages, checks their
-  bytes are that format and that the manifest names them as the home card and that track's
-  card in that language, before the deploy and in production; `scripts/check-built.py` refuses a
+  bytes are that format, are the bytes the manifest's digest names, carry `?v=<version>`, and that
+  the manifest names them as the home card and that track's card in that language, and that the
+  longest title's card shrank its title to fit, before the deploy and in production; `scripts/check-built.py` refuses a
   card of another extension or over `card_kb`.
 - `test/e2e/live.cjs <slug>` checks each language's card against production's manifest (the
   add-song skill's "Done = live"); `test/e2e/live.cjs --all-cards` checks every page of the live
-  sitemap against it and a sample of the images by HEAD.
+  sitemap against it (with the designed kinds written in the script, never taken from the
+  manifest) and a sample of the images by HEAD, each the size the manifest records;
+  `test/cases/71_all_cards.sh` proves it passes a sound build and fails a generic card, a widened
+  kind list and a card of other bytes.
 
 # Failure behaviour
 
