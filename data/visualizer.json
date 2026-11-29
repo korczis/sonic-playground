@@ -1,5 +1,5 @@
 {
-  "$comment": "The visualiser's modes, one list read by templates/partials/visualizer.html (load_data), static/js/visualizer.js (the JSON the template embeds), scripts/i18n.py (viz.mode.<id>, viz.hint.<id>, viz.param.<id>) and test/test_visualizer.py. Each mode is an original picture in homage to one Winamp-era visualisation, credited in its hint (viz.hint.<id>). 'engine' is p5 (static/js/viz-2d.js) or gl (three.js, static/js/viz-gl.js); a gl mode falls back to its p5 'fallback' where WebGL is missing. 'groups' are the settings' sections in order; 'pack' names a mode's family file static/js/viz-<pack>.js (listed in 'packs'), loaded after viz-gl.js only when one of its modes is shown. 'params' are the live controls, from the vocabulary below; 'defaults' overrides a parameter's default for that mode.",
+  "$comment": "The visualiser's modes, one list read by templates/partials/visualizer.html (load_data), static/js/visualizer.js (the JSON the template embeds), scripts/i18n.py (viz.mode.<id>, viz.hint.<id>, viz.param.<id>) and test/test_visualizer.py. Each mode is an original picture in homage to one Winamp-era visualisation, credited in its hint (viz.hint.<id>). 'engine' is p5 (static/js/viz-2d.js) or gl (three.js, static/js/viz-gl.js); a gl mode falls back to its p5 'fallback' where WebGL is missing. 'groups' are the settings' sections in order; 'needs' lists capabilities a mode cannot draw without ('float': renderable float or half-float targets), else its p5 fallback draws; 'pack' names a mode's family file static/js/viz-<pack>.js (listed in 'packs'), loaded after viz-gl.js only when one of its modes is shown. 'params' are the live controls, from the vocabulary below; 'defaults' overrides a parameter's default for that mode.",
   "groups": ["plugin", "preset", "club", "demo"],
   "packs": ["sim"],
   "calm": "veil",
@@ -46,8 +46,8 @@
     { "id": "mercury",   "engine": "gl", "group": "preset", "fallback": "veil",     "params": ["detail", "glow", "react", "hue"] },
     { "id": "fold",      "engine": "gl", "group": "preset", "fallback": "kaleido", "params": ["detail", "speed", "react", "hue"] },
     { "id": "moire",     "engine": "p5", "group": "preset", "params": ["detail", "speed", "react", "hue"] },
-    { "id": "fluid",       "engine": "gl", "group": "club", "pack": "sim", "fallback": "flux",    "params": ["trails", "warp", "react", "hue"] },
-    { "id": "particles",   "engine": "gl", "group": "club", "pack": "sim", "fallback": "swarm",   "params": ["density", "speed", "react", "hue"] },
+    { "id": "fluid",       "engine": "gl", "group": "club", "pack": "sim", "needs": ["float"], "fallback": "flux",    "params": ["trails", "warp", "react", "hue"] },
+    { "id": "particles",   "engine": "gl", "group": "club", "pack": "sim", "needs": ["float"], "fallback": "swarm",   "params": ["density", "speed", "react", "hue"] },
     { "id": "inferno",     "engine": "gl", "group": "demo", "pack": "sim", "fallback": "rave",    "params": ["detail", "speed", "react", "hue"] },
     { "id": "vectorballs", "engine": "gl", "group": "demo", "pack": "sim", "fallback": "swarm",   "params": ["density", "speed", "react", "hue"] },
     { "id": "mapping",     "engine": "gl", "group": "club", "pack": "sim", "fallback": "kaleido", "params": ["detail", "speed", "react", "hue"] }
