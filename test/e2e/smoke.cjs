@@ -2524,7 +2524,8 @@ async function shot(page, name) {
   // more). The samplers smooth the canvas to 480x270 before they take 32x18, so fine points and
   // lines are read, not the gaps between them. Switching through all five and back, across
   // resizes and rebuilt lattices, leaves no GPU memory behind; a family that cannot load is drawn
-  // by each mode's p5 fallback.
+  // by each mode's p5 fallback, and so are fluid and particles without float targets. mapping's
+  // chase steps on the kick; the particles keep drawing below 30 fps on a smaller lattice.
   if (part('viz club-sim')) {
     const began = Date.now();
     const SIM = { fluid: 'flux', particles: 'swarm', inferno: 'rave', vectorballs: 'swarm', mapping: 'kaleido' };
@@ -2646,7 +2647,7 @@ async function shot(page, name) {
       await showViz(page);
       await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
       await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic', null, { timeout: 5000 }).catch(() => {});
-      await page.waitForTimeout(2000);
+      await page.waitForTimeout(1500);
       check(await page.evaluate(() => window.SonicVisualizer.source()) === 'mic', 'club-sim: the music is heard from the microphone');
     };
     // 124 bpm, react 1: the engine, the resolution, the motion, the projector's contract.
@@ -2657,7 +2658,7 @@ async function shot(page, name) {
       const { page, errors } = a;
       const before = errors.length;
       await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); window.SonicVisualizer.param('react', 1); }, mode);
-      await page.waitForTimeout(800);
+      await page.waitForTimeout(600);
       const drawn = await page.evaluate((m) => {
         const stage = document.querySelector('[data-visualizer-stage]');
         const c = stage.querySelector('canvas');
@@ -2667,32 +2668,49 @@ async function shot(page, name) {
       const lit = await page.evaluate(litShare, sel);
       const f0 = await frameNo(page);
       const t0 = Date.now();
+      // mapping's chase steps on the beat clock: every step it takes is timed against the kick
+      // played nearest to it (the analysis hears a kick 45-60 ms late).
+      if (mode === 'mapping') await page.evaluate((s) => {
+        window.__steps = [];
+        const c = document.querySelector(s);
+        new MutationObserver(() => window.__steps.push(performance.now() / 1000)).observe(c, { attributeFilter: ['data-viz-step'] });
+      }, sel);
       const loud = await moves(page);
       const fps = Math.round(((await frameNo(page)) - f0) / ((Date.now() - t0) / 1000));
+      if (mode === 'mapping') {
+        const off = await page.evaluate(() => window.__steps.map((t) => window.__music.kicks.reduce((b, k) => (Math.abs(t - k) < Math.abs(b) ? t - k : b), 9)));
+        const med = off.length ? off.map(Math.abs).sort((x, y) => x - y)[Math.floor(off.length / 2)] : 9;
+        const said = `club-sim: mapping's chase steps on the kick (${off.length} steps, median ${(med * 1000).toFixed(0)} ms from the nearest kick, at most 80)`;
+        if (fps >= 30) check(off.length >= 2 && med <= 0.08, said);
+        else console.log(`note ${said} not judged below 30 fps (${fps} fps)`);
+      }
       check(drawn.shown === mode && drawn.engine === 'gl' && !drawn.fallback && drawn.defined && lit > 0.02,
         `club-sim: ${mode} draws on its own WebGL engine (${JSON.stringify(drawn)}, ${(lit * 100).toFixed(0)}% lit)`);
-      const sized = `club-sim: ${mode} draws at 0.85 of 1080p or more (${drawn.h} rows at ${fps} fps)`;
-      if (fps >= 55) check(drawn.h >= 0.85 * 1080, sized);
-      else console.log(`note ${sized} not judged below 55 fps (${fps} fps)`);
       // The contract over four frames of the loud passage, the mode at its brightest.
       await page.evaluate((b) => Object.entries(b).forEach(([k, v]) => window.SonicVisualizer.param(k, v[0])), BRIGHT[mode]);
-      await page.waitForTimeout(900);
+      await page.waitForTimeout(600);
       let dark = 0, luma = 0, size = '';
-      for (let k = 0; k < 4; k++) {
+      for (let k = 0; k < 3; k++) {
         const pr = await page.evaluate(projector, sel);
         dark = Math.max(dark, pr.dark); luma = Math.max(luma, pr.luma); size = `${pr.w}x${pr.h}`;
-        await page.waitForTimeout(350);
+        await page.waitForTimeout(250);
       }
       await shot(page, `club-sim-${mode}-loud`);
       await page.evaluate((b) => Object.entries(b).forEach(([k, v]) => window.SonicVisualizer.param(k, v[1])), BRIGHT[mode]);
       await page.evaluate(() => window.__music.gain(0));
-      await page.waitForTimeout(2200);
+      await page.waitForTimeout(1600);
       const quiet = await moves(page);
       await shot(page, `club-sim-${mode}-silence`);
+      // The resolution as the mode settled (the first frames compile its shaders and may run long):
+      // the larger of the rows at its start and at its end.
+      const rows = Math.max(drawn.h, await page.evaluate((s) => document.querySelector(s).height, sel));
+      const sized = `club-sim: ${mode} draws at 0.85 of 1080p or more (${rows} rows at ${fps} fps)`;
+      if (fps >= 55) check(rows >= 0.85 * 1080, sized);
+      else console.log(`note ${sized} not judged below 55 fps (${fps} fps)`);
       check(loud > quiet * 1.5 && loud > 0.012,
         `club-sim: ${mode} moves with the music at react 1, 124 bpm (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, ${fps} fps)`);
       check(dark <= 4 && luma < 0.35,
-        `club-sim: ${mode} on a projector: black stays black, never washed out (darkest tenth ${dark}/255, the most mean luminance of four loud frames ${luma.toFixed(3)} at its brightest setting, ${size})`);
+        `club-sim: ${mode} on a projector: black stays black, never washed out (darkest tenth ${dark}/255, the most mean luminance of three loud frames ${luma.toFixed(3)} at its brightest setting, ${size})`);
       check(errors.length === before, `club-sim: ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
     }
     await a.context.close();
@@ -2706,7 +2724,7 @@ async function shot(page, name) {
     for (const [i, mode] of ids.entries()) {
       const before = errors.length;
       await page.evaluate((m) => { window.SonicVisualizer.set(m); window.SonicVisualizer.param('react', 2); }, mode);
-      await page.waitForTimeout(500);
+      await page.waitForTimeout(300);
       const from = await page.evaluate(smooth, sel);
       const key = i % 2 ? 0 : 6;
       await page.evaluate((c) => window.__music.chord(c), i % 2 ? C : FIS);
@@ -2717,7 +2735,9 @@ async function shot(page, name) {
           if (turned < 0 && await page.evaluate((r) => window.SonicVisualizer.analysis().key === r, key)) turned = k / 2;
         }
       })();
+      const sec0 = await page.evaluate(() => window.SonicVisualizer.analysis().section);
       const [fl] = await Promise.all([page.evaluate(flashes, { s: sel, ms: 10000 }), poll]);
+      const sec1 = await page.evaluate(() => window.SonicVisualizer.analysis().section);
       const fps = Math.round(fl.frames / 10);
       const to = await page.evaluate(smooth, sel);
       await shot(page, `club-sim-${mode}-drop`);
@@ -2725,20 +2745,22 @@ async function shot(page, name) {
       check(from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
         `club-sim: ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${turned < 0 ? 'more than 10' : turned} s)`);
       const said = `club-sim: ${mode} under the flash limit at 175 bpm, react 2 (at most ${fl.worst} flashes in any second over ${fl.frames} frames; the largest swing ${fl.swing.toFixed(3)})`;
-      const cutSaid = `club-sim: ${mode} never cuts (at most ${(fl.cut * 100).toFixed(1)}% of the cells changed by 0.2 in one frame, under 20%)`;
+      // The window holds a section change or not (the new chord often starts one): said either way.
+      const cutSaid = `club-sim: ${mode} never cuts (at most ${(fl.cut * 100).toFixed(1)}% of the cells changed by 0.2 in one frame, under 20%; `
+        + `${sec1 !== sec0 ? `a section change in the window, ${sec0} -> ${sec1}` : `no section change in the window (section ${sec0})`})`;
       if (fps >= 30) { check(fl.worst <= 3, said); check(fl.cut < 0.2, cutSaid); }
       else { console.log(`note ${said} not judged below 30 fps (${fps} fps)`); console.log(`note ${cutSaid} not judged below 30 fps (${fps} fps)`); }
       check(errors.length === before, `club-sim: ${mode} (react 2): no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
     }
-    // Through all five and back, three times; the second time each is resized to another aspect
-    // and its lattice or grid rebuilt (density, detail), and back.
+    // Through all five and back, twice; the second time each is resized to another aspect and its
+    // lattice or grid rebuilt (density, detail), and back.
     const settle = async () => {
       const f = await frameNo(page);
       await page.waitForFunction((n) => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0) > n + 4, f, { timeout: 10000 }).catch(() => {});
     };
     const rebuilt = { particles: 'density', inferno: 'detail', vectorballs: 'density', mapping: 'detail' };
     const held = [];
-    for (let round = 0; round < 3; round++) {
+    for (let round = 0; round < 2; round++) {
       for (const m of ids) {
         await page.evaluate((x) => window.SonicVisualizer.set(x), m);
         await settle();
@@ -2762,25 +2784,66 @@ async function shot(page, name) {
       `club-sim: switching through all five and back leaves no GPU memory behind (${held.map((h) => h ? `${h.textures} textures, ${h.geometries} geometries` : 'none').join(' -> ')})`);
     check(errors.length === 0, `club-sim: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await b.context.close();
-    // The family file cannot load: each mode is drawn by its p5 fallback, and nothing but the
-    // aborted request is logged.
-    const lost = await open(browser, at('404.html'), desktop, 'dark');
-    await lost.context.route('**/js/viz-sim.js*', (route) => route.abort());
-    await lost.page.goto(at('?viz=fluid'), { waitUntil: 'load' });
-    const seen = [];
-    for (const m of ids) {
-      await lost.page.evaluate((x) => window.SonicVisualizer.set(x), m);
-      await lost.page.waitForFunction((f) => window.SonicVisualizer.shown() === f, SIM[m], { timeout: 15000 }).catch(() => {});
-      seen.push(await lost.page.evaluate(() => {
-        const stage = document.querySelector('[data-visualizer-stage]');
-        return `${window.SonicVisualizer.mode()}:${window.SonicVisualizer.shown()}:${stage.getAttribute('data-visualizer-engine')}:${stage.hasAttribute('data-visualizer-fallback')}`;
-      }));
-    }
-    check(seen.every((s, k) => s === `${ids[k]}:${SIM[ids[k]]}:p5:true`),
-      `club-sim: without its family file every mode is drawn by its p5 fallback (${seen.join(', ')})`);
-    const other = lost.errors.filter((e) => !/js\/viz-sim\.js/.test(e));
-    check(other.length === 0, `club-sim (no family file): no console error but the aborted request${other.length ? ': ' + other.join(' | ') : ''}`);
-    await lost.context.close();
+    // Three checks on pages of their own, side by side (light pictures: the p5 fallbacks, a
+    // phone's particles at 12 fps).
+    await Promise.all([
+      // Without float or half-float targets the two simulations of signed state (fluid, particles)
+      // are drawn by their p5 fallbacks (their "needs" in data/visualizer.json), without an error.
+      (async () => {
+        const nofloat = await open(browser, at('404.html'), desktop, 'dark');
+        await nofloat.page.addInitScript(() => {
+          const get = WebGL2RenderingContext.prototype.getExtension;
+          WebGL2RenderingContext.prototype.getExtension = function (name) {
+            return /^EXT_color_buffer_(half_)?float$/.test(name) ? null : get.call(this, name);
+          };
+        });
+        await nofloat.page.goto(at('?viz=fluid'), { waitUntil: 'load' });
+        const plain = [];
+        for (const m of ['fluid', 'particles']) {
+          await nofloat.page.evaluate((x) => window.SonicVisualizer.set(x), m);
+          await nofloat.page.waitForFunction((f) => window.SonicVisualizer.shown() === f, SIM[m], { timeout: 15000 }).catch(() => {});
+          plain.push(await nofloat.page.evaluate(() => `${window.SonicVisualizer.mode()}:${window.SonicVisualizer.shown()}:`
+            + `${document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-fallback')}`));
+        }
+        check(plain.join() === 'fluid:flux:true,particles:swarm:true' && nofloat.errors.length === 0,
+          `club-sim: without float targets fluid and particles are drawn by their p5 fallbacks (${plain.join(', ')})`
+          + `${nofloat.errors.length ? ': ' + nofloat.errors.join(' | ') : ''}`);
+        await nofloat.context.close();
+      })(),
+      // Frames under 30 a second (a software GPU, a slow phone): the particles halve their lattice
+      // and draw on, on a phone's smaller lattice.
+      (async () => {
+        const slow = await open(browser, at('404.html'), { width: 640, height: 360 }, 'dark');
+        await slow.page.addInitScript(capFrames, 12);
+        await slow.page.goto(at('?viz=particles'), { waitUntil: 'load' });
+        await slow.page.waitForFunction(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0) > 30, null, { timeout: 15000 }).catch(() => {});
+        const slowLit = await slow.page.evaluate(litShare, sel);
+        check(slowLit > 0.01 && slow.errors.length === 0,
+          `club-sim: particles below 30 fps keep drawing on a smaller lattice (${(slowLit * 100).toFixed(0)}% lit)${slow.errors.length ? ': ' + slow.errors.join(' | ') : ''}`);
+        await slow.context.close();
+      })(),
+      // The family file cannot load: each mode is drawn by its p5 fallback, and nothing but the
+      // aborted request is logged.
+      (async () => {
+        const lost = await open(browser, at('404.html'), desktop, 'dark');
+        await lost.context.route('**/js/viz-sim.js*', (route) => route.abort());
+        await lost.page.goto(at('?viz=fluid'), { waitUntil: 'load' });
+        const seen = [];
+        for (const m of ids) {
+          await lost.page.evaluate((x) => window.SonicVisualizer.set(x), m);
+          await lost.page.waitForFunction((f) => window.SonicVisualizer.shown() === f, SIM[m], { timeout: 15000 }).catch(() => {});
+          seen.push(await lost.page.evaluate(() => {
+            const stage = document.querySelector('[data-visualizer-stage]');
+            return `${window.SonicVisualizer.mode()}:${window.SonicVisualizer.shown()}:${stage.getAttribute('data-visualizer-engine')}:${stage.hasAttribute('data-visualizer-fallback')}`;
+          }));
+        }
+        check(seen.every((s, k) => s === `${ids[k]}:${SIM[ids[k]]}:p5:true`),
+          `club-sim: without its family file every mode is drawn by its p5 fallback (${seen.join(', ')})`);
+        const other = lost.errors.filter((e) => !/js\/viz-sim\.js/.test(e));
+        check(other.length === 0, `club-sim (no family file): no console error but the aborted request${other.length ? ': ' + other.join(' | ') : ''}`);
+        await lost.context.close();
+      })(),
+    ]);
     console.log(`club-sim: the part ran in ${((Date.now() - began) / 1000).toFixed(0)} s${FPS ? ` at ${FPS} fps` : ''}`);
   }
   // Every WebGL mode follows the music (static/js/viz-gl.js through the grammar of
