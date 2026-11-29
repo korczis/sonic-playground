@@ -4637,10 +4637,15 @@ async function shot(page, name) {
   const social = (root ? JSON.parse(fs.readFileSync(path.join(root, 'data/images.json'), 'utf8'))
     : await (await get(at('data/images.json'))).json()).social;
   // Every page's social card is served as an image (Open Graph / X); checked on the home page and
-  // a track, here and against production (rule project.social-preview).
+  // a track in each of its languages, here and against production (rule project.social-preview):
+  // og/manifest.json (scripts/og.cjs) says the track's card in every language is the track card
+  // of that very track, in that language, with its still.
   if (part('site')) {
     const { context, page } = await open(browser, at(''), desktop);
-    for (const rel of ['', sample.path]) {
+    const cards = (root ? JSON.parse(fs.readFileSync(path.join(root, 'og/manifest.json'), 'utf8'))
+      : await (await get(at('og/manifest.json'))).json()).cards;
+    const langPaths = Object.entries(sample.i18n || {}).map(([lang, tr]) => [lang, tr.path]);
+    for (const [lang, rel] of [['en', ''], ['en', sample.path], ...langPaths]) {
       await page.goto(at(rel), { waitUntil: 'domcontentloaded' });
       const og = await page.getAttribute('meta[property="og:image"]', 'content');
       const tw = await page.getAttribute('meta[name="twitter:image"]', 'content');
@@ -4661,6 +4666,11 @@ async function shot(page, name) {
         webp: (b) => b.slice(0, 4).toString() === 'RIFF' }[social.format];
       const ok = !!body && body.length > 10000 && !!magic && magic(body);
       check(ok && og === tw, `social card of /${rel}: ${og.split('/').pop()} is a ${social.format.toUpperCase()} (${how})`);
+      const card = cards[og.split('/').pop().replace(/\.[a-z]+$/, '')] || {};
+      const own = rel ? card.kind === 'track' && card.track === sample.source && (!sample.youtube || !!card.still)
+        : card.kind === 'home';
+      check(own && card.lang === lang && card.path === rel,
+        `social card of /${rel}: the manifest's ${card.kind || 'no'} card (${card.lang}) of ${card.track || card.path}`);
     }
     await context.close();
   }

@@ -10,7 +10,9 @@
 // front matter, never typed in: the page's path in each language, its video, its concepts, its
 // curated connections and the reviews that link back to it (connections and related tracks),
 // its versions (each row with its still, each id present), each language's social card
-// (og/<page path slugified>.jpg), the search indexes. revision.txt must start with --expect when
+// (og/<page path slugified>.jpg) and, per production's og/manifest.json, that it is the track card
+// of this very track in that language with its still (rule project.social-preview), the search
+// indexes. revision.txt must start with --expect when
 // given. The run is "deployed" when production serves the commit under test: revision.txt starts
 // with --expect, or (without --expect) equals this checkout's HEAD. Only a run that is not
 // deployed (production behind the checkout) may skip: a backlink from a review production does
@@ -20,6 +22,15 @@
 // desktop (1440 px) and a phone (390 px); screenshots go to --out (default: a temporary
 // directory). Exit 0 pass, 1 a failure, 2 usage, 3 skipped (playwright-core not installed).
 // CHROME_PATH=<binary> uses that browser instead of Playwright's chromium.
+//
+//   node test/e2e/live.cjs --all-cards [--sample <n>] [--base URL]
+//
+// Every card of production at once, without a browser: for every page of the live sitemap its
+// card is in og/manifest.json, of a designed kind, in the page's language and of the page's
+// path, and every track page in every language has the track card of its own track (with its
+// still when the track has a video), judged against the live data/catalog.json; then <n>
+// (default 40) of the images, the first of each kind and a spread of the rest, answer a HEAD with
+// 200, the card format and a size within data/media.toml [social] card_kb.
 'use strict';
 
 const fs = require('node:fs');
@@ -42,10 +53,11 @@ function usage(message) {
 }
 
 function args(argv) {
-  const out = { slug: '', expect: '', base: DEFAULT_BASE, out: '' };
+  const out = { slug: '', expect: '', base: DEFAULT_BASE, out: '', allCards: false, sample: '40' };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
-    if (a === '--expect' || a === '--base' || a === '--out') {
+    if (a === '--all-cards') out.allCards = true;
+    else if (a === '--expect' || a === '--base' || a === '--out' || a === '--sample') {
       if (!argv[i + 1]) usage(`${a} needs a value`);
       out[a.slice(2)] = argv[i + 1];
       i += 1;
@@ -53,7 +65,7 @@ function args(argv) {
     else if (!out.slug) out.slug = a.replace(/\.md$/, '').replace(/\/$/, '');
     else usage(`one slug only (got ${a})`);
   }
-  if (!out.slug) usage('a review slug is required');
+  if (!out.slug && !out.allCards) usage('a review slug (or --all-cards) is required');
   out.base = out.base.replace(/\/+$/, '');
   return out;
 }
@@ -67,11 +79,77 @@ function connections(text) {
 
 // The social card of a page, named as templates/base.html names it: the page path slugified,
 // in the format of static/data/images.json (data/media.toml [social]).
+function cardKey(pagePath) {
+  return pagePath.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'home';
+}
 function socialImage(pagePath) {
   const media = JSON.parse(fs.readFileSync(path.join(ROOT, 'static/data/images.json'), 'utf8'));
   const ext = media.social.format === 'jpeg' ? 'jpg' : media.social.format;
-  const key = pagePath.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'home';
-  return `og/${key}.${ext}`;
+  return `og/${cardKey(pagePath)}.${ext}`;
+}
+
+/** Why a manifest entry is not the track card of `track` at `pagePath` in `lang` ('' if it is). */
+function notTrackCard(card, track, lang, pagePath) {
+  if (!card) return 'no entry in og/manifest.json';
+  if (card.kind !== 'track' || card.track !== track.source) return `a ${card.kind} card of ${card.track || card.path}`;
+  if (card.lang !== lang || card.path !== pagePath) return `the card of /${card.path} in ${card.lang}`;
+  if (track.youtube && !track.video_gone && !card.still) return 'a track card without its still';
+  return '';
+}
+
+// --all-cards: every card of production against the live manifest, sitemap and catalogue.
+async function allCards(opts) {
+  const get = (p) => fetch(`${opts.base}/${p}?live=${Date.now()}`);
+  const manifest = await get('og/manifest.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!manifest) {
+    console.log(`FAIL ${opts.base}/og/manifest.json is not served`);
+    process.exit(1);
+  }
+  const catalog = await (await get('data/catalog.json')).json();
+  const social = (await (await get('data/images.json')).json()).social;
+  const sitemap = await (await get('sitemap.xml')).text();
+  const prefix = new URL(opts.base + '/').pathname;
+  const pages = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname.slice(prefix.length))
+    .filter((p) => !/\/page\/1\/$/.test(p)); // a listing's first page is a redirect stub, no page
+  const tracks = new Map();
+  for (const t of catalog.tracks) {
+    tracks.set(t.path, ['en', t]);
+    for (const [lang, tr] of Object.entries(t.i18n || {})) if (tr.path) tracks.set(tr.path, [lang, t]);
+  }
+  const failures = [];
+  const perKind = {};
+  for (const p of pages) {
+    const card = manifest.cards[cardKey(p)];
+    const langs = catalog.languages || ['en'];
+    const lang = langs.includes(p.split('/')[0]) ? p.split('/')[0] : langs[0];
+    let why = '';
+    if (tracks.has(p)) why = notTrackCard(card, tracks.get(p)[1], tracks.get(p)[0], p);
+    else if (!card) why = 'no entry in og/manifest.json';
+    else if (!manifest.kinds.includes(card.kind) || card.kind === 'track') why = `a ${card.kind} card`;
+    else if (card.lang !== lang || card.path !== p) why = `the card of /${card.path} in ${card.lang}`;
+    if (why) failures.push(`/${p}: ${why}`);
+    if (card) perKind[`${card.lang}:${card.kind}`] = (perKind[`${card.lang}:${card.kind}`] || 0) + 1;
+  }
+  console.log(`${failures.length ? 'FAIL' : 'PASS'} ${pages.length} page(s), every one its own card ` +
+    `(${Object.entries(perKind).sort().map(([k, n]) => `${k}=${n}`).join(' ')})`);
+  failures.slice(0, 20).forEach((f) => console.log(`  ${f}`));
+  // A sample of the images: the first card of each kind and an even spread of the rest.
+  const keys = Object.keys(manifest.cards);
+  const n = Math.max(1, Number(opts.sample) || 40);
+  const firsts = [...new Set(keys.map((k) => manifest.cards[k].kind))].map((kind) => keys.find((k) => manifest.cards[k].kind === kind));
+  const spread = Array.from({ length: Math.max(0, n - firsts.length) }, (_, i) => keys[Math.floor((i * keys.length) / Math.max(1, n - firsts.length))]);
+  const sample = [...new Set([...firsts, ...spread])];
+  const bad = [];
+  for (const k of sample) {
+    const r = await fetch(`${opts.base}/og/${k}.${manifest.ext}`, { method: 'HEAD' }).catch(() => null);
+    const size = Number(r && r.headers.get('content-length'));
+    if (!r || !r.ok || r.headers.get('content-type') !== `image/${social.format}` || !(size > 10000 && size <= social.card_kb * 1024)) {
+      bad.push(`og/${k}.${manifest.ext}: ${r ? `${r.status} ${r.headers.get('content-type')} ${size} B` : 'no answer'}`);
+    }
+  }
+  console.log(`${bad.length ? 'FAIL' : 'PASS'} ${sample.length} card image(s) answer HEAD 200 as image/${social.format} within ${social.card_kb} kB`);
+  bad.slice(0, 20).forEach((f) => console.log(`  ${f}`));
+  process.exit(failures.length || bad.length ? 1 : 0);
 }
 
 // The commit this checkout is at, to tell a page the checkout has and production not yet.
@@ -118,6 +196,7 @@ function expectations(slug) {
 
 async function main() {
   const opts = args(process.argv.slice(2));
+  if (opts.allCards) return allCards(opts);
   const want = expectations(opts.slug);
   let chromium;
   try {
@@ -291,10 +370,18 @@ async function main() {
   }
 
   async function resources() {
+    // What each language's card shows, per production's manifest (scripts/og.cjs).
+    const manifest = await fetch(url(`og/manifest.json${bust()}`)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     for (const lang of want.langs) {
       const og = want.social[lang];
       const r = await fetch(url(og + bust())).catch(() => null);
       check(r && r.ok && /^image\//.test(r.headers.get('content-type') || ''), `${og}: ${r ? r.status + ' ' + r.headers.get('content-type') : 'no answer'}`);
+      if (!manifest && !deployed) {
+        skip(`${og}: production serves no og/manifest.json yet, so what the card shows is not checked`);
+      } else {
+        const why = notTrackCard(manifest && manifest.cards[cardKey(want.paths[lang])], want.track, lang, want.paths[lang]);
+        check(!why, `${og}: the track card of ${want.source} in ${lang}${why ? ` (it is ${why})` : ''}`);
+      }
       const prefix = lang === 'en' ? '' : `${lang}/`;
       for (const c of want.concepts) {
         const res = await fetch(url(`${prefix}concept/${c}/${bust()}`)).catch(() => null);
