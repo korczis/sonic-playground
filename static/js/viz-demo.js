@@ -88,6 +88,19 @@
       return w;
     };
   }
+  /** A kick's hit as a displacement: up in 40 ms, back over decay seconds. A picture moved by the
+   *  latched punch itself jumped in one frame, half the field changing at once (a cut). */
+  function hit(decay) {
+    var peak = 0, v = 0, last = 0;
+    return function (an, punch) {
+      var dt = clamp(an.dt, 0, 0.3);
+      if (punch > last + 0.2) peak = 1;
+      last = punch;
+      v += (peak - v) * (1 - Math.exp(-dt / 0.04));
+      peak *= Math.exp(-dt / decay);
+      return v;
+    };
+  }
   /** This section's sense of a turn, +1 or -1, crossfaded from the last section's (it passes 0
    *  only while the sections crossfade). */
   function sense(m) {
@@ -260,10 +273,10 @@
     '  float glint = step(0.9, hash(mod(id, 64.0) + floor(mod(uTime * 19.0, 1021.0)))) * uShimmer * uFlash;',
     // Dim plates, the light in the lines: drawn at a quarter of the resolution (a slow GPU), the
     // lines' pixel minimum widens them, and the mean luminance read 0.37 at 1.3x this light.
-    '  vec3 c = ink * body * (0.04 + 0.14 * b) * (1.0 - par * 0.6);',
+    '  vec3 c = ink * body * (0.03 + 0.12 * b) * (1.0 - par * 0.6);',
     '  float core = lineT(d, 0.007, 1.5);',
-    '  c += ink * rim * (0.4 + 0.5 * glint) + mix(ink, vec3(1.0), 0.6) * core * 0.32',
-    '    + mix(ink2, accentC(), 0.35 * uPunch) * em * (0.55 + 0.25 * b);',
+    '  c += ink * rim * (0.36 + 0.45 * glint) + mix(ink, vec3(1.0), 0.6) * core * 0.28',
+    '    + mix(ink2, accentC(), 0.35 * uPunch) * em * (0.5 + 0.22 * b);',
     '  return c;',
     '}',
     // This section's view: none, or a kaleidoscope of three, four or six mirrored wedges.
@@ -287,7 +300,7 @@
 
   function rotozoom(ctx) {
     var p = K.pass(ctx, DEMO + ROTOZOOM.join('\n'), own({ uAng: { value: 0 }, uScale: { value: 4 } }));
-    var bars = barClock(), drive = driver(), ang = 0, last = 0;
+    var bars = barClock(), drive = driver(), kick = hit(0.15), ang = 0, last = 0;
     return {
       frame: function (an, s) {
         var m = s.m, B = bars(an, s), H = B / 2, f = H - Math.floor(H), w = drive(an, s);
@@ -301,7 +314,7 @@
         p.u.uAng.value = ang + 0.25 * Math.sin(ctx.U.uTime.value * 0.3) * m.motion;
         // Two to seven tiles across the short side: a tile is never under 150 output pixels.
         var breathe = 1 + 0.32 * Math.cos(B * Math.PI) * m.motion * w;
-        p.u.uScale.value = clamp(4 / s.params.zoom * breathe * (1 - 0.07 * ctx.U.uPunch.value * m.motion), 1.8, 7);
+        p.u.uScale.value = clamp(4 / s.params.zoom * breathe * (1 - 0.07 * kick(an, ctx.U.uPunch.value) * m.motion), 1.8, 7);
         render(p, ctx);
       },
       resize: function () {},
@@ -367,7 +380,7 @@
       uBY: { value: Y }, uBZ: { value: Z }, uBT: { value: T },
       uN: { value: 6 }, uH: { value: 0.05 }, uSineA: { value: 0.15 }, uSineK: { value: 4 }, uSineP: { value: 0 },
     }));
-    var bars = barClock(), drive = driver(), jump = 0, punch = 0, ride = 0, wave = 0, last = 0;
+    var bars = barClock(), drive = driver(), kick = hit(0.18), jump = 0, ride = 0, wave = 0, last = 0;
     return {
       frame: function (an, s) {
         var m = s.m, U = ctx.U, B = bars(an, s), v = K.varied(m), w = drive(an, s);
@@ -381,9 +394,7 @@
         var n = Math.round(clamp(3 + 2.5 * s.params.density, 3, MAXBARS));
         var ld = loudOf(ctx);
         // A kick throws the bars up; they fall back over a beat (time constants in seconds).
-        if (U.uPunch.value > punch + 0.2) jump = 1;
-        punch = U.uPunch.value;
-        jump *= Math.exp(-clamp(an.dt, 0, 0.3) / 0.18);
+        jump = kick(an, U.uPunch.value);
         var amp = (0.24 + 0.05 * ld + 0.05 * U.uPulse.value) * (0.7 + 0.3 * m.motion);
         // This section's arrangement: how far apart the bars ride on their circle, whether every
         // other one rides opposite (a split), how many circles a bar takes.
@@ -649,10 +660,13 @@
       uA0: { value: new THREE.Vector3() }, uA1: { value: new THREE.Vector3() }, uA2: { value: new THREE.Vector3() },
       uS0: { value: 0.62 }, uS1: { value: 0.36 }, uS2: { value: 0.2 }, uShells: { value: 3 }, uF: { value: 1.9 },
     }));
-    var bars = barClock(), spin = 0, tilt = 0, jolt = 0;
+    var bars = barClock(), drive = driver(), spin = 0, tilt = 0, jolt = 0, Bi = 0, lastB = 0;
     return {
       frame: function (an, s) {
         var m = s.m, U = ctx.U, B = bars(an, s), dt = clamp(an.dt, 0, 0.3);
+        // The inner solids' bars run as far as music is heard: their morph rests in silence.
+        Bi += (B - lastB) * drive(an, s);
+        lastB = B;
         var ld = loudOf(ctx), mo = Math.min(1, m.morph);
         // A snare spins it on (a push that decays over half a second).
         jolt = Math.max(jolt * Math.exp(-dt / 0.5), U.uSnap.value * 2.5 * m.motion);
@@ -664,7 +678,7 @@
         radii(was, now, mo * mo * (3 - 2 * mo), p.u.uR0.value);
         // The inner ones step every eight bars, morphing over the eighth (on their own cycle, so a
         // new section never jumps them).
-        var q = B / 8, k = Math.floor(q), f = clamp((q - k - 0.875) * 8, 0, 1);
+        var q = Bi / 8, k = Math.floor(q), f = clamp((q - k - 0.875) * 8, 0, 1);
         var e = f * f * (3 - 2 * f);
         radii((1 + k) % 4, (2 + k) % 4, e, p.u.uR1.value);
         radii((3 + k) % 4, k % 4, e, p.u.uR2.value);
