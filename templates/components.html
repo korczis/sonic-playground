@@ -282,6 +282,12 @@ src="{{ get_url(path=t.thumbnail) }}"
     The one text box of the site (rule project.ui-components). -#}
 {% component prose(html) %}<div data-prose class="format format-sm max-w-none sm:format-base dark:format-invert format-a:text-primary-700 format-headings:tracking-tight dark:format-a:text-primary-400 format-img:rounded-lg">{{ html | safe }}</div>{% endcomponent prose %}
 
+{#- A plain page's text (welcome, author): its prose in one card at the width its grid gives it,
+    the text filling the card. -#}
+{% component page_card(html) %}
+<article class="min-w-0 rounded-lg border border-gray-200 bg-white p-4 shadow-sm sm:p-6 xl:p-8 dark:border-gray-700 dark:bg-gray-800" data-page-card>{{ <prose html={html} /> }}</article>
+{% endcomponent page_card %}
+
 {% component page_header(title, crumbs=[], kicker="", lead="", lead_key="", lead_vars={}, l={}) %}
 <div class="{{ <layout part="gutter" /> }} border-b border-gray-200 bg-white py-5 dark:border-gray-700 dark:bg-gray-800">
   <nav class="mb-3 flex" aria-label="Breadcrumb" data-i18n-aria-label="landmark.breadcrumb">
@@ -781,6 +787,21 @@ src="{{ get_url(path=t.thumbnail) }}"
   </div>
 </a>
 {% endcomponent yearbook_card %}
+
+{#- A way into the site (Pro feature-list card): its icon, its name, what it holds today (an
+    interface string filled with the catalogue's counts) and the whole card as its link. Without
+    `href` it is the button that opens the visualiser (static/js/visualizer.js). -#}
+{% component door_card(door, icon_name, key, xkey, l, vars={}, href="") %}
+{%- set stretch = "text-left before:absolute before:inset-0 before:rounded-lg hover:underline focus:outline-none focus-visible:before:ring-4 focus-visible:before:ring-primary-300 dark:focus-visible:before:ring-primary-800" -%}
+<li class="relative flex flex-col rounded-lg border border-gray-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md sm:p-6 dark:border-gray-700 dark:bg-gray-800" data-door="{{ door }}">
+  <span class="mb-4 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-primary-100 text-primary-700 lg:h-12 lg:w-12 dark:bg-primary-900 dark:text-primary-300">{{ <icon name={icon_name} cls="h-5 w-5 lg:h-6 lg:w-6" /> }}</span>
+  <h3 class="mb-2 text-lg font-bold leading-tight text-gray-900 dark:text-white">
+    {%- if href %}<a href="{{ href }}" class="{{ stretch }}">{{ <tx key={key} l={l} /> }}</a>
+    {%- else %}<button type="button" data-visualizer-open aria-haspopup="dialog" aria-controls="visualizer-full" class="{{ stretch }}">{{ <tx key={key} l={l} /> }}</button>{% endif %}
+  </h3>
+  <p class="text-sm text-gray-600 dark:text-gray-300">{{ <tx key={xkey} l={l} vars={vars} /> }}</p>
+</li>
+{% endcomponent door_card %}
 
 {#- The tracks of a term page (a facet term, a concept) as a playable grid, from the term's
     pages; one outside the catalogue (a draft) is skipped. -#}

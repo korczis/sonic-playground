@@ -1,53 +1,41 @@
 +++
 title = "Vítejte"
-description = "Proč tohle hřiště existuje: ručně vybraná hudba místo algoritmického šumu."
+description = "Co je Sonic Playground a jak ho používat: ručně vybíraný hudební deník v angličtině a češtině, ve kterém každá recenze zároveň učí."
 path = "cs/welcome"
-template = "pages.html"
+template = "welcome.html"
 
 [extra]
 
 [extra.translation]
-of = "8594e68ad40b"
+of = "07b9e65ed426"
 +++
-## Vstupte na své zvukové hřiště!
 
-Ve světě zaplaveném **playlisty generovanými umělou inteligencí** a **algoritmickými doporučeními**,
-kde obsah přibývá rychleji, než stihnete stisknout „přeskočit“, se hledání opravdové,
-ručně vybrané hudby stalo **honbou za pokladem** i **napínavým dobrodružstvím**.
-Proč se spokojit s mdlými doporučeními, která servírují pořád tytéž písničky zabalené
-do útulné sociální bubliny?
+## Co to je
 
-{{ <figure src="images/colors_1.png" alt="Klidná, poklidná kreslená ilustrace" /> }}
+Sonic Playground je hudební deník, který píše jeden člověk. Každou skladbu tu někdo vybral ručně
+a každá má vlastní recenzi: co je to za píseň, jak je postavená, odkud pochází a co dělá
+s posluchačem. Nic tu nedoporučuje algoritmus a nejsou tu reklamy ani registrace.
 
-Tady se vrháme po hlavě do **kaleidoskopu zvuku**, kde se žánry srážejí
-a daří se eklektickému duchu. Mluvíme o hudební cestě, která se nebojí
-čeřit vodu: od euforických výšin radostných hymen až po zachmuřené hloubky
-melancholických balad. Je to prostor pro **odvážné**, kde vaše playlisty mohou být
-stejně náladové a mnohotvárné jako vaše lidská zkušenost.
+Každá recenze je zároveň krátká lekce. Pojmenuje hudební pojmy, které skladba předvádí, a každý
+z nich propojí se slovníčkem; k tomu přidává průvodce poslechem, který skladbou provede část po
+části. Kde je známý čas dané části, kliknutím na něj přetočíte přehrávač právě tam. Každou recenzi
+uzavírají zdroje, autorské údaje a otevřené identifikátory.
 
-Zapomeňte na playlisty jako přes kopírák, navržené tak, aby **se líbily masám**: _tady se děje kouzlo_!
+Deník je dvojjazyčný. Každá stránka i každá recenze existuje v angličtině i v češtině a přepínač
+jazyka otevře tutéž stránku v druhém jazyce.
 
-**Každá skladba je pečlivě vybraná** a zachycuje **duši** naší společné lidské zkušenosti. **A víc než to**, každá píseň má svůj **příběh**. Mnohé z nich jsou **ikonické milníky**, převratné počiny, nebo dokonce **držitelé audiovizuálních cen**. Ať jde o **první svého druhu**, o **kulturní revoluci**, nebo prostě o něco **hlubšího, než se zdá**, **ponoříme se do příběhů za hudbou** a dáme vám celý **kontext a význam** každé skladby.
+{{ <figure src="images/colors_1.png" alt="Malba: člověk v bílé košili, viděný zezadu, zvedá obě ruce do víru růžové, červené, modré a zlaté barvy." /> }}
 
-{{ <figure src="images/girl_1.png" alt="Klidná, poklidná kreslená ilustrace" /> }}
+## Jak ho používat
 
-### Co chcete cítit?
-
-- **Máte radost? Chcete se nadchnout ještě víc?** Jdeme na to!
-
-- **Chcete běžet, až vám dojde dech?** Poslechněte si tohle!
-
-- **Máte depresi a chcete ji setřást?** Ano, i na to tu máme lék!
-
-- **Chcete jen být sami se sebou?** Tohle je ono.
-
-{{ <figure src="images/car_1.png" alt="Klidná, poklidná kreslená ilustrace" /> }}
-
-Tady máte moc filtrovat svou poslechovou cestu podle **pocitu, žánru nebo roku**.
-Chcete se vyhřívat v nostalgii? Toužíte po něčem, z čeho se vám bude chtít křičet do prázdna? Volba je na vás!
-
-Nechte tedy hudbu proudit skrz sebe. Nejde jen o to najít soundtrack; jde o objevení rytmu vašeho života a o to, nechat ho v sobě znít.
-
-Vítejte ve svém novém **hudebním útočišti**, kde je každý tón pozváním k objevování, prožívání a spojení se srdcem zvuku.
-
-### Ponořte se a zesilte hlasitost své cesty!
+1. **Pusťte hudbu kdekoli.** Přehrávač ve spodní části obrazovky hraje dál, zatímco procházíte
+   web. Skladby přidáte do jeho fronty z kterékoli karty, celý seznam pustíte najednou, nebo
+   necháte vybrat tlačítko náhodné skladby.
+2. **Vyberte si, kudy vstoupit.** Procházejte podle rodiny žánrů, pocitu, pojmu nebo nástroje,
+   nebo hledejte v celém textu všech recenzí v průzkumníku na úvodní stránce.
+3. **Čtěte a poslouchejte zároveň.** Recenze vypráví příběh za písní, vede vaše ucho skladbou
+   a ukazuje na skladby, se kterými souvisí.
+4. **Sledujte souvislosti.** Každý žánr, pocit, pojem i nástroj má stránku se všemi skladbami,
+   které ho sdílejí, a přehledy promění celý katalog v grafy, na které se dá klikat.
+5. **Dívejte se na hudbu.** Vizualizér promění to, co hraje, v pohyblivé obrazy, klidně přes celou
+   obrazovku.

@@ -1,0 +1,75 @@
+{#- Welcome: what the site is and how to use it (the page's text, content/pages/welcome*.md) in a
+    card at reading width; beside it every way into the site as a Pro feature-list card with what
+    it holds today, then the catalogue in numbers and the newest reviews (beside the text from
+    1800 px, a full-width row under it below that; container queries reflow the cards to the width
+    they get). Every number
+    is the catalogue's (rule project.catalogue-derived); one column on a phone. -#}
+{% extends "base.html" %}
+{%- block content %}
+{%- set s = catalog.stats %}
+{%- if page.description %}{% set lead = page.description %}{% else %}{% set lead = "" %}{% endif %}
+{%- set home = get_url(path="@/_index.md", lang=lang) %}
+{%- set viz = load_data(path="data/visualizer.json") %}
+{{ <page_header title={page.title} crumbs={[[l["site.home"], home, "site.home"], [page.title, "", ""]]} lead={lead} l={l} /> }}
+<div class="{{ <layout part="body" /> }}">
+  <div class="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,40rem)_minmax(0,1fr)]">
+    {{ <page_card html={page.content} /> }}
+    {#- The side: below 1800 px its parts are the page grid's own items (display: contents), the
+        ways in beside the text and the rest a full-width row under both; from 1800 px, where the
+        side is wide enough, all of it stands beside the text. -#}
+    <div class="contents min-[1800px]:block min-[1800px]:min-w-0" data-page-side>
+      {#- Every part of the site, each with what it holds today. -#}
+      <section aria-labelledby="welcome-doors" class="min-w-0">
+        <h2 id="welcome-doors" class="text-lg font-semibold text-gray-900 dark:text-white">{{ <tx key="welcome.doors" l={l} /> }}</h2>
+        <p class="mb-4 mt-1 text-sm text-gray-600 dark:text-gray-300">{{ <tx key="welcome.doors_lead" l={l} /> }}</p>
+        <ul class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-4" data-doors>
+          {{ <door_card door="explorer" icon_name="search" key="welcome.door.explorer" xkey="welcome.door.explorer_text" vars={ {"n": s.tracks} } href={home ~ "#explorer-title"} l={l} /> }}
+          {{ <door_card door="genre" icon_name="tag" key="welcome.door.genres" xkey="welcome.door.genres_text" vars={ {"n": s.genre_terms, "f": catalog.genre_families | length} } href={get_url(path=lp ~ "genre", trailing_slash=true)} l={l} /> }}
+          {{ <door_card door="sentiment" icon_name="heart" key="welcome.door.feelings" xkey="welcome.door.feelings_text" vars={ {"n": s.sentiment_terms} } href={get_url(path=lp ~ "sentiment", trailing_slash=true)} l={l} /> }}
+          {{ <door_card door="concept" icon_name="book" key="welcome.door.concepts" xkey="welcome.door.concepts_text" vars={ {"n": catalog.concepts | length} } href={get_url(path=lp ~ "concept", trailing_slash=true)} l={l} /> }}
+          {{ <door_card door="instrument" icon_name="radio" key="welcome.door.instruments" xkey="welcome.door.instruments_text" vars={ {"n": s.instrument_terms} } href={get_url(path=lp ~ "instrument", trailing_slash=true)} l={l} /> }}
+          {%- if s.yearbooks > 0 %}
+          {{ <door_card door="yearbook" icon_name="calendar" key="welcome.door.yearbooks" xkey="welcome.door.yearbooks_text" vars={ {"n": s.yearbooks} } href={get_url(path="@/yearbook/_index.md", lang=lang)} l={l} /> }}
+          {%- endif %}
+          {{ <door_card door="insights" icon_name="chart" key="welcome.door.insights" xkey="welcome.door.insights_text" href={get_url(path="@/pages/insights.md", lang=lang)} l={l} /> }}
+          {{ <door_card door="archive" icon_name="archive" key="welcome.door.archive" xkey="welcome.door.archive_text" vars={ {"date": s.first} } href={get_url(path="@/pages/archive.md", lang=lang)} l={l} /> }}
+          {{ <door_card door="visualiser" icon_name="waves" key="welcome.door.visualiser" xkey="welcome.door.visualiser_text" vars={ {"n": viz.modes | length} } l={l} /> }}
+          {{ <door_card door="author" icon_name="user" key="welcome.door.author" xkey="welcome.door.author_text" href={get_url(path="@/pages/author.md", lang=lang)} l={l} /> }}
+          {{ <door_card door="feed" icon_name="rss" key="welcome.door.feed" xkey="welcome.door.feed_text" href={get_url(path=lp ~ "atom.xml", trailing_slash=false)} l={l} /> }}
+        </ul>
+      </section>
+      <div class="@container min-w-0 xl:col-span-2 min-[1800px]:mt-6">
+      <div class="grid grid-cols-1 items-start gap-4 @3xl:grid-cols-2">
+        <section aria-labelledby="welcome-numbers" class="@container min-w-0">
+          <h2 id="welcome-numbers" class="mb-3 text-lg font-semibold text-gray-900 dark:text-white">{{ <tx key="welcome.numbers" l={l} /> }}</h2>
+          <div class="grid grid-cols-1 gap-4 @md:grid-cols-2 @4xl:grid-cols-4">
+            {{ <stat_card value={s.tracks} label={l["stat.tracks"]} lkey="stat.tracks" icon_name="music" href={get_url(path="@/pages/archive.md", lang=lang)} /> }}
+            {{ <stat_card value={s.artists} label={l["stat.artists"]} lkey="stat.artists" icon_name="user" href={get_url(path="@/pages/insights.md", lang=lang)} /> }}
+            {{ <stat_card value={s.genre_terms} label={l["stat.genres"]} lkey="stat.genres" icon_name="tag" href={get_url(path=lp ~ "genre", trailing_slash=true)} /> }}
+            {{ <stat_card value={s.sentiment_terms} label={l["stat.feelings"]} lkey="stat.feelings" icon_name="heart" href={get_url(path=lp ~ "sentiment", trailing_slash=true)} /> }}
+            {{ <stat_card value={catalog.concepts | length} label={l["stat.concepts"]} lkey="stat.concepts" icon_name="book" href={get_url(path=lp ~ "concept", trailing_slash=true)} /> }}
+            {{ <stat_card value={s.instrument_terms} label={l["stat.instruments"]} lkey="stat.instruments" icon_name="radio" href={get_url(path=lp ~ "instrument", trailing_slash=true)} /> }}
+            {%- if s.yearbooks > 0 %}
+            {{ <stat_card value={s.yearbooks} label={l["stat.yearbooks"]} lkey="stat.yearbooks" icon_name="calendar" href={get_url(path="@/yearbook/_index.md", lang=lang)} /> }}
+            {%- endif %}
+            {{ <stat_card value={(s.words / 1000) | round | int ~ "k"} label={l["stat.words"]} lkey="stat.words" icon_name="archive" /> }}
+          </div>
+        </section>
+        <aside aria-labelledby="page-recent" class="min-w-0 rounded-lg border border-gray-200 bg-white p-4 shadow-sm sm:p-6 dark:border-gray-700 dark:bg-gray-800">
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-3">
+            <h2 id="page-recent" class="text-lg font-semibold text-gray-900 dark:text-white">{{ <tx key="home.recent" l={l} /> }}</h2>
+            {{ <play_all target="page-recent-list" l={l} lkey="home.recent_play" /> }}
+          </div>
+          <ul id="page-recent-list" data-playlist class="divide-y divide-gray-200 dark:divide-gray-700">
+            {%- for t in catalog.tracks %}{% if loop.index > 6 %}{% break %}{% endif %}
+            {{ <track_row t={t} l={l} compact={true} /> }}
+            {%- endfor %}
+          </ul>
+          <a href="{{ get_url(path='@/pages/archive.md', lang=lang) }}" class="mt-3 inline-flex items-center border-t border-gray-200 pt-3 text-sm font-medium text-primary-700 hover:underline dark:border-gray-700 dark:text-primary-400">{{ <tx key="home.recent_all" l={l} /> }}</a>
+        </aside>
+      </div>
+      </div>
+    </div>
+  </div>
+</div>
+{%- endblock content %}

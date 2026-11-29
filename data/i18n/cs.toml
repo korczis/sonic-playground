@@ -386,6 +386,38 @@
 "yearbook.status.uncertain" = "Nečitelné"
 "yearbook.status.present" = "Recenzováno"
 
+# The welcome and author pages (templates/welcome.html, templates/author.html): the parts
+# derived from the catalogue around their text.
+"welcome.numbers" = "Katalog v číslech"
+"welcome.doors" = "Kudy dovnitř"
+"welcome.doors_lead" = "Každá část webu a co dnes obsahuje. Karta ji otevře."
+"welcome.door.explorer" = "Průzkumník"
+"welcome.door.explorer_text" = { one = "Filtrujte {n} recenzi podle žánru, pocitu, pojmu a nástroje, nebo hledejte v jejím celém textu.", few = "Filtrujte všechny {n} recenze podle žánru, pocitu, pojmu a nástroje, nebo hledejte v jejich celém textu.", other = "Filtrujte všech {n} recenzí podle žánru, pocitu, pojmu a nástroje, nebo hledejte v jejich celém textu." }
+"welcome.door.genres" = "Rodiny žánrů"
+"welcome.door.genres_text" = { one = "{n} žánr v {f} rodinách příbuzných scén.", few = "{n} žánry seskupené do {f} rodin příbuzných scén.", other = "{n} žánrů seskupených do {f} rodin příbuzných scén." }
+"welcome.door.feelings" = "Pocity"
+"welcome.door.feelings_text" = { one = "{n} pocit se všemi skladbami, které ho nesou.", few = "{n} pocity, každý se všemi skladbami, které ho nesou.", other = "{n} pocitů, každý se všemi skladbami, které ho nesou." }
+"welcome.door.concepts" = "Slovníček pojmů"
+"welcome.door.concepts_text" = { one = "{n} pojem rytmu, harmonie, zvuku nebo produkce, slyšitelný ve skutečných skladbách.", few = "{n} pojmy rytmu, harmonie, zvuku a produkce, každý slyšitelný ve skutečných skladbách.", other = "{n} pojmů rytmu, harmonie, zvuku a produkce, každý slyšitelný ve skutečných skladbách." }
+"welcome.door.instruments" = "Nástroje"
+"welcome.door.instruments_text" = { one = "{n} nástroj nebo hlas se skladbami, ve kterých zazní.", few = "{n} nástroje a hlasy, každý se skladbami, ve kterých zazní.", other = "{n} nástrojů a hlasů, každý se skladbami, ve kterých zazní." }
+"welcome.door.yearbooks" = "Ročenky"
+"welcome.door.yearbooks_text" = { one = "{n} rok nejposlouchanějších písní kurátora na Spotify, píseň po písni.", few = "{n} roky nejposlouchanějších písní kurátora na Spotify, píseň po písni.", other = "{n} let nejposlouchanějších písní kurátora na Spotify, píseň po písni." }
+"welcome.door.insights" = "Přehledy"
+"welcome.door.insights_text" = "Katalog v grafech: měsíce, rodiny žánrů, pocity a kde se potkávají. Každá značka otevře, co počítá."
+"welcome.door.archive" = "Archiv"
+"welcome.door.archive_text" = "Všechny recenze měsíc po měsíci, první vyšla {date}."
+"welcome.door.visualiser" = "Vizualizér"
+"welcome.door.visualiser_text" = { one = "{n} obraz, který se hýbe s hudbou, klidně přes celou obrazovku.", few = "{n} obrazy, které se hýbou s hudbou, klidně přes celou obrazovku.", other = "{n} obrazů, které se hýbou s hudbou, klidně přes celou obrazovku." }
+"welcome.door.author" = "Kurátor"
+"welcome.door.author_text" = "Kdo vybírá skladby a jaký vkus z katalogu vychází."
+"welcome.door.feed" = "Atom feed"
+"welcome.door.feed_text" = "Každá nová recenze ve vaší čtečce zdrojů."
+"author.numbers" = "Deník v číslech"
+"author.taste" = "Profil vkusu"
+"author.taste_caption" = "Co katalog obsahuje nejvíc, spočítáno přes všechny recenze. Pojem otevře své skladby."
+"author.artists" = "Nejčastěji recenzovaní interpreti"
+
 # Landmark and region names (aria-label): what a screen reader announces when it lists them.
 "landmark.glance" = "Katalog v kostce"
 "landmark.track_list" = "Seznam skladeb"

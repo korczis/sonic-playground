@@ -28,6 +28,10 @@
 "other": "{n} skladeb vydaných mezi {first} a {last}."
 },
 "archive.play": "Přehrát měsíc",
+"author.artists": "Nejčastěji recenzovaní interpreti",
+"author.numbers": "Deník v číslech",
+"author.taste": "Profil vkusu",
+"author.taste_caption": "Co katalog obsahuje nejvíc, spočítáno přes všechny recenze. Pojem otevře své skladby.",
 "card.more": "Další akce pro {label}",
 "card.play": "Přehrát {label}",
 "card.queue_add_hint": "Přidat do fronty",
@@ -1080,6 +1084,59 @@
 "viz.status_system": "Poslouchá celý počítač: obraz sleduje jeho zvuk.",
 "viz.status_tab": "Poslouchá tuto kartu: obraz sleduje hudbu.",
 "viz.tempo": "Tempo asi {bpm} BPM",
+"welcome.door.archive": "Archiv",
+"welcome.door.archive_text": "Všechny recenze měsíc po měsíci, první vyšla {date}.",
+"welcome.door.author": "Kurátor",
+"welcome.door.author_text": "Kdo vybírá skladby a jaký vkus z katalogu vychází.",
+"welcome.door.concepts": "Slovníček pojmů",
+"welcome.door.concepts_text": {
+"few": "{n} pojmy rytmu, harmonie, zvuku a produkce, každý slyšitelný ve skutečných skladbách.",
+"one": "{n} pojem rytmu, harmonie, zvuku nebo produkce, slyšitelný ve skutečných skladbách.",
+"other": "{n} pojmů rytmu, harmonie, zvuku a produkce, každý slyšitelný ve skutečných skladbách."
+},
+"welcome.door.explorer": "Průzkumník",
+"welcome.door.explorer_text": {
+"few": "Filtrujte všechny {n} recenze podle žánru, pocitu, pojmu a nástroje, nebo hledejte v jejich celém textu.",
+"one": "Filtrujte {n} recenzi podle žánru, pocitu, pojmu a nástroje, nebo hledejte v jejím celém textu.",
+"other": "Filtrujte všech {n} recenzí podle žánru, pocitu, pojmu a nástroje, nebo hledejte v jejich celém textu."
+},
+"welcome.door.feed": "Atom feed",
+"welcome.door.feed_text": "Každá nová recenze ve vaší čtečce zdrojů.",
+"welcome.door.feelings": "Pocity",
+"welcome.door.feelings_text": {
+"few": "{n} pocity, každý se všemi skladbami, které ho nesou.",
+"one": "{n} pocit se všemi skladbami, které ho nesou.",
+"other": "{n} pocitů, každý se všemi skladbami, které ho nesou."
+},
+"welcome.door.genres": "Rodiny žánrů",
+"welcome.door.genres_text": {
+"few": "{n} žánry seskupené do {f} rodin příbuzných scén.",
+"one": "{n} žánr v {f} rodinách příbuzných scén.",
+"other": "{n} žánrů seskupených do {f} rodin příbuzných scén."
+},
+"welcome.door.insights": "Přehledy",
+"welcome.door.insights_text": "Katalog v grafech: měsíce, rodiny žánrů, pocity a kde se potkávají. Každá značka otevře, co počítá.",
+"welcome.door.instruments": "Nástroje",
+"welcome.door.instruments_text": {
+"few": "{n} nástroje a hlasy, každý se skladbami, ve kterých zazní.",
+"one": "{n} nástroj nebo hlas se skladbami, ve kterých zazní.",
+"other": "{n} nástrojů a hlasů, každý se skladbami, ve kterých zazní."
+},
+"welcome.door.visualiser": "Vizualizér",
+"welcome.door.visualiser_text": {
+"few": "{n} obrazy, které se hýbou s hudbou, klidně přes celou obrazovku.",
+"one": "{n} obraz, který se hýbe s hudbou, klidně přes celou obrazovku.",
+"other": "{n} obrazů, které se hýbou s hudbou, klidně přes celou obrazovku."
+},
+"welcome.door.yearbooks": "Ročenky",
+"welcome.door.yearbooks_text": {
+"few": "{n} roky nejposlouchanějších písní kurátora na Spotify, píseň po písni.",
+"one": "{n} rok nejposlouchanějších písní kurátora na Spotify, píseň po písni.",
+"other": "{n} let nejposlouchanějších písní kurátora na Spotify, píseň po písni."
+},
+"welcome.doors": "Kudy dovnitř",
+"welcome.doors_lead": "Každá část webu a co dnes obsahuje. Karta ji otevře.",
+"welcome.numbers": "Katalog v číslech",
 "yearbook.about": "O této ročence",
 "yearbook.artists": "Interpreti",
 "yearbook.count": {
@@ -1135,6 +1192,10 @@
 "other": "{n} tracks published between {first} and {last}."
 },
 "archive.play": "Play month",
+"author.artists": "Most reviewed artists",
+"author.numbers": "The journal in numbers",
+"author.taste": "Taste profile",
+"author.taste_caption": "What the catalogue holds most, counted over every review. A term opens its tracks.",
 "card.more": "More actions for {label}",
 "card.play": "Play {label}",
 "card.queue_add_hint": "Add to the queue",
@@ -2155,6 +2216,52 @@
 "viz.status_system": "Listening to the whole computer: the picture follows its sound.",
 "viz.status_tab": "Listening to this tab: the picture follows the music.",
 "viz.tempo": "Tempo about {bpm} BPM",
+"welcome.door.archive": "Archive",
+"welcome.door.archive_text": "Every review month by month, the first one published on {date}.",
+"welcome.door.author": "The curator",
+"welcome.door.author_text": "Who picks the tracks, and the taste the catalogue adds up to.",
+"welcome.door.concepts": "Concepts glossary",
+"welcome.door.concepts_text": {
+"one": "{n} concept of rhythm, harmony, sound or production, heard in real tracks.",
+"other": "{n} concepts of rhythm, harmony, sound and production, each heard in real tracks."
+},
+"welcome.door.explorer": "Explorer",
+"welcome.door.explorer_text": {
+"one": "Filter {n} review by genre, feeling, concept and instrument, or search its full text.",
+"other": "Filter all {n} reviews by genre, feeling, concept and instrument, or search their full text."
+},
+"welcome.door.feed": "Atom feed",
+"welcome.door.feed_text": "Every new review in your feed reader.",
+"welcome.door.feelings": "Feelings",
+"welcome.door.feelings_text": {
+"one": "{n} feeling, with every track that carries it.",
+"other": "{n} feelings, each with every track that carries it."
+},
+"welcome.door.genres": "Genre families",
+"welcome.door.genres_text": {
+"one": "{n} genre in {f} families of related scenes.",
+"other": "{n} genres grouped into {f} families of related scenes."
+},
+"welcome.door.insights": "Insights",
+"welcome.door.insights_text": "The catalogue as charts: months, genre families, feelings and how they meet. Every mark opens what it counts.",
+"welcome.door.instruments": "Instruments",
+"welcome.door.instruments_text": {
+"one": "{n} instrument or voice, with the tracks that feature it.",
+"other": "{n} instruments and voices, each with the tracks that feature it."
+},
+"welcome.door.visualiser": "Visualiser",
+"welcome.door.visualiser_text": {
+"one": "{n} picture that moves with the music, full screen if you like.",
+"other": "{n} pictures that move with the music, full screen if you like."
+},
+"welcome.door.yearbooks": "Yearbooks",
+"welcome.door.yearbooks_text": {
+"one": "{n} year of the curator's most played songs on Spotify, song by song.",
+"other": "{n} years of the curator's most played songs on Spotify, song by song."
+},
+"welcome.doors": "Ways in",
+"welcome.doors_lead": "Every part of the site with what it holds today. A card opens it.",
+"welcome.numbers": "The catalogue in numbers",
 "yearbook.about": "About this yearbook",
 "yearbook.artists": "Artists",
 "yearbook.count": {
