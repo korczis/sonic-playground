@@ -72,3 +72,15 @@ UTC), as messages and through one question dialog. Messages quoted as given (Cze
   files with an explicit registration contract, projector rules (black stays black, minimum line
   width in output pixels, dithered gradients, steady pacing, 1080p and 4K), broad scan bands
   instead of fine copper bars, and Playwright checks at 1920x1080 and 3840x2160.
+
+## /orchestrate (07:15 UTC)
+
+- Order: "/orchestrate pouzij nase nejlepsi agents and peers in parallel and ..." (use our best
+  agents and peers in parallel), with the same orders as above.
+- Q: "Orchestration plan for: 25 club/demoscene visualiser modes + bare projector output,
+  facet-list views on /genre/ etc., /welcome/ and /author/ rebuilt. 7 implementation agents are
+  already running and the projector is committed. The plan adds: a deep-research agent (best
+  rave/festival/concert visuals and projector practice, fed to the family agents), Codex and the
+  other sonic-playground sessions as peers, then independent reviewers (ui-reviewer, diff-only
+  reviews, Codex) per branch, and wave deploys with deploy-verifier. How should I proceed?"
+  A: "Proceed (Recommended)".
