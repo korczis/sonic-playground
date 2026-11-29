@@ -89,6 +89,7 @@
   // races out on every beat; a kick lunges in, a snare twists, the hats glint on the walls.
   var WORMHOLE = [
     'uniform vec4 uRingR, uRingA;',
+    'uniform float uSpin;',
     // algoglyph's plate geometry/h3-hex-binning (hexCell): the pointy-top hexagon of
     // circumradius 1 holding p, in axial coordinates from a linear map, rounded in cube
     // coordinates (q + r + s = 0) to the nearest centre. Returns the offset from it and q, r.
@@ -124,7 +125,10 @@
     '  float glint = step(0.86, hash(id + floor(mod(uTime * 21.0, 1021.0)))) * uShimmer * uFlash;',
     '  vec3 ink = vivid(tone(hs * 2.0 - 1.0));',
     '  float ln = lineT(e, 0.05, 3.0);',
-    '  vec3 c = ink * ln * (0.55 + 0.35 * b + 0.9 * glint);',
+    // A white-hot core in a coloured halo: a single-chip DLP projector shows saturated colour
+    // much dimmer than white, so the line's light is in its core (club tuning notes, 2026-11-29).
+    '  float core = lineT(e, 0.016, 1.5);',
+    '  vec3 c = (ink * ln * 0.8 + mix(ink, vec3(1.0), 0.6) * core * 0.45) * (0.55 + 0.35 * b + 0.9 * glint);',
     // Every other cell's floor glows with its band (a dim fill: no grey wall).
     '  float lit = step(0.5, fract(hs * 7.31)) * (0.04 + 0.16 * b) * smoothstep(0.0, 0.25, e) * (1.0 - smoothstep(0.35, 0.8, r));',
     '  c += ink * lit;',
@@ -139,7 +143,7 @@
     '  float r = max(length(q), 1e-4);',
     '  float z = 1.0 / r + uTravel * 1.6;',
     '  float a = atan(q.y, q.x) + uWarp * 0.22 / r * (0.6 + 0.4 * sin(uTime * 0.13))',
-    '    + (uTurn * TAU / 12.0 + 0.14 * uSnap) * uMotion;',
+    '    + uSpin + (uTurn * TAU / 12.0 + 0.14 * uSnap) * uMotion;',
     '  vec3 col = skin(a, z, r, uVariant);',
     '  if (uMorph < 0.999) col = mix(skin(a, z, r, uPrevVariant), col, smoothstep(0.0, 1.0, uMorph));',
     // The rings: each beat's ring races from the far end out past the screen, as wide as it is
@@ -162,8 +166,9 @@
     var ring = { r: [0, 0, 0, 0], a: [0, 0, 0, 0], next: 0 };
     var p = K.pass(ctx, DEMO + WORMHOLE.join('\n'), {
       uRingR: { value: new THREE.Vector4(0, 0, 0, 0) }, uRingA: { value: new THREE.Vector4(0, 0, 0, 0) },
+      uSpin: { value: 0 },
     });
-    var lastBeat = -1, lastBeats = 0;
+    var lastBeat = -1, lastBeats = 0, bars = barClock(), drive = driver(), spin = 0, lastB = 0;
     return {
       frame: function (an, s) {
         var U = ctx.U, m = s.m;
@@ -179,6 +184,12 @@
           ring.next = (ring.next + 1) % 4;
         }
         lastBeat = beat;
+        // The walls spin a turn every eight bars (the fly runs on the tempo's own clock, apart),
+        // the sense this section's; resting in silence.
+        var B = bars(an);
+        spin += clamp(B - lastB, -0.1, 0.5) / 8 * Math.PI * 2 * sense(m) * drive(an, s) * m.motion;
+        lastB = B;
+        p.u.uSpin.value = spin;
         for (var i = 0; i < 4; i++) {
           if (ring.a[i] <= 0) continue;
           // Out as a point of the tunnel nears: exponentially, about 1.6 beats from end to edge.
@@ -217,8 +228,12 @@
     '  float em = lineT(e, 0.035, 3.0) * step(d, 0.0);',
     '  vec3 ink = vivid(tone(par * 2.0 - 1.0)), ink2 = vivid(tone(1.0 - par * 2.0));',
     '  float glint = step(0.9, hash(mod(id, 64.0) + floor(mod(uTime * 19.0, 1021.0)))) * uShimmer * uFlash;',
-    '  vec3 c = ink * body * (0.06 + 0.2 * b) * (1.0 - par * 0.6);',
-    '  c += ink * rim * (0.6 + 0.6 * glint) + mix(ink2, accentC(), 0.35 * uPunch) * em * (0.7 + 0.3 * b);',
+    // Dim plates, the light in the lines: drawn at a quarter of the resolution (a slow GPU), the
+    // lines' pixel minimum widens them, and the mean luminance read 0.37 at 1.3x this light.
+    '  vec3 c = ink * body * (0.04 + 0.14 * b) * (1.0 - par * 0.6);',
+    '  float core = lineT(d, 0.007, 1.5);',
+    '  c += ink * rim * (0.4 + 0.5 * glint) + mix(ink, vec3(1.0), 0.6) * core * 0.32',
+    '    + mix(ink2, accentC(), 0.35 * uPunch) * em * (0.55 + 0.25 * b);',
     '  return c;',
     '}',
     // This section's view: none, or a kaleidoscope of three, four or six mirrored wedges.
@@ -254,7 +269,7 @@
         p.u.uAng.value = ang + 0.25 * Math.sin(ctx.U.uTime.value * 0.3) * m.motion;
         // Two to seven tiles across the short side: a tile is never under 150 output pixels.
         var breathe = 1 + 0.32 * Math.cos(B * Math.PI) * m.motion * w;
-        p.u.uScale.value = clamp(4 / s.params.zoom * breathe * (1 - 0.1 * ctx.U.uPunch.value * m.motion), 1.8, 7);
+        p.u.uScale.value = clamp(4 / s.params.zoom * breathe * (1 - 0.07 * ctx.U.uPunch.value * m.motion), 1.8, 7);
         p.render(null);
       },
       resize: function () {},
@@ -269,7 +284,8 @@
   // bars circling in depth (a near bar over a far one, the far ones dimmer), phase-locked to the
   // bar; a sine band (no text) weaves through them, as tall as the passage is loud. The beat
   // swells the circle, a kick throws the bars up, a snare thickens the sine band.
-  var MAXBARS = 10;
+  // At most eight bars with black between them: never a screen of stripes (ITU-R BT.1702).
+  var MAXBARS = 8;
   var RASTERS = [
     'uniform float uBY[' + MAXBARS + '], uBZ[' + MAXBARS + '], uBT[' + MAXBARS + '];',
     'uniform float uN, uH, uSineA, uSineK, uSineP;',
@@ -277,7 +293,8 @@
     '  float prof = cos(clamp(d, -1.0, 1.0) * PI * 0.5);',
     '  vec3 ink = vivid(tone(t));',
     '  vec3 c = ink * (0.12 + 0.6 * prof * prof) * (0.8 + 0.4 * b);',
-    '  c += mix(ink, vec3(1.0), 0.35) * pow(prof, 14.0) * 0.18;',
+    // The copper ramp round a white-hot highlight: what reads as metal on the Amiga.
+    '  c += mix(ink, vec3(1.0), 0.5) * pow(prof, 14.0) * 0.3;',
     '  return c * mix(0.4, 1.0, z);',
     '}',
     'void main() {',
@@ -328,7 +345,7 @@
         last = B;
         ride += dB * 0.5 * s.params.speed * sense(m);
         wave += dB * Math.PI * s.params.speed * (0.4 + 0.6 * m.motion);
-        var n = Math.round(clamp(3 + 3.5 * s.params.density, 3, MAXBARS));
+        var n = Math.round(clamp(3 + 2.5 * s.params.density, 3, MAXBARS));
         var ld = loudOf(ctx);
         // A kick throws the bars up; they fall back over a beat (time constants in seconds).
         if (U.uPunch.value > punch + 0.2) jump = 1;
@@ -570,7 +587,8 @@
     '  float tf0 = mod(idf, 2.0), tb0 = mod(idb, 2.0);',
     '  float b = spec(fract(idf * 0.071 + 0.05));',
     '  vec3 front = faceInk(idf) * (0.05 + tf0 * (0.2 + 0.18 * facing + 0.15 * b)) + mix(faceInk(idf), vec3(1.0), 0.4) * lamp * 0.3;',
-    '  vec3 back = faceInk(idb) * (0.03 + tb0 * 0.13);',
+    // The back faces in the opposite hue of the harmony: the glass reads as two tints.
+    '  vec3 back = vivid(tone(1.0 - mod(idb, 3.0))) * (0.03 + tb0 * 0.13);',
     '  float glint = step(0.75, hash(vec2(float(ni) + seed * 7.0, floor(mod(uTime * 18.0, 1021.0))))) * uShimmer * uFlash;',
     '  vec3 edge = mix(tone(0.0), vec3(1.0), 0.3) * (lf * (0.75 + 0.6 * glint) + lb * 0.35);',
     '  return front + back + edge;',
