@@ -389,25 +389,70 @@
   }
 
   var analysedAt = -1;
+  // A sound is analysed at the display's frame rate whatever rate the picture draws at: the
+  // analysis ran in the picture's frames, so reduced motion (24 fps) read a 175 bpm beat as 100
+  // instead of 88, and every onset and rise the detectors compare frame to frame changed with it
+  // (r2 pass 2, 2026-11-25). Its own frames run while a stream is heard and a picture read the
+  // analysis within the last half second.
+  var pump = 0, askedAt = -1;
+  // Whether a reader has had this frame's beat: frames that no picture draws keep a beat for the
+  // next one that does, so a picture at 24 or 30 fps misses none.
+  var beatSeen = true;
+  function pumpFrame() {
+    pump = 0;
+    if (!audio.analyser || performance.now() - askedAt > 500) return;
+    frame(false);
+    pump = requestAnimationFrame(pumpFrame);
+  }
   /** @returns {SonicVizAnalysis} */
   function analyse() {
+    askedAt = performance.now();
+    if (!pump && audio.analyser) pump = requestAnimationFrame(pumpFrame);
+    return frame(true);
+  }
+  // A.dt is the picture's step: the time since the last frame a picture read, and the
+  // analysis's own frames do not shorten it. It is capped at 0.3 s, so a picture's easing keeps
+  // real time down to 4 fps: capped at 0.1 s, the palette's 3 s turn to a new key ran at 40%
+  // there, and 9 of 15 WebGL modes failed the harmony check at 4 fps (3 at 0.3; 2026-11-25).
+  var readAt = -1;
+  /** @param {number} now */
+  function read(now) {
+    beatSeen = true;
+    if (readAt >= 0 && now - readAt < 12) return;
+    A.dt = readAt < 0 ? 1 / 60 : Math.min(0.3, (now - readAt) / 1000);
+    readAt = now;
+  }
+  // The analysis steps by the time that really passed, so its averages (the key's 8 s, the
+  // section's, the decays) keep real time at any frame rate: a step capped at 0.1 s ran them at
+  // 40% of real time at 4 fps, where a C to F# change no longer turned the key within 8 s (CI,
+  // 2026-11-25). Only a gap of over a second (a hidden tab, a picture off screen, a stalled
+  // machine) restarts the detectors, rather than compare against a stale spectrum, and counts as
+  // one ordinary frame; restarted after every 250 ms, a 4 fps picture lost its onsets. The page's
+  // clock is the audio's real time: the audio clock itself advances in blocks, and some frames
+  // would read a step of 0 (the novelty's heardAt).
+  var GAP_S = 1;
+  /** @param {boolean} reader a picture reads this frame @returns {SonicVizAnalysis} */
+  function frame(reader) {
     var now = performance.now();
     // The sketches of one frame share it. Two sketches drawing at 30 fps out of step (the hero and
     // the background) would otherwise read the spectrum twice within a few milliseconds, and the
     // rise of an onset would be split between two near-identical frames.
-    if (analysedAt >= 0 && now - analysedAt < 12) return A;
-    // After a pause (a hidden tab, a picture off screen) the last spectrum is stale: the detectors
-    // start again from the next one rather than compare against it.
-    if (analysedAt >= 0 && now - analysedAt > 250) dsp.primed = false;
-    var dt = analysedAt < 0 ? 1 / 60 : Math.min(0.1, (now - analysedAt) / 1000);
+    if (analysedAt >= 0 && now - analysedAt < 12) {
+      if (reader) read(now);
+      return A;
+    }
+    var gap = analysedAt < 0 ? Infinity : (now - analysedAt) / 1000;
+    if (analysedAt >= 0 && gap > GAP_S) dsp.primed = false;
+    var dt = gap > GAP_S ? 1 / 60 : gap;
     analysedAt = now;
     var t = now / 1000;
     A.t = t;
-    A.dt = dt;
     A.source = audio.analyser ? audio.kind : 'clock';
-    A.beat = false;
+    if (beatSeen) A.beat = false;
     if (audio.analyser) fromAudio(dt, t); else fromClock();
     features(dt, t, !audio.analyser);
+    beatSeen = false;
+    if (reader) read(now);
     // What the analysis costs: the mean milliseconds of a frame's analysis, over about 20 frames.
     dsp.cost += (performance.now() - now - dsp.cost) * 0.05;
     return A;
@@ -919,6 +964,13 @@
   // novelty, Vivaldi's false lock fell from .14 to .08 of its frames and a piano's from .15 to .10,
   // while jazz locked .46 of its frames instead of .54, 3 s later (r2, 2026-11-25).
   var TEMPO_SHARED_FIRST = 0.2;
+  // A tempo held is kept only while it stays the best reading in the currency the tempo is chosen
+  // in (its metrical score times the prior), within this share of the best lag's: kept on its
+  // plain comb, a riff's 166 bpm in techno's mids, once locked, held through 17-32 s while the
+  // beat's 124 had come back. Replayed over the novelty pass 2 logged on eight recordings, techno
+  // read right .92 of its locked time (.78), and no other excerpt changed by more than .001; any
+  // share from .85 to .95 gives the same within .007 (r2 pass 2, 2026-11-25).
+  var TEMPO_CURRENCY = 0.9;
   var RANGES = 3;
   /** @param {number} t @param {number[]} v each range's novelty */
   function novelty(t, v) {
@@ -1011,6 +1063,11 @@
     var half = Math.max(comb(r, L >> 1), comb(r, (L + 1) >> 1));
     return comb(r, L) + 0.5 * comb(r, 2 * L) + 0.5 * half;
   }
+  /** A log-normal preference for a lag's tempo, around 120 bpm and 0.9 octave wide.
+   *  @param {number} L */
+  function prior(L) {
+    return Math.exp(-0.5 * Math.pow(Math.log2(60 / (L * NOV_STEP) / 120) / 0.9, 2));
+  }
   function estimate() {
     var lo = Math.round(60 / 180 / NOV_STEP), hi = Math.round(60 / 75 / NOV_STEP), q, L;
     for (q = 0; q < RANGES; q++) correlate(q, lo, hi);
@@ -1024,9 +1081,7 @@
     var best = -1, bestQ = 0, bestScore = -Infinity;
     for (q = 0; q < RANGES; q++) {
       for (L = lo; L <= hi; L++) {
-        var bpm = 60 / (L * NOV_STEP);
-        var prior = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 120) / 0.9, 2));
-        var score = metrical(dsp.acf[q], L) * prior;
+        var score = metrical(dsp.acf[q], L) * prior(L);
         if (score > bestScore) { bestScore = score; best = L; bestQ = q; }
       }
     }
@@ -1040,11 +1095,20 @@
     var lag = best + (den < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (a - c) / den)) : 0);
     dsp.tempoConf = Math.max(0, b0);
     var period = lag * NOV_STEP;
-    // A tempo held keeps going through a break or a fill while some range still finds it, at
-    // least 80% as clearly as the best lag now: a tempo held at a wrong multiple gives way.
+    // A tempo held keeps going through a break or a fill while some range still finds it and it
+    // scores, in some range, at least TEMPO_CURRENCY of the best lag's score: a tempo held at a
+    // wrong relative gives way once the beat's own lag outscores it again.
     if (A.bpm && Math.abs(period - dsp.period) > dsp.period * 0.04) {
-      var keep = combAll(Math.round(dsp.period / NOV_STEP));
-      if (keep >= TEMPO_KEEP && keep >= 0.8 * b0 && supported(dsp.period)) { dsp.tempoConf = keep; return; }
+      var held = Math.round(dsp.period / NOV_STEP);
+      var keep = combAll(held), heldScore = 0;
+      if (held >= lo && held <= hi) {
+        for (q = 0; q < RANGES; q++) heldScore = Math.max(heldScore, metrical(dsp.acf[q], held));
+        heldScore *= prior(held);
+      }
+      if (keep >= TEMPO_KEEP && heldScore >= TEMPO_CURRENCY * bestScore && supported(dsp.period)) {
+        dsp.tempoConf = keep;
+        return;
+      }
     }
     var heard = A.bpm ? shared >= TEMPO_SHARED : shared >= TEMPO_SHARED_FIRST;
     if (dsp.tempoConf < (A.bpm ? TEMPO_KEEP : TEMPO_CONF) || !heard || !supported(period)) {

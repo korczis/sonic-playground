@@ -190,3 +190,72 @@ in the page.
   - A window set against musicMic's scheduled times needs about 100 ms for the pipeline.
   - An event test must keep hats out of both of its windows.
   - A window locked to the detection lets any mode driven by the spectrum pass.
+
+## Round 2, pass 2: the tempo's currency, partials, and the analysis's own clock (2026-11-25)
+
+Measured on pass 2's replica (its logged novelty and chroma of the eight recordings, three runs
+each, which agrees with the page estimate for estimate), on an offline replica of the chroma
+from the recordings themselves, and on the page.
+
+- **A lock is kept in the currency it was won in.** The keep rule held a tempo while the ranges'
+  mean comb at its lag stayed at 0.8 of the best lag's plain comb. On techno, the mids riff's
+  166 bpm won 17-22 s, and the keep then held it to 32 s while the highs' 124 had the best
+  metrical score again. A held tempo now stays only while its own best metrical score times the
+  prior is at least 0.9 of the best lag's (TEMPO_CURRENCY).
+  - Replayed: techno octave-correct .78 → .92 of its locked time (locked .97 → .86: it lets go
+    of 166 and waits for 124 to pass the gates). No other excerpt moved by more than .001, and
+    the false locks of Vivaldi, a piano and Beethoven are unchanged. Any share from .85 to .95
+    gives the same within .007; below .8 it holds 166 again.
+  - On the page (tower, 75 s, two runs against pass 2's three): techno .78 → .91 octave-correct,
+    166 in .21 → 0 of its frames, locked .97 → .86; hip-hop 1.00, jazz .85 → .82. One dnb run
+    read 87 for 3.6 s (.75) and one rock run 149 for 3.6 s (.94), which the replica of the old
+    novelty does not show: watch them in the next pass. False locks: Vivaldi .08 → .11, a piano
+    .13 → .11, Beethoven .01 → 0.
+  - A relative hysteresis (switch only when the challenger beats the lock by a margin) does not
+    help: a margin of .1 gives .83, a margin of 1 or more .40.
+  - The rule reads both ways. A riff that resets every bar (3+3+3+3+3+1 sixteenths) never takes
+    the tempo; a riff on every dotted eighth with nothing else reads 83 (2/3), and its 83 keeps
+    the metrical support of 4 beats (72 steps = 3 beats of 124 = 4 of its notes), so once the
+    beat is back the new rule held 83 longer than the old one. A section without the riff's
+    harmonics in the highs is what lets go.
+- **The partials of a lower peak are not worth discounting on these recordings.** Discounting a
+  peak within 30 cents of the 3rd or 5th partial of a stronger lower peak (offline replica:
+  chroma r .96-.997 against the page's, key agreement .95-1.00) raised techno's key match only
+  .58 → .62 and cost rock .85 → .09 and hip-hop .50 → .21. The 5th alone: techno .61, hip-hop
+  .30; only from a fundamental under 150 Hz: techno .59, everything else within .01. No variant
+  met the bar (techno better, no excerpt down more than .02 or up more than 1 change a minute),
+  so the chroma is unchanged.
+  - The discount does move the mode: over the whole excerpt it widened Bbm's lead over Bb from
+    .06 to .17. Techno's problem is its first 33 s, which read Bb major on any chroma.
+  - The reference is librosa's chroma, which counts partials too. Where a key is made by a
+    partial (hip-hop's A# of F# major, rock's fifths), removing partials moves away from the
+    reference without being known to be wrong. Judge a partial model on recordings with a key
+    known from a score, not against another chroma.
+- **The analysis runs on its own clock.** It ran in the pictures' frames:
+  - Reduced motion draws at 24 fps (20 in practice), and the analysis with it: at 175 bpm with
+    a kick on every beat it found 3 of 12 kicks in 4 s and read 100 bpm, against 88 in motion.
+    It now has its own animation frames while a stream is heard and a picture read it within
+    half a second, and reads 88 under reduced motion as in motion.
+  - Each step was capped at 0.1 s, and the detectors restarted after a gap of 250 ms. Below 10
+    fps the averages ran slower than real time (40% at 4 fps), and the key could not turn from C
+    to F# within 8 s: fold's harmony check failed the deploy of c185ee71 on CI's software GPU.
+    A step is now the real time passed, and only a gap of over a second restarts the detectors
+    and counts as one ordinary frame. The page's clock is used, not the audio clock, which
+    advances in blocks: some frames would read a step of 0.
+  - A.dt stays the picture's step (since the last frame a picture read), and a beat found in a
+    frame no picture drew is kept for the next one that does. Its cap rose from 0.1 to 0.3 s:
+    the pictures ease to the key's hue over 3 s on A.dt, and with every frame capped at 0.1 s
+    that ran at 40% at 4 fps. The whole WebGL music block at a capped 4 fps then failed the
+    harmony check in 9 of 15 modes, 3 with the cap at 0.3 (ember, whirlpool, silk). A key turns
+    in the analysis within 8 s at 4 fps now; the smoke checks it with every animation frame of
+    the page held to 4 a second, as repro.cjs does.
+  - At a capped 15 fps the mastered mix, the hip-hop tempo and the beat-phase checks fail on
+    c185ee71 as after this change: a frame-sampled analyser misses about half the hits there,
+    and hip-hop never locks. Frame-sampled onsets need about 30 fps; a lower rate would need
+    the onsets from an AudioWorklet.
+- **175 bpm with a kick on every beat reads 88.** Not a defect of the frame rate: the metrical
+  rule scores a lag with half its double and half its half. For 175 (17.1 steps) the half is a
+  sub-beat with little support, for 88 (34.3 steps) the half is the beat itself, and the prior
+  puts 88 nearer 120 (.46 octave against .54). The rule meets this only where both octaves lie in
+  75-176 bpm, that is for tempi of 150-176; drum and bass at 174 reads right because its kicks are
+  not on every beat.
