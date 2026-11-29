@@ -2371,7 +2371,7 @@ async function shot(page, name) {
     await page.waitForFunction(() => document.documentElement.hasAttribute('data-viz-bare'), null, { timeout: 3000 }).catch(() => {});
     const byKey = await page.evaluate(() => document.documentElement.hasAttribute('data-viz-bare'));
     await page.evaluate(() => document.documentElement.setAttribute('data-player-state', 'playing'));
-    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-viz-bare'), null, { timeout: 3000 }).catch(() => {});
+    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-viz-bare') && !document.fullscreenElement, null, { timeout: 3000 }).catch(() => {});
     const played = await page.evaluate(() => !document.documentElement.hasAttribute('data-viz-bare') && !document.fullscreenElement);
     check(byKey && played, `projector (one screen): P starts it, a playing player ends it (${byKey}, ${played})`);
     // Closing the picture ends it too; a remembered input is the one heard.
