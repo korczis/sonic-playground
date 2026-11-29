@@ -74,6 +74,12 @@ class Visualizer(unittest.TestCase):
             self.assertNotIn(f'"viz-{pack}"', BASE, f"viz-{pack} is not a page-load script")
         self.assertIn('id="viz-packs"', SHELL)
 
+    def test_declared_needs_are_known_and_have_a_fallback(self):
+        for m in CONF["modes"]:
+            for need in m.get("needs", []):
+                self.assertIn(need, ("float",), f"{m['id']}: unknown need {need}")
+                self.assertIn(m.get("fallback"), engine("p5"), f"{m['id']} needs {need}: a p5 fallback draws without it")
+
     def test_every_gl_mode_falls_back_to_a_p5_mode(self):
         for mode in engine("gl"):
             self.assertIn(BY[mode].get("fallback"), engine("p5"), mode)
