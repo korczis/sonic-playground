@@ -26,9 +26,9 @@
 // The overlay. Off by default. Only the reader switches it on: the switch in the settings or its
 // key (O), remembered in localStorage. A link never carries it: setUrl writes no key for it, and
 // a picture opened from a link (?viz) shows no overlay until the reader switches it on in that
-// page. While on and the picture open, #viz-overlay lies over the player's video with the part of
+// page. While on and the picture open, #viz-player-overlay lies over the player's video with the part of
 // the picture under it, blended by CSS (data: "overlay".blend, "overlay".opacity), letting the
-// pointer through; it goes when the picture closes, and html[data-viz-overlay-state="on"] says it
+// pointer through; it goes when the picture closes, and html[data-viz-player-overlay-state="on"] says it
 // is there. This covers the playing YouTube video against YouTube's API terms: the owner's
 // explicit decision, for this opt-in only; by default the playing video is never covered.
 (function () {
@@ -262,7 +262,7 @@
       var out = document.querySelector('[data-viz-video-value="' + k + '"]');
       if (out) out.textContent = String(+cfg[k].toFixed(2));
     });
-    var sw = /** @type {HTMLInputElement | null} */ (document.querySelector('[data-viz-overlay-switch]'));
+    var sw = /** @type {HTMLInputElement | null} */ (document.querySelector('[data-viz-player-overlay-switch]'));
     if (sw) sw.checked = cfg.overlay && !linked;
     var st = document.querySelector('[data-viz-video-status]');
     if (st) {
@@ -306,18 +306,18 @@
       && !!panel && !panel.hidden;
   }
   function overlaySync() {
-    var box = document.getElementById('viz-overlay');
+    var box = document.getElementById('viz-player-overlay');
     if (!box) return; // untested: the overlay's layer is on every page
     var on = overlayWanted();
     box.hidden = !on;
-    if (on) html.setAttribute('data-viz-overlay-state', 'on'); else html.removeAttribute('data-viz-overlay-state');
+    if (on) html.setAttribute('data-viz-player-overlay-state', 'on'); else html.removeAttribute('data-viz-player-overlay-state');
     cancelAnimationFrame(overlayRaf);
     overlayRaf = on ? requestAnimationFrame(overlayFrame) : 0;
   }
   /** The part of the picture under the player's video, copied over it every frame. */
   function overlayFrame() {
     overlayRaf = requestAnimationFrame(overlayFrame);
-    var box = /** @type {HTMLElement} */ (document.getElementById('viz-overlay'));
+    var box = /** @type {HTMLElement} */ (document.getElementById('viz-player-overlay'));
     var panel = /** @type {HTMLElement} */ (document.getElementById('player-panel'));
     var stage = document.querySelector('#visualizer-full [data-visualizer-stage]');
     var src = /** @type {HTMLCanvasElement | null} */ (stage && stage.querySelector('canvas'));
@@ -371,7 +371,7 @@
       var files = Array.prototype.slice.call(t.files || []);
       if (files.length) useFiles(files.map(function (f) { return { name: f.name, url: URL.createObjectURL(f), own: true }; }));
     } else if (t.hasAttribute('data-viz-video-param')) setParam(t.getAttribute('data-viz-video-param'), Number(t.value));
-    else if (t.hasAttribute('data-viz-overlay-switch')) setOverlay(t.checked);
+    else if (t.hasAttribute('data-viz-player-overlay-switch')) setOverlay(t.checked);
   });
   document.addEventListener('input', function (e) {
     var t = /** @type {HTMLInputElement} */ (e.target);
@@ -402,6 +402,7 @@
       files: live.files.map(function (f) { return f.url; }), device: live.device,
       blend: cfg.blend, amount: cfg.amount, music: cfg.music };
   }
+  var asking = false;
   /** @param {SonicVizVideoState} v */
   function follow(v) {
     if (BLENDS[v.blend]) cfg.blend = v.blend;
@@ -412,7 +413,11 @@
     if (!same || (v.kind === 'capture' && !live.stream && !live.waiting)) {
       if (!v.kind) stop();
       else if (v.kind === 'file') useFiles(v.files.map(function (u, i) { return { name: String(i + 1), url: u, own: false }; }));
-      else if (v.kind === 'camera') camera(v.device).catch(function () { stop(); });
+      // One ask at a time: the controller's messages keep coming while the camera opens.
+      else if (v.kind === 'camera' && !asking) {
+        asking = true;
+        camera(v.device).catch(function () { stop(); }).then(function () { asking = false; });
+      }
       else { release(); live.kind = 'capture'; live.waiting = true; changed(); }
     }
     sync();
@@ -433,7 +438,7 @@
     amount: function (v) { if (typeof v === 'number') setParam('amount', v); return cfg.amount; },
     music: function (v) { if (typeof v === 'number') setParam('music', v); return cfg.music; },
     overlay: function (on) { if (typeof on === 'boolean') setOverlay(on); return cfg.overlay && !linked; },
-    overlaid: function () { var b = document.getElementById('viz-overlay'); return !!b && !b.hidden; },
+    overlaid: function () { var b = document.getElementById('viz-player-overlay'); return !!b && !b.hidden; },
     state: state,
     follow: follow,
     gesture: gesture,

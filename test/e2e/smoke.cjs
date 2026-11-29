@@ -708,7 +708,7 @@ async function vizControlsOnTop(page, what) {
 // it, and the box must be on screen; a covered video passed every earlier check because they
 // compared boxes of two panels, not what is on top (2026-11-15: the open queue covered the
 // default small video on every desktop; then a review found a 3 % strip the corners missed).
-// The reader's opt-in overlay (#viz-overlay, static/js/viz-video.js) lets the pointer through, so
+// The reader's opt-in overlay (#viz-player-overlay, static/js/viz-video.js) lets the pointer through, so
 // elementFromPoint never meets it: it counts as covering the video wherever it is shown over it,
 // unless the check is told the reader switched it on ({ overlay: true }).
 async function videoSeen(page, what, { overlay = false } = {}) {
@@ -725,10 +725,10 @@ async function videoSeen(page, what, { overlay = false } = {}) {
       const e = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y);
       if (!(e && panel.contains(e))) out.push(e ? e.id || e.tagName.toLowerCase() : 'nothing');
     }
-    const ov = document.getElementById('viz-overlay');
+    const ov = document.getElementById('viz-player-overlay');
     if (!allowOverlay && ov && !ov.hidden && Number(getComputedStyle(ov).opacity) > 0) {
       const o = ov.getBoundingClientRect();
-      if (o.width && o.height && o.left < r.right && o.right > r.left && o.top < r.bottom && o.bottom > r.top) out.push('viz-overlay');
+      if (o.width && o.height && o.left < r.right && o.right > r.left && o.top < r.bottom && o.bottom > r.top) out.push('viz-player-overlay');
     }
     return out;
   }, overlay);
@@ -2603,6 +2603,7 @@ async function shot(page, name) {
       await page.evaluate((o) => window.SonicVizVideo.blend(o), op);
       await blendAt(page, op, 1);
       lumas[op] = (await page.evaluate(pictureStats, sel)).luma;
+      if (op === 'luma') await shot(page, 'viz-video-luma');
     }
     check(['screen', 'add', 'luma', 'mix'].every((o) => lumas[o] > base.luma + 0.3) && Math.abs(lumas.difference - base.luma) > 0.2,
       `viz video: every blend changes the picture against no video (none ${base.luma.toFixed(2)}: ${JSON.stringify(lumas)})`);
@@ -2712,8 +2713,8 @@ async function shot(page, name) {
     await page.waitForFunction(() => document.documentElement.getAttribute('data-player-state') === 'playing' && !document.getElementById('player-panel').hidden, null, { timeout: 10000 }).catch(() => {});
     await page.evaluate(() => window.SonicVisualizer.open('prism'));
     await page.waitForTimeout(600);
-    const off = await page.evaluate(() => ({ on: window.SonicVizVideo.overlaid(), attr: document.documentElement.getAttribute('data-viz-overlay-state'),
-      sw: document.querySelector('[data-viz-overlay-switch]').checked }));
+    const off = await page.evaluate(() => ({ on: window.SonicVizVideo.overlaid(), attr: document.documentElement.getAttribute('data-viz-player-overlay-state'),
+      sw: document.querySelector('[data-viz-player-overlay-switch]').checked }));
     check(!off.on && off.attr === null && !off.sw, `viz overlay: off by default (${JSON.stringify(off)})`);
     await videoSeen(page, 'viz overlay (default: off)');
     // A negative control: the check sees the overlay when it is there.
@@ -2722,30 +2723,31 @@ async function shot(page, name) {
     await page.waitForTimeout(400);
     const on = await page.evaluate(() => {
       const v = document.querySelector('#player-panel > div').getBoundingClientRect();
-      const o = document.getElementById('viz-overlay').getBoundingClientRect();
-      const ov = document.getElementById('viz-overlay');
+      const o = document.getElementById('viz-player-overlay').getBoundingClientRect();
+      const ov = document.getElementById('viz-player-overlay');
       const hit = document.elementFromPoint(v.left + v.width / 2, v.top + v.height / 2);
-      return { on: window.SonicVizVideo.overlaid(), attr: document.documentElement.getAttribute('data-viz-overlay-state'),
+      return { on: window.SonicVizVideo.overlaid(), attr: document.documentElement.getAttribute('data-viz-player-overlay-state'),
         fits: Math.abs(o.left - v.left) < 2 && Math.abs(o.top - v.top) < 2 && Math.abs(o.width - v.width) < 2 && Math.abs(o.height - v.height) < 2,
         pointer: getComputedStyle(ov).pointerEvents, blend: getComputedStyle(ov).mixBlendMode, opacity: Number(getComputedStyle(ov).opacity),
         usable: !!hit && document.getElementById('player-panel').contains(hit),
         saved: JSON.parse(localStorage.getItem('sonic.visualizer.video')).overlay, url: [...new URL(location.href).searchParams.keys()],
         said: document.querySelector('#visualizer-full [data-viz-live]').textContent === window.Sonic.t('viz.video.overlay_on') };
     });
-    const lit = await page.evaluate(litShare, '#viz-overlay canvas');
+    const lit = await page.evaluate(litShare, '#viz-player-overlay canvas');
     check(on.on && on.attr === 'on' && on.fits && on.pointer === 'none' && on.blend === 'screen' && on.opacity > 0 && on.usable && lit > 0 && on.said,
       `viz overlay: O lays the picture over the playing video, the player still usable (${JSON.stringify(on)}, lit ${lit})`);
     check(on.saved === true && !on.url.some((k) => /overlay/.test(k)), `viz overlay: remembered, never written into the link (${JSON.stringify(on.url)})`);
     await videoSeen(page, 'viz overlay (switched on by the reader)', { overlay: true });
+    await shot(page, 'viz-overlay-on');
     const seen = await page.evaluate(() => {
-      const ov = document.getElementById('viz-overlay');
+      const ov = document.getElementById('viz-player-overlay');
       return !ov.hidden;
     });
     check(seen, 'viz overlay: the "never covered" check would see it (negative control)');
     // Closing the picture takes it away; the reader opening the picture again brings it back.
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !window.SonicVisualizer.mode(), null, { timeout: 3000 }).catch(() => {});
-    const closed = await page.evaluate(() => ({ on: window.SonicVizVideo.overlaid(), attr: document.documentElement.getAttribute('data-viz-overlay-state') }));
+    const closed = await page.evaluate(() => ({ on: window.SonicVizVideo.overlaid(), attr: document.documentElement.getAttribute('data-viz-player-overlay-state') }));
     check(!closed.on && closed.attr === null, `viz overlay: gone when the picture closes (${JSON.stringify(closed)})`);
     await videoSeen(page, 'viz overlay (picture closed)');
     await page.evaluate(() => window.SonicVisualizer.open('prism'));
@@ -2758,16 +2760,17 @@ async function shot(page, name) {
     await page.click('#player [data-player-toggle]');
     await page.waitForFunction(() => document.documentElement.getAttribute('data-player-state') === 'playing' && !document.getElementById('player-panel').hidden, null, { timeout: 10000 }).catch(() => {});
     await page.waitForTimeout(400);
-    const linked = await page.evaluate(() => ({ on: window.SonicVizVideo.overlaid(), sw: document.querySelector('[data-viz-overlay-switch]').checked, api: window.SonicVizVideo.overlay() }));
+    const linked = await page.evaluate(() => ({ on: window.SonicVizVideo.overlaid(), sw: document.querySelector('[data-viz-player-overlay-switch]').checked, api: window.SonicVizVideo.overlay() }));
     check(!linked.on && !linked.sw && !linked.api, `viz overlay: a link never turns it on (${JSON.stringify(linked)})`);
     await videoSeen(page, 'viz overlay (opened from a link)');
     await showViz(page);
     await vizClick(page, '#visualizer-full [data-viz-settings]');
-    await page.evaluate(() => document.querySelector('[data-viz-overlay-switch]').scrollIntoView({ block: 'center' }));
-    await vizClick(page, '#visualizer-full [data-viz-overlay-switch] + span');
+    await page.evaluate(() => document.querySelector('[data-viz-player-overlay-switch]').scrollIntoView({ block: 'center' }));
+    await vizClick(page, '#visualizer-full [data-viz-player-overlay-switch] + span');
     await page.waitForTimeout(300);
-    check(await page.evaluate(() => window.SonicVizVideo.overlaid() && document.querySelector('[data-viz-overlay-switch]').checked),
+    check(await page.evaluate(() => window.SonicVizVideo.overlaid() && document.querySelector('[data-viz-player-overlay-switch]').checked),
       'viz overlay: the switch in the settings turns it on');
+    await shot(page, 'viz-video-settings');
     await page.evaluate(() => window.SonicVisualizer.close());
     await page.waitForTimeout(200);
     check(await page.evaluate(() => !window.SonicVizVideo.overlaid()), 'viz overlay: off when the picture closes');

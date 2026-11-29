@@ -269,8 +269,8 @@ class Video(unittest.TestCase):
         self.assertIn("overlay: p.overlay === true", JS_VIDEO)
         self.assertIn("var linked = here.has('viz')", JS_VIDEO)
         self.assertNotIn("searchParams.set", JS_VIDEO, "the video module writes nothing into the link")
-        self.assertIn('id="viz-overlay" hidden', SHELL)
-        self.assertIn("pointer-events-none", SHELL.split('id="viz-overlay"')[1].split(">")[0])
+        self.assertIn('id="viz-player-overlay" hidden', SHELL)
+        self.assertIn("pointer-events-none", SHELL.split('id="viz-player-overlay"')[1].split(">")[0])
 
     def test_no_input_starts_by_itself(self):
         # getUserMedia and getDisplayMedia are reached only from start() (a click or a key) and
