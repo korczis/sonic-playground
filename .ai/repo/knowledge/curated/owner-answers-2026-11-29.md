@@ -111,3 +111,21 @@ UTC), as messages and through one question dialog. Messages quoted as given (Cze
   model (sets of cues: mode, parameters, length in bars or until a section, transition) is
   defined, with chaining working and blending/dramaturgy prepared by interfaces. Wave 1 deploys
   first with what is ready; this lands in the next wave.
+
+## Blends with the original video (decided in a question dialog)
+
+- Order: "blendy vcetne s puvodnimi videom, prechody, flow ... easy to use, friendly to hack;
+  vse .ai/ + markdown + pages documented, derived, inferred, dynamic, extensible; + podpora
+  overlays alpha blended scifi like panels pro bpm, ruzne analyzy, tajne zapinatelne/vypinatelne
+  pres klavesove zkratky; nezapomen na /evolve, jak sebe tak genericky ~/dev/prismatic-majordomus".
+- Q: "Blending the visualisation with the ORIGINAL VIDEO: the page cannot read the YouTube
+  player's pixels (cross-origin), and YouTube's API terms forbid covering or obscuring its player
+  (the repo's rule 'the playing video is never hidden'; you deferred this on 2026-11-22). Which way
+  should video blending go?"
+  A: "Both": own video sources blended in WebGL (local clips, a camera, a capture the reader
+  shares), plus an opt-in alpha overlay of the picture over the playing YouTube player, off by
+  default.
+- What follows: this is the owner's explicit decision against YouTube's API terms for the opt-in
+  overlay only. The default stays as before (the playing video is never covered); the overlay is
+  off by default, switched on only by the reader (a key or a control, remembered), never turned
+  on by a shared link alone, and labelled; player-and-background-playback records the exception.
