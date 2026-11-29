@@ -304,7 +304,7 @@
           splat(0, hx, hy, 0.0014 + 0.0022 * hd, -Math.sin(t * 0.21) * (6 + 14 * hd) * amb,
             Math.cos(t * 0.29) * (5 + 12 * hd) * amb, 0, 0.3 * Math.sin(t * 0.13), 0.012 * amb * (0.25 + 2 * hd), 0);
           // A kick: dye from where the sound stands (the balance), thrown as this section and this
-          // four-bar phrase throw it: two jets rising from the floor, a burst from the middle, or
+          // two-bar phrase throw it: two jets rising from the floor, a burst from the middle, or
           // two jets from the sides.
           // A kick, or a beat on which no kick was heard: below 30 fps the analysis misses most
           // onsets, and the beat clock still keeps the music's time.
@@ -315,7 +315,7 @@
             st.at = an.t;
             st.kicks += 1;
             var cx = 0.5 + clamp(m.pan * 1.6, -0.35, 0.35);
-            var k = st.kicks, style = (Math.floor(m.variant * 3) + Math.floor(k / 16)) % 3, tone = 0.65 * Math.sin(k * 2.4);
+            var k = st.kicks, style = (Math.floor(m.variant * 3) + Math.floor(k / 8)) % 3, tone = 0.65 * Math.sin(k * 2.4);
             var lean = (k % 2 ? 1 : -1) * 0.35;
             var v = 650 * amp * (0.7 + 0.3 * m.punch);
             if (style === 0) {
@@ -1037,12 +1037,15 @@
             st.section = an.section;
             st.from = Math.floor(m.prevVariant * STACKS.length); st.to = Math.floor(m.variant * STACKS.length);
           }
-          // Each cube moves to the new stack in its turn, the bottom ones first.
+          // Each cube moves to the new stack in its turn, the bottom ones first; a kick swells the
+          // stack a little (its light is the punch's: under the flash gain).
+          var swell = 1 + 0.06 * m.punch * Math.min(1, p.react) * m.motion * (0.4 + 0.6 * m.flashGain);
           for (var i = 0; i < CUBES; i++) {
             var a = STACKS[st.from][i], b = STACKS[st.to][i];
             var k = clamp(m.morph * 1.7 - i * 0.08, 0, 1);
             k = k * k * (3 - 2 * k);
-            box[i].set(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k);
+            box[i].set((a[0] + (b[0] - a[0]) * k) * swell, (a[1] + (b[1] - a[1]) * k) * swell, (a[2] + (b[2] - a[2]) * k) * swell,
+              (a[3] + (b[3] - a[3]) * k) * swell);
             // Its faces take this section's patterns as it moves, never all at once, faded through
             // nothing around the switch.
             turn[i].set(a[4] + (b[4] - a[4]) * k, (k < 0.5 ? m.prevVariant : m.variant) * 17.0,
