@@ -14,7 +14,10 @@
 {%- elif term is defined -%}{%- set tkey = "term." ~ taxonomy.name ~ "." ~ term.name -%}{%- if tkey in l %}{% set tlabel = l[tkey] %}{% else %}{% set tlabel = term.name %}{% endif -%}
 {%- set tdesc %}{{ <tr key="seo.term" l={l} vars={ {"n": term.page_count, "term": tlabel, "kind": l["tax.one." ~ taxonomy.name] | lower} } /> }}{% endset -%}
 {%- set_global ctx = {"title": tlabel ~ " · " ~ l["tax.one." ~ taxonomy.name], "description": tdesc, "permalink": current_url} -%}
-{%- elif taxonomy is defined -%}{%- set tdesc %}{{ <tr key="seo.taxonomy" l={l} vars={ {"n": terms | length, "kind": l["tax.name." ~ taxonomy.name] | lower} } /> }}{% endset -%}
+{#- A facet's list: as many terms as its page lists and counts (static/data/facets.json; the
+    glossary includes the concepts no review uses yet), the same number in its description. -#}
+{%- elif taxonomy is defined -%}{%- set fx = load_data(path="static/data/facets.json") -%}{%- if taxonomy.name in fx.facets %}{% set n_tax = fx.facets[taxonomy.name].terms | length %}{% else %}{% set n_tax = terms | length %}{% endif -%}
+{%- set tdesc %}{{ <tr key="seo.taxonomy" l={l} vars={ {"n": n_tax, "kind": l["tax.name." ~ taxonomy.name] | lower} } /> }}{% endset -%}
 {%- set_global ctx = {"title": l["tax.name." ~ taxonomy.name], "description": tdesc, "permalink": config.base_url ~ "/" ~ lp ~ taxonomy.name ~ "/"} -%}
 {%- else -%}{%- set_global ctx = {"title": l["404.title"], "description": l["404.text"], "permalink": config.base_url ~ "/404.html"} -%}
 {%- endif -%}
@@ -151,6 +154,12 @@
   // A projector's output window (static/js/viz-projector.js) shows the picture alone from the
   // first paint: styles/app.css hides the rest under html[data-viz-output].
   if (/[?&]viz\.output=1(&|$)/.test(location.search)) document.documentElement.setAttribute('data-viz-output', '');
+{%- if taxonomy is defined and term is not defined %}
+  // A facet list linked to another view than grouped (static/js/facets.js builds it once its data
+  // is here): that view's skeleton from the first paint, never the grouped view first.
+  var fv = /^(list|tiles|table|previews)$/.exec(new URLSearchParams(location.search).get('view') || '');
+  if (fv) document.documentElement.dataset.fvPending = fv[0];
+{%- endif %}
 </script>
 {% block head_extra %}{% endblock head_extra %}
 </head>
@@ -173,7 +182,7 @@
     (core.js) must be present on any page the reader may navigate to. ECharts (1 MB), p5 (1 MB, the
     visualiser) and the YouTube API are loaded on demand only. -#}
 <script src="{{ get_url(path=vendor.libs.flowbite.js) }}" defer></script>
-{%- for script in ["core", "i18n", "site", "router", "player", "track-menu", "explorer", "charts", "viz-audio", "viz-map", "visualizer", "viz-projector", "hero"] %}
+{%- for script in ["core", "i18n", "site", "router", "player", "track-menu", "explorer", "facets", "charts", "viz-audio", "viz-map", "visualizer", "viz-projector", "hero"] %}
 <script src="{{ get_url(path='js/' ~ script ~ '.js', cachebust=true) }}" defer></script>
 {%- endfor %}
 </body>

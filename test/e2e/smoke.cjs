@@ -5097,6 +5097,498 @@ async function shot(page, name) {
     await context.close();
   }
 
+  // The views of a facet's list page (owner order 2026-11-29; templates/components.html
+  // facet_views, static/js/facets.js, static/data/facets.json): grouped without JavaScript and
+  // without a layout shift when the toolbar starts; with it every view by a real click, sort by
+  // the toolbar and by the table's headings, the filters (text in either language without
+  // diacritics, family, minimum), the empty state and reset, the state in the URL (a deep link,
+  // other components' keys kept, Back and Forward), the links of every name and number (the most
+  // reviewed artist opens exactly its count in the explorer, for every term), English and Czech,
+  // the phone's sticky toolbar and its Filters panel, the table's fixed first column, phone to
+  // 2560 px, light and dark (axe), and no console error anywhere.
+  if (part('facets')) {
+    const axe = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+    const i18n = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/i18n.json'), 'utf8'))
+      : await (await get(at('data/i18n.json'))).json();
+    const fx = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/facets.json'), 'utf8'))
+      : await (await get(at('data/facets.json'))).json();
+    const fold = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
+    const label = (lang, kind, term) => i18n.locales[lang].strings[`term.${kind}.${term}`] || term;
+    const fams = catalog.genre_families || [];
+    const genres = catalog.facets.genre;
+    const ready = (page) => page.waitForFunction(() => !!document.querySelector('[data-facet-views]')?.dataset.fvState, null, { timeout: 15000 });
+    // The state the page shows: the view, the holder on screen and each visible term in order.
+    const shown = (page) => page.evaluate(() => {
+      const root = document.querySelector('[data-facet-views]');
+      const holder = [...root.querySelectorAll('[data-fv-view]')].find((h) => !h.hidden);
+      const terms = holder ? [...holder.querySelectorAll('[data-fv-term]')].filter((e) => !e.hidden && !e.closest('[hidden]')).map((e) => e.dataset.fvTerm) : [];
+      const pressed = [...root.querySelectorAll('[data-fv-set-view][aria-pressed="true"]')].map((b) => b.dataset.fvSetView);
+      return { view: root.dataset.fvState, holder: holder ? holder.dataset.fvView : '', layout: holder ? holder.dataset.layout || '' : '',
+        terms, pressed, status: root.querySelector('[data-fv-status]').textContent.trim(),
+        showing: root.querySelector('[data-fv-showing]').textContent.trim(),
+        empty: !root.querySelector('[data-fv-empty]').hidden, search: location.search, hash: location.hash };
+    });
+    const param = (page, k) => page.evaluate((key) => new URL(location.href).searchParams.get(key), k);
+    const until = (page, fn, arg, what) => page.waitForFunction(fn, arg, { timeout: 10000 }).then(() => true, () => { check(false, `facets: ${what} (timed out)`); return false; });
+    // The view switch: the buttons from md, the select below.
+    const setView = async (page, view) => {
+      if (await page.isVisible(`[data-fv-set-view="${view}"]`)) await page.click(`[data-fv-set-view="${view}"]`);
+      else await page.selectOption('#fv-view', view);
+    };
+    const panel = async (page) => {
+      if (!(await page.isVisible('#fv-sort'))) await page.click('[data-fv-filters]');
+    };
+    const axeRun = async (page) => {
+      await page.addScriptTag({ content: axe });
+      return page.evaluate(async (tags) => {
+        const r = await window.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations'] });
+        return r.violations.map((v) => `${v.id} (${v.nodes.length}): ${v.nodes[0].target.join(' ')}`);
+      }, WCAG_TAGS);
+    };
+
+    // Without JavaScript: the grouped view only, every family a section, the toolbar and the
+    // other views out of sight.
+    {
+      const { context, page } = await open(browser, at('genre/'), desktop, 'light', { javaScriptEnabled: false });
+      const nojs = await page.evaluate(() => ({
+        toolbar: getComputedStyle(document.querySelector('[data-fv-toolbar]')).display,
+        others: [...document.querySelectorAll('[data-fv-view]:not([data-fv-view="grouped"])')].every((h) => h.hidden),
+        sections: document.querySelectorAll('[data-fv-view="grouped"] section[id^="family-"]').length,
+        tiles: [...document.querySelectorAll('[data-fv-view="grouped"] a[data-fv-term]')].filter((a) => a.offsetParent !== null).length,
+        html: document.documentElement.outerHTML.length,
+      }));
+      check(nojs.toolbar === 'none' && nojs.others && nojs.sections === fams.length && nojs.tiles === genres.length,
+        `facets: without JavaScript the genre index is the grouped view (${nojs.sections} families, ${nojs.tiles} terms), toolbar and other views hidden`);
+      check(nojs.html < 300000, `facets: the genre index carries only the grouped view (${Math.round(nojs.html / 1024)} kB of HTML)`);
+      await context.close();
+    }
+
+    // No layout shift while the page starts (the toolbar is there from the first paint; a link
+    // to another view paints that view's skeleton, never the grouped view first), on a phone and
+    // a desktop, with the CPU four times slower.
+    for (const vp of [phone, desktop]) for (const rel of ['genre/', 'genre/?view=table', 'genre/?view=previews']) {
+      const context = await browser.newContext({ viewport: vp });
+      if (root) await context.route(`${base}**`, fromArtifact);
+      const page = await context.newPage();
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+      await page.addInitScript(() => {
+        window.__cls = 0;
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) if (!e.hadRecentInput) window.__cls += e.value;
+        }).observe({ type: 'layout-shift', buffered: true });
+      });
+      await page.goto(at(rel), { waitUntil: 'load' });
+      await ready(page);
+      await page.waitForTimeout(1500);
+      const cls = await page.evaluate(() => window.__cls);
+      const inert = await page.evaluate(() => document.querySelector('[data-fv-toolbar]').inert);
+      check(cls < 0.05 && !inert, `facets: layout shift on /${rel} at ${vp.width} px, CPU 4x: ${cls.toFixed(4)} (< 0.05), the toolbar live`);
+      await context.close();
+    }
+
+    // Before the data arrives a link to the table shows the table's skeleton, not the grouped
+    // view; when the data cannot be had, the grouped view as the build made it, and the next page
+    // asks again.
+    {
+      const context = await browser.newContext({ viewport: desktop });
+      if (root) await context.route(`${base}**`, fromArtifact);
+      let release;
+      const held = new Promise((r) => { release = r; });
+      let asked = 0;
+      await context.route(/\/data\/facets\.json/, async (route) => {
+        asked += 1;
+        if (asked === 1) { await held; return route.fulfill({ status: 503, body: '' }); }
+        return root ? fromArtifact(route) : route.continue();
+      });
+      const page = await context.newPage();
+      await page.goto(at('genre/?view=table'), { waitUntil: 'domcontentloaded' });
+      const before = await page.evaluate(() => ({ pending: document.documentElement.dataset.fvPending,
+        grouped: getComputedStyle(document.querySelector('[data-fv-view="grouped"]')).display,
+        rows: getComputedStyle(document.querySelector('[data-fv-skeleton="rows"]')).display,
+        cards: getComputedStyle(document.querySelector('[data-fv-skeleton="cards"]')).display }));
+      check(before.pending === 'table' && before.grouped === 'none' && before.rows === 'block' && before.cards === 'none',
+        `facets: a link to the table paints its skeleton first, not the grouped view (${JSON.stringify(before)})`);
+      release();
+      await page.waitForFunction(() => !document.documentElement.dataset.fvPending, null, { timeout: 10000 }).catch(() => {});
+      const failed = await page.evaluate(() => ({ grouped: getComputedStyle(document.querySelector('[data-fv-view="grouped"]')).display,
+        rows: getComputedStyle(document.querySelector('[data-fv-skeleton="rows"]')).display, inert: document.querySelector('[data-fv-toolbar]').inert }));
+      check(failed.grouped !== 'none' && failed.rows === 'none' && failed.inert, `facets: without its data the page falls back to the grouped view (${JSON.stringify(failed)})`);
+      await page.locator('#sidebar a[href$="/sentiment/"]').first().click();
+      await page.waitForFunction(() => !!document.querySelector('[data-facet-views="sentiment"]')?.dataset.fvState, null, { timeout: 15000 })
+        .then(() => check(asked === 2, 'facets: the next page asks for the data again and its views work'), () => check(false, 'facets: the next page asks for the data again and its views work'));
+      await context.close();
+    }
+
+    // Desktop, English: arrive through the router (from the home page), every view by a click.
+    {
+      const { context, page, errors } = await open(browser, at(''), desktop);
+      await page.locator('#sidebar a[href$="/genre/"]').first().click();
+      await ready(page);
+      // Another component's key (as the player's and the visualiser's are) that the views keep.
+      await page.evaluate(() => history.replaceState(history.state, '', location.pathname + '?foo=bar'));
+      let s = await shown(page);
+      check(s.terms.length === genres.length && s.pressed.join() === 'grouped' && s.status === `${genres.length} of ${genres.length} terms`,
+        `facets: the genre index opens grouped after a router navigation, ${s.terms.length} terms, "${s.status}"`);
+      check(JSON.stringify(s.terms.slice(0, 3)) === JSON.stringify(fams[0].terms.slice(0, 3).map((t) => t.term)),
+        `facets: grouped keeps the families' order, most used first (${s.terms.slice(0, 3).join(', ')})`);
+      for (const [view, holder, layout] of [['list', 'cards', 'list'], ['tiles', 'cards', 'tiles'], ['table', 'table', ''], ['previews', 'cards', 'previews'], ['grouped', 'grouped', '']]) {
+        await setView(page, view);
+        s = await shown(page);
+        const p = await param(page, 'view');
+        check(s.view === view && s.holder === holder && s.layout === layout && s.pressed.join() === view
+          && p === (view === 'grouped' ? null : view) && s.terms.length === genres.length,
+          `facets: the ${view} view shows ${s.terms.length} terms (?view=${p}, pressed ${s.pressed.join()})`);
+        if (view === 'previews') {
+          const pics = await page.evaluate(() => [...document.querySelectorAll('[data-fv-view="cards"] li')].map((li) => {
+            const imgs = [...li.querySelectorAll('[data-fv-mosaic] img')];
+            return { term: li.dataset.fvTerm, n: imgs.length, blanks: li.querySelectorAll('[data-fv-mosaic] > span').length,
+              ok: imgs.every((i) => (i.srcset ? i.sizes && i.src.includes('/mqdefault.jpg') : i.src.includes('/images/derived/')) && i.getAttribute('width') === '320' && i.getAttribute('height') === '180' && i.alt && i.closest('a[href]')) };
+          }));
+          const want = (term) => (fx.facets.genre.terms.find((t) => t.term === term).stills || []).length;
+          const covers = fx.facets.genre.terms.some((t) => (t.stills || []).some((i) => fx.tracks[i].cover));
+          check(pics.every((p) => p.ok && p.n === want(p.term) && p.n + p.blanks === 4) && covers,
+            `facets: previews show each term's newest stills (${pics[0].n} for ${pics[0].term}), YouTube stills with the still component's srcset and local covers alike, each linking its review`);
+        }
+      }
+      check((await param(page, 'foo')) === 'bar', 'facets: the views keep another component\'s key in the URL (?foo=bar)');
+      // Sort by the toolbar: name, ascending, in the page's collation; then the table's headings.
+      await setView(page, 'table');
+      await page.selectOption('#fv-sort', 'name');
+      const byName = genres.map((g) => label('en', 'genre', g.term)).sort(new Intl.Collator('en', { sensitivity: 'base', numeric: true }).compare);
+      const rows = () => page.$$eval('[data-fv-view="table"] tbody tr:not([hidden])', (rs) => rs.map((r) => ({ ...r.dataset })));
+      let labels = (await rows()).map((r) => r.fvLabel);
+      check(JSON.stringify(labels) === JSON.stringify(byName) && (await param(page, 'sort')) === 'name' && (await param(page, 'order')) === null
+        && (await page.inputValue('#fv-order')) === 'asc',
+        `facets: sort by name orders A to Z by locale (${labels.slice(0, 3).join(', ')}), its natural order not written`);
+      await page.selectOption('#fv-order', 'desc');
+      check((await rows())[0].fvLabel === byName[byName.length - 1] && (await param(page, 'order')) === 'desc', 'facets: order descending reverses it (?order=desc)');
+      await page.click('th[data-fv-col="count"] button');
+      let head = await page.$eval('th[data-fv-col="count"]', (th) => th.getAttribute('aria-sort'));
+      check(head === 'descending' && Number((await rows())[0].fvN) === genres[0].count && (await param(page, 'sort')) === null,
+        `facets: the Tracks heading sorts by count, most first (aria-sort=${head})`);
+      await page.click('th[data-fv-col="count"] button');
+      head = await page.$eval('th[data-fv-col="count"]', (th) => th.getAttribute('aria-sort'));
+      const counts = (await rows()).map((r) => Number(r.fvN));
+      check(head === 'ascending' && counts.every((n, i) => i === 0 || counts[i - 1] <= n) && (await param(page, 'order')) === 'asc',
+        `facets: the same heading again turns the order (aria-sort=${head}, ?order=asc)`);
+      for (const [col, attr] of [['newest', 'fvNewest'], ['first', 'fvFirst'], ['artists', 'fvArtists'], ['family', 'fvFamily']]) {
+        await page.click(`th[data-fv-col="${col}"] button`);
+        const vals = (await rows()).map((r) => r[attr]);
+        const sorted = (await page.$eval(`th[data-fv-col="${col}"]`, (th) => th.getAttribute('aria-sort'))) !== null;
+        const ok = col === 'family'
+          ? vals.every((v, i) => i === 0 || fams.findIndex((f) => f.id === vals[i - 1]) <= fams.findIndex((f) => f.id === v))
+          : col === 'artists' ? vals.every((v, i) => i === 0 || Number(vals[i - 1]) >= Number(v))
+            : col === 'first' ? vals.every((v, i) => i === 0 || vals[i - 1] <= v) : vals.every((v, i) => i === 0 || vals[i - 1] >= v);
+        check(sorted && ok && (await param(page, 'sort')) === col, `facets: the ${col} heading sorts the table (?sort=${col})`);
+      }
+      // The share's bar is the share of the catalogue, not a share of the largest term.
+      const bar = await page.$eval('[data-fv-view="table"] tbody tr:not([hidden]) td:nth-child(4) [style]', (b) => b.style.width);
+      const first = fx.facets.genre.terms.find((t) => t.term === (fx.facets.genre.terms[0].term));
+      await page.click('th[data-fv-col="count"] button');
+      const bar0 = await page.$eval('[data-fv-view="table"] tbody tr:not([hidden]) td:nth-child(4) [style]', (b) => b.style.width);
+      check(bar0 === `${(first.share * 100).toFixed(1)}%` && /%$/.test(bar), `facets: a share bar is the term's share of the catalogue (${bar0} for ${first.term})`);
+      // The first column stays while the table scrolls sideways; the edges say there is more.
+      const side = await page.evaluate(async () => {
+        const region = document.querySelector('[data-fv-scroll]');
+        const more = () => !document.querySelector('[data-fv-more]').hidden;
+        const before = { more: more(), shadow: region.hasAttribute('data-scrolled') };
+        const th = region.querySelector('tbody tr th');
+        const x0 = th.getBoundingClientRect().left;
+        region.scrollLeft = region.scrollWidth;
+        await new Promise((r) => setTimeout(r, 100));
+        return { overflow: region.scrollWidth > region.clientWidth, before, after: { more: more(), shadow: region.hasAttribute('data-scrolled') },
+          stays: Math.abs(th.getBoundingClientRect().left - x0) < 1 };
+      });
+      check(!side.overflow || (side.before.more && !side.before.shadow && !side.after.more && side.after.shadow && side.stays),
+        `facets: at ${desktop.width} px the table's first column stays as it scrolls, a fade marks more columns, a shadow the covered ones (${JSON.stringify(side)})`);
+      // Filters: family, minimum, text; the counts follow; reset clears them, keeps the view.
+      const fam = fams.find((f) => !f.umbrella && f.terms.length > 3) || fams[0];
+      await page.selectOption('#fv-family', fam.id);
+      s = await shown(page);
+      check(s.terms.length === fam.terms.length && s.terms.every((t) => fam.names.includes(t)) && (await param(page, 'family')) === fam.id
+        && s.status === `${fam.terms.length} of ${genres.length} terms` && s.showing === `Showing ${fam.terms.length} of ${genres.length} terms`,
+        `facets: the family filter keeps ${fam.id}'s ${fam.terms.length} terms ("${s.status}", the table's footer "${s.showing}")`);
+      const min = fam.terms[1].count;
+      await page.fill('#fv-min', String(min));
+      await page.press('#fv-min', 'Tab');
+      s = await shown(page);
+      check(s.terms.length === fam.terms.filter((t) => t.count >= min).length && (await param(page, 'min')) === String(min),
+        `facets: min ${min} keeps the terms with at least ${min} tracks (${s.terms.length})`);
+      const resetText = (await page.textContent('[data-fv-toolbar] [data-fv-reset]')).trim();
+      await page.click('[data-fv-toolbar] [data-fv-reset]');
+      s = await shown(page);
+      check(s.view === 'table' && s.terms.length === genres.length && ['sort', 'order', 'family', 'min', 'q'].every((k) => !new URL(page.url()).searchParams.has(k))
+        && (await param(page, 'foo')) === 'bar' && resetText === 'Reset filters and sort',
+        `facets: "${resetText}" clears the filters and the sort, keeps the view and other keys`);
+      // The text filter: a Czech label typed without diacritics finds the term on the English page.
+      const czech = genres.find((g) => fold(label('cs', 'genre', g.term)) !== label('cs', 'genre', g.term)
+        && !fold(g.term).includes(fold(label('cs', 'genre', g.term)))) || genres[0];
+      const typed = fold(label('cs', 'genre', czech.term)).toUpperCase();
+      await page.fill('#fv-q', typed);
+      await until(page, (q) => new URL(location.href).searchParams.get('q') === q, typed, 'the text filter writes ?q=');
+      s = await shown(page);
+      check(s.terms.includes(czech.term) && s.terms.every((t) => {
+        const g = genres.find((x) => x.term === t);
+        return [t, g.slug, label('en', 'genre', t), label('cs', 'genre', t)].some((x) => fold(x).includes(fold(typed)));
+      }), `facets: "${typed}" finds ${czech.term} by its Czech label, any case, no diacritics (${s.terms.length} shown)`);
+      await page.fill('#fv-q', 'zzqqxx');
+      await until(page, () => !document.querySelector('[data-fv-empty]').hidden, null, 'the empty state appears');
+      s = await shown(page);
+      check(s.empty && s.holder === '' && s.status === `0 of ${genres.length} terms`, `facets: no match shows the empty state ("${s.status}")`);
+      await page.click('[data-fv-empty] [data-fv-reset]');
+      s = await shown(page);
+      check(!s.empty && s.terms.length === genres.length && (await page.inputValue('#fv-q')) === '' && (await page.evaluate(() => document.activeElement.id)) === 'fv-q',
+        'facets: reset in the empty state shows every term again and puts the focus in the filter');
+      // Back and Forward walk the arrangements (the router leaves them to the module).
+      await setView(page, 'tiles');
+      await page.selectOption('#fv-sort', 'newest');
+      await page.goBack();
+      await until(page, () => !new URL(location.href).searchParams.has('sort'), null, 'Back undoes the sort');
+      s = await shown(page);
+      check(s.view === 'tiles' && (await page.inputValue('#fv-sort')) === 'count', 'facets: Back returns to the previous arrangement (tiles, by count)');
+      await page.goBack();
+      await until(page, () => new URL(location.href).searchParams.get('view') === 'table', null, 'Back again returns to the table');
+      check((await shown(page)).view === 'table', 'facets: Back again shows the table');
+      await page.goForward();
+      await page.goForward();
+      await until(page, () => new URL(location.href).searchParams.get('sort') === 'newest', null, 'Forward redoes the sort');
+      s = await shown(page);
+      check(s.view === 'tiles' && (await page.inputValue('#fv-sort')) === 'newest', 'facets: Forward restores tiles by newest review');
+      // Every name and number leads somewhere: the family to its section (grouped, through the
+      // anchor; another view drops the anchor), the count to the explorer filtered on the term.
+      const rowTerm = await page.locator('[data-fv-view="cards"] li:not([hidden])').first().getAttribute('data-fv-term');
+      const card = page.locator(`[data-fv-view="cards"] li[data-fv-term="${rowTerm}"]`);
+      const famLink = card.locator('a[href^="#family-"]');
+      const famId = (await famLink.getAttribute('href')).slice(8);
+      await page.fill('#fv-q', label('en', 'genre', rowTerm));
+      await page.press('#fv-q', 'Enter');
+      await famLink.click();
+      await until(page, (id) => location.hash === `#family-${id}` && document.querySelector('[data-facet-views]').dataset.fvState === 'grouped', famId, 'a family opens its section');
+      const inView = await page.evaluate((id) => { const r = document.getElementById(`family-${id}`).getBoundingClientRect(); return r.top >= -2 && r.top < window.innerHeight && !document.getElementById(`family-${id}`).hidden; }, famId);
+      check(inView && !(await param(page, 'view')), `facets: a family badge opens #family-${famId} in the grouped view`);
+      await setView(page, 'list');
+      check((await page.evaluate(() => location.hash)) === '', 'facets: leaving the grouped view drops the family anchor');
+      await page.goBack();
+      await page.goBack();
+      await until(page, () => new URL(location.href).searchParams.get('view') === 'tiles', null, 'Back from the family returns to tiles');
+      const count = card.locator(`a[href$="?genre=${encodeURIComponent(rowTerm).replace(/%20/g, '+')}"]`).first();
+      const href = await count.getAttribute('href');
+      check(new URL(href).searchParams.get('genre') === rowTerm, `facets: a count links the explorer filtered on its term (${href.split('?')[1]})`);
+      await count.click();
+      await until(page, (t) => document.getElementById('explorer-genre') && document.getElementById('explorer-genre').value === t, rowTerm, 'the count opens the explorer filtered');
+      const exp = await page.evaluate(() => document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length);
+      check(exp === genres.find((g) => g.term === rowTerm).count, `facets: the explorer opens filtered on ${rowTerm}, its ${exp} tracks`);
+      await page.goBack();
+      await until(page, () => document.querySelector('[data-facet-views]')?.dataset.fvState === 'tiles', null, 'Back from the explorer remounts the views');
+      check((await shown(page)).view === 'tiles', 'facets: Back from the explorer returns to the arrangement it left');
+      // The most reviewed artist: the explorer on the term and the artist, with its badge.
+      const top = card.locator('a[href*="artist="]').first();
+      const topTerm = fx.facets.genre.terms.find((t) => t.term === rowTerm);
+      await top.click();
+      await until(page, () => !document.querySelector('[data-explorer-artist]')?.hidden, null, 'the artist badge shows');
+      const filtered = await page.evaluate(() => ({ n: document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length,
+        badge: document.querySelector('[data-explorer-artist-label]').textContent }));
+      check(filtered.n === topTerm.top_n && filtered.badge === `Artist: ${topTerm.top}`,
+        `facets: the most reviewed artist opens the explorer on ${rowTerm} and ${topTerm.top}: ${filtered.n} tracks, as counted (${topTerm.top_n})`);
+      await page.click('[data-explorer-artist-clear]');
+      const cleared = await page.evaluate(() => ({ artist: new URL(location.href).searchParams.get('artist'), hidden: document.querySelector('[data-explorer-artist]').hidden,
+        n: document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length }));
+      check(cleared.artist === null && cleared.hidden && cleared.n === genres.find((g) => g.term === rowTerm).count,
+        `facets: the badge's button lifts the artist filter, the term's ${cleared.n} tracks remain`);
+      // Every term of every facet: the artist named beside it counts exactly the explorer's tracks.
+      const pairs = [];
+      for (const [kind, v] of Object.entries(fx.facets)) for (const t of v.terms) if (t.n) pairs.push([kind, t.term, t.top, t.top_n]);
+      const wrong = await page.evaluate(async (list) => {
+        const bad = [];
+        for (const [kind, term, artist, n] of list) {
+          history.pushState(null, '', location.pathname + '?' + new URLSearchParams([[kind, term], ['artist', artist]]));
+          window.dispatchEvent(new PopStateEvent('popstate'));
+          const got = document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length;
+          if (got !== n) bad.push(`${kind}:${term} ${artist} ${got}/${n}`);
+        }
+        return bad;
+      }, pairs);
+      check(wrong.length === 0, `facets: for all ${pairs.length} terms the most reviewed artist's count equals the explorer's result${wrong.length ? ' — ' + wrong.slice(0, 5).join(', ') : ''}`);
+      await page.click('[data-explorer-reset]');
+      check((await param(page, 'artist')) === null, 'facets: the explorer\'s reset lifts the artist filter too');
+      check(errors.length === 0, `facets: desktop run without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // A deep link: every key at once, in Czech; the controls and the rows say it.
+    {
+      const fam = fams.find((f) => !f.umbrella && f.terms.length > 3) || fams[0];
+      const { context, page, errors } = await open(browser, at(`cs/genre/?view=table&sort=name&order=desc&family=${fam.id}&min=2&q=a&foo=bar`), desktop, 'dark');
+      await ready(page);
+      const s = await shown(page);
+      const want = fam.terms.filter((t) => t.count >= 2 && [t.term, t.slug, label('en', 'genre', t.term), label('cs', 'genre', t.term)].some((x) => fold(x).includes('a')))
+        .map((t) => label('cs', 'genre', t.term)).sort(new Intl.Collator('cs', { sensitivity: 'base', numeric: true }).compare).reverse();
+      const shownLabels = await page.$$eval('[data-fv-view="table"] tbody tr:not([hidden])', (rows) => rows.map((r) => r.dataset.fvLabel));
+      check(JSON.stringify(shownLabels) === JSON.stringify(want)
+        && (await page.inputValue('#fv-sort')) === 'name' && (await page.inputValue('#fv-order')) === 'desc'
+        && (await page.inputValue('#fv-family')) === fam.id && (await page.inputValue('#fv-min')) === '2' && (await page.inputValue('#fv-q')) === 'a'
+        && /z \d+ pojm/.test(s.status) && (await param(page, 'foo')) === 'bar',
+        `facets: a Czech deep link restores view, sort, order, family, min and q ("${s.status}", ${shownLabels.length} rows, Czech collation)`);
+      const head = await page.$eval('th[data-fv-col="name"]', (th) => [th.getAttribute('aria-sort'), th.textContent.trim()]);
+      check(head[0] === 'descending' && head[1] === 'Žánr', `facets: the sorted heading says so (aria-sort ${head[0]}, "${head[1]}")`);
+      const share = await page.$eval('[data-fv-view="table"] tbody tr:not([hidden]) td:nth-child(4)', (td) => td.textContent.trim());
+      const termHref = await page.$eval('[data-fv-view="table"] tbody tr:not([hidden]) th a', (a) => a.getAttribute('href'));
+      check(/^\d+,\d %$/.test(share) && termHref.startsWith(base + 'cs/genre/'), `facets: Czech numbers use a decimal comma (${share}), terms link their Czech page`);
+      for (const view of ['table', 'grouped', 'list', 'tiles', 'previews']) {
+        await setView(page, view);
+        const v = await axeRun(page);
+        check(v.length === 0, `facets: axe finds nothing in the Czech ${view} view, dark${v.length ? ': ' + v.join(' | ') : ''}`);
+      }
+      check(errors.length === 0, `facets: Czech run without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // The phone: one sticky row (filter, view, Filters), the rest in a panel; a list sorted by
+    // another key than the count shows that key's value in every row.
+    {
+      const { context, page, errors } = await open(browser, at('genre/'), phone);
+      await ready(page);
+      const bar = await page.evaluate(() => document.querySelector('[data-fv-toolbar]').getBoundingClientRect().height);
+      await page.evaluate(() => window.scrollTo(0, 3000));
+      await page.waitForTimeout(150);
+      const top = await page.evaluate(() => document.querySelector('[data-fv-toolbar]').getBoundingClientRect().top);
+      const nav = await page.evaluate(() => document.querySelector('nav').getBoundingClientRect().bottom);
+      check(bar <= 80 && Math.abs(top - nav) <= 1, `facets: the phone toolbar is one row (${Math.round(bar)} px) and stays under the navbar (top ${Math.round(top)}, navbar ${Math.round(nav)})`);
+      check(!(await page.isVisible('#fv-sort')) && (await page.getAttribute('[data-fv-filters]', 'aria-expanded')) === 'false', 'facets: the filters wait in a closed panel');
+      await page.click('[data-fv-filters]');
+      const opened = await page.evaluate(() => ({ expanded: document.querySelector('[data-fv-filters]').getAttribute('aria-expanded'), focus: document.activeElement.id,
+        visible: document.getElementById('fv-sort').offsetParent !== null }));
+      check(opened.expanded === 'true' && opened.visible && opened.focus === 'fv-family', `facets: Filters opens the panel and moves the focus into it (${opened.focus})`);
+      // The open panel covers what lies under it to the toolbar's outer edges: no sliver of the
+      // family chips shows beside it.
+      const edge = await page.evaluate(() => {
+        const bar = document.querySelector('[data-fv-toolbar]').getBoundingClientRect();
+        const box = document.getElementById('fv-panel').getBoundingClientRect();
+        const hits = [];
+        // Along both edges, between the rounded corners.
+        const radius = parseFloat(getComputedStyle(document.getElementById('fv-panel')).borderTopLeftRadius) || 0;
+        for (let y = box.top + radius + 1; y < box.bottom - radius - 1; y += 6) {
+          for (const x of [bar.left + 0.5, bar.right - 0.5]) {
+            const el = document.elementFromPoint(x, y);
+            if (!el || !el.closest('#fv-panel')) hits.push(`${Math.round(x)},${Math.round(y)} ${el ? el.tagName : ''}`);
+          }
+        }
+        return { left: box.left - bar.left, right: bar.right - box.right, hits };
+      });
+      check(edge.left <= 0 && edge.right <= 0 && edge.hits.length === 0,
+        `facets: the open Filters panel spans the toolbar's full width, nothing under it shows at its edges (${edge.left}, ${edge.right}${edge.hits.length ? ' — ' + edge.hits.slice(0, 3).join(' | ') : ''})`);
+      await page.selectOption('#fv-sort', 'newest');
+      await page.keyboard.press('Escape');
+      const closed = await page.evaluate(() => ({ expanded: document.querySelector('[data-fv-filters]').getAttribute('aria-expanded'), focus: document.activeElement.hasAttribute('data-fv-filters'),
+        badge: document.querySelector('[data-fv-active]').hidden ? '' : document.querySelector('[data-fv-active]').textContent }));
+      check(closed.expanded === 'false' && closed.focus && closed.badge === '1', `facets: Escape closes it, the focus returns, the button counts one change (${closed.badge})`);
+      await page.click('[data-fv-filters]');
+      await page.click('h1');
+      check((await page.getAttribute('[data-fv-filters]', 'aria-expanded')) === 'false', 'facets: a click outside closes the panel');
+      await page.selectOption('#fv-view', 'list');
+      const keys = await page.$$eval('[data-fv-view="cards"] li:not([hidden])', (lis) => lis.slice(0, 20).map((li) => {
+        const k = li.querySelector('[data-fv-key]');
+        return k.offsetParent !== null ? k.textContent.trim() : '';
+      }));
+      const firstTerms = await page.$$eval('[data-fv-view="cards"] li:not([hidden])', (lis) => lis.slice(0, 20).map((li) => li.dataset.fvTerm));
+      check(keys.every((k, i) => k === fx.facets.genre.terms.find((t) => t.term === firstTerms[i]).newest),
+        `facets: a phone list sorted by newest review shows each row's date (${keys.slice(0, 2).join(', ')})`);
+      await panel(page);
+      await page.selectOption('#fv-sort', 'artists');
+      const artistsKey = await page.$eval('[data-fv-view="cards"] li:not([hidden]) [data-fv-key]', (k) => k.textContent.trim());
+      await page.selectOption('#fv-sort', 'first');
+      const firstKey = await page.$eval('[data-fv-view="cards"] li:not([hidden]) [data-fv-key]', (k) => k.textContent.trim());
+      await page.selectOption('#fv-sort', 'family');
+      const famKey = await page.$eval('[data-fv-view="cards"] li:not([hidden]) [data-fv-key]', (k) => k.textContent.trim());
+      check(/^\d+ artists?$/.test(artistsKey) && /^\d{4}-\d\d-\d\d$/.test(firstKey) && fams.some((f) => i18n.locales.en.strings[`genre.family.${f.id}`] === famKey),
+        `facets: sorted by artists, first review or family, the row says so ("${artistsKey}", "${firstKey}", "${famKey}")`);
+      check(errors.length === 0, `facets: phone run without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // Every facet, phone, narrow and wide: no horizontal overflow in any view (the table scrolls
+    // in its region), targets of 24 px, axe clean; the glossary keeps every concept and every
+    // view counts the same concepts.
+    for (const [kind, vp, scheme] of [['sentiment', phone, 'light'], ['concept', phone, 'dark'], ['instrument', { width: 2560, height: 1440 }, 'light'], ['genre', { width: 320, height: 640 }, 'light'], ['mood', { width: 320, height: 640 }, 'dark']]) {
+      const { context, page, errors } = await open(browser, at(`${kind}/`), vp, scheme);
+      await ready(page);
+      const n = fx.facets[kind].terms.length;
+      // One number of terms: the page's description, its lead under the heading, the status.
+      const said = await page.evaluate(() => [document.querySelector('meta[name="description"]').content,
+        document.querySelector('h1 + p').textContent, document.querySelector('[data-fv-status]').textContent]
+        .map((x) => x.match(/\d+/g)));
+      check(Number(said[0][0]) === n && Number(said[1][0]) === n && Number(said[2][1]) === n,
+        `facets: ${kind}: description, lead and status all count ${n} terms (${said.map((x) => x.join('/')).join(', ')})`);
+      const families = await page.$$eval('#fv-family option', (os) => os.length);
+      check(['genre', 'concept'].includes(kind) ? families === fx.families[kind].length + 1 : families === 0,
+        `facets: ${kind} has ${['genre', 'concept'].includes(kind) ? 'a family or category filter' : 'no family filter'} (${families} options)`);
+      if (kind === 'concept') {
+        const cards = await page.$$eval('[data-fv-view="grouped"] [data-concept-card]', (cs) => cs.length);
+        check(cards === catalog.concepts.length && n === cards, `facets: the concept glossary keeps every concept (${cards}), the data counts them all (${n})`);
+        await panel(page);
+        await page.fill('#fv-min', '1');
+        await page.press('#fv-min', 'Enter');
+        const used = await page.$$eval('[data-fv-view="grouped"] [data-concept-card]', (cs) => cs.filter((c) => c.offsetParent !== null).length);
+        check(used === catalog.concepts.filter((c) => c.tracks.length > 0).length, `facets: min 1 leaves the concepts in use (${used})`);
+        const cat = catalog.concepts.find((c) => c.tracks.length).category;
+        await page.selectOption('#fv-family', cat);
+        const sections = await page.$$eval('[data-fv-view="grouped"] section[data-fv-group]', (ss) => ss.filter((x) => !x.hidden).map((x) => x.dataset.fvGroup));
+        check(sections.join() === cat, `facets: the category filter leaves one section (${sections.join()})`);
+        await page.click('[data-fv-toolbar] [data-fv-reset]');
+        await page.click('h1');
+      }
+      if (kind === 'sentiment') {
+        const icons = await page.$$eval('[data-fv-set-view] svg path', (ps) => ps.map((p) => p.getAttribute('d')));
+        check(new Set(icons).size === icons.length, `facets: a flat facet's views have distinct icons (${icons.length})`);
+      }
+      for (const view of ['grouped', 'list', 'tiles', 'table', 'previews']) {
+        await setView(page, view);
+        const m = await page.evaluate(() => {
+          const region = document.querySelector('[data-fv-scroll]');
+          const small = [...document.querySelectorAll('[data-facet-views] a[href], [data-facet-views] button, [data-facet-views] select, [data-facet-views] input')]
+            .filter((e) => e.offsetParent !== null && getComputedStyle(e).display !== 'inline')
+            .filter((e) => { const r = e.getBoundingClientRect(); return r.height < 24 || r.width < 24; }).map((e) => e.outerHTML.slice(0, 60));
+          // The artist reviewed most: its name may be cut, its count never.
+          const clipped = [...document.querySelectorAll('[data-facet-views] a[href*="artist="]')].filter((a) => a.offsetParent !== null)
+            .filter((a) => { const box = a.parentElement.getBoundingClientRect(); const n = a.nextElementSibling.getBoundingClientRect(); return n.right > box.right + 0.5; }).length;
+          return { over: document.documentElement.scrollWidth - window.innerWidth, region: region && !region.closest('[hidden]') ? region.scrollWidth - region.clientWidth : -1, small, clipped };
+        });
+        const s = await shown(page);
+        check(m.over <= 0 && m.small.length === 0 && m.clipped === 0 && s.terms.length === n && s.status === `${n} of ${n} ${n === 1 ? 'term' : 'terms'}`,
+          `facets: ${kind} ${view} at ${vp.width} px: ${s.terms.length} terms ("${s.status}"), no overflow (${m.over}), counts not cut, targets >= 24 px${m.small.length ? ' — ' + m.small.slice(0, 3).join(' ') : ''}${view === 'table' ? `, table scrolls in its region (${m.region})` : ''}`);
+        if (view === 'table' || view === 'previews') {
+          const v = await axeRun(page);
+          check(v.length === 0, `facets: axe finds nothing in the ${kind} ${view} view, ${scheme}${v.length ? ': ' + v.join(' | ') : ''}`);
+        }
+      }
+      check(errors.length === 0, `facets: ${kind} at ${vp.width} px without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // Keyboard: the view switch and a table heading are buttons that Enter and Space press.
+    {
+      const { context, page, errors } = await open(browser, at('genre/'), desktop);
+      await ready(page);
+      await page.focus('[data-fv-set-view="table"]');
+      await page.keyboard.press('Enter');
+      await page.focus('th[data-fv-col="name"] button');
+      await page.keyboard.press('Space');
+      const s = await shown(page);
+      const ring = await page.evaluate(() => getComputedStyle(document.activeElement).boxShadow !== 'none' || getComputedStyle(document.activeElement).outlineStyle !== 'none');
+      check(s.view === 'table' && (await param(page, 'sort')) === 'name' && ring, 'facets: Enter and Space press the view switch and a heading, the focus visible');
+      // In the grouped view a family chip is an anchor the router follows on the page.
+      await page.click('[data-fv-set-view="grouped"]');
+      const chip = await page.$eval('[data-fv-chip]:last-of-type', (a) => a.dataset.fvChip);
+      await page.click(`[data-fv-chip="${chip}"]`);
+      await until(page, (id) => location.hash === `#family-${id}`, chip, 'a chip moves to its family');
+      check(await page.evaluate((id) => { const r = document.getElementById(`family-${id}`).getBoundingClientRect(); return r.top >= -2 && r.top < window.innerHeight; }, chip),
+        `facets: a family chip scrolls to #family-${chip} in the grouped view`);
+      check(errors.length === 0, `facets: keyboard run without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+  }
+
   if (part('wcag')) await wcag(browser, desktop, new Set(catalog.tracks.map((t) => t.path)));
   if (process.env.SMOKE_SWEEP !== '0' && part('sweep')) await sweep(browser);
   return done(browser);
