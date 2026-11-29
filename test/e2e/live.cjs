@@ -78,7 +78,14 @@ function connections(text) {
 }
 
 // The social card of a page, named as templates/base.html names it: the page path slugified,
-// in the format of static/data/images.json (data/media.toml [social]).
+// in the format of static/data/images.json (data/media.toml [social]), its URL carrying the cards'
+// version (?v=<version>) so a network that cached the card by its URL fetches the new one.
+// The kinds scripts/og.cjs designs a card for, written here so a manifest cannot widen them.
+const CARD_KINDS = ['home', 'track', 'taxonomy', 'term', 'concept', 'yearbook', 'yearbooks', 'archive', 'insights',
+  'welcome', 'author', '404'];
+function cardQuery() {
+  return `?v=${JSON.parse(fs.readFileSync(path.join(ROOT, 'static/data/images.json'), 'utf8')).social.version}`;
+}
 function cardKey(pagePath) {
   return pagePath.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'home';
 }
@@ -113,7 +120,7 @@ async function allCards(opts) {
     .filter((p) => !/\/page\/1\/$/.test(p)); // a listing's first page is a redirect stub, no page
   const tracks = new Map();
   for (const t of catalog.tracks) {
-    tracks.set(t.path, ['en', t]);
+    tracks.set(t.path, [(catalog.languages || ['en'])[0], t]);
     for (const [lang, tr] of Object.entries(t.i18n || {})) if (tr.path) tracks.set(tr.path, [lang, t]);
   }
   const failures = [];
@@ -125,7 +132,7 @@ async function allCards(opts) {
     let why = '';
     if (tracks.has(p)) why = notTrackCard(card, tracks.get(p)[1], tracks.get(p)[0], p);
     else if (!card) why = 'no entry in og/manifest.json';
-    else if (!manifest.kinds.includes(card.kind) || card.kind === 'track') why = `a ${card.kind} card`;
+    else if (!CARD_KINDS.includes(card.kind) || card.kind === 'track') why = `a ${card.kind} card`;
     else if (card.lang !== lang || card.path !== p) why = `the card of /${card.path} in ${card.lang}`;
     if (why) failures.push(`/${p}: ${why}`);
     if (card) perKind[`${card.lang}:${card.kind}`] = (perKind[`${card.lang}:${card.kind}`] || 0) + 1;
@@ -143,11 +150,15 @@ async function allCards(opts) {
   for (const k of sample) {
     const r = await fetch(`${opts.base}/og/${k}.${manifest.ext}`, { method: 'HEAD' }).catch(() => null);
     const size = Number(r && r.headers.get('content-length'));
-    if (!r || !r.ok || r.headers.get('content-type') !== `image/${social.format}` || !(size > 10000 && size <= social.card_kb * 1024)) {
-      bad.push(`og/${k}.${manifest.ext}: ${r ? `${r.status} ${r.headers.get('content-type')} ${size} B` : 'no answer'}`);
+    // Its size is the one og.cjs recorded when it rendered the card: a stub or a stale file differs.
+    if (!r || !r.ok || r.headers.get('content-type') !== `image/${social.format}` || size !== manifest.cards[k].bytes
+      || !(size >= social.card_min_kb * 1024 && size <= social.card_kb * 1024)) {
+      bad.push(`og/${k}.${manifest.ext}: ${r ? `${r.status} ${r.headers.get('content-type')} ${size} B` : 'no answer'}` +
+        ` (the manifest: ${manifest.cards[k].bytes} B)`);
     }
   }
-  console.log(`${bad.length ? 'FAIL' : 'PASS'} ${sample.length} card image(s) answer HEAD 200 as image/${social.format} within ${social.card_kb} kB`);
+  console.log(`${bad.length ? 'FAIL' : 'PASS'} ${sample.length} card image(s) answer HEAD 200 as image/${social.format}, ` +
+    `the size og.cjs recorded, within ${social.card_min_kb}-${social.card_kb} kB`);
   bad.slice(0, 20).forEach((f) => console.log(`  ${f}`));
   process.exit(failures.length || bad.length ? 1 : 0);
 }
@@ -298,7 +309,7 @@ async function main() {
     check(seen.title.includes(want.track.track) || seen.title.includes(title), `${tag}: title "${seen.title}"`);
     check(seen.lang.startsWith(lang), `${tag}: html lang ${seen.lang}`);
     check(seen.desc.length >= 50, `${tag}: meta description (${seen.desc.length} chars)`);
-    check(seen.ogType === 'music.song' && seen.ogImage.endsWith(`/${want.social[lang]}`),
+    check(seen.ogType === 'music.song' && seen.ogImage.endsWith(`/${want.social[lang]}${cardQuery()}`),
       `${tag}: og:type ${seen.ogType}, og:image ${seen.ogImage}`);
     check(seen.canonical.endsWith(`/${pagePath}`), `${tag}: canonical ${seen.canonical}`);
     const hreflangMissing = want.langs.filter((l) => !seen.hreflang.includes(l));
