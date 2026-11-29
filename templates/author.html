@@ -76,7 +76,7 @@
           </div>
           <a href="{{ get_url(path='@/yearbook/_index.md', lang=lang) }}" class="inline-flex items-center text-sm font-medium text-primary-700 hover:underline dark:text-primary-400">{{ <tx key="home.all_yearbooks" l={l} vars={ {"n": catalog.yearbooks | length} } /> }}</a>
         </div>
-        <div class="grid grid-cols-2 gap-4 @2xl:grid-cols-5">{% for b in catalog.yearbooks %}{{ <yearbook_card b={b} catalog={catalog} l={l} /> }}{% endfor %}</div>
+        <div class="grid grid-cols-2 gap-4 @xl:grid-cols-3 @4xl:grid-cols-5">{% for b in catalog.yearbooks %}{{ <yearbook_card b={b} catalog={catalog} l={l} /> }}{% endfor %}</div>
       </section>
       {%- endif %}
     </div>
