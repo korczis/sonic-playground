@@ -80,13 +80,16 @@
   function ease(y, x, dt, tau) {
     return x + (y - x) * Math.exp(-Math.max(0, Math.min(0.3, dt)) / tau);
   }
-  /** The family's own clock step: the tempo's pace as far as the mode reacts, and at react 0 a
-   *  steady second a second that no longer follows the tempo or the music; slowed under reduced
+  /** The family's own clock step: the tempo's pace, as fast as the passage is loud and all but
+   *  still in a silence (the shared clock keeps 0.3 of its pace there, and the metaballs moved
+   *  0.043 a cell in silence against 0.057 with the music), as far as the mode reacts; at react 0
+   *  a steady second a second that follows neither the tempo nor the music; slowed under reduced
    *  motion. */
   function tick(ctx, a, s) {
     var m = s.m, rr = Math.min(1, s.params.react);
     var dt = Math.max(0, Math.min(0.3, a.dt));
-    return dt * (rr * m.rate * ctx.pace + (1 - rr)) * (m.reduced ? 0.35 : 1);
+    var pace = 0.06 + 0.94 * Math.min(1, m.level);
+    return dt * (rr * m.rate * pace + (1 - rr)) * (m.reduced ? 0.35 : 1);
   }
   /** How far the camera backs off as the screen narrows (a phone in portrait sees it whole). */
   function fit(ctx) { return 1 / Math.pow(Math.min(1, ctx.w / ctx.h), 0.85); }
@@ -279,32 +282,38 @@
     'float de(vec3 p) {',
     '  float s = 1.0, d = -1e3;',
     '  for (int i = 0; i < 5; i++) {',
-    '    if (float(i) >= gLv) break;',
+    // The last level's holes open as it comes into view (w 0..1): popped in whole, they changed
+    // half the field in one frame of the flight.
+    '    float w = clamp(gLv - float(i), 0.0, 1.0);',
+    '    if (w <= 0.0) break;',
     '    vec3 q = abs(mod(p * s + 1.0, 2.0) - 1.0);',
     '    float c = min(max(q.x, q.y), min(max(q.y, q.z), max(q.z, q.x)));',
-    '    d = max(d, (1.0 / 3.0 - c) / s);',
+    '    d = max(d, (w / 3.0 - c) / s);',
     '    s *= 3.0;',
     '  }',
     '  return d;',
     '}',
   ].concat(probe('de'), [
-    // The levels whose holes are at least 2.5 pixels across at the distance t.
+    // How many levels show at the distance t, continuously: a level's holes open as they grow
+    // to a few pixels across.
     'float levels(float t, float fl) {',
     '  float f = max(pxAt(t, 2.5, fl), 1e-5);',
-    '  return clamp(min(2.0 + floor(uDetail * 1.6), floor(log(1.0 / f) / log(3.0))), 1.0, 5.0);',
+    '  return clamp(min(2.0 + floor(uDetail * 1.6), log(1.0 / f) / log(3.0)), 1.0, 5.0);',
     '}',
     'vec3 path(float z) {',
     '  float r = 0.13 * fvary(4.0), w = 0.7 + 1.2 * fvary(5.0);',
     '  return vec3(r * cos(z * w) + 0.1 * (fvary(1.0) - 0.5), r * sin(z * w) + 0.08 * (fvary(6.0) - 0.5), z);',
     '}',
     'void main() {',
-    '  float fl = 1.0 + 0.15 * uPunch * uMotion;',
+    '  float fl = 1.0 + 0.06 * uPunch * uMotion;',
     '  vec2 p = centred(vUv);',
     '  float z = uZ * 0.8;',
     '  vec3 ro = path(z);',
     '  vec3 ta = path(z + 1.0) + vec3(0.35 * (fvary(3.0) - 0.5) * sin(uSpin * 0.2), 0.0, 0.0);',
     '  float roll = uSpin * 0.3 * (fvary(2.0) - 0.5) + 0.15 * sin(uBar * TAU) * uPace * uMotion * loud() * min(uReact, 1.0)',
-    '    + uTurn * PI * 0.25 * step(0.5, uMotion) + uPan * 0.4;',
+    // A big event rolls the corridor an eighth of a turn: a quarter turn in the engine's 0.12 s
+    // ease changed 54% of the field in one frame with the most detail.
+    '    + uTurn * PI * 0.125 * step(0.5, uMotion) + uPan * 0.4;',
     '  vec3 rd = look(p, ro, ta, roll, fl);',
     '  float far = 7.5, t = 0.01; bool hit = false;',
     '  int maxSteps = int(min(96.0, 36.0 + 24.0 * uDetail));',
@@ -332,6 +341,8 @@
     // scaled by the flash); a big event sends a wall of light down the corridor.
     '    float lit = (0.7 + 0.5 * loud()) * (1.0 - 0.2 * uPre) + (0.35 * uPulse + 0.3 * uSnap + 0.25 * max(uHigh, 0.0)) * uFlash;',
     // A white-hot core in a coloured line: a projector shows saturated colour dimmer.
+    // More levels draw more lines: each a little dimmer, so the field's light stays the same.
+    '    lit /= 0.6 + 0.4 * uDetail;',
     '    col += mix(ink, vec3(1.0), 0.3 * smoothstep(0.9, 1.0, edge)) * edge * lit;',
     '    float wall = exp(-abs(pos.z - ro.z - uShock * 5.0) * 2.5) * exp(-uShock * 1.2);',
     '    col += accentC() * edge * wall * 0.9 * uFlash;',
@@ -458,7 +469,8 @@
     '  gRip = (0.004 + 0.022 * max(uBass, 0.0) + 0.012 * uPulse) * uMotion;',
     '  float fl = 1.6;',
     '  vec2 p = centred(vUv) - panC() * 0.2;',
-    '  float D = 4.3 / uZoom * max(1.0, pow(uRes.y / uRes.x, 0.85));',
+    // The zoom brings it closer, never so close that it fills the frame (black stays around it).
+    '  float D = 4.3 / (0.55 + 0.45 * uZoom) * max(1.0, pow(uRes.y / uRes.x, 0.85));',
     // The turn of the form: slow, a nudge on a big event; the camera looks at it level.
     '  float yaw = uT * 0.11 + fvary(2.0) * 3.0 + uTurn * 0.2 * uMotion;',
     '  float tilt = 0.22 * sin(uT * 0.05) + 0.25 * (fvary(3.0) - 0.5);',
