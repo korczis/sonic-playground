@@ -371,7 +371,10 @@
     '  float aa = pxw(1.2) / pitch;',
     '  float dd = length(f) - 0.36;',
     '  float led = 1.0 - smoothstep(-aa, aa, dd);',
-    '  float bleed = exp(-max(dd, 0.0) / 0.1) * 0.1;',
+    // A little of an LED's light bleeds round it, gone before the middle of the gap (it lit
+    // every gap of a busy wall: the darkest tenth at 15/255).
+    '  float bl = max(0.0, 1.0 - max(dd, 0.0) / 0.08);',
+    '  float bleed = bl * bl * 0.1;',
     '  float kn = kindNow(5.0, 5.0), kp = kindPrev(5.0, 5.0);',
     // A kick zooms the content (not the LEDs) a little.
     '  vec2 qz = q * (1.0 - 0.08 * uPunch * uMotion);',
@@ -407,7 +410,9 @@
     '  float n = floor(uSymmetry);',
     '  float hw = halfW();',
     '  float kick = (0.08 * uPunch + 0.04 * uSnap) * uMotion;',
-    '  float slide = 0.05 * uSnap * uMotion;',
+    // A snare nudges the stripes and bars a little; a whole period's jump recomposed the field
+    // in one frame.
+    '  float slide = 0.012 * uSnap * uMotion;',
     '  if (kind < 0.5) {',
     // A split screen: one side a field, the other black with a disc sliced by bars.
     '    float xs = (s2 - 0.5) * hw * 0.7;',
@@ -430,9 +435,11 @@
     '  if (kind < 2.5) {',
     // Rings round a centre off the middle, running out a ring every two beats; black beyond.
     '    vec2 C = vec2((s2 - 0.5) * hw, 0.0);',
-    '    float r = length(p - C) / (1.0 + kick);',
+    // A kick swells the rings' reach and the centre, never their phase (scaled, every ring
+    // flipped colour at once).
+    '    float r = length(p - C);',
     '    float v = r * n * 1.1 - uChase * 0.5 - uTime * 0.05;',
-    '    float on = edgeAA((abs(fract(v) - 0.5) - 0.25) / (n * 1.1), 1.5) * edgeAA(r - 0.75, 1.5);',
+    '    float on = edgeAA((abs(fract(v) - 0.5) - 0.25) / (n * 1.1), 1.5) * edgeAA(r - 0.75 * (1.0 + kick), 1.5);',
     '    return (mod(floor(v), 2.0) < 0.5 ? A : B) * on + X * edgeAA(r - 0.05 * (1.0 + 2.0 * kick), 1.5);',
     '  }',
     '  if (kind < 3.5) {',
@@ -639,8 +646,8 @@
   });
 
   // The bar's composition is chosen here: a new one on every bar line while music is heard,
-  // wiped in over 45% of the bar; at react 0, which follows no music and no tempo, a new one
-  // every 16 s of real time, wiped in over 1.2 s.
+  // wiped in over 45% of the bar (a slide over 90%); at react 0, which follows no music and no
+  // tempo, a new one every 16 s of real time, wiped in over 1.2 s.
   G.define('chroma', {
     palette: [0.05, K.ANALOG],
     build: function (ctx) {
@@ -660,7 +667,8 @@
           u.uWipe.value = 0;
         }
         bar = a.bar || 0;
-        var len = still ? 1.2 : 0.45 * 4 * 60 / (120 * m.rate);
+        // A slide moves the whole frame and takes the whole bar; a wipe 45% of it.
+        var len = still ? 1.2 : (u.uWipeK.value > 3.5 ? 0.9 : 0.45) * 4 * 60 / (120 * m.rate);
         u.uWipe.value = Math.min(1, u.uWipe.value + dt / len);
       })(ctx);
     },
