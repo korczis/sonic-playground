@@ -2477,6 +2477,194 @@ async function shot(page, name) {
     check(errors.length === 0, `projector (two screens): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
+  // The demoscene family (static/js/viz-demo.js, the modes of pack "demo") on a projector's
+  // 1920x1080, on one page with music handed over as the microphone, at the flash check's 175 bpm.
+  // Each mode draws on its own WebGL engine without a console error, moves clearly more with the
+  // music than in silence, turns its colours with the harmony (C to F# major, judged after 10 s),
+  // keeps a projector's black black (the darkest tenth of its pixels at most 4/255) and is never
+  // washed out (mean luminance under 0.35 in the loud passage), and holds the flash limit at react
+  // 2 (fewer than three flashes in any second over those 10 s, as 'viz flashes' counts them).
+  // Leaving the modes frees what they held on the GPU; at 3840x2160 they still keep black black;
+  // a family that fails to load is drawn by each mode's p5 fallback.
+  if (part('viz club-demo')) {
+    const started = Date.now();
+    const sel = '[data-visualizer-stage] canvas';
+    // In the page: a projector's reading of the picture, a 480x270 sample: the darkest tenth's
+    // brightest channel (0-255) and the mean luminance (gamma-encoded, as pictureStats reads it).
+    const projectorStats = (selector) => {
+      const c = document.querySelector(selector);
+      const g = document.createElement('canvas');
+      g.width = 480; g.height = 270;
+      const x = g.getContext('2d', { willReadFrequently: true });
+      x.drawImage(c, 0, 0, 480, 270);
+      const d = x.getImageData(0, 0, 480, 270).data;
+      const n = d.length / 4, peak = new Uint8Array(n);
+      let luma = 0;
+      for (let i = 0, k = 0; i < d.length; i += 4, k++) {
+        peak[k] = Math.max(d[i], d[i + 1], d[i + 2]);
+        luma += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+      }
+      peak.sort();
+      return { dark: peak[Math.floor(n * 0.1)], luma: luma / n, width: c.width, height: c.height };
+    };
+    // In the page: the flashes over ms, counted as 'viz flashes' counts them (a transition is a
+    // swing of the mean linear luminance by 0.1 within 50 ms, a flash a pair of opposite ones; the
+    // most in any one second).
+    const flashWindow = ({ selector, ms }) => new Promise((done) => {
+      const g = document.createElement('canvas');
+      g.width = 32; g.height = 18;
+      const x = g.getContext('2d', { willReadFrequently: true });
+      const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+      const LUT = Array.from({ length: 256 }, (_, i) => lin(i / 255));
+      const rows = [];
+      const t0 = performance.now();
+      const tick = () => {
+        x.drawImage(document.querySelector(selector), 0, 0, 32, 18);
+        const d = x.getImageData(0, 0, 32, 18).data;
+        let sum = 0;
+        for (let i = 0; i < d.length; i += 4) sum += 0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]];
+        rows.push([performance.now() / 1000, sum / 576]);
+        if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
+        const ev = [];
+        let swing = 0;
+        for (let i = 0; i < rows.length - 1;) {
+          let k = 0, best = 0;
+          for (let j = 1; i + j < rows.length && (j === 1 || rows[i + j][0] - rows[i][0] <= 0.055); j++) {
+            const dv = rows[i + j][1] - rows[i][1];
+            if (Math.abs(dv) > Math.abs(best)) { best = dv; k = j; }
+          }
+          swing = Math.max(swing, Math.abs(best));
+          if (k && Math.abs(best) >= 0.1) { ev.push([rows[i + k][0], Math.sign(best)]); i += k; } else i += 1;
+        }
+        const pairs = [];
+        for (let n = 1; n < ev.length; n++) if (ev[n][1] !== ev[n - 1][1]) { pairs.push(ev[n][0]); n++; }
+        let worst = 0;
+        for (const p of pairs) worst = Math.max(worst, pairs.filter((q) => q >= p && q < p + 1).length);
+        done({ worst, swing, frames: rows.length });
+      };
+      requestAnimationFrame(tick);
+    });
+    const projector = { width: 1920, height: 1080 };
+    const { context, page, errors } = await open(browser, at('404.html'), projector, 'dark');
+    await context.grantPermissions(['microphone']);
+    await page.addInitScript(musicMic, { bpm: 175, chord: [0, 4, 7] });
+    await page.goto(at(''), { waitUntil: 'load' });
+    // The family's modes and their fallbacks, as the page has them (data/visualizer.json).
+    const family = await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).modes
+      .filter((m) => m.pack === 'demo').map((m) => ({ id: m.id, fallback: m.fallback })));
+    check(family.length === 5, `club (demo): the family has five modes (${family.map((m) => m.id).join(', ')})`);
+    await page.evaluate((m) => window.SonicVisualizer.open(m), family[0].id);
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic'
+      && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 30000 }).catch(() => {});
+    check(await page.evaluate(() => window.SonicVisualizer.source() === 'mic'), 'club (demo): the music is heard from the microphone');
+    // How much the picture moves: the mean change of a cell between samples a quarter second apart.
+    const moves = async () => {
+      let lastStats = null, sum = 0;
+      for (let k = 0; k < 7; k++) {
+        const s = await page.evaluate(pictureStats, sel);
+        if (lastStats) sum += s.cells.reduce((acc, y, c) => acc + Math.abs(y - lastStats.cells[c]), 0) / s.cells.length;
+        lastStats = s;
+        await page.waitForTimeout(250);
+      }
+      return sum / 6;
+    };
+    const arc = (x, y) => Math.min(Math.abs(x - y), 1 - Math.abs(x - y));
+    const C = [0, 4, 7], FIS = [6, 10, 1];
+    const shown = (id) => page.waitForFunction((m) => window.SonicVisualizer.shown() === m
+      && Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0) > 0, id, { timeout: 15000 }).catch(() => {});
+    const memory = [];
+    for (const [i, { id }] of family.entries()) {
+      const before = errors.length;
+      await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.param('react', 1); window.SonicVisualizer.set(m); }, id);
+      await shown(id);
+      await page.waitForTimeout(500);
+      const own = await page.evaluate(() => ({ shown: window.SonicVisualizer.shown(), engine: window.SonicVisualizer.engine(),
+        fallback: document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-fallback') }));
+      if (i === 0) memory.push(await page.evaluate(() => window.SonicVisualizer.memory()));
+      await shot(page, `club-demo-${id}-1-music`);
+      const from = await page.evaluate(pictureStats, sel);
+      const loud = await moves();
+      const variant = await page.evaluate(() => window.SonicVisualizer.map().variant);
+      // The chord turns, and the flashes are counted at react 2 over the 10 s the key takes.
+      await page.evaluate((c) => { window.__music.chord(c); window.SonicVisualizer.param('react', 2); }, i % 2 ? C : FIS);
+      const counted = page.evaluate(flashWindow, { selector: sel, ms: 10000 });
+      let turned = -1;
+      for (let k = 1; k <= 20; k++) {
+        await page.waitForTimeout(500);
+        if (k === 6) await shot(page, `club-demo-${id}-2-chord`);
+        if (turned < 0 && await page.evaluate((r) => window.SonicVisualizer.analysis().key === r, i % 2 ? 0 : 6)) turned = k / 2;
+      }
+      const flashes = await counted;
+      const to = await page.evaluate(pictureStats, sel);
+      const proj = await page.evaluate(projectorStats, sel);
+      const fps = await vizFps(page);
+      const scale = await page.evaluate(() => (window.SonicVisualizer.memory() || { scale: 1 }).scale);
+      const sectioned = await page.evaluate((v) => window.SonicVisualizer.map().variant !== v, variant);
+      await shot(page, `club-demo-${id}-3-react2`);
+      await page.evaluate(() => { window.SonicVisualizer.param('react', 1); window.__music.gain(0); });
+      await page.waitForTimeout(3000);
+      const quiet = await moves();
+      await shot(page, `club-demo-${id}-4-silence`);
+      check(own.shown === id && own.engine === 'gl' && !own.fallback,
+        `club (demo): ${id} draws on its own WebGL engine (${JSON.stringify(own)})`);
+      check(loud > quiet * 1.5 && loud > 0.012,
+        `club (demo): ${id} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence)`);
+      check(from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
+        `club (demo): ${id} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${turned < 0 ? 'more than 10' : turned} s${sectioned ? ', a new section meanwhile' : ''})`);
+      check(proj.dark <= 4 && proj.luma < 0.35,
+        `club (demo): ${id} on a projector keeps black black and is not washed out (darkest tenth at most ${proj.dark}/255, mean luminance ${proj.luma.toFixed(3)} at react 2, drawn ${proj.width}x${proj.height}, ${fps} fps at 1920x1080, scale ${scale})`);
+      const said = `club (demo): ${id} holds the flash limit at 175 bpm, react 2 (at most ${flashes.worst} in any second over ${flashes.frames} frames; the largest swing of the mean luminance ${flashes.swing.toFixed(3)})`;
+      if (fps >= 30) check(flashes.worst < 3, said);
+      else console.log(`note ${said} not judged below 30 fps (${fps} fps)`);
+      check(errors.length === before, `club (demo): ${id}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
+    }
+    // Through all five and back to the first: what the modes held on the GPU is freed.
+    for (const { id } of family.slice(1).concat(family.slice(0, 1))) {
+      await page.evaluate((m) => window.SonicVisualizer.set(m), id);
+      await shown(id);
+    }
+    await page.waitForTimeout(300);
+    memory.push(await page.evaluate(() => window.SonicVisualizer.memory()));
+    check(!!memory[0] && memory[1].textures <= memory[0].textures && memory[1].geometries <= memory[0].geometries,
+      `club (demo): switching through the five and back leaves nothing on the GPU (${JSON.stringify(memory)})`);
+    // A 4K projector: the picture fills it (its own resize) and black stays black.
+    await page.evaluate(() => window.__music.gain(1));
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    for (const { id } of family) {
+      await page.evaluate((m) => window.SonicVisualizer.set(m), id);
+      await shown(id);
+      await page.waitForTimeout(500);
+      const fps = await vizFps(page);
+      const big = await page.evaluate(projectorStats, sel);
+      if (id === family[0].id) await shot(page, `club-demo-${id}-5-4k`);
+      check(big.dark <= 4 && big.luma < 0.35 && big.luma > 0.01,
+        `club (demo): ${id} at 3840x2160 (drawn ${big.width}x${big.height}, ${fps} fps): black stays black (${big.dark}/255), lit and not washed out (${big.luma.toFixed(3)})`);
+    }
+    check(errors.length === 0, `club (demo): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+    // The family cannot load (offline, blocked): each mode is drawn by its p5 fallback, and the
+    // aborted request is the only thing the console says.
+    {
+      const { context: ctx2, page: p2, errors: errs } = await open(browser, at('404.html'), projector, 'dark');
+      await ctx2.route('**/js/viz-demo.js*', (route) => route.abort());
+      await p2.goto(at(`?viz=${family[0].id}`), { waitUntil: 'load' });
+      const drawn = [];
+      for (const { id, fallback } of family) {
+        await p2.evaluate((m) => window.SonicVisualizer.set(m), id);
+        await p2.waitForFunction((f) => window.SonicVisualizer.shown() === f, fallback, { timeout: 15000 }).catch(() => {});
+        drawn.push(await p2.evaluate((f) => ({ mode: window.SonicVisualizer.mode(), shown: window.SonicVisualizer.shown(), want: f,
+          marked: document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-fallback') }), fallback));
+      }
+      check(drawn.every((d) => d.shown === d.want && d.marked),
+        `club (demo): a family that cannot load is drawn by each mode's fallback (${drawn.map((d) => `${d.mode} -> ${d.shown}`).join(', ')})`);
+      const other = errs.filter((e) => !/\/js\/viz-demo\.js/.test(e));
+      check(other.length === 0, `club (demo, no family): no console error but the aborted request${other.length ? ': ' + other.join(' | ') : ''}`);
+      await ctx2.close();
+    }
+    console.log(`club (demo): the part ran ${((Date.now() - started) / 1000).toFixed(0)} s`);
+  }
   // Every WebGL mode follows the music (static/js/viz-gl.js through the grammar of
   // static/js/viz-map.js), on one page with music handed over as the microphone: the picture
   // moves clearly more with the music than in silence, and its colours turn with the harmony (C
