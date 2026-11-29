@@ -60,7 +60,7 @@
             <h3 class="mb-2 text-sm font-medium text-gray-900 dark:text-white">{{ <tx key="author.artists" l={l} /> }}</h3>
             <ul class="flex flex-wrap gap-2">
               {%- for a in catalog.artists %}{% if loop.index > 12 %}{% break %}{% endif %}
-              <li>{{ <link_badge href={get_url(path="@/_index.md", lang=lang) ~ "?artist=" ~ a.term | urlencode ~ "#explorer-title"} label={a.term} count={a.count} tone={tones.neutral} /> }}</li>
+              <li>{{ <link_badge href={get_url(path="@/_index.md", lang=lang) ~ "?artist=" ~ a.term | urlencode ~ "#explorer-results"} label={a.term} count={a.count} tone={tones.neutral} /> }}</li>
               {%- endfor %}
             </ul>
           </div>

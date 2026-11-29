@@ -5330,7 +5330,7 @@ async function shot(page, name) {
         for (const b of (lang === 'en' ? badges : badges.slice(0, 2))) {
           const u = new URL(b.href);
           if (u.pathname !== new URL(at(prefix)).pathname || u.searchParams.get('artist') !== b.name || u.searchParams.has('q')
-            || u.hash !== '#explorer-title') wrong.push(`${b.name}: ${u.pathname}${u.search}${u.hash}`);
+            || u.hash !== '#explorer-results') wrong.push(`${b.name}: ${u.pathname}${u.search}${u.hash}`);
           const r = await opened(page, b.href);
           table.push(`${b.name} ${b.count}→${r.shown}`);
           if (r.shown !== b.count || !r.chip.includes(b.name)) wrong.push(`${b.name}: badge ${b.count}, explorer ${r.shown}, badge "${r.chip}"`);
