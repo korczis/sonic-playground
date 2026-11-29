@@ -597,6 +597,22 @@ def name_key(name: str) -> str:
     return "".join(search_tokens(name, lang=""))
 
 
+def artist_counts(tracks: list) -> Counter:
+    """Every artist the reviews credit, a credit cut into its names (CREDIT_SPLIT) and a name
+    compared as the explorer compares it (name_key), counted once per review and spelled as the
+    first review in the catalogue's order credits it. The catalogue's artists and their number:
+    the explorer's artist filter (?artist=) shows exactly that many reviews of each."""
+    counts: Counter = Counter()
+    spelling: dict[str, str] = {}
+    for t in tracks:
+        for key in dict.fromkeys(name_key(n) for n in artist_names(t.artist)):
+            if key:
+                counts[key] += 1
+        for name in artist_names(t.artist):
+            spelling.setdefault(name_key(name), name)
+    return Counter({spelling[k]: v for k, v in counts.items()})
+
+
 TERM_LABELS = ROOT / "data" / "i18n" / "terms"
 
 
@@ -1280,7 +1296,7 @@ def build(errors: list[str]) -> dict:
     groups = facet_families(families, concepts)
     pairs = Counter((g, s) for t in tracks for g in t.facets["genre"] for s in t.facets["sentiment"])
     months = Counter(t.date[:7] for t in tracks)
-    artists = Counter(t.artist for t in tracks)
+    artists = artist_counts(tracks)
     word_counts = sorted(t.words for t in tracks) or [0]
 
     def ranked(counter: Counter) -> list[dict]:

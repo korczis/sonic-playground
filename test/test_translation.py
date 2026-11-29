@@ -248,6 +248,22 @@ class Catalogue(unittest.TestCase):
     def test_localised_links_name_their_language_last(self):
         self.assertEqual(tr.localise_links('a {{ <concept_link name="x" /> }} {{ <track_link source="y.md" lang="cs" /> }}', "cs"),
                          'a {{ <concept_link name="x" lang="cs" /> }} {{ <track_link source="y.md" lang="cs" /> }}')
+        self.assertEqual(tr.localise_links('{{ <term_link kind="genre" name="punk" /> }} {{ <explorer_link text="e" /> }}', "cs"),
+                         '{{ <term_link kind="genre" name="punk" lang="cs" /> }} {{ <explorer_link text="e" lang="cs" /> }}')
+
+    def test_a_page_link_without_its_language_is_refused(self):
+        # The author page links genres and instruments (term_link) and the welcome page the explorer
+        # (explorer_link): in a translation each names its language, as concept_link does.
+        for name, old, new in (("author", 'name="punk" text="punk" lang="cs"', 'name="punk" text="punk"'),
+                               ("welcome", 'na úvodní stránce" lang="cs"', 'na úvodní stránce"')):
+            meta, body = parts(ROOT / "content" / "pages" / f"{name}.md")
+            english = tr.fingerprint(meta, body)
+            cs = (ROOT / "content" / "pages" / f"{name}.cs.md").read_text(encoding="utf-8")
+            raw, text = cat.split_front_matter(cs, f"{name}.cs.md")
+            check = lambda b: tr.check(f"{name}.cs.md", tomllib.loads(raw), b, english, cat.TRANSLATION)  # noqa: E731
+            self.assertEqual(check(text), [])
+            self.assertIn(old, text)
+            self.assertTrue(any('needs lang="cs"' in p for p in check(text.replace(old, new))), name)
 
 
 class Tool(unittest.TestCase):

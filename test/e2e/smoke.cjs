@@ -258,7 +258,8 @@ const SHARD = (() => {
 const SWEEP_ONLY = process.env.SMOKE_SWEEP === 'only';
 
 // SMOKE_ONLY=<regex>: only the feature checks whose part's label it matches run (each top-level
-// block is labelled: 'site', 'viz', 'viz projector', 'viz gl-music', 'viz flashes', 'player viz-reset', 'wcag',
+// block is labelled: 'site', 'viz', 'viz projector', 'viz gl-music', 'viz flashes', 'player viz-reset',
+// 'pages welcome-author', 'facets', 'wcag',
 // 'sweep'), to iterate on one block in minutes instead of the whole run's half hour. A run that
 // skipped parts says how many and never reads as a full pass.
 const ONLY = process.env.SMOKE_ONLY ? new RegExp(process.env.SMOKE_ONLY) : null;
@@ -5103,6 +5104,330 @@ async function shot(page, name) {
     check(english.length === 0, `cs home: facet and glossary links stay in Czech${english.length ? ' — ' + english.join(', ') : ''}`);
     check(errors.length === 0, `contents and anchors: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
     await context.close();
+  }
+
+  // The welcome and author pages (owner, 2026-11-29: a broken container, obsolete content, not
+  // linked with the rest). From 1440 px to 2560 px the text card and its side together fill the
+  // body from gutter to gutter (the side was empty right of a 48rem card); at 320 px nothing
+  // overflows; the footer card sits on the body's gutter on every page (it was 16 px left of it at
+  // xl); every way in is there, its count the catalogue's, its link a built page in the page's
+  // language; the visualiser door is wired to the visualiser; the author's taste chart is built.
+  if (part('pages welcome-author')) {
+    const exists = async (url) => {
+      const u = new URL(url);
+      if (root) {
+        let file = path.join(root, decodeURIComponent(u.pathname).slice(new URL(base).pathname.length));
+        if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
+        return fs.existsSync(file);
+      }
+      u.hash = ''; return (await get(u.toString())).ok;
+    };
+    const geometry = () => {
+      const content = document.getElementById('main-content');
+      const main = content.getBoundingClientRect();
+      const h1 = document.querySelector('#main-content h1').getBoundingClientRect();
+      const card = document.querySelector('[data-page-card]').getBoundingClientRect();
+      const parts = [...document.querySelectorAll('[data-page-side] > *')].map((el) => el.getBoundingClientRect())
+        .filter((r) => r.width > 0);
+      const footer = document.querySelector('footer').getBoundingClientRect();
+      return {
+        main: { left: main.left, right: main.left + content.clientWidth },
+        h1: h1.left, card: { left: card.left, right: card.right, top: card.top },
+        side: { right: Math.max(...parts.map((r) => r.right)), top: Math.min(...parts.map((r) => r.top)),
+          beside: parts.filter((r) => r.left > card.right).length, below: parts.filter((r) => r.top >= card.bottom).length },
+        footer: { left: footer.left, right: footer.right },
+        overflow: Math.max(document.documentElement.scrollWidth - innerWidth, content.scrollWidth - content.clientWidth),
+      };
+    };
+    // In the page: no stat label cut off; the ways in as rows (each row's count), so a grid that
+    // leaves a short last row is seen; the narrowest title of a list row.
+    const inside = () => ({
+      cut: [...document.querySelectorAll('[data-page-side] [data-i18n^="stat."]')].filter((el) => el.offsetParent && el.scrollWidth > el.clientWidth + 1)
+        .map((el) => el.textContent.trim()),
+      rows: Object.values([...document.querySelectorAll('[data-door]')].reduce((acc, el) => {
+        const top = Math.round(el.getBoundingClientRect().top); acc[top] = (acc[top] || 0) + 1; return acc;
+      }, {})),
+      doors: document.querySelector('[data-doors]') ? document.querySelector('[data-doors]').getBoundingClientRect().height : 0,
+      title: Math.min(...[...document.querySelectorAll('[data-page-side] [data-track] a > span.min-w-0')].map((el) => el.getBoundingClientRect().width)),
+    });
+    const kinds = [['welcome', 'welcome/'], ['author', 'author/'], ['cs welcome', 'cs/welcome/'], ['cs author', 'cs/author/']];
+    for (const [w, h] of [[768, 1024], [1024, 768], [1440, 900], [1920, 1080], [2560, 1440]]) for (const [name, rel] of kinds) {
+      const scheme = w === 1920 || w === 768 ? 'dark' : 'light';
+      const { context, page, errors } = await open(browser, at(rel), { width: w, height: h }, scheme);
+      await page.evaluate(() => document.fonts.ready);
+      const g = await page.evaluate(geometry);
+      const k = await page.evaluate(inside);
+      const where = `${name} @${w}px ${scheme}`;
+      const gutter = w >= 1280 ? 32 : 16;
+      check(g.overflow <= 0, `pages: ${where} nothing overflows (${g.overflow}px)`);
+      check(Math.abs(g.card.left - g.h1) <= 1 && Math.abs(g.card.left - g.main.left - gutter) <= 1,
+        `pages: ${where} the text card starts on the gutter, under the title (${Math.round(g.card.left - g.main.left)}px)`);
+      check(Math.abs(g.main.right - gutter - g.side.right) <= 1,
+        `pages: ${where} the side reaches the right gutter: the page uses its width (${Math.round(g.main.right - gutter - g.side.right)}px short)`);
+      // Below 1280 px one column: all of the side under the text. From 1280 px it starts beside the
+      // text, level with it; below 1800 px its last part is a full-width row under the text, from
+      // 1800 px all of it stands beside the text.
+      if (w < 1280) check(g.side.beside === 0 && g.side.below > 0, `pages: ${where} one column, the side under the text`);
+      else check(g.side.beside > 0 && Math.abs(g.side.top - g.card.top) <= 1,
+        `pages: ${where} the side starts beside the text, level with it (${g.side.beside} part(s) beside)`);
+      if (w >= 1280 && w < 1800) check(g.side.below > 0, `pages: ${where} the rest of the side is a full-width row under the text`);
+      if (w >= 1800) check(g.side.below === 0, `pages: ${where} all of the side stands beside the text`);
+      check(Math.abs(g.footer.left - g.h1) <= 1 && Math.abs(g.main.right - gutter - g.footer.right) <= 1,
+        `pages: ${where} the footer card spans the body's gutters (${Math.round(g.footer.left - g.main.left)}px, ${Math.round(g.main.right - g.footer.right)}px)`);
+      check(k.cut.length === 0, `pages: ${where} no number's label is cut off${k.cut.length ? ' — ' + k.cut.join(', ') : ''}`);
+      if (k.rows.length) {
+        const cols = k.rows[0], last = k.rows[k.rows.length - 1];
+        check(last >= cols - 1, `pages: ${where} the ways in make full rows (${k.rows.join(' + ')})`);
+      }
+      if (name === 'author' && w === 1440) {
+        await page.locator('#author-taste-years').scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {});
+        await page.waitForFunction(() => Number(document.documentElement.dataset.chartsState) > 0, null, { timeout: 15000 }).catch(() => {});
+        const built = await page.evaluate(seriesBuilt);
+        check(built.length === 1 && built[0].built > 0, `pages: author: the taste by year is built (${JSON.stringify(built)})`);
+      }
+      check(errors.length === 0, `pages: ${where} no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      if (w === 2560 || w === 1024 || (w === 1920 && name.startsWith('cs'))) await shot(page, `pages-${name.replace(' ', '-')}-${w}`);
+      await context.close();
+    }
+    for (const [w, h] of [[320, 640], [390, 844]]) for (const [name, rel] of kinds) {
+      const { context, page, errors } = await open(browser, at(rel), { width: w, height: h }, name.startsWith('cs') ? 'dark' : 'light');
+      await page.evaluate(() => document.fonts.ready);
+      const g = await page.evaluate(geometry);
+      const k = await page.evaluate(inside);
+      check(g.overflow <= 0, `pages: ${name} @${w}px nothing overflows (${g.overflow}px)`);
+      check(Math.abs(g.card.left - g.main.left - 16) <= 1 && g.side.below > 0,
+        `pages: ${name} @${w}px one column on the 16px gutter (${Math.round(g.card.left - g.main.left)}px)`);
+      // On a phone a way in is a compact row, icon beside its name (eleven cards took ~2000 px).
+      if (k.rows.length) check(k.doors <= 1400, `pages: ${name} @${w}px the ways in are compact (${Math.round(k.doors)}px for ${k.rows.length} rows)`);
+      // A list row keeps its title readable (at 320 px the still left it two or three letters).
+      if (Number.isFinite(k.title)) check(k.title >= 96, `pages: ${name} @${w}px the newest reviews keep their titles readable (${Math.round(k.title)}px)`);
+      check(errors.length === 0, `pages: ${name} @${w}px no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      if (w === 390) await shot(page, `pages-${name.replace(' ', '-')}-${w}`);
+      await context.close();
+    }
+    // The footer of every kind of page sits on the body's gutters (it was 16 px left of it at xl).
+    // (Not the home page: its hero draws the visualiser, which this part leaves to the 'viz' part.)
+    for (const [name, rel] of [['concepts', 'concept/'], ['track', sample.path], ['archive', 'archive/'], ['genres', 'genre/'], ['cs insights', 'cs/insights/']]) {
+      for (const width of [390, 1440]) {
+        const { context, page } = await open(browser, at(rel), { width, height: 900 });
+        const f = await page.evaluate(() => {
+          const content = document.getElementById('main-content');
+          const main = content.getBoundingClientRect();
+          const r = document.querySelector('footer').getBoundingClientRect();
+          return { left: r.left - main.left, right: main.left + content.clientWidth - r.right };
+        });
+        const gutter = width >= 1280 ? 32 : 16;
+        check(Math.abs(f.left - gutter) <= 1 && Math.abs(f.right - gutter) <= 1,
+          `footer: ${name} @${width}px the footer card sits on the ${gutter}px gutters (${Math.round(f.left)}px, ${Math.round(f.right)}px)`);
+        await context.close();
+      }
+    }
+    // Every way in: present, counted by the catalogue, a built page in the page's language.
+    const doors = ['explorer', 'genre', 'sentiment', 'concept', 'instrument', ...(catalog.yearbooks && catalog.yearbooks.length ? ['yearbook'] : []),
+      'insights', 'archive', 'visualiser', 'author', 'feed'];
+    for (const [lang, prefix] of [['en', ''], ['cs', 'cs/']]) {
+      const { context, page, errors } = await open(browser, at(`${prefix}welcome/`), desktop);
+      const found = await page.locator('[data-door]').evaluateAll((els) => els.map((el) => {
+        const a = el.querySelector('a[href]');
+        return { door: el.dataset.door, href: a ? a.href : '', text: el.textContent.replace(/\s+/g, ' ') };
+      }));
+      check(JSON.stringify(found.map((d) => d.door)) === JSON.stringify(doors), `welcome ${lang}: every way in, in order (${found.map((d) => d.door).join(', ')})`);
+      const says = (d, n) => (found.find((x) => x.door === d) || { text: '' }).text.includes(String(n));
+      check(says('explorer', catalog.stats.tracks) && says('genre', catalog.stats.genre_terms) && says('genre', catalog.genre_families.length)
+        && says('sentiment', catalog.stats.sentiment_terms) && says('concept', catalog.concepts.length) && says('instrument', catalog.stats.instrument_terms)
+        && (!doors.includes('yearbook') || says('yearbook', catalog.yearbooks.length)),
+        `welcome ${lang}: each way in says what the catalogue holds (${catalog.stats.tracks} reviews, ${catalog.stats.genre_terms} genres, ...)`);
+      const czech = at('cs/').split('?')[0];
+      const bad = [];
+      for (const d of found.filter((x) => x.href)) {
+        if (!(await exists(d.href))) bad.push(`${d.door}: ${d.href} is not built`);
+        if (lang === 'cs' && !d.href.startsWith(czech)) bad.push(`${d.door}: ${d.href} is not Czech`);
+      }
+      check(found.length === doors.length && bad.length === 0, `welcome ${lang}: every way in links a built page of its language${bad.length ? ' — ' + bad.join(', ') : ''}`);
+      const side = await page.locator('[data-page-side] a[href]').evaluateAll((as) => as.map((a) => a.href));
+      const missing = [];
+      for (const href of side) if (!(await exists(href))) missing.push(href);
+      check(side.length > doors.length && missing.length === 0, `welcome ${lang}: ${side.length} links beside the text, each a built page${missing.length ? ' — ' + missing.join(', ') : ''}`);
+      const numbers = await page.locator('[aria-labelledby="welcome-numbers"] p.text-2xl').allTextContents();
+      check(numbers.includes(String(catalog.stats.tracks)) && numbers.includes(String(catalog.stats.artists)),
+        `welcome ${lang}: the catalogue in numbers (${numbers.join(', ')})`);
+      // A door is followed under the persistent shell (the router), not by a reload; the
+      // visualiser's door opens the visualiser.
+      if (found.length === doors.length) {
+        await page.evaluate(() => { window.__stay = 1; });
+        await page.locator('[data-door="sentiment"] a').click();
+        await page.waitForFunction((p) => location.pathname.endsWith(p), `${prefix}sentiment/`, { timeout: 10000 }).catch(() => {});
+        check(await page.evaluate((p) => location.pathname.endsWith(p) && window.__stay === 1 && !!document.querySelector('#main-content h1'), `${prefix}sentiment/`),
+          `welcome ${lang}: the feelings door opens the feelings without a reload`);
+        await page.goBack();
+        await page.waitForSelector('[data-door="visualiser"] button');
+        // Wired as every other opener of the visualiser (the 'viz' part opens and closes it), not
+        // opened here: this part draws no WebGL, so it runs beside the visualiser suites.
+        const wired = await page.evaluate(() => {
+          const b = document.querySelector('[data-door="visualiser"] button');
+          const target = document.getElementById(b.getAttribute('aria-controls') || '');
+          return b.hasAttribute('data-visualizer-open') && b.getAttribute('aria-haspopup') === 'dialog'
+            && !!target && target.getAttribute('role') === 'dialog' && !!document.querySelector('nav [data-visualizer-open]');
+        });
+        check(wired, `welcome ${lang}: the visualiser door is the visualiser's opener, controlling its dialog`);
+      } else check(false, `welcome ${lang}: the feelings and visualiser doors are there to follow`);
+      check(errors.length === 0, `welcome ${lang}: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+    // The author's taste profile: the families, genres, feelings, instruments and concepts the
+    // catalogue holds most, its most reviewed artists and the yearbooks, each a built page.
+    for (const [lang, prefix] of [['en', ''], ['cs', 'cs/']]) {
+      const { context, page, errors } = await open(browser, at(`${prefix}author/`), desktop, lang === 'cs' ? 'dark' : 'light');
+      const groups = await page.locator('[data-taste-group]').evaluateAll((els) => els.map((el) => el.dataset.tasteGroup));
+      check(JSON.stringify(groups) === JSON.stringify(['family', 'genre', 'sentiment', 'instrument', 'concept', 'artist']), `author ${lang}: the taste profile's groups (${groups.join(', ')})`);
+      const first = async (g) => ((await page.locator(`[data-taste-group="${g}"] a`).first().textContent({ timeout: 2000 }).catch(() => '')) || '').replace(/\s+/g, ' ');
+      const topFamily = catalog.genre_families.find((f) => !f.umbrella);
+      check((await first('genre')).includes(String(catalog.facets.genre[0].count)) && (await first('sentiment')).includes(String(catalog.facets.sentiment[0].count))
+        && (await first('family')).includes(String(topFamily.count)) && (await first('artist')).includes(catalog.artists[0].term),
+        `author ${lang}: each group leads with what the catalogue holds most (${await first('genre')} / ${await first('sentiment')} / ${await first('family')})`);
+      const links = await page.locator('[data-page-side] a[href]').evaluateAll((as) => as.map((a) => a.href));
+      const czech = at('cs/').split('?')[0];
+      const bad = [];
+      for (const href of links) {
+        if (!(await exists(href))) bad.push(`${href} is not built`);
+        else if (lang === 'cs' && !href.startsWith(czech)) bad.push(`${href} is not Czech`);
+      }
+      const years = await page.locator('[data-page-side] [data-yearbook]').count();
+      check(links.length > 40 && years === catalog.yearbooks.length && bad.length === 0,
+        `author ${lang}: ${links.length} links into the catalogue, ${years} yearbooks, each a built page of its language${bad.length ? ' — ' + bad.slice(0, 5).join(', ') : ''}`);
+      check(errors.length === 0, `author ${lang}: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+    // A counted badge says its count to a screen reader apart from its name ("House: 372").
+    {
+      const { context, page } = await open(browser, at('author/'), desktop);
+      const names = await page.locator('[data-taste] a').evaluateAll((as) => as.map((a) => a.textContent.replace(/\s+/g, ' ').trim()));
+      const fused = names.filter((n) => !/\S: \d+$/.test(n));
+      check(names.length > 40 && fused.length === 0, `author: every counted badge reads "name: count" (${names[0]})${fused.length ? ' — ' + fused.slice(0, 3).join(', ') : ''}`);
+      await context.close();
+    }
+    // Each most reviewed artist opens the explorer's artist filter (?artist=, a credit cut into its
+    // names, static/js/explorer.js), and the catalogue counts artists the same way, so the count on
+    // the badge is the number of reviews the link shows: a full-text ?q=Gorillaz showed 35 for its
+    // 16 (review 2026-11-29). Below 1024 px and with reduced motion: the home hero draws nothing.
+    {
+      const quiet = { width: 900, height: 900 };
+      const opened = async (page, href) => {
+        await page.goto(href, { waitUntil: 'load' });
+        await page.waitForFunction(() => document.documentElement.dataset.explorerState === 'ready', null, { timeout: 15000 }).catch(() => {});
+        return page.evaluate(() => {
+          const chip = document.querySelector('[data-explorer-artist]');
+          return { shown: document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length,
+            chip: chip && !chip.hidden ? chip.querySelector('[data-explorer-artist-label]').textContent : '',
+            artist: new URLSearchParams(location.search).get('artist') };
+        });
+      };
+      for (const [lang, prefix] of [['en', ''], ['cs', 'cs/']]) {
+        const { context, page, errors } = await open(browser, at(`${prefix}author/`), quiet, 'light', { reducedMotion: 'reduce' });
+        const badges = await page.locator('[data-taste-group="artist"] a').evaluateAll((as) => as.map((a) => ({
+          href: a.href, name: a.querySelector('span').textContent, count: Number(a.querySelector('.tabular-nums').textContent) })));
+        const table = [], wrong = [];
+        for (const b of (lang === 'en' ? badges : badges.slice(0, 2))) {
+          const u = new URL(b.href);
+          if (u.pathname !== new URL(at(prefix)).pathname || u.searchParams.get('artist') !== b.name || u.searchParams.has('q')
+            || u.hash !== '#explorer-title') wrong.push(`${b.name}: ${u.pathname}${u.search}${u.hash}`);
+          const r = await opened(page, b.href);
+          table.push(`${b.name} ${b.count}→${r.shown}`);
+          if (r.shown !== b.count || !r.chip.includes(b.name)) wrong.push(`${b.name}: badge ${b.count}, explorer ${r.shown}, badge "${r.chip}"`);
+        }
+        check(badges.length === Math.min(12, catalog.artists.length) && wrong.length === 0,
+          `author ${lang}: each artist badge opens exactly its reviews (${table.join(', ')})${wrong.length ? ' — ' + wrong.join(' | ') : ''}`);
+        // The chip lifts the filter, and so does the explorer's reset.
+        await page.locator('[data-explorer-artist-clear]').click();
+        await page.waitForFunction(() => !new URLSearchParams(location.search).has('artist'), null, { timeout: 5000 }).catch(() => {});
+        const cleared = await page.evaluate(() => ({ shown: document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length,
+          chip: document.querySelector('[data-explorer-artist]').hidden, artist: new URLSearchParams(location.search).get('artist') }));
+        check(cleared.shown === catalog.tracks.length && cleared.chip && cleared.artist === null,
+          `explorer ${lang}: the artist chip lifts the filter (${cleared.shown} shown)`);
+        await opened(page, badges[0].href);
+        await page.locator('[data-explorer-reset]').click();
+        await page.waitForFunction(() => !new URLSearchParams(location.search).has('artist'), null, { timeout: 5000 }).catch(() => {});
+        check(await page.evaluate((n) => document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length === n
+          && document.querySelector('[data-explorer-artist]').hidden, catalog.tracks.length), `explorer ${lang}: reset lifts the artist filter too`);
+        check(errors.length === 0, `explorer ${lang}: artist links, no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+        await context.close();
+      }
+      // The insights' artist list links the same exact filter.
+      const { context, page } = await open(browser, at('insights/'), quiet, 'light', { reducedMotion: 'reduce' });
+      const first = await page.locator('#artists-title ~ ul a').first().evaluate((a) => a.href);
+      const a0 = catalog.artists[0];
+      const r = await opened(page, first);
+      check(r.artist === a0.term && r.shown === a0.count, `insights: an artist opens exactly its reviews (${a0.term}: ${r.shown} of ${a0.count})`);
+      await context.close();
+    }
+    // The text links what it names. Every genre and instrument of the catalogue the English text
+    // names is a link to its page (link the first mention); the Czech text links the same terms;
+    // every link of the text is a built page of the page's language; the numbers in the text are
+    // the catalogue's; the visualiser link opens the visualiser like every other opener of it.
+    {
+      const terms = { genre: catalog.facets.genre.map((f) => f.term), instrument: catalog.facets.instrument.map((f) => f.term) };
+      const read = () => {
+        const prose = document.querySelector('[data-page-card] [data-prose]');
+        const copy = prose.cloneNode(true);
+        copy.querySelectorAll('a, button, figure').forEach((el) => el.remove());
+        return { text: ` ${copy.textContent.toLowerCase().replace(/\s+/g, ' ')} `,
+          linked: [...prose.querySelectorAll('[data-term-link]')].map((a) => a.dataset.termLink),
+          hrefs: [...prose.querySelectorAll('a[href]')].filter((a) => !a.closest('figure')).map((a) => a.href),
+          numbers: Object.fromEntries([...prose.querySelectorAll('[data-catalogue-number]')].map((el) => [el.dataset.catalogueNumber, Number(el.textContent)])),
+          // The opener ends its paragraph: nothing after it but punctuation (a button pushes a line
+          // that follows it in the same paragraph down).
+          viz: [...prose.querySelectorAll('button[data-visualizer-open]')].map((b) => b.getAttribute('aria-controls') === 'visualizer-full'
+            && !!document.getElementById('visualizer-full') && /^[\s.!]*$/.test(b.parentElement.textContent.slice(b.parentElement.textContent.lastIndexOf(b.textContent) + b.textContent.length))) };
+      };
+      const named = {};
+      for (const [lang, prefix] of [['en', ''], ['cs', 'cs/']]) for (const page of ['welcome', 'author']) {
+        const { context, page: tab, errors } = await open(browser, at(`${prefix}${page}/`), desktop);
+        const r = await tab.evaluate(read);
+        const where = `${page} ${lang}`;
+        if (lang === 'en') {
+          const unlinked = [];
+          for (const [kind, list] of Object.entries(terms)) for (const term of list) {
+            const said = new RegExp(`[^a-z0-9]${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?[^a-z0-9]`).test(r.text);
+            if (said && !r.linked.includes(`${kind}:${term}`)) unlinked.push(`${kind}:${term}`);
+          }
+          check(unlinked.length === 0, `text ${where}: every genre and instrument it names is a link (${r.linked.filter((x) => !x.endsWith(':')).length} linked)${unlinked.length ? ' — ' + unlinked.join(', ') : ''}`);
+          named[page] = r.linked.slice().sort();
+        } else {
+          check(JSON.stringify(r.linked.slice().sort()) === JSON.stringify(named[page]), `text ${where}: links the same terms as the English text (${r.linked.length})`);
+        }
+        const bad = [];
+        for (const href of r.hrefs) {
+          if (!href.startsWith(base)) continue;
+          if (!(await exists(href))) bad.push(`${href} is not built`);
+          else if (lang === 'cs' && !href.startsWith(at('cs/').split('?')[0])) bad.push(`${href} is not Czech`);
+        }
+        check(r.hrefs.length > (page === 'author' ? 15 : 5) && bad.length === 0, `text ${where}: ${r.hrefs.length} links, each a built page of its language${bad.length ? ' — ' + bad.join(', ') : ''}`);
+        const numbers = Object.entries(r.numbers);
+        const off = numbers.filter(([k, v]) => v !== (k in catalog.education ? catalog.education[k] : catalog.stats[k]));
+        if (page === 'welcome') {
+          check(numbers.length >= 5 && off.length === 0, `text ${where}: its numbers are the catalogue's (${numbers.map(([k, v]) => `${k} ${v}`).join(', ')})`);
+          check(r.viz.length === 1 && r.viz[0], `text ${where}: the visualiser link is the visualiser's opener`);
+        }
+        check(errors.length === 0, `text ${where}: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+        await context.close();
+      }
+    }
+    // A date and a large number in the page's language: the first review's date as the locale
+    // writes it ("1 October 2024", "1. října 2024"), the words of the reviews in its thousands.
+    {
+      const bundle = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/i18n.json'), 'utf8')) : await (await get(at('data/i18n.json'))).json();
+      const plain = (s) => s.replace(/\s+/g, ' ').trim();
+      for (const [lang, prefix] of [['en', ''], ['cs', 'cs/']]) {
+        const { context, page } = await open(browser, at(`${prefix}welcome/`), desktop);
+        const archive = plain(await page.locator('[data-door="archive"] p').textContent());
+        const date = new Date(`${catalog.stats.first}T12:00:00Z`).toLocaleDateString(lang === 'en' ? 'en-GB' : 'cs', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+        check(archive.includes(plain(date)) && !archive.includes(catalog.stats.first), `welcome ${lang}: the archive's first date as the locale writes it ("${plain(date)}")`);
+        const words = plain(bundle.locales[lang].strings['number.thousands'].replace('{total}', String(Math.round(catalog.stats.words / 1000))));
+        const values = (await page.locator('[aria-labelledby="welcome-numbers"] p.text-2xl').allTextContents()).map(plain);
+        check(values.includes(words), `welcome ${lang}: the words of the reviews in the locale's thousands ("${words}")`);
+        await context.close();
+      }
+    }
   }
 
   // The views of a facet's list page (owner order 2026-11-29; templates/components.html

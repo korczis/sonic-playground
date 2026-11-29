@@ -441,6 +441,53 @@
 "yearbook.status.uncertain" = "Unreadable"
 "yearbook.status.present" = "Reviewed"
 
+# The welcome and author pages (templates/welcome.html, templates/author.html): the parts
+# derived from the catalogue around their text.
+# A date and a large number in the page's language (welcome, author).
+"number.thousands" = "{total}k"
+"date.long" = "{d} {month} {y}"
+"date.month.1" = "January"
+"date.month.2" = "February"
+"date.month.3" = "March"
+"date.month.4" = "April"
+"date.month.5" = "May"
+"date.month.6" = "June"
+"date.month.7" = "July"
+"date.month.8" = "August"
+"date.month.9" = "September"
+"date.month.10" = "October"
+"date.month.11" = "November"
+"date.month.12" = "December"
+"welcome.numbers" = "The catalogue in numbers"
+"welcome.doors" = "Ways in"
+"welcome.doors_lead" = "Every part of the site with what it holds today. A card opens it."
+"welcome.door.explorer" = "Explorer"
+"welcome.door.explorer_text" = { one = "Filter {n} review by genre, feeling, concept and instrument, or search its full text.", other = "Filter all {n} reviews by genre, feeling, concept and instrument, or search their full text." }
+"welcome.door.genres" = "Genre families"
+"welcome.door.genres_text" = { one = "{n} genre in {f} families of related scenes.", other = "{n} genres grouped into {f} families of related scenes." }
+"welcome.door.feelings" = "Feelings"
+"welcome.door.feelings_text" = { one = "{n} feeling, with every track that carries it.", other = "{n} feelings, each with every track that carries it." }
+"welcome.door.concepts" = "Concepts glossary"
+"welcome.door.concepts_text" = { one = "{n} concept of rhythm, harmony, sound or production, heard in real tracks.", other = "{n} concepts of rhythm, harmony, sound and production, each heard in real tracks." }
+"welcome.door.instruments" = "Instruments"
+"welcome.door.instruments_text" = { one = "{n} instrument or voice, with the tracks that feature it.", other = "{n} instruments and voices, each with the tracks that feature it." }
+"welcome.door.yearbooks" = "Yearbooks"
+"welcome.door.yearbooks_text" = { one = "{n} year of the curator's most played songs on Spotify, song by song.", other = "{n} years of the curator's most played songs on Spotify, song by song." }
+"welcome.door.insights" = "Insights"
+"welcome.door.insights_text" = "The catalogue as charts: months, genre families, feelings and how they meet. Every mark opens what it counts."
+"welcome.door.archive" = "Archive"
+"welcome.door.archive_text" = "Every review month by month, the first one published on {date}."
+"welcome.door.visualiser" = "Visualiser"
+"welcome.door.visualiser_text" = { one = "{n} picture that moves with the music, full screen if you like.", other = "{n} pictures that move with the music, full screen if you like." }
+"welcome.door.author" = "The curator"
+"welcome.door.author_text" = "Who picks the tracks, and the taste the catalogue adds up to."
+"welcome.door.feed" = "Atom feed"
+"welcome.door.feed_text" = "Every new review in your feed reader."
+"author.numbers" = "The journal in numbers"
+"author.taste" = "Taste profile"
+"author.taste_caption" = "What the catalogue holds most, counted over every review. A term opens its tracks."
+"author.artists" = "Most reviewed artists"
+
 # Landmark and region names (aria-label): what a screen reader announces when it lists them.
 "landmark.glance" = "Catalogue at a glance"
 "landmark.track_list" = "Track list"

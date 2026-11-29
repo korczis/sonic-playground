@@ -87,9 +87,16 @@
 {%- set k = "term." ~ kind ~ "." ~ term %}<a href="{% if l.lang in tc.lang_terms and term not in tc.lang_terms[l.lang][kind] %}{{ get_taxonomy_url(kind=kind, term=term, lang=tc.languages | first) }}{% else %}{{ get_taxonomy_url(kind=kind, term=term, lang=l.lang) }}{% endif %}" class="inline-flex items-center rounded-md px-2.5 py-0.5 text-{{ size }} font-medium {{ tone }}">{% if k in l %}{{ l[k] }}{% else %}{{ term }}{% endif %}</a>
 {% endfor -%}
 {%- for r in ranked[:limit] -%}
-{%- set k = "term." ~ kind ~ "." ~ r.term %}<a href="{% if l.lang in tc.lang_terms and r.term not in tc.lang_terms[l.lang][kind] %}{{ get_taxonomy_url(kind=kind, term=r.term, lang=tc.languages | first) }}{% else %}{{ get_taxonomy_url(kind=kind, term=r.term, lang=l.lang) }}{% endif %}" class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-0.5 text-{{ size }} font-medium {{ tone }}">{% if k in l %}{{ l[k] }}{% else %}{{ r.term }}{% endif %}<span class="font-normal tabular-nums">{{ r.count }}</span></a>
+{%- set k = "term." ~ kind ~ "." ~ r.term %}{% if k in l %}{% set lab = l[k] %}{% else %}{% set lab = r.term %}{% endif %}{% if l.lang in tc.lang_terms and r.term not in tc.lang_terms[l.lang][kind] %}{% set rhref = get_taxonomy_url(kind=kind, term=r.term, lang=tc.languages | first) %}{% else %}{% set rhref = get_taxonomy_url(kind=kind, term=r.term, lang=l.lang) %}{% endif %}{{ <link_badge href={rhref} label={lab} count={r.count} tone={tone} size={size} /> }}
 {% endfor -%}
 {% endcomponent facet_badges %}
+
+{#- A counted link (Pro badge): a term, family or artist and how many tracks it opens. The count is
+    set apart by weight and tabular figures, and for a screen reader by a hidden separator, so the
+    name reads "House: 372", never "House372". `i18n`: the label's interface key, if it has one. -#}
+{% component link_badge(href, label, count, tone, size="xs", i18n="") %}
+<a href="{{ href }}" class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-0.5 text-{{ size }} font-medium {{ tone }}"><span{% if i18n %} data-i18n="{{ i18n }}"{% endif %}>{{ label }}</span><span class="sr-only">: </span><span class="font-normal tabular-nums">{{ count }}</span></a>
+{%- endcomponent link_badge %}
 
 {#- Track card (Pro product card): picture with play and queue, artist, track, date, genres. The
     data-* attributes are what static/js/explorer.js filters and sorts on; they mirror the
@@ -129,7 +136,8 @@
 </article>
 {% endcomponent track_card %}
 
-{#- Compact track row (Pro list group item) for archives and lists: play, still, track, artist. -#}
+{#- Compact track row (Pro list group item) for archives and lists: play, still, track, artist.
+    Below 400 px the still steps aside: at 320 px it left the title two or three letters. -#}
 {% component track_row(t, l, note="", anchor="", compact=false) %}
 {%- if l.lang in t.langs %}{% set href = get_url(path="@/" ~ t.source, lang=l.lang) %}{% else %}{% set href = get_url(path="@/" ~ t.source, lang=t.langs | first) %}{% endif -%}
 {%- if l.lang in t.i18n %}{% set desc = t.i18n[l.lang].description %}{% else %}{% set desc = t.description %}{% endif -%}
@@ -140,9 +148,9 @@
   {%- else %}<span class="w-10 shrink-0"></span>{%- endif %}
   <a href="{{ href }}" class="flex min-w-0 flex-1 items-center gap-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-300 dark:focus:ring-primary-800">
     {%- if t.thumbnail %}
-    <img class="h-12 w-16 shrink-0 rounded object-cover" data-thumb {{ <still t={t} sizes="64px" /> }} alt="" loading="lazy" width="64" height="48">
+    <img class="hidden h-12 w-16 shrink-0 rounded object-cover min-[400px]:block" data-thumb {{ <still t={t} sizes="64px" /> }} alt="" loading="lazy" width="64" height="48">
     {%- else %}
-    <span class="flex h-12 w-16 shrink-0 items-center justify-center rounded bg-gradient-to-br from-primary-600 to-pink-800 text-white/70">{{ <icon name="music" /> }}</span>
+    <span class="hidden h-12 w-16 shrink-0 items-center justify-center rounded bg-gradient-to-br from-primary-600 to-pink-800 text-white/70 min-[400px]:flex">{{ <icon name="music" /> }}</span>
     {%- endif %}
     <span class="min-w-0 flex-1">
       <span class="block truncate text-sm font-semibold text-gray-900 hover:underline dark:text-white">{{ t.track }}</span>
@@ -263,15 +271,16 @@ src="{{ get_url(path=t.thumbnail) }}"
 </figure>
 {% endcomponent figure %}
 
-{#- Pro stat card: a derived number and its label (lkey: the label's interface string). -#}
+{#- Pro stat card: a derived number and its label (lkey: the label's interface string). The label
+    wraps rather than being cut off in a narrow column ("vysvětlených poj…", review 2026-11-29). -#}
 {% component stat_card(value, label, lkey="", icon_name="music", href="") %}
 <div class="flex items-center justify-between rounded-lg border border-gray-200 bg-white p-4 shadow-sm sm:p-6 dark:border-gray-700 dark:bg-gray-800">
   <div class="min-w-0">
     <p class="text-2xl font-bold leading-none text-gray-900 sm:text-3xl dark:text-white">{{ value }}</p>
     {%- if href %}
-    <a href="{{ href }}" class="mt-1 block truncate text-sm font-normal text-gray-500 hover:underline dark:text-gray-400"{% if lkey %} data-i18n="{{ lkey }}"{% endif %}>{{ label }}</a>
+    <a href="{{ href }}" class="mt-1 block text-sm font-normal text-gray-500 hover:underline dark:text-gray-400"{% if lkey %} data-i18n="{{ lkey }}"{% endif %}>{{ label }}</a>
     {%- else %}
-    <p class="mt-1 truncate text-sm font-normal text-gray-500 dark:text-gray-400"{% if lkey %} data-i18n="{{ lkey }}"{% endif %}>{{ label }}</p>
+    <p class="mt-1 text-sm font-normal text-gray-500 dark:text-gray-400"{% if lkey %} data-i18n="{{ lkey }}"{% endif %}>{{ label }}</p>
     {%- endif %}
   </div>
   <span class="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-primary-100 text-primary-700 dark:bg-primary-900 dark:text-primary-300">{{ <icon name={icon_name} cls="h-6 w-6" /> }}</span>
@@ -294,6 +303,12 @@ src="{{ get_url(path=t.thumbnail) }}"
     used), so a content heading never outgrows the page title.
     The one text box of the site (rule project.ui-components). -#}
 {% component prose(html) %}<div data-prose class="format format-sm max-w-none sm:format-base dark:format-invert format-a:text-primary-700 format-headings:tracking-tight dark:format-a:text-primary-400 format-img:rounded-lg">{{ html | safe }}</div>{% endcomponent prose %}
+
+{#- A plain page's text (welcome, author): its prose in one card at the width its grid gives it,
+    the text filling the card. -#}
+{% component page_card(html) %}
+<article class="min-w-0 rounded-lg border border-gray-200 bg-white p-4 shadow-sm sm:p-6 xl:p-8 dark:border-gray-700 dark:bg-gray-800" data-page-card>{{ <prose html={html} /> }}</article>
+{% endcomponent page_card %}
 
 {% component page_header(title, crumbs=[], kicker="", lead="", lead_key="", lead_vars={}, l={}) %}
 <div class="{{ <layout part="gutter" /> }} border-b border-gray-200 bg-white py-5 dark:border-gray-700 dark:bg-gray-800">
@@ -795,6 +810,22 @@ src="{{ get_url(path=t.thumbnail) }}"
 </a>
 {% endcomponent yearbook_card %}
 
+{#- A way into the site (Pro feature-list card): its icon, its name, what it holds today (an
+    interface string filled with the catalogue's counts) and the whole card as its link. On a
+    phone the icon sits beside the name (eleven stacked cards took ~2000 px at 390 px). Without
+    `href` it is the button that opens the visualiser (static/js/visualizer.js). -#}
+{% component door_card(door, icon_name, key, xkey, l, vars={}, href="") %}
+{%- set stretch = "text-left before:absolute before:inset-0 before:rounded-lg hover:underline focus:outline-none focus-visible:before:ring-4 focus-visible:before:ring-primary-300 dark:focus-visible:before:ring-primary-800" -%}
+<li class="relative grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 rounded-lg border border-gray-200 bg-white p-3 shadow-sm transition-shadow hover:shadow-md sm:flex sm:flex-col sm:p-6 dark:border-gray-700 dark:bg-gray-800" data-door="{{ door }}">
+  <span class="row-span-2 inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary-100 text-primary-700 sm:mb-4 sm:h-10 sm:w-10 lg:h-12 lg:w-12 dark:bg-primary-900 dark:text-primary-300">{{ <icon name={icon_name} cls="h-4 w-4 sm:h-5 sm:w-5 lg:h-6 lg:w-6" /> }}</span>
+  <h3 class="mb-1 text-base font-bold leading-tight text-gray-900 sm:mb-2 sm:text-lg dark:text-white">
+    {%- if href %}<a href="{{ href }}" class="{{ stretch }}">{{ <tx key={key} l={l} /> }}</a>
+    {%- else %}<button type="button" data-visualizer-open aria-haspopup="dialog" aria-controls="visualizer-full" class="{{ stretch }}">{{ <tx key={key} l={l} /> }}</button>{% endif %}
+  </h3>
+  <p class="text-sm leading-snug text-gray-600 sm:leading-normal dark:text-gray-300">{{ <tx key={xkey} l={l} vars={vars} /> }}</p>
+</li>
+{% endcomponent door_card %}
+
 {#- The tracks of a term page (a facet term, a concept) as a playable grid, from the term's
     pages; one outside the catalogue (a draft) is skipped. -#}
 {% component term_grid(pages, catalog, l, heading="h2") %}
@@ -836,6 +867,42 @@ src="{{ get_url(path=t.thumbnail) }}"
 {%- if source in c.lookup %}{% set t = c.tracks[c.lookup[source]] %}{% set label = t.artist ~ " – " ~ t.track %}{% if code in t.langs %}{% set href = get_url(path='@/' ~ source, lang=code) %}{% else %}{% set href = get_url(path='@/' ~ source, lang=t.langs | first) %}{% endif %}{% else %}{% set label = source %}{% set href = get_url(path='@/' ~ source, lang=c.languages | first) %}{% endif -%}
 <a href="{{ href }}" class="font-medium text-primary-700 hover:underline dark:text-primary-400" data-track-link="{{ source }}">{% if text %}{{ text }}{% else %}{{ label }}{% endif %}</a>
 {%- endcomponent track_link %}
+
+{#- In a page's text: {{ <term_link kind="genre" name="french house" text="French house" /> }} links
+    a facet term's page, or with no name the facet's index (kind="concept": the glossary), in the
+    language the content names (lang=, as concept_link: a component rendered in content sees
+    nothing of its page; scripts/translation.py requires it in a translation). The URL is the
+    convention /<lang>/<kind>/<slug>/, which scripts/check-built.py proves resolves; a term no
+    review in that language uses yet links the default language's page (catalog.lang_terms). -#}
+{% component term_link(kind, name="", text="", lang="") %}
+{%- set c = load_data(path="static/data/catalog.json") -%}
+{%- set bundle = load_data(path="static/data/i18n.json") -%}
+{%- if lang %}{% set code = lang %}{% else %}{% set code = bundle.default %}{% endif -%}
+{%- if code == bundle.default or code not in c.lang_terms or (name and name not in c.lang_terms[code][kind]) %}{% set prefix = "" %}{% else %}{% set prefix = code ~ "/" %}{% endif -%}
+{%- if name %}{% set path = prefix ~ kind ~ "/" ~ (name | slugify) %}{% set key = "term." ~ kind ~ "." ~ name %}{% else %}{% set path = prefix ~ kind %}{% set key = "tax.name." ~ kind %}{% endif -%}
+{%- if key in bundle.locales[code].strings %}{% set label = bundle.locales[code].strings[key] %}{% else %}{% set label = name %}{% endif -%}
+<a href="{{ get_url(path=path, trailing_slash=true) }}" class="font-medium text-primary-700 hover:underline dark:text-primary-400" data-term-link="{{ kind }}:{{ name }}">{% if text %}{{ text }}{% else %}{{ label }}{% endif %}</a>
+{%- endcomponent term_link %}
+
+{#- In a page's text: {{ <visualiser_link text="Open the visualiser" /> }} opens the visualiser like
+    every other opener of it (a button, data-visualizer-open, static/js/visualizer.js), set like a
+    link. A button is never an inline box, so a line that follows it in the same paragraph is
+    pushed down: the text ends with it (review 2026-11-29). -#}
+{% component visualiser_link(text) %}<button type="button" data-visualizer-open aria-haspopup="dialog" aria-controls="visualizer-full" class="font-medium text-primary-700 hover:underline dark:text-primary-400">{{ text }}</button>{% endcomponent visualiser_link %}
+
+{#- In a page's text: {{ <catalogue_number of="learning" /> }} is a number of the catalogue, never
+    typed: an entry of catalog.education (reviews with a listening guide, sources, credits,
+    MusicBrainz ids, concepts) or of catalog.stats (tracks, artists, ...). -#}
+{% component catalogue_number(of) %}{%- set c = load_data(path="static/data/catalog.json") -%}<span data-catalogue-number="{{ of }}">{% if of in c.education %}{{ c.education[of] }}{% else %}{{ c.stats[of] }}{% endif %}</span>{% endcomponent catalogue_number %}
+
+{#- In a page's text: {{ <explorer_link text="the explorer" lang="cs" /> }} opens the explorer on the
+    home page of the content's language (its heading is the template's, so Zola's anchor check of
+    an @/ link cannot see it; scripts/check-built.py proves the page resolves). -#}
+{% component explorer_link(text, lang="") %}
+{%- set bundle = load_data(path="static/data/i18n.json") -%}
+{%- if lang and lang != bundle.default %}{% set prefix = lang ~ "/" %}{% else %}{% set prefix = "" %}{% endif -%}
+<a href="{{ get_url(path=prefix, trailing_slash=true) }}#explorer-title" class="font-medium text-primary-700 hover:underline dark:text-primary-400" data-explorer-link>{{ text }}</a>
+{%- endcomponent explorer_link %}
 
 {#- A facet's list page (genre, sentiment, mood, concept, instrument; owner order 2026-11-29): its
     terms in five views, chosen by a Pro CRUD toolbar with a text filter, a family filter where the

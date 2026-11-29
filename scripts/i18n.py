@@ -65,6 +65,7 @@ DYNAMIC = {
     "concept.category.": CONCEPT_CATEGORIES,
     "yearbook.status.": ["present", "missing", "ambiguous", "skipped", "uncertain"],
     "yearbook.k.": ["items", "songs", "present", "missing"],
+    "date.month.": [str(m) for m in range(1, 13)],  # a date's month (templates/welcome.html)
     "track.": ["album", "release_year", "publisher", "video_duration", "country", "bpm", "key",
                "time_signature", "isrc"],
     "track.credits.": list(EXTRA["credits"]["properties"]),
