@@ -1314,7 +1314,12 @@
       slow = slow ? slow * 0.9 + ms * 0.1 : ms;
       var now = performance.now();
       var budget = Math.max(22, 1000 / (opt.fps || 60) * 1.35);
-      if (slow < budget * 0.7) { if (now - calmSince > 3000 && level > 0 && now - changedAt > 3000) { level -= 1; changedAt = now; size(); } }
+      // Calm is a frame within about a tenth of the target's interval: at 60 Hz the frame itself
+      // is 16.7 ms, and the old 0.7 x 22.5 = 15.75 ms was never reached, so a stall (a shader
+      // compiling at a mode change) lowered the resolution for good (the sdf family's finding,
+      // 2026-11-29; the same threshold as fix/visualizer-r2p3, 18.5 ms).
+      var calm = Math.max(budget * 0.7, 1000 / (opt.fps || 60) * 1.11);
+      if (slow < calm) { if (now - calmSince > 3000 && level > 0 && now - changedAt > 3000) { level -= 1; changedAt = now; size(); } }
       else calmSince = now;
       if (slow > budget && level < SCALES.length - 1 && now - changedAt > 500) {
         level += 1;
