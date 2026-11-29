@@ -129,3 +129,10 @@ UTC), as messages and through one question dialog. Messages quoted as given (Cze
   overlay only. The default stays as before (the playing video is never covered); the overlay is
   off by default, switched on only by the reader (a key or a control, remembered), never turned
   on by a shared link alone, and labelled; player-and-background-playback records the exception.
+
+## Push to main (16:45 UTC)
+
+- Order: "/orchestrate dotahuj deploy, integruj na master, co tam neni jako by nebylo" (push the
+  deploy through, integrate into master; what is not there is as if it did not exist).
+- What follows: integration and deployment take priority over further polish; each finished,
+  reviewed branch goes to main in the next wave as soon as the full gate passes.
