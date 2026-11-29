@@ -12,7 +12,7 @@
 //            concentric frames, a pyramid of LEDs, mirrored halves, a section's change a wipe.
 //            After the LED pyramid of Daft Punk's Alive 2006/2007 tour (an original picture).
 //   chroma   hard-edged colour fields that recompose on the bar (duotones of the key, stripes,
-//            discs, rings, split screens), every whole-frame change a wipe or a slide.
+//            discs, rings, split screens), every whole-frame change a wipe, never a cut.
 //            After the colour-blocked visuals of Bicep's live shows (2022; an original picture).
 //   holo     three depth layers of a holographic stage: a widescreen LED wall at the back, a
 //            vast wireframe form on a gauze in the middle, a see-through LED mesh in front,
@@ -219,7 +219,8 @@
     '  gHaze = smoke(p);',
     '  float kn = kindNow(4.0, 5.0), kp = kindPrev(4.0, 5.0);',
     '  vec3 c = show(kn, uVariant, p);',
-    '  if (uMorph < 0.999) c = mix(show(kp, uPrevVariant, p), c, morphS());',
+    // The old picture is drawn while it still shows (the morph's last 2% leave it 0.1%).
+    '  if (uMorph < 0.98) c = mix(show(kp, uPrevVariant, p), c, morphS());',
     '  gl_FragColor = vec4(club(c * 0.9, vUv), 1.0);',
     '}',
   ];
@@ -396,7 +397,8 @@
   // to one luminance, and the accent) on black, one of six kinds (a split screen with a sliced
   // disc, stripes, rings, quadrants, wedges, sliding bars), its counts from the symmetry
   // control. The composition is drawn anew on the bar (uSeedA the last bar's, uSeedB this one's,
-  // chosen in the script), only while music is heard, and every change is a wipe or a slide
+  // chosen in the script), only while music is heard, and every change is a wipe (left to
+  // right, top down, an iris or a diagonal; a slide moved every cell of the frame at once)
   // behind a bright front (uWipe its progress, uWipeK its kind), never a cut. Within the bar the
   // stripes slide by the clock, the rings run out on the beat, a kick swells the disc and the
   // rings and a snare shifts the slices.
@@ -479,14 +481,8 @@
     '    if (uWipeK < 0.5) d = p.x - mix(-hw - 0.02, hw + 0.02, w);',
     '    else if (uWipeK < 1.5) d = (0.52 - w * 1.04) - p.y;',
     '    else if (uWipeK < 2.5) d = length(p) - w * (hw * 1.15);',
-    '    else if (uWipeK < 3.5) d = (p.x + p.y * 0.6) - mix(-hw - 0.32, hw + 0.32, w);',
-    // The slide: the old composition where the front has not passed (d > 0), as the offsets of
-    // pa and pb say (with the sign the other way round, the frame cut twice: a review).
-    '    else d = (hw + 0.02 - w * (2.0 * hw + 0.04)) - p.x;',
-    '    vec2 pa = p, pb = p;',
-    // The slide pushes the old composition out to the left as the new one comes in.
-    '    if (uWipeK > 3.5) { pa = p + vec2(w * 2.0 * hw, 0.0); pb = p - vec2((1.0 - w) * 2.0 * hw, 0.0); }',
-    '    c = mix(comp(uSeedA, pa), comp(uSeedB, pb), edgeAA(d, 1.5));',
+    '    else d = (p.x + p.y * 0.6) - mix(-hw - 0.32, hw + 0.32, w);',
+    '    c = mix(comp(uSeedA, p), comp(uSeedB, p), edgeAA(d, 1.5));',
     '    c += even(accentC()) * 0.7 * stroke(d, 4.0);',
     '  }',
     '  gl_FragColor = vec4(club(c, vUv), 1.0);',
@@ -646,8 +642,8 @@
   });
 
   // The bar's composition is chosen here: a new one on every bar line while music is heard,
-  // wiped in over 45% of the bar (a slide over 90%); at react 0, which follows no music and no
-  // tempo, a new one every 16 s of real time, wiped in over 1.2 s.
+  // wiped in over 45% of the bar; at react 0, which follows no music and no tempo, a new one
+  // every 16 s of real time, wiped in over 1.2 s.
   G.define('chroma', {
     palette: [0.05, K.ANALOG],
     build: function (ctx) {
@@ -663,12 +659,11 @@
           n += 1;
           u.uSeedA.value = u.uSeedB.value;
           u.uSeedB.value = rnd(n * 1.618 + m.variant * 97) * 10;
-          u.uWipeK.value = Math.floor(rnd(n * 2.71 + 5) * 5);
+          u.uWipeK.value = Math.floor(rnd(n * 2.71 + 5) * 4);
           u.uWipe.value = 0;
         }
         bar = a.bar || 0;
-        // A slide moves the whole frame and takes the whole bar; a wipe 45% of it.
-        var len = still ? 1.2 : (u.uWipeK.value > 3.5 ? 0.9 : 0.45) * 4 * 60 / (120 * m.rate);
+        var len = still ? 1.2 : 0.45 * 4 * 60 / (120 * m.rate);
         u.uWipe.value = Math.min(1, u.uWipe.value + dt / len);
       })(ctx);
     },

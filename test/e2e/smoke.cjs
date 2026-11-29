@@ -2509,7 +2509,7 @@ async function shot(page, name) {
   // music than in silence (at react 1). At react 2, the flash check's hardest case, it holds the
   // flash limit (fewer than three flashes in any second over 10 s, counted as 'viz flashes'
   // counts them) and no frame recomposes most of the field at once (a whole-frame change is a
-  // wipe or a slide: a hue cut between colours of one luminance passes the flash count); those
+  // wipe: a hue cut between colours of one luminance passes the flash count); those
   // 10 s are also the harmony's wait (C to F# major or back, judged after 10 s as 'viz gl-music'
   // does), and five samples across them hold a projector's contract (the darkest tenth of the
   // pixels at most 4/255: black stays black; the brightest of the five a mean luminance under
@@ -2558,39 +2558,37 @@ async function shot(page, name) {
       return { dark: k, luma: luma / (d.length / 4), hue: hx || hy ? (Math.atan2(hy, hx) / (Math.PI * 2) + 1) % 1 : -1,
         w: c.width, h: c.height };
     };
-    // A 32x18 sample of the canvas through a smoothed 480x270 step (sampled at once, it lands in
-    // the dark gaps of an LED wall's pitch): each cell's encoded luminance and colour.
-    const cells = (s) => {
-      const mid = document.createElement('canvas');
-      mid.width = 480; mid.height = 270;
-      const m = mid.getContext('2d');
-      m.imageSmoothingQuality = 'high';
-      m.drawImage(document.querySelector(s), 0, 0, 480, 270);
+    // A 32x18 sample of the canvas, its true mean per cell: halved step by step (each step a
+    // bilinear 2x2 mean), as a single drawImage samples a few source pixels a cell, which at an
+    // LED wall's pitch landed in its dark gaps in every cell (it read 0 motion, 0 swing).
+    const shrink = (src) => {
+      let from = src, w = src.width, h = src.height;
+      while (w > 64) {
+        const c = document.createElement('canvas');
+        c.width = Math.ceil(w / 2); c.height = Math.ceil(h / 2);
+        c.getContext('2d').drawImage(from, 0, 0, c.width, c.height);
+        from = c; w = c.width; h = c.height;
+      }
       const g = document.createElement('canvas');
       g.width = 32; g.height = 18;
       const x = g.getContext('2d', { willReadFrequently: true });
-      x.imageSmoothingQuality = 'high';
-      x.drawImage(mid, 0, 0, 32, 18);
-      const d = x.getImageData(0, 0, 32, 18).data;
+      x.drawImage(from, 0, 0, 32, 18);
+      return x.getImageData(0, 0, 32, 18).data;
+    };
+    const cells = ([s, src]) => {
+      const d = new Function(`return (${src})`)()(document.querySelector(s));
       const out = [];
       for (let i = 0; i < d.length; i += 4) out.push((0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255);
       return { cells: out };
     };
-    // 10 s at react 2, every frame through the same smoothed sample: the flashes (a transition
+    // 10 s at react 2, every frame through the same sample: the flashes (a transition
     // is a swing of the mean linear luminance of 0.1 or more within 50 ms, a flash a pair of
     // opposing transitions, the most in any one second: 'viz flashes'), the largest share of the
     // cells whose colour changed by more than 0.2 from one frame to the next (a cut), and the
     // projector's contract (the function's source handed in) at 2, 4, 6, 8 and 10 s.
-    const window10 = ([s, src]) => new Promise((done) => {
+    const window10 = ([s, src, shrinkSrc]) => new Promise((done) => {
       const measure = new Function(`return (${src})`)();
-      const mid = document.createElement('canvas');
-      mid.width = 480; mid.height = 270;
-      const m = mid.getContext('2d');
-      m.imageSmoothingQuality = 'high';
-      const g = document.createElement('canvas');
-      g.width = 32; g.height = 18;
-      const x = g.getContext('2d', { willReadFrequently: true });
-      x.imageSmoothingQuality = 'high';
+      const small = new Function(`return (${shrinkSrc})`)();
       const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
       const LUT = Array.from({ length: 256 }, (_, i) => lin(i / 255));
       const rows = [], samples = [];
@@ -2598,9 +2596,7 @@ async function shot(page, name) {
       const t0 = performance.now();
       const tick = () => {
         const age = performance.now() - t0;
-        m.drawImage(document.querySelector(s), 0, 0, 480, 270);
-        x.drawImage(mid, 0, 0, 32, 18);
-        const d = x.getImageData(0, 0, 32, 18).data;
+        const d = small(document.querySelector(s));
         let sum = 0, changed = 0;
         for (let i = 0; i < d.length; i += 4) {
           sum += 0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]];
@@ -2661,7 +2657,7 @@ async function shot(page, name) {
       const moves = async () => {
         let last = null, sum = 0;
         for (let i = 0; i < 7; i++) {
-          const s = await page.evaluate(cells, sel);
+          const s = await page.evaluate(cells, [sel, shrink.toString()]);
           if (last) sum += s.cells.reduce((acc, y, k) => acc + Math.abs(y - last.cells[k]), 0) / s.cells.length;
           last = s;
           await page.waitForTimeout(250);
@@ -2682,7 +2678,7 @@ async function shot(page, name) {
         const from = await page.evaluate(contract, sel);
         const loud = await moves();
         await page.evaluate((c) => { window.__music.chord(c); window.SonicVisualizer.param('react', 2); }, i % 2 ? C : FIS);
-        const f = await page.evaluate(window10, [sel, contract.toString()]);
+        const f = await page.evaluate(window10, [sel, contract.toString(), shrink.toString()]);
         const fps = f.frames / 10;
         await shot(page, `club-stage-${mode}`);
         const to = f.samples[f.samples.length - 1];
