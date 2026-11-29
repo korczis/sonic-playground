@@ -4962,9 +4962,10 @@ async function shot(page, name) {
       await context.close();
     }
 
-    // No layout shift while the page starts (the toolbar is there from the first paint), on a
-    // phone and a desktop, with the CPU four times slower.
-    for (const vp of [phone, desktop]) {
+    // No layout shift while the page starts (the toolbar is there from the first paint; a link
+    // to another view paints that view's skeleton, never the grouped view first), on a phone and
+    // a desktop, with the CPU four times slower.
+    for (const vp of [phone, desktop]) for (const rel of ['genre/', 'genre/?view=table', 'genre/?view=previews']) {
       const context = await browser.newContext({ viewport: vp });
       if (root) await context.route(`${base}**`, fromArtifact);
       const page = await context.newPage();
@@ -4976,12 +4977,45 @@ async function shot(page, name) {
           for (const e of list.getEntries()) if (!e.hadRecentInput) window.__cls += e.value;
         }).observe({ type: 'layout-shift', buffered: true });
       });
-      await page.goto(at('genre/'), { waitUntil: 'load' });
+      await page.goto(at(rel), { waitUntil: 'load' });
       await ready(page);
       await page.waitForTimeout(1500);
       const cls = await page.evaluate(() => window.__cls);
       const inert = await page.evaluate(() => document.querySelector('[data-fv-toolbar]').inert);
-      check(cls < 0.05 && !inert, `facets: layout shift on /genre/ at ${vp.width} px, CPU 4x: ${cls.toFixed(4)} (< 0.05), the toolbar live`);
+      check(cls < 0.05 && !inert, `facets: layout shift on /${rel} at ${vp.width} px, CPU 4x: ${cls.toFixed(4)} (< 0.05), the toolbar live`);
+      await context.close();
+    }
+
+    // Before the data arrives a link to the table shows the table's skeleton, not the grouped
+    // view; when the data cannot be had, the grouped view as the build made it, and the next page
+    // asks again.
+    {
+      const context = await browser.newContext({ viewport: desktop });
+      if (root) await context.route(`${base}**`, fromArtifact);
+      let release;
+      const held = new Promise((r) => { release = r; });
+      let asked = 0;
+      await context.route(/\/data\/facets\.json/, async (route) => {
+        asked += 1;
+        if (asked === 1) { await held; return route.fulfill({ status: 503, body: '' }); }
+        return root ? fromArtifact(route) : route.continue();
+      });
+      const page = await context.newPage();
+      await page.goto(at('genre/?view=table'), { waitUntil: 'domcontentloaded' });
+      const before = await page.evaluate(() => ({ pending: document.documentElement.dataset.fvPending,
+        grouped: getComputedStyle(document.querySelector('[data-fv-view="grouped"]')).display,
+        rows: getComputedStyle(document.querySelector('[data-fv-skeleton="rows"]')).display,
+        cards: getComputedStyle(document.querySelector('[data-fv-skeleton="cards"]')).display }));
+      check(before.pending === 'table' && before.grouped === 'none' && before.rows === 'block' && before.cards === 'none',
+        `facets: a link to the table paints its skeleton first, not the grouped view (${JSON.stringify(before)})`);
+      release();
+      await page.waitForFunction(() => !document.documentElement.dataset.fvPending, null, { timeout: 10000 }).catch(() => {});
+      const failed = await page.evaluate(() => ({ grouped: getComputedStyle(document.querySelector('[data-fv-view="grouped"]')).display,
+        rows: getComputedStyle(document.querySelector('[data-fv-skeleton="rows"]')).display, inert: document.querySelector('[data-fv-toolbar]').inert }));
+      check(failed.grouped !== 'none' && failed.rows === 'none' && failed.inert, `facets: without its data the page falls back to the grouped view (${JSON.stringify(failed)})`);
+      await page.locator('#sidebar a[href$="/sentiment/"]').first().click();
+      await page.waitForFunction(() => !!document.querySelector('[data-facet-views="sentiment"]')?.dataset.fvState, null, { timeout: 15000 })
+        .then(() => check(asked === 2, 'facets: the next page asks for the data again and its views work'), () => check(false, 'facets: the next page asks for the data again and its views work'));
       await context.close();
     }
 
@@ -5225,6 +5259,24 @@ async function shot(page, name) {
       const opened = await page.evaluate(() => ({ expanded: document.querySelector('[data-fv-filters]').getAttribute('aria-expanded'), focus: document.activeElement.id,
         visible: document.getElementById('fv-sort').offsetParent !== null }));
       check(opened.expanded === 'true' && opened.visible && opened.focus === 'fv-family', `facets: Filters opens the panel and moves the focus into it (${opened.focus})`);
+      // The open panel covers what lies under it to the toolbar's outer edges: no sliver of the
+      // family chips shows beside it.
+      const edge = await page.evaluate(() => {
+        const bar = document.querySelector('[data-fv-toolbar]').getBoundingClientRect();
+        const box = document.getElementById('fv-panel').getBoundingClientRect();
+        const hits = [];
+        // Along both edges, between the rounded corners.
+        const radius = parseFloat(getComputedStyle(document.getElementById('fv-panel')).borderTopLeftRadius) || 0;
+        for (let y = box.top + radius + 1; y < box.bottom - radius - 1; y += 6) {
+          for (const x of [bar.left + 0.5, bar.right - 0.5]) {
+            const el = document.elementFromPoint(x, y);
+            if (!el || !el.closest('#fv-panel')) hits.push(`${Math.round(x)},${Math.round(y)} ${el ? el.tagName : ''}`);
+          }
+        }
+        return { left: box.left - bar.left, right: bar.right - box.right, hits };
+      });
+      check(edge.left <= 0 && edge.right <= 0 && edge.hits.length === 0,
+        `facets: the open Filters panel spans the toolbar's full width, nothing under it shows at its edges (${edge.left}, ${edge.right}${edge.hits.length ? ' — ' + edge.hits.slice(0, 3).join(' | ') : ''})`);
       await page.selectOption('#fv-sort', 'newest');
       await page.keyboard.press('Escape');
       const closed = await page.evaluate(() => ({ expanded: document.querySelector('[data-fv-filters]').getAttribute('aria-expanded'), focus: document.activeElement.hasAttribute('data-fv-filters'),

@@ -92,11 +92,19 @@
     var toolbar = /** @type {HTMLFormElement} */ (form);
     var alive = true;
     var cleanup = [];
+    // The view a link names holds its skeleton until the data is here (the page's head set the
+    // flag on a load; a router navigation does it here, before the page is painted).
+    var html = document.documentElement;
+    var pending = /^(list|tiles|table|previews)$/.exec(new URLSearchParams(window.location.search).get('view') || '');
+    if (pending) html.dataset.fvPending = pending[0];
     facetData(page.dataset.src || '').then(function (data) {
       if (alive) cleanup.push(start(page, toolbar, data));
-    }).catch(function () { /* the grouped view stays as the build made it */ });
+    }).catch(function () {
+      delete html.dataset.fvPending; // the grouped view, as the build made it
+    });
     return function unmount() {
       alive = false;
+      delete html.dataset.fvPending;
       cleanup.forEach(function (fn) { fn(); });
     };
   });
@@ -415,6 +423,7 @@
       active.hidden = !changed;
       active.textContent = String(changed);
       if (holder === 'table') onScroll();
+      delete document.documentElement.dataset.fvPending;
       root.dataset.fvState = s.view;
     }
 

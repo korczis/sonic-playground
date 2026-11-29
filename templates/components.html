@@ -897,7 +897,7 @@ src="{{ get_url(path=t.thumbnail) }}"
         {%- endfor %}
       </div>
     </div>
-    <div id="fv-panel" class="absolute inset-x-0 top-full z-30 mt-1 hidden rounded-lg border border-gray-200 bg-white p-4 shadow-lg group-data-[open]/tb:block md:static md:mt-0 md:block md:rounded-none md:border-0 md:border-t md:p-0 md:shadow-none dark:border-gray-700 dark:bg-gray-800">
+    <div id="fv-panel" class="absolute -inset-x-px top-full z-30 mt-1 hidden rounded-lg border border-gray-200 bg-white p-4 shadow-lg group-data-[open]/tb:block md:static md:mt-0 md:block md:rounded-none md:border-0 md:border-t md:p-0 md:shadow-none dark:border-gray-700 dark:bg-gray-800">
       <div class="grid grid-cols-2 gap-3 md:grid-cols-4 md:p-4">
         {%- if groups | length > 0 %}
         <div class="col-span-2 md:col-span-1">
@@ -984,6 +984,24 @@ src="{{ get_url(path=t.thumbnail) }}"
   </div>
 
   {%- if n_terms > 0 %}
+  {#- Skeletons (Pro placeholders) of the view a link names, shown from the first paint while
+      static/js/facets.js loads its data (html[data-fv-pending], set in the page's head): rows for
+      the list and the table, cards for tiles and previews. They hold the view's place, so nothing
+      on screen moves when it arrives. -#}
+  {%- set bone = "rounded-full bg-gray-200 dark:bg-gray-700" %}
+  <div data-fv-skeleton="rows" aria-hidden="true" class="hidden min-h-screen overflow-hidden rounded-lg bg-white shadow-md dark:bg-gray-800">
+    <div class="animate-pulse divide-y divide-gray-200 dark:divide-gray-700">
+      {%- for i in range(end=14) %}
+      <div class="flex items-center gap-4 px-4 py-4"><div class="h-3 w-1/3 {{ bone }}"></div><div class="ml-auto h-3 w-10 {{ bone }}"></div><div class="hidden h-3 w-24 sm:block {{ bone }}"></div></div>
+      {%- endfor %}
+    </div>
+  </div>
+  <div data-fv-skeleton="cards" aria-hidden="true" class="hidden min-h-screen grid-cols-1 content-start gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+    {%- for i in range(end=8) %}
+    <div class="animate-pulse overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800"><div class="aspect-video bg-gray-200 dark:bg-gray-700"></div><div class="space-y-3 p-4"><div class="h-3 w-1/2 {{ bone }}"></div><div class="h-1.5 w-full {{ bone }}"></div><div class="h-3 w-2/3 {{ bone }}"></div></div></div>
+    {%- endfor %}
+  </div>
+
   {#- list, tiles and previews: one element per term (static/js/facets.js), laid out by data-layout. -#}
   <ul data-fv-view="cards" data-layout="list" hidden aria-label="{{ l[name_key] }}" data-i18n-aria-label="{{ name_key }}" class="group/fv grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 data-[layout=list]:block data-[layout=list]:divide-y data-[layout=list]:divide-gray-200 data-[layout=list]:overflow-hidden data-[layout=list]:rounded-lg data-[layout=list]:border data-[layout=list]:border-gray-200 data-[layout=list]:bg-white data-[layout=list]:shadow-sm dark:data-[layout=list]:divide-gray-700 dark:data-[layout=list]:border-gray-700 dark:data-[layout=list]:bg-gray-800"></ul>
 

@@ -151,6 +151,12 @@
     }
   } catch (e) {}
   document.documentElement.classList.remove('no-js');
+{%- if taxonomy is defined and term is not defined %}
+  // A facet list linked to another view than grouped (static/js/facets.js builds it once its data
+  // is here): that view's skeleton from the first paint, never the grouped view first.
+  var fv = /^(list|tiles|table|previews)$/.exec(new URLSearchParams(location.search).get('view') || '');
+  if (fv) document.documentElement.dataset.fvPending = fv[0];
+{%- endif %}
 </script>
 {% block head_extra %}{% endblock head_extra %}
 </head>
