@@ -2504,17 +2504,21 @@ async function shot(page, name) {
     await context.close();
   }
   // The stage family of club modes (static/js/viz-stage.js: lasers, beams, ledwall, chroma,
-  // holo), on a projector's 1920x1080 with music handed over as the microphone, at 175 bpm and
-  // react 2 (the flash check's hardest case). Each mode draws on its own WebGL engine without a
-  // console error, moves clearly more with the music than in silence, holds the flash limit
-  // (fewer than three flashes in any second, counted over 10 s as 'viz flashes' counts them),
-  // and those same 10 s are the harmony's wait: its colours turn from C to F# major (or back),
-  // judged after 10 s as 'viz gl-music' does. It keeps a projector's contract in the loud
-  // passage (the darkest tenth of its pixels at most 4/255: black stays black; a mean luminance
-  // under 0.35: never washed out). Switching through all five and back, each resized, leaves no
-  // GPU memory behind; a family file that fails to load is drawn by each mode's p5 fallback.
-  // Judgements bound to the frame rate are reported, not judged, below 30 fps, and the contract
-  // below 60% of the projector's resolution. The part must stay under 2 minutes at 60 fps
+  // holo), on a projector's 1920x1080 with music handed over as the microphone at 175 bpm. Each
+  // mode draws on its own WebGL engine without a console error and moves clearly more with the
+  // music than in silence (at react 1). At react 2, the flash check's hardest case, it holds the
+  // flash limit (fewer than three flashes in any second over 10 s, counted as 'viz flashes'
+  // counts them) and no frame recomposes most of the field at once (a whole-frame change is a
+  // wipe or a slide: a hue cut between colours of one luminance passes the flash count); those
+  // 10 s are also the harmony's wait (C to F# major or back, judged after 10 s as 'viz gl-music'
+  // does), and five samples across them hold a projector's contract (the darkest tenth of the
+  // pixels at most 4/255: black stays black; the brightest of the five a mean luminance under
+  // 0.35: never washed out). Holo keeps that contract at glow 2 and zoom 2 too. Under reduced
+  // motion the chases' clock never runs backwards. Switching through all five and back, each
+  // resized, leaves no GPU memory behind; a family file that fails to load is drawn by each
+  // mode's p5 fallback. Judgements bound to the frame rate are reported, not judged, below 30
+  // fps; the contract and the steady 1080p (the drawn height at least 85% of it) are judged at
+  // 55 fps or more, reported on CI's software GPU. The part must stay under 2 minutes at 60 fps
   // (CI's smoke deadline); it prints its runtime.
   if (part('viz club-stage')) {
     const started = Date.now();
@@ -2524,9 +2528,9 @@ async function shot(page, name) {
     const judge = (ok, said, fps) => (fps >= 30 ? check(ok, said)
       : console.log(`note ${said} not judged below 30 fps (${fps.toFixed(0)} fps)`));
     // The projector's contract on the canvas: the darkest tenth of the pixels (their brightest
-    // channel) and the mean luminance of the encoded values (pictureStats's measure); and the
-    // mean hue as pictureStats weighs it, read at half the resolution: pictureStats's 32x18
-    // sample lands in the dark gaps of an LED wall's pixel pitch and reads it grey.
+    // channel), the mean luminance of the encoded values and the mean hue (pictureStats's
+    // measures), at half the resolution: pictureStats's 32x18 sample lands in the dark gaps of
+    // an LED wall's pixel pitch and reads the wall grey.
     const contract = (s) => {
       const c = document.querySelector(s);
       const g = document.createElement('canvas');
@@ -2543,33 +2547,71 @@ async function shot(page, name) {
         luma += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
         const sat = (mx - mn) / 255;
         if (sat > 0.05) {
-          const h = mx === d[i] ? (d[i + 1] - d[i + 2]) / (mx - mn) : mx === d[i + 1] ? 2 + (d[i + 2] - d[i]) / (mx - mn) : 4 + (d[i] - d[i + 1]) / (mx - mn);
+          const h = mx === d[i] ? (d[i + 1] - d[i + 2]) / (mx - mn)
+            : mx === d[i + 1] ? 2 + (d[i + 2] - d[i]) / (mx - mn) : 4 + (d[i] - d[i + 1]) / (mx - mn);
           hx += sat * Math.cos(h / 6 * Math.PI * 2);
           hy += sat * Math.sin(h / 6 * Math.PI * 2);
         }
       }
       let k = 0, seen = 0;
       while (seen + hist[k] < d.length / 40) seen += hist[k++];
-      return { dark: k, luma: luma / (d.length / 4), hue: hx || hy ? (Math.atan2(hy, hx) / (Math.PI * 2) + 1) % 1 : -1, w: c.width, h: c.height };
+      return { dark: k, luma: luma / (d.length / 4), hue: hx || hy ? (Math.atan2(hy, hx) / (Math.PI * 2) + 1) % 1 : -1,
+        w: c.width, h: c.height };
     };
-    // The flashes of 10 s: the mean linear luminance of a 32x18 sample every frame; a transition
-    // is a swing of 0.1 or more within 50 ms, a flash a pair of opposing transitions, the most
-    // in any one second ('viz flashes').
-    const flashes = (s) => new Promise((done) => {
+    // A 32x18 sample of the canvas through a smoothed 480x270 step (sampled at once, it lands in
+    // the dark gaps of an LED wall's pitch): each cell's encoded luminance and colour.
+    const cells = (s) => {
+      const mid = document.createElement('canvas');
+      mid.width = 480; mid.height = 270;
+      const m = mid.getContext('2d');
+      m.imageSmoothingQuality = 'high';
+      m.drawImage(document.querySelector(s), 0, 0, 480, 270);
       const g = document.createElement('canvas');
       g.width = 32; g.height = 18;
       const x = g.getContext('2d', { willReadFrequently: true });
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(mid, 0, 0, 32, 18);
+      const d = x.getImageData(0, 0, 32, 18).data;
+      const out = [];
+      for (let i = 0; i < d.length; i += 4) out.push((0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255);
+      return { cells: out };
+    };
+    // 10 s at react 2, every frame through the same smoothed sample: the flashes (a transition
+    // is a swing of the mean linear luminance of 0.1 or more within 50 ms, a flash a pair of
+    // opposing transitions, the most in any one second: 'viz flashes'), the largest share of the
+    // cells whose colour changed by more than 0.2 from one frame to the next (a cut), and the
+    // projector's contract (the function's source handed in) at 2, 4, 6, 8 and 10 s.
+    const window10 = ([s, src]) => new Promise((done) => {
+      const measure = new Function(`return (${src})`)();
+      const mid = document.createElement('canvas');
+      mid.width = 480; mid.height = 270;
+      const m = mid.getContext('2d');
+      m.imageSmoothingQuality = 'high';
+      const g = document.createElement('canvas');
+      g.width = 32; g.height = 18;
+      const x = g.getContext('2d', { willReadFrequently: true });
+      x.imageSmoothingQuality = 'high';
       const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
       const LUT = Array.from({ length: 256 }, (_, i) => lin(i / 255));
-      const rows = [];
+      const rows = [], samples = [];
+      let prev = null, cut = 0;
       const t0 = performance.now();
       const tick = () => {
-        x.drawImage(document.querySelector(s), 0, 0, 32, 18);
+        const age = performance.now() - t0;
+        m.drawImage(document.querySelector(s), 0, 0, 480, 270);
+        x.drawImage(mid, 0, 0, 32, 18);
         const d = x.getImageData(0, 0, 32, 18).data;
-        let sum = 0;
-        for (let i = 0; i < d.length; i += 4) sum += 0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]];
+        let sum = 0, changed = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          sum += 0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]];
+          if (prev && Math.max(Math.abs(d[i] - prev[i]), Math.abs(d[i + 1] - prev[i + 1]), Math.abs(d[i + 2] - prev[i + 2])) > 51) changed++;
+        }
+        if (prev) cut = Math.max(cut, changed / 576);
+        prev = d;
         rows.push([performance.now() / 1000, sum / 576]);
-        if (performance.now() - t0 < 10000) { requestAnimationFrame(tick); return; }
+        if (age >= 2000 * (samples.length + 1) - 1 && samples.length < 4) samples.push(measure(s));
+        if (age < 10000) { requestAnimationFrame(tick); return; }
+        samples.push(measure(s));
         const ev = [];
         let swing = 0;
         for (let i = 0; i < rows.length - 1;) {
@@ -2585,41 +2627,35 @@ async function shot(page, name) {
         for (let n = 1; n < ev.length; n++) if (ev[n][1] !== ev[n - 1][1]) { pairs.push(ev[n][0]); n++; }
         let worst = 0;
         for (const p of pairs) worst = Math.max(worst, pairs.filter((q) => q >= p && q < p + 1).length);
-        done({ worst, swing, frames: rows.length });
+        done({ worst, swing, cut, frames: rows.length, samples });
       };
       requestAnimationFrame(tick);
     });
+    // The contract of samples: judged at 55 fps or more, where the picture must also be drawn at
+    // 85% of 1080p or more (viz-gl.js adapt() keeps it there on a GPU that holds 60 fps).
+    const holds = (what, list, fps) => {
+      const dark = Math.max(...list.map((p) => p.dark)), luma = Math.max(...list.map((p) => p.luma));
+      const h = Math.min(...list.map((p) => p.h));
+      const said = `club (stage): ${what} keeps a projector's contract in a loud passage (darkest tenth at most ${dark}/255, `
+        + `mean luminance at most ${luma.toFixed(3)} over ${list.length} frames, drawn ${list[0].w}x${h} at least, ${fps.toFixed(0)} fps)`;
+      if (fps >= 55) check(dark <= 4 && luma < 0.35 && h >= 0.85 * projector.height, said);
+      else console.log(`note ${said} not judged below 55 fps (${fps.toFixed(0)} fps)`);
+    };
+    const play = async (page) => {
+      await showViz(page);
+      await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+      await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic' && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 15000 }).catch(() => {});
+      await page.evaluate(() => window.SonicVisualizer.cycle(false));
+      await page.mouse.move(projector.width - 20, projector.height - 20);
+    };
     {
       const { context, page, errors } = await open(browser, at('404.html'), projector, 'dark');
       await page.addInitScript(musicMic, { bpm: 175, chord: [0, 4, 7] });
       await page.goto(at(''), { waitUntil: 'load' });
       await page.evaluate((m) => window.SonicVisualizer.open(m), FAMILY[0]);
       await page.waitForFunction((ids) => window.SonicVizGL && ids.every((m) => window.SonicVizGL.modes().includes(m)), FAMILY, { timeout: 15000 }).catch(() => {});
-      await showViz(page);
-      await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
-      await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic' && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 15000 }).catch(() => {});
-      await page.evaluate(() => window.SonicVisualizer.cycle(false));
-      await page.mouse.move(projector.width - 20, projector.height - 20);
+      await play(page);
       check(await page.evaluate(() => window.SonicVisualizer.source()) === 'mic', 'club (stage): the music is heard from the microphone');
-      // How much the picture moves, as 'viz gl-music' measures it, but on a 32x18 sample taken
-      // through a smoothed 480x270 step: sampled at once, it lands in the dark gaps of an LED
-      // wall's pixel pitch and misses what moves on the LEDs.
-      const cells = (s) => {
-        const mid = document.createElement('canvas');
-        mid.width = 480; mid.height = 270;
-        const m = mid.getContext('2d');
-        m.imageSmoothingQuality = 'high';
-        m.drawImage(document.querySelector(s), 0, 0, 480, 270);
-        const g = document.createElement('canvas');
-        g.width = 32; g.height = 18;
-        const x = g.getContext('2d', { willReadFrequently: true });
-        x.imageSmoothingQuality = 'high';
-        x.drawImage(mid, 0, 0, 32, 18);
-        const d = x.getImageData(0, 0, 32, 18).data;
-        const out = [];
-        for (let i = 0; i < d.length; i += 4) out.push((0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255);
-        return { cells: out };
-      };
       const moves = async () => {
         let last = null, sum = 0;
         for (let i = 0; i < 7; i++) {
@@ -2634,7 +2670,7 @@ async function shot(page, name) {
       const C = [0, 4, 7], FIS = [6, 10, 1];
       for (const [i, mode] of FAMILY.entries()) {
         const before = errors.length;
-        await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); window.SonicVisualizer.param('react', 2); }, mode);
+        await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); window.SonicVisualizer.param('react', 1); }, mode);
         await page.waitForTimeout(1200);
         const own = await page.evaluate(() => ({ shown: window.SonicVisualizer.shown(), engine: window.SonicVisualizer.engine(),
           fallback: document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-fallback') }));
@@ -2643,28 +2679,34 @@ async function shot(page, name) {
           `club (stage): ${mode} draws on its own WebGL engine (${JSON.stringify(own)}, lit ${lit.toFixed(2)})`);
         const from = await page.evaluate(contract, sel);
         const loud = await moves();
-        await page.evaluate((c) => window.__music.chord(c), i % 2 ? C : FIS);
-        const f = await page.evaluate(flashes, sel);
+        await page.evaluate((c) => { window.__music.chord(c); window.SonicVisualizer.param('react', 2); }, i % 2 ? C : FIS);
+        const f = await page.evaluate(window10, [sel, contract.toString()]);
         const fps = f.frames / 10;
-        const pc = await page.evaluate(contract, sel);
         await shot(page, `club-stage-${mode}`);
-        const to = pc;
-        await page.evaluate(() => window.__music.gain(0));
+        const to = f.samples[f.samples.length - 1];
+        await page.evaluate(() => { window.__music.gain(0); window.SonicVisualizer.param('react', 1); });
         await page.waitForTimeout(3000);
         const quiet = await moves();
         judge(loud > quiet * 1.5 && loud > 0.012,
-          `club (stage): ${mode} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, ${fps.toFixed(0)} fps at ${pc.w}x${pc.h})`, fps);
+          `club (stage): ${mode} moves with the music at react 1 (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, ${fps.toFixed(0)} fps at ${to.w}x${to.h})`, fps);
         judge(f.worst < 3, `club (stage): ${mode} holds the flash limit at 175 bpm, react 2 (at most ${f.worst} flashes in any second over `
           + `${f.frames} frames; the largest swing of the mean luminance ${f.swing.toFixed(3)})`, fps);
+        // A wipe changes a few percent of the cells a frame; a cut, most of them. Lasers and
+        // beams sweep thin light across many cells at once and are reported only.
+        const saidCut = `club (stage): ${mode} recomposes by wipes, never a cut (at most ${(f.cut * 100).toFixed(0)}% of the cells changed colour in one frame)`;
+        if (mode === 'chroma' || mode === 'ledwall') judge(f.cut < 0.35, saidCut, fps);
+        else console.log(`note ${saidCut}: reported, not judged (sweeping light)`);
         check(from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
           `club (stage): ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, after 10 s)`);
-        // The contract is a projector's at 1080p: where frames ran long and the picture is drawn
-        // at a fraction of it (viz-gl.js adapt(): a quarter on CI's software GPU) it is reported.
-        const saidPc = `club (stage): ${mode} keeps a projector's contract in a loud passage (darkest tenth at most ${pc.dark}/255, mean luminance ${pc.luma.toFixed(3)})`;
-        if (pc.h >= 0.6 * projector.height) check(pc.dark <= 4 && pc.luma < 0.35, saidPc);
-        else console.log(`note ${saidPc} not judged at a reduced resolution (${pc.w}x${pc.h})`);
+        holds(mode, f.samples, fps);
         check(errors.length === before, `club (stage): ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
       }
+      // Holo at its largest and brightest controls still keeps the contract.
+      await page.evaluate(() => { window.__music.gain(1); window.SonicVisualizer.param('glow', 2); window.SonicVisualizer.param('zoom', 2); });
+      await page.waitForTimeout(1500);
+      const big = [];
+      for (let k = 0; k < 4; k++) { big.push(await page.evaluate(contract, sel)); await page.waitForTimeout(350); }
+      holds('holo at glow 2 and zoom 2', big, await vizFps(page));
       // Through all five and back twice, each resized while it shows: the second round ends
       // holding what the first did (the shared spectrum's texture is uploaded by the first mode
       // that reads it, so the baseline is taken after one round).
@@ -2684,6 +2726,27 @@ async function shot(page, name) {
       check(!!mem0 && !!mem1 && mem1.textures === mem0.textures && mem1.geometries === mem0.geometries,
         `club (stage): switching through all five and back leaves no GPU memory behind (${JSON.stringify(mem0)} -> ${JSON.stringify(mem1)})`);
       check(errors.length === 0, `club (stage): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+    // Reduced motion: the chases' clock (static/js/viz-stage.js chaseStep) advances with the
+    // music and never runs backwards, while the motion it may use is a third of the full.
+    {
+      const { context, page, errors } = await open(browser, at('404.html'), projector, 'dark', { reducedMotion: 'reduce' });
+      await page.addInitScript(musicMic, { bpm: 175, chord: [0, 4, 7] });
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.evaluate(() => window.SonicVisualizer.open('ledwall'));
+      await page.waitForFunction(() => !!window.SonicVizStage, null, { timeout: 15000 }).catch(() => {});
+      await play(page);
+      await page.waitForTimeout(1500);
+      const ph = [];
+      for (let k = 0; k < 30; k++) { ph.push(await page.evaluate(() => window.SonicVizStage.chase())); await page.waitForTimeout(100); }
+      const steps = ph.slice(1).map((v, k) => ((v - ph[k]) % 4 + 4) % 4);
+      const back = steps.filter((d) => d > 2).length;
+      const ran = steps.reduce((a, d) => a + (d > 2 ? 0 : d), 0);
+      const calm = await page.evaluate(() => window.SonicVisualizer.map().motion);
+      check(calm < 1 && back === 0 && ran > 0.3,
+        `club (stage, reduced motion): the chases' clock never runs backwards (${back} steps back in ${steps.length}, ${ran.toFixed(2)} beats run, motion ${calm})`);
+      check(errors.length === 0, `club (stage, reduced motion): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }
     // The family's file refused: every mode is drawn by its p5 fallback, and nothing but the
@@ -2708,8 +2771,7 @@ async function shot(page, name) {
       check(refused >= 1 && errors.length === 0, `club (stage, no family file): the refused file (${refused} request) is all that failed${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }
-    const took = (Date.now() - started) / 1000;
-    console.log(`club (stage): the part ran ${took.toFixed(0)} s`);
+    console.log(`club (stage): the part ran ${((Date.now() - started) / 1000).toFixed(0)} s`);
   }
   // Every WebGL mode follows the music (static/js/viz-gl.js through the grammar of
   // static/js/viz-map.js), on one page with music handed over as the microphone: the picture

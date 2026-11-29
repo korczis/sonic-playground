@@ -4,16 +4,16 @@
 //
 //   lasers   laser fans and beams through haze: multi-beam fans sweeping on the bar, chases on
 //            the beat, a tunnel of beams, a scanned figure; crisp cores, a soft haze scatter.
-//            After the laser shows of festival main stages.
+//            After the laser shows of festival main stages (generic: no one show).
 //   beams    moving heads on an overhead truss in haze: volumetric cones, pan chases locked to
 //            the beat and the bar, gobo breakups, fans, crosses and scissors.
 //            After the moving-head rigs of main stages.
 //   ledwall  an LED wall whose pixel pitch shows: spectrum columns as pixels, chases, scans,
 //            concentric frames, a pyramid of LEDs, mirrored halves, a section's change a wipe.
-//            After the LED pyramid and LED-wall shows of French electronic duos.
+//            After the LED pyramid of Daft Punk's Alive 2006/2007 tour (an original picture).
 //   chroma   hard-edged colour fields that recompose on the bar (duotones of the key, stripes,
 //            discs, rings, split screens), every whole-frame change a wipe or a slide.
-//            After the colour-field club visuals of the 2020s.
+//            After the colour-blocked visuals of Bicep's live shows (2022; an original picture).
 //   holo     three depth layers of a holographic stage: a widescreen LED wall at the back, a
 //            vast wireframe form on a gauze in the middle, a see-through LED mesh in front,
 //            parted by the bass. After holographic festival productions.
@@ -23,7 +23,10 @@
 // impulses move, scale and colour, and the light they add is scaled by uFlash; a new section
 // draws a new variant, crossfaded or wiped (uVariant, uPrevVariant, uMorph); reduced motion caps
 // motion (uMotion). The beat-locked chases ride uLive, how much music is heard (eased, 0 in
-// silence and at react 0), so a quiet room shows a resting picture that drifts by the clock.
+// silence and at react 0), so a quiet room shows a resting picture that drifts by the clock; a
+// chase's phase is a clock of its own (uChase, chaseStep) that advances with the beats as far as
+// music is heard and motion allowed, and never runs backwards. Section parameters come from the
+// section's own variant (varyOf) in each of the two pictures a change crossfades or wipes.
 // For a projector: club() keeps black black and dithers the gradients, every line is at least
 // 2.5 output pixels (stroke(), pxw()), no field is a large grey or white one, nothing allocates
 // per frame and nothing reads the GPU back.
@@ -47,11 +50,34 @@
     var to = Math.min(1, s.params.react) * clamp((s.m.level - 0.1) / 0.5, 0, 1);
     return to + (was - to) * Math.exp(-dt / 0.25);
   }
+  /**
+   * The chases' clock, in beats modulo 4: it advances by the beats counted since the last frame
+   * (at most half a beat a frame; a beat clock that steps back is ignored), as far as music is
+   * heard (lv) and motion allowed (reduced motion 0.35), and never runs backwards. A pattern
+   * phase-locked as fract(uBeats * k) * uLive jumped back whenever uLive or uMotion were neither
+   * 0 nor 1 (a review, 2026-11-29); every pattern of the family reads uChase * k instead, with 4k
+   * a whole number of its periods, so the wrap at 4 is seamless.
+   * @param {number} chase @param {number} was @param {number} now
+   * @param {number} lv @param {number} motion
+   */
+  function chaseStep(chase, was, now, lv, motion) {
+    return (chase + clamp(now - was, 0, 0.5) * lv * motion) % 4;
+  }
+  // The latest chase phase any mode of the family drew with, for the smoke test's check that it
+  // never runs backwards under reduced motion.
+  var lastChase = 0;
+  /** @type {any} */ (window).SonicVizStage = {
+    chaseStep: chaseStep,
+    chase: function () { return lastChase; },
+  };
 
   // ---- GLSL every mode of the family shares (after the kit's PRELUDE). --------------------------
 
   var STAGE = [
-    'uniform float uLive;',
+    'uniform float uLive, uChase;',
+    // A section's own value k of its variant v (uVariant in the new picture, uPrevVariant in the
+    // old): varyNow() in an outgoing picture cut its parameters to the new section's at once.
+    'float varyOf(float v, float k) { return h1(v * 91.7 + k); }',
     // A colour's saturation pushed out from the grey of its own luminance (a laser, an LED).
     'vec3 vivid(vec3 c, float k) { float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); return max(mix(vec3(l), c, k), 0.0); }',
     'float wrapA(float a) { return mod(a + PI, TAU) - PI; }',
@@ -85,7 +111,7 @@
   // runs across them (a pulse there and back, or every other beam swapping) on the beat.
   var LASERS = [
     'uniform float uN;',
-    'float gHaze;',
+    'float gHaze, gV;',
     'vec3 inkOf(float t) {',
     '  vec3 c = tone(t * 2.0 - 1.0);',
     '  c = mix(c, accentC() * 0.75, 0.6 * uPunch * uFlash * (1.0 - smoothstep(0.1, 0.3, abs(t - 0.5))));',
@@ -101,9 +127,10 @@
     // Beam k of n, lit by the chase while music is heard; the hats glint on a scattered few.
     'float lit(float k, float n, float side) {',
     '  float t = n > 1.0 ? k / (n - 1.0) : 0.5;',
-    '  float run = exp(-pow((t - tri(uBeats * 0.25 + side * 0.5)) * 3.5, 2.0));',
-    '  float alt = mod(k + floor(uBeats) + side, 2.0);',
-    '  float pat = mix(run, alt, step(0.5, varyNow(7.0)));',
+    '  float x = (t - tri(uChase * 0.25 + side * 0.5)) * 3.5;',
+    '  float run = exp(-x * x);',
+    '  float alt = mod(k + floor(uChase) + side, 2.0);',
+    '  float pat = mix(run, alt, step(0.5, varyOf(gV, 7.0)));',
     '  float glint = step(0.86, hash(vec2(k + side * 31.0, mod(floor(uTime * 12.0), 997.0))));',
     '  return mix(1.0, 0.3 + pat, uLive) * (1.0 + 1.4 * uShimmer * glint * uFlash);',
     '}',
@@ -137,26 +164,40 @@
     '}',
     // A figure scanned by the galvos: x = sin(A t + delta), y = sin(B t), its ratio this
     // section's, its phase drifting so it turns. The method is algoglyph's Lissajous plate
-    // (~/dev/algoglyph/src/kernels/signal/lissajous.ts), drawn as a polyline of 144 segments.
+    // (kernels/signal/lissajous.ts, https://korczis.github.io/algoglyph/). The nearest point is
+    // found on a polyline of 144 segments, then refined by two Newton steps on (c(t) - q) . c'(t),
+    // so the distance is the curve's own and the tight lobes show no corners.
+    'vec2 liss(float t, float A, float B, float del) { return vec2(sin(A * t + del), sin(B * t)); }',
     'vec3 figure(vec2 p) {',
     '  vec2 C = vec2(panC().x * 0.4, 0.02);',
     '  float S = (0.25 + 0.06 * loud()) * (1.0 + 0.1 * uPunch * uMotion);',
     '  vec2 q = (p - C) / S;',
     '  if (abs(q.x) > 1.3 || abs(q.y) > 1.3) return vec3(0.0);',
-    '  float A = 1.0 + floor(varyNow(3.0) * 3.0), B = A + 1.0 + floor(varyNow(4.0) * 2.0);',
+    '  float A = 1.0 + floor(varyOf(gV, 3.0) * 3.0), B = A + 1.0 + floor(varyOf(gV, 4.0) * 2.0);',
     '  float del = uTime * 0.35 + 0.6 * sin(TAU * uBar) * uLive * uMotion;',
-    '  float dm = 1e3; vec2 last = vec2(sin(del), 0.0);',
+    '  float dm = 1e3, tb = 0.0; vec2 last = liss(0.0, A, B, del);',
     '  for (int i = 1; i <= 144; i++) {',
     '    float t = float(i) / 144.0 * TAU;',
-    '    vec2 pt = vec2(sin(A * t + del), sin(B * t));',
-    '    dm = min(dm, segD(q, last, pt));',
+    '    vec2 pt = liss(t, A, B, del);',
+    '    vec2 pa = q - last, ba = pt - last;',
+    '    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-8), 0.0, 1.0);',
+    '    float di = length(pa - ba * h);',
+    '    if (di < dm) { dm = di; tb = t - (1.0 - h) * TAU / 144.0; }',
     '    last = pt;',
     '  }',
-    '  float d = dm * S;',
+    '  for (int j = 0; j < 2; j++) {',
+    '    vec2 c = liss(tb, A, B, del);',
+    '    vec2 c1 = vec2(A * cos(A * tb + del), B * cos(B * tb));',
+    '    vec2 c2 = vec2(-A * A * c.x, -B * B * c.y);',
+    '    float f = dot(c - q, c1), fp = dot(c1, c1) + dot(c - q, c2);',
+    '    if (fp > 0.0) tb -= clamp(f / fp, -0.05, 0.05);',
+    '  }',
+    '  float d = min(dm, length(liss(tb, A, B, del) - q)) * S;',
     '  return inkOf(0.5 + 0.5 * sin(uTime * 0.2)) * (stroke(d, 3.0) * (0.85 + 0.4 * uPulse * uFlash)',
     '    + 0.35 * pow(max(0.0, 1.0 - d / pxw(44.0)), 3.0) * gHaze);',
     '}',
-    'vec3 show(float kind, vec2 p) {',
+    'vec3 show(float kind, float v, vec2 p) {',
+    '  gV = v;',
     '  float hw = halfW();',
     // The sweep, locked to the bar while music is heard; a drift by the clock at rest.
     '  float sw = sin(TAU * uBar) * uLive * uMotion;',
@@ -177,8 +218,8 @@
     '  vec2 p = centred(vUv) * (1.0 - 0.04 * uPunch * uMotion);',
     '  gHaze = smoke(p);',
     '  float kn = kindNow(4.0, 5.0), kp = kindPrev(4.0, 5.0);',
-    '  vec3 c = show(kn, p);',
-    '  if (kp != kn && uMorph < 0.999) c = mix(show(kp, p), c, morphS());',
+    '  vec3 c = show(kn, uVariant, p);',
+    '  if (uMorph < 0.999) c = mix(show(kp, uPrevVariant, p), c, morphS());',
     '  gl_FragColor = vec4(club(c * 0.9, vUv), 1.0);',
     '}',
   ];
@@ -188,10 +229,10 @@
   // Moving heads in a row on a truss above the frame, each a wide shaft of light into the haze
   // (never a laser's line): its edge soft over its outer two fifths, a hotter core, the gobo's
   // breakup turning inside it (sharp only where its spokes are wide enough not to shimmer), the
-  // lens a bright point. Their pans follow one of four patterns locked to the bar (a fan that opens and
-  // closes, a cross, a wave along the truss, a scissor of alternate heads), the pattern this
-  // section's, and the heads swing over to a new section's pattern rather than jump; a chase
-  // lights them on the beat; a kick snaps the beams narrower and a little brighter.
+  // lens a bright point. Their pans follow one of four patterns locked to the bar (a fan that
+  // opens and closes, a cross, a wave along the truss, a scissor of alternate heads), the
+  // pattern this section's, and the heads swing over to a new section's pattern rather than
+  // jump; a chase lights them on the beat; a kick snaps the beams narrower and a little brighter.
   var BEAMS = [
     'uniform float uN;',
     'float gHaze;',
@@ -202,10 +243,16 @@
     '  if (kind < 2.5) return 0.6 * sin(b + u * TAU * 0.75);',
     '  return (0.15 + 0.5 * sin(b)) * (mod(i, 2.0) * 2.0 - 1.0);',
     '}',
+    // The section's parameters crossfade with its pans (varyOf in both, mixed by the morph): the
+    // chase's pattern and the gobo's spoke count and depth morph rather than cut.
+    'float secP(float k) { return mix(varyOf(uPrevVariant, k), varyOf(uVariant, k), morphS()); }',
     'float lit(float i, float u) {',
-    '  float run = 0.3 + 0.7 * exp(-pow((u - tri(uBeats * 0.125)) * 4.0, 2.0));',
-    '  float alt = 0.25 + 0.75 * mod(i + floor(uBeats), 2.0);',
-    '  return mix(1.0, mix(run, alt, step(0.5, varyNow(6.0))), uLive) * (1.0 + 0.45 * uPunch * uFlash);',
+    '  float x = (u - tri(uChase * 0.25)) * 4.0;',
+    '  float run = 0.3 + 0.7 * exp(-x * x);',
+    '  float alt = 0.25 + 0.75 * mod(i + floor(uChase), 2.0);',
+    '  float pat = mix(mix(run, alt, step(0.5, varyOf(uPrevVariant, 6.0))),',
+    '    mix(run, alt, step(0.5, varyOf(uVariant, 6.0))), morphS());',
+    '  return mix(1.0, pat, uLive) * (1.0 + 0.45 * uPunch * uFlash);',
     '}',
     'vec3 head(vec2 p, float i, float n, float kn, float kp) {',
     '  float u = (i + 0.5) / n;',
@@ -223,9 +270,9 @@
     '  if (cone <= 0.0) return lens;',
     '  float core = exp(-abs(a) / w * 2.2);',
     '  float hot = exp(-abs(a) * r / pxw(3.0)) * 0.5;',
-    '  float gk = 2.0 + floor(varyNow(4.0) * 3.0);',
+    '  float gk = mix(2.0 + floor(varyOf(uPrevVariant, 4.0) * 3.0), 2.0 + floor(varyOf(uVariant, 4.0) * 3.0), morphS());',
     '  float g = 0.5 + 0.5 * cos(a / w * PI * gk + uTime * 1.6 * (mod(i, 2.0) * 2.0 - 1.0));',
-    '  float gobo = mix(1.0, smoothstep(0.3, 0.7, g), smoothstep(0.06, 0.3, r) * (0.4 + 0.5 * varyNow(5.0)));',
+    '  float gobo = mix(1.0, smoothstep(0.3, 0.7, g), smoothstep(0.06, 0.3, r) * (0.4 + 0.5 * secP(5.0)));',
     '  return mix(ink, vec3(1.0), hot) * cone * (0.3 + 0.9 * core) * gobo * exp(-r * 0.5) * (0.3 + 0.7 * gHaze) * on * 1.25 + lens;',
     '}',
     'void main() {',
@@ -247,14 +294,23 @@
   // emitter with a dark gap round it (a third of the cell), so the pixel pitch shows (rows from
   // the detail control, an LED at least about 12 output pixels at 1080p). Five contents, one per
   // section, each new section wiping in column by column behind a bright front: the spectrum
-  // as columns of LEDs from the centre line (mirrored halves), diagonal chase bands, scanning
-  // bars, concentric frames pulsing out on the beat, and a pyramid of LEDs whose two faces run
-  // with stripes; the hats sparkle a few single LEDs. No text.
+  // as columns of LEDs from the centre line (mirrored halves), diagonal chase heads with
+  // decaying tails, scanning bars, concentric frames running out on the beat, and a pyramid of
+  // LEDs whose two faces run with stripes; under each, the mirrored spectrum columns at 30%; a
+  // kick zooms the content; the hats sparkle a few single LEDs. No text.
   var LEDWALL = [
     'uniform float uRows;',
-    'vec3 wall(float kind, vec2 q, vec2 cell, float pitch) {',
+    // The spectrum as columns from the centre line, mirrored: the base of every content, at 30%.
+    'vec3 columns(vec2 q, float pitch) {',
+    '  float bx = abs(q.x) / halfW();',
+    '  float h = 0.05 + 0.4 * spec(0.03 + 0.85 * bx) * (0.6 + 0.4 * loud());',
+    '  float y = abs(q.y);',
+    '  return vivid(tone(y / 0.5 * 2.0 - 1.0), 2.6) * step(y, h);',
+    '}',
+    'vec3 wall(float kind, float v, vec2 q, vec2 cell, float pitch) {',
     '  float hw = halfW();',
-    '  float kick = (0.18 * uPunch + 0.1 * uSnap) * uMotion;',
+    // A kick's growth is motion, and its light share follows the flash gain.
+    '  float kick = (0.18 * uPunch + 0.1 * uSnap) * uMotion * mix(0.4, 1.0, uFlash);',
     '  if (kind < 0.5) {',
     '    float bx = abs(q.x) / hw;',
     '    float h = (0.05 + 0.4 * spec(0.03 + 0.85 * bx) * (0.6 + 0.4 * loud())) * (1.0 + kick);',
@@ -264,10 +320,12 @@
     '    return vivid(tone(y / 0.5 * 2.0 - 1.0), 2.6) * on + accentC() * 0.75 * cap;',
     '  }',
     '  if (kind < 1.5) {',
-    '    float k = 2.0 + floor(varyNow(8.0) * 3.0);',
-    '    float v = (abs(q.x) + q.y * (varyNow(9.0) < 0.5 ? 1.0 : -1.0)) * k;',
-    '    float ph = fract(v - fract(uBeats * 0.5) * uLive * uMotion - uTime * 0.12);',
-    '    float on = step(ph, 0.26 + 0.12 * kick) + 0.3 * step(ph, 0.45) * (1.0 - step(ph, 0.26 + 0.12 * kick));',
+    // Chase heads with decaying tails, running out diagonally on the beat.
+    '    float k = 2.0 + floor(varyOf(v, 8.0) * 3.0);',
+    '    float dg = (abs(q.x) + q.y * (varyOf(v, 9.0) < 0.5 ? 1.0 : -1.0)) * k;',
+    '    float ph = fract(dg - uChase * 0.5 - uTime * 0.12);',
+    '    float tail = 1.0 - ph;',
+    '    float on = max(step(ph, 0.08 + 0.1 * kick), tail * tail * tail * tail * 0.8);',
     '    return vivid(tone(sin(q.x * 2.0 + uTime * 0.2)), 2.6) * on;',
     '  }',
     '  if (kind < 2.5) {',
@@ -283,8 +341,11 @@
     '  }',
     '  if (kind < 3.5) {',
     '    float d = max(abs(q.x) * 0.56, abs(q.y));',
-    '    float ph = fract(d * (4.0 + 2.0 * varyNow(10.0)) - fract(uBeats) * uLive * uMotion - uTime * 0.1);',
-    '    float on = step(ph, 0.3 + 0.15 * kick);',
+    // Frames running out one period every two beats (a beat each ran at 3 Hz at 175 bpm), each
+    // a bright head and a decaying tail.
+    '    float ph = fract(d * (4.0 + 2.0 * varyOf(v, 10.0)) - uChase * 0.5 - uTime * 0.1);',
+    '    float tail = 1.0 - ph;',
+    '    float on = max(step(ph, 0.1 + 0.15 * kick), tail * tail * tail * 0.6);',
     '    return vivid(tone(cos(d * 9.0 - uTime * 0.3)), 2.6) * on;',
     '  }',
     // The pyramid: its apex near the top, its base near the bottom, the faces either side of the
@@ -294,7 +355,7 @@
     '  float t = (q.y - base) / (apex - base);',
     '  float wAt = (1.0 - t) * half_;',
     '  float inside = step(abs(q.x), wAt) * step(0.0, t) * step(t, 1.0);',
-    '  float st = fract(t * 6.0 - fract(uBeats * 0.5) * uLive * uMotion - uTime * 0.1);',
+    '  float st = fract(t * 6.0 - uChase * 0.5 - uTime * 0.1);',
     '  float edge = step(abs(abs(q.x) - wAt), pitch * 0.75) * step(0.0, t) * step(t, 1.0)',
     '    + step(abs(q.y - base), pitch * 0.5) * step(abs(q.x), half_);',
     '  vec3 face = vivid(q.x < 0.0 ? tone(-0.9) : tone(0.9), 2.6);',
@@ -312,12 +373,15 @@
     '  float led = 1.0 - smoothstep(-aa, aa, dd);',
     '  float bleed = exp(-max(dd, 0.0) / 0.1) * 0.1;',
     '  float kn = kindNow(5.0, 5.0), kp = kindPrev(5.0, 5.0);',
-    '  vec3 c = wall(kn, q, cell, pitch);',
+    // A kick zooms the content (not the LEDs) a little.
+    '  vec2 qz = q * (1.0 - 0.08 * uPunch * uMotion);',
+    '  vec3 c = wall(kn, uVariant, qz, cell, pitch);',
     '  if (uMorph < 0.999) {',
     '    float front = mix(-halfW() - pitch, halfW() + pitch, morphS());',
-    '    if (q.x > front) c = wall(kp, q, cell, pitch);',
+    '    if (q.x > front) c = wall(kp, uPrevVariant, qz, cell, pitch);',
     '    c += accentC() * 0.7 * step(abs(q.x - front), pitch * 0.5);',
     '  }',
+    '  c = max(c, columns(qz, pitch) * 0.3);',
     '  c += accentC() * step(0.993, hash(cell + mod(floor(uTime * 15.0), 997.0))) * uShimmer * uFlash;',
     '  gl_FragColor = vec4(club(c * (led + bleed), vUv), 1.0);',
     '}',
@@ -351,7 +415,7 @@
     '    vec3 c = A * edgeAA((p.x - xs) * side, 1.5);',
     '    vec2 dc = p - vec2(xs - side * hw * 0.45, 0.0);',
     '    float R = 0.3 * (1.0 + kick);',
-    '    float bars = edgeAA((abs(fract(p.y * n * 1.3 + uTime * 0.15 + slide * 8.0) - 0.71) - 0.29) / (n * 1.3), 1.5);',
+    '    float bars = edgeAA((abs(fract(p.y * n * 1.3 + uTime * 0.15 + slide * 8.0) - 0.5) - 0.29) / (n * 1.3), 1.5);',
     '    c = mix(c, B * bars, edgeAA(length(dc) - R, 1.5));',
     '    return c;',
     '  }',
@@ -360,15 +424,15 @@
     '    float an = floor(s2 * 4.0) * PI * 0.25;',
     '    float v = dot(p, vec2(cos(an), sin(an))) * n * 0.9 + uTime * 0.25 + slide * 6.0;',
     '    float id = floor(v), fv = fract(v);',
-    '    float on = edgeAA((abs(fv - 0.24) - 0.24) / (n * 0.9), 1.5);',
+    '    float on = edgeAA((abs(fv - 0.5) - 0.24) / (n * 0.9), 1.5);',
     '    return (mod(id, 3.0) < 0.5 ? B : A) * on;',
     '  }',
     '  if (kind < 2.5) {',
-    // Rings round a centre off the middle, running out on the beat; black beyond them.
+    // Rings round a centre off the middle, running out a ring every two beats; black beyond.
     '    vec2 C = vec2((s2 - 0.5) * hw, 0.0);',
     '    float r = length(p - C) / (1.0 + kick);',
-    '    float v = r * n * 1.1 - 2.0 * fract(uBeats * 0.5) * uLive * uMotion - uTime * 0.05;',
-    '    float on = edgeAA((abs(fract(v) - 0.75) - 0.25) / (n * 1.1), 1.5) * edgeAA(r - 0.75, 1.5);',
+    '    float v = r * n * 1.1 - uChase * 0.5 - uTime * 0.05;',
+    '    float on = edgeAA((abs(fract(v) - 0.5) - 0.25) / (n * 1.1), 1.5) * edgeAA(r - 0.75, 1.5);',
     '    return (mod(floor(v), 2.0) < 0.5 ? A : B) * on + X * edgeAA(r - 0.05 * (1.0 + 2.0 * kick), 1.5);',
     '  }',
     '  if (kind < 3.5) {',
@@ -385,7 +449,7 @@
     '    float a = atan(p.y, p.x) + uTime * 0.08 + uTurn * TAU / n * 0.5 * uMotion;',
     '    float w = fract(a / TAU * n);',
     '    float id = floor(a / TAU * n);',
-    '    float on = edgeAA((abs(w - 0.75) - 0.25) * TAU / n * length(p), 1.5) * edgeAA(length(p) - 0.62 * (1.0 + kick), 1.5);',
+    '    float on = edgeAA((abs(w - 0.5) - 0.25) * TAU / n * length(p), 1.5) * edgeAA(length(p) - 0.62 * (1.0 + kick), 1.5);',
     '    return (mod(id, 2.0) < 0.5 ? A : B) * on;',
     '  }',
     // Bars: horizontal bands, each a field reaching in from alternate sides to its own length.
@@ -409,7 +473,9 @@
     '    else if (uWipeK < 1.5) d = (0.52 - w * 1.04) - p.y;',
     '    else if (uWipeK < 2.5) d = length(p) - w * (hw * 1.15);',
     '    else if (uWipeK < 3.5) d = (p.x + p.y * 0.6) - mix(-hw - 0.32, hw + 0.32, w);',
-    '    else d = p.x - (hw + 0.02 - w * (2.0 * hw + 0.04));',
+    // The slide: the old composition where the front has not passed (d > 0), as the offsets of
+    // pa and pb say (with the sign the other way round, the frame cut twice: a review).
+    '    else d = (hw + 0.02 - w * (2.0 * hw + 0.04)) - p.x;',
     '    vec2 pa = p, pb = p;',
     // The slide pushes the old composition out to the left as the new one comes in.
     '    if (uWipeK > 3.5) { pa = p + vec2(w * 2.0 * hw, 0.0); pb = p - vec2((1.0 - w) * 2.0 * hw, 0.0); }',
@@ -423,10 +489,11 @@
   // ---- holo. ------------------------------------------------------------------------------------
 
   // The middle layer: a vast wireframe form (an icosphere whose every triangle draws its edges at
-  // a constant 2-3 output pixels from its barycentric coordinates, at any render scale) projected on a gauze, drawn
-  // additively into a buffer of its own. Its shape is this section's (a sphere, a star, a
-  // crystal), crossfaded; it swells with its band, the beat and a kick, and it emerges: a new
-  // section's form is scanned in from the bottom up.
+  // a constant 2-3 output pixels from its barycentric coordinates, at any render scale),
+  // projected on a gauze, drawn additively into a buffer of its own; its far side dim. Its
+  // shape is this section's (a sphere, a star, a crystal), crossfaded; it swells with its band,
+  // the beat and a kick, and it emerges: a bright front scans the new section's form in from
+  // the bottom up.
   var HOLO_VS = [
     'attribute vec3 bary;',
     'uniform float uTime, uPulse, uPunch, uSnap, uMotion, uVariant, uPrevVariant, uMorph, uReact;',
@@ -459,18 +526,20 @@
     '  float ln = 1.0 - smoothstep(w * lw * 0.45, w * lw, e);',
     '  float halo = exp(-e / max(w * lw * 3.0, 1e-4)) * 0.22;',
     // The far side of the form is dimmer, as a gauze holds back what is behind the image.
-    '  float near = clamp(1.7 - vDepth * 0.42, 0.25, 1.0);',
+    '  float near = clamp(1.7 - vDepth * 0.42, 0.08, 1.0);',
     // A new section's form is scanned in from the bottom up.
     '  float scan = mix(-1.6, 1.6, smoothstep(0.0, 1.0, uMorph));',
     '  float shown = 1.0 - smoothstep(scan - 0.05, scan + 0.05, vY);',
     '  float front = exp(-abs(vY - scan) * 14.0) * (1.0 - smoothstep(0.98, 1.0, uMorph));',
     '  vec3 ink = vivid(mix(tone(vH), accentC(), 0.2 + 0.35 * front), 1.9);',
-    '  gl_FragColor = vec4(ink * (ln + halo) * near * (0.25 + 0.75 * shown + 1.2 * front) * 0.6, 1.0);',
+    // The form keeps its light through a change (it fell to a quarter): only the scan's front
+    // says that it emerges.
+    '  gl_FragColor = vec4(ink * (ln + halo) * near * (0.9 + 0.1 * shown + 1.2 * front) * 0.6, 1.0);',
     '}',
   ];
   // The composite: the back wall (a widescreen band of coarse LEDs: the spectrum from its centre
   // line, mirrored, waves running out), the gauze's image (the form, diffused by its own mipmaps,
-  // with soft scan lines of six pixels and a slow scanning band; the gauze holds back the wall
+  // with soft scan lines six pixels apart and a slow scanning band; the gauze holds back the wall
   // behind its image), and the front mesh (a sparse grid of small LEDs, curtains of light falling
   // by the clock, a chase on the beat, the hats glinting); the bass parts the three (uPar).
   var HOLO_COMP = [
@@ -485,9 +554,9 @@
     '  float bx = abs(q.x) / hw;',
     '  float s = spec(0.04 + 0.8 * bx);',
     '  float bar = step(abs(q.y), 0.02 + s * H * 0.85);',
-    '  float wv = 0.5 + 0.5 * sin(bx * 14.0 - uTime * 1.4 - fract(uBeats) * TAU * uLive * uMotion);',
+    '  float wv = 0.5 + 0.5 * sin(bx * 14.0 - uTime * 1.4 - uChase * TAU);',
     '  vec3 ink = vivid(tone(1.0 - bx * 2.0), 2.0);',
-    '  return ink * led * (0.03 + 0.5 * bar * (0.5 + 0.5 * wv) + 0.08 * wv * (1.0 - bar));',
+    '  return ink * led * (0.5 * bar * (0.5 + 0.5 * wv) + 0.08 * wv * (1.0 - bar));',
     '}',
     'vec3 frontMesh(vec2 p) {',
     '  float pitch = 1.0 / 28.0;',
@@ -495,8 +564,12 @@
     '  float dot_ = 1.0 - smoothstep(max(pxw(1.0), 2.2 / 1080.0), max(pxw(2.0), 3.7 / 1080.0), length(f));',
     '  float sp = 0.5 + h1(cell.x * 1.37) * 0.9;',
     '  float y = fract(cell.y * pitch * 0.7 + uTime * 0.25 * sp + h1(cell.x * 3.1));',
-    '  float rain = smoothstep(0.7, 1.0, y) * step(0.45, h1(cell.x * 7.7 + floor(uTime * 0.1)));',
-    '  float chase = step(0.5, fract(cell.x / 8.0 - fract(uBeats * 0.5)));',
+    // Which columns rain changes every ten units of the clock, faded over the last fifth.
+    '  float ep = uTime * 0.1;',
+    '  float on = mix(step(0.45, h1(cell.x * 7.7 + floor(ep))), step(0.45, h1(cell.x * 7.7 + floor(ep) + 1.0)),',
+    '    smoothstep(0.8, 1.0, fract(ep)));',
+    '  float rain = smoothstep(0.7, 1.0, y) * on;',
+    '  float chase = step(0.5, fract(cell.x / 8.0 - uChase * 0.5));',
     '  float glint = step(0.99, hash(cell + mod(floor(uTime * 14.0), 997.0))) * uShimmer * uFlash;',
     '  float lit = rain * (0.55 + 0.45 * mix(1.0, chase, uLive)) + glint;',
     '  return vivid(mix(accentC(), tone(1.0), 0.4), 1.3) * dot_ * lit * 0.55;',
@@ -505,9 +578,12 @@
     '  vec2 p = centred(vUv);',
     '  vec3 c = backWall(p - uPar * 0.45) * 0.4;',
     '  vec3 h = texture2D(uHolo, vUv).rgb;',
-    '  h += (textureLod(uHolo, vUv, 2.5).rgb * 0.5 + textureLod(uHolo, vUv, 4.5).rgb * 0.45) * uGlow;',
-    '  float lines = 0.8 + 0.2 * sin(gl_FragCoord.y * TAU / 6.0);',
-    '  float band = exp(-pow((vUv.y - fract(uTime * 0.12)) * 5.0, 2.0));',
+    '  h += (textureLod(uHolo, vUv, 2.5).rgb * 0.25 + textureLod(uHolo, vUv, 4.5).rgb * 0.15) * uGlow;',
+    // Scan lines six pixels apart at 1080p, in the picture's own units (as wide at any render
+    // scale); a slow scanning band that enters and leaves off the screen.
+    '  float lines = 0.8 + 0.2 * sin(p.y / pxw(6.0) * TAU);',
+    '  float by = (vUv.y - (-0.5 + 2.0 * fract(uTime * 0.12))) * 5.0;',
+    '  float band = exp(-by * by);',
     '  h *= lines * (0.85 + 0.45 * band);',
     '  c = c * (1.0 - 0.6 * clamp(dot(h, vec3(0.333)) * 2.0, 0.0, 1.0)) + h;',
     '  c += frontMesh(p + uPar);',
@@ -520,14 +596,17 @@
   /** A one-pass mode of this family: the fragment and its own uniforms, set each frame by `set`. */
   function single(frag, own, set) {
     return function (ctx) {
-      var u = Object.assign({ uLive: { value: 0 } }, own());
+      var u = Object.assign({ uLive: { value: 0 }, uChase: { value: 0 } }, own());
       var p = K.pass(ctx, STAGE + frag.join('\n'), u);
-      var lv = 0;
+      var lv = 0, beats = ctx.U.uBeats.value;
       return {
         frame: function (a, s) {
           var dt = step(a);
           lv = live(lv, s, dt);
           p.u.uLive.value = lv;
+          lastChase = chaseStep(p.u.uChase.value, beats, ctx.U.uBeats.value, lv, s.m.motion);
+          p.u.uChase.value = lastChase;
+          beats = ctx.U.uBeats.value;
           set(p.u, a, s, dt, lv);
           p.render(null);
         },
@@ -539,6 +618,7 @@
 
   G.define('lasers', {
     palette: [0.3, K.TRIAD],
+    heavy: true,
     build: single(LASERS, function () { return { uN: { value: 16 } }; }, function (u, a, s) {
       u.uN.value = Math.round(6 + 10 * s.params.density);
     }),
@@ -558,30 +638,30 @@
     }),
   });
 
-  // The bar's composition is chosen here: a new one on every bar line while music is heard (at
-  // react 0, every eighth bar, by the clock), wiped in over 45% of the bar.
+  // The bar's composition is chosen here: a new one on every bar line while music is heard,
+  // wiped in over 45% of the bar; at react 0, which follows no music and no tempo, a new one
+  // every 16 s of real time, wiped in over 1.2 s.
   G.define('chroma', {
     palette: [0.05, K.ANALOG],
     build: function (ctx) {
-      var bar = 0, bars = 0, n = 1;
+      var bar = 0, n = 1, rest = 0;
       return single(CHROMA, function () {
         return { uSeedA: { value: 0.37 }, uSeedB: { value: 0.37 },
           uWipe: { value: 1 }, uWipeK: { value: 0 } };
       }, function (u, a, s, dt, lv) {
-        var m = s.m;
-        if ((a.bar || 0) < bar - 0.5) {
-          bars += 1;
-          if (lv > 0.5 || (s.params.react === 0 && bars % 8 === 0)) {
-            n += 1;
-            u.uSeedA.value = u.uSeedB.value;
-            u.uSeedB.value = rnd(n * 1.618 + m.variant * 97) * 10;
-            u.uWipeK.value = Math.floor(rnd(n * 2.71 + 5) * 5);
-            u.uWipe.value = 0;
-          }
+        var m = s.m, still = s.params.react === 0;
+        rest = still ? rest + dt : 0;
+        if ((!still && (a.bar || 0) < bar - 0.5 && lv > 0.5) || rest > 16) {
+          rest = 0;
+          n += 1;
+          u.uSeedA.value = u.uSeedB.value;
+          u.uSeedB.value = rnd(n * 1.618 + m.variant * 97) * 10;
+          u.uWipeK.value = Math.floor(rnd(n * 2.71 + 5) * 5);
+          u.uWipe.value = 0;
         }
         bar = a.bar || 0;
-        var barLen = 4 * 60 / (120 * m.rate);
-        u.uWipe.value = Math.min(1, u.uWipe.value + dt / (0.45 * barLen));
+        var len = still ? 1.2 : 0.45 * 4 * 60 / (120 * m.rate);
+        u.uWipe.value = Math.min(1, u.uWipe.value + dt / len);
       })(ctx);
     },
   });
@@ -606,9 +686,11 @@
       var form = new THREE.Mesh(geo, mat);
       form.frustumCulled = false;
       scene.add(form);
+      var chU = { value: 0 };
+      mat.uniforms.uChase = chU;
       var comp = K.pass(ctx, STAGE + HOLO_COMP.join('\n'),
-        { uHolo: { value: null }, uLive: lvU, uPar: { value: new THREE.Vector2() } });
-      var rt = null, lv = 0, spin = 0, par = 0;
+        { uHolo: { value: null }, uLive: lvU, uChase: chU, uPar: { value: new THREE.Vector2() } });
+      var rt = null, lv = 0, spin = 0, par = 0, beats = ctx.U.uBeats.value;
       function make(W, H) {
         if (rt) rt.dispose();
         rt = K.target(ctx, W, H, false, true);
@@ -619,17 +701,22 @@
           var m = s.m, dt = step(a), t = ctx.U.uTime.value, rr = Math.min(1, s.params.react);
           lv = live(lv, s, dt);
           lvU.value = lv;
-          // The form turns at the tempo's pace, faster as the passage is loud; vast, as far as
-          // the zoom and the loudness take it.
+          chU.value = lastChase = chaseStep(chU.value, beats, ctx.U.uBeats.value, lv, m.motion);
+          beats = ctx.U.uBeats.value;
+          // The form turns at the tempo's pace (as far as react follows the music: at react 0 at
+          // a resting pace), faster as the passage is loud; vast, as far as the zoom and the
+          // loudness take it (zoom 2 at 1.25 of the unit form, never filling the frame).
           var loud = clamp((m.exposure - 0.4) / 0.6, 0, 1);
-          spin += dt * ctx.pace * m.rate * 0.22 * (0.6 + 0.8 * loud * rr + 0.4 * (1 - rr)) * m.motion;
+          var rate = 1 + (m.rate - 1) * rr;
+          spin += dt * ctx.pace * rate * 0.22 * (0.6 + 0.8 * loud * rr + 0.4 * (1 - rr)) * m.motion;
           form.rotation.set(0.35 * Math.sin(t * 0.13), spin, 0.12 * Math.sin(t * 0.07));
-          form.scale.setScalar(s.params.zoom * (0.95 + 0.15 * loud * rr));
+          form.scale.setScalar((0.55 + 0.35 * s.params.zoom) * (0.95 + 0.15 * loud * rr));
           // The bass parts the layers (eased); at rest they sway by the clock.
           var to = (Math.max(0, m.drive.bass) * 0.6 + m.punch * 0.5 * rr) * m.motion;
           par += (to - par) * (1 - Math.exp(-dt / 0.08));
           comp.u.uPar.value.set(0.03 * Math.sin(t * 0.17) * m.motion + 0.035 * par, -0.02 * par);
-          cam.position.set(-0.25 * comp.u.uPar.value.x * 10, 0.1 * Math.sin(t * 0.09), 3.3 / Math.pow(Math.min(1, ctx.w / ctx.h), 0.85));
+          cam.position.set(-0.25 * comp.u.uPar.value.x * 10, 0.1 * Math.sin(t * 0.09),
+            3.3 / Math.pow(Math.min(1, ctx.w / ctx.h), 0.85));
           cam.lookAt(0, 0, 0);
           ctx.renderer.setRenderTarget(rt);
           ctx.renderer.render(scene, cam);
@@ -641,7 +728,10 @@
           cam.updateProjectionMatrix();
           make(W, H);
         },
-        dispose: function () { geo.dispose(); mat.dispose(); comp.dispose(); if (rt) rt.dispose(); },
+        dispose: function () {
+          geo.dispose(); mat.dispose(); comp.dispose();
+          if (rt) rt.dispose();
+        },
       };
     },
   });
