@@ -5562,14 +5562,14 @@ async function shot(page, name) {
       });
       const page = await context.newPage();
       await page.goto(at('genre/?view=table'), { waitUntil: 'domcontentloaded' });
-      const before = await page.evaluate(() => ({ pending: document.documentElement.dataset.fvPending,
+      const before = await page.evaluate(() => ({ pending: document.documentElement.dataset.fvPendingState,
         grouped: getComputedStyle(document.querySelector('[data-fv-view="grouped"]')).display,
         rows: getComputedStyle(document.querySelector('[data-fv-skeleton="rows"]')).display,
         cards: getComputedStyle(document.querySelector('[data-fv-skeleton="cards"]')).display }));
       check(before.pending === 'table' && before.grouped === 'none' && before.rows === 'block' && before.cards === 'none',
         `facets: a link to the table paints its skeleton first, not the grouped view (${JSON.stringify(before)})`);
       release();
-      await page.waitForFunction(() => !document.documentElement.dataset.fvPending, null, { timeout: 10000 }).catch(() => {});
+      await page.waitForFunction(() => !document.documentElement.dataset.fvPendingState, null, { timeout: 10000 }).catch(() => {});
       const failed = await page.evaluate(() => ({ grouped: getComputedStyle(document.querySelector('[data-fv-view="grouped"]')).display,
         rows: getComputedStyle(document.querySelector('[data-fv-skeleton="rows"]')).display,
         toolbar: document.querySelector('[data-fv-toolbar]').hidden,

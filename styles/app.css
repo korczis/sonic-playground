@@ -89,17 +89,17 @@
   display: none;
 }
 
-/* A facet list linked to another view (html[data-fv-pending], set before the first paint): the
+/* A facet list linked to another view (html[data-fv-pending-state], set before the first paint): the
    skeleton of that view instead of the grouped view until static/js/facets.js has built it. */
-html[data-fv-pending] [data-fv-view='grouped'] {
+html[data-fv-pending-state] [data-fv-view='grouped'] {
   display: none;
 }
-html[data-fv-pending='list'] [data-fv-skeleton='rows'],
-html[data-fv-pending='table'] [data-fv-skeleton='rows'] {
+html[data-fv-pending-state='list'] [data-fv-skeleton='rows'],
+html[data-fv-pending-state='table'] [data-fv-skeleton='rows'] {
   display: block;
 }
-html[data-fv-pending='tiles'] [data-fv-skeleton='cards'],
-html[data-fv-pending='previews'] [data-fv-skeleton='cards'] {
+html[data-fv-pending-state='tiles'] [data-fv-skeleton='cards'],
+html[data-fv-pending-state='previews'] [data-fv-skeleton='cards'] {
   display: grid;
 }
 

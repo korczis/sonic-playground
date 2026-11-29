@@ -96,18 +96,18 @@
     // flag on a load; a router navigation does it here, before the page is painted).
     var html = document.documentElement;
     var pending = /^(list|tiles|table|previews)$/.exec(new URLSearchParams(window.location.search).get('view') || '');
-    if (pending) html.dataset.fvPending = pending[0];
+    if (pending) html.dataset.fvPendingState = pending[0];
     facetData(page.dataset.src || '').then(function (data) {
       if (alive) cleanup.push(start(page, toolbar, data));
     }).catch(function () {
       // The grouped view, as the build made it, says why it is the only one.
-      delete html.dataset.fvPending;
+      delete html.dataset.fvPendingState;
       toolbar.hidden = true;
       /** @type {HTMLElement} */ (page.querySelector('[data-fv-failed]')).hidden = false;
     });
     return function unmount() {
       alive = false;
-      delete html.dataset.fvPending;
+      delete html.dataset.fvPendingState;
       cleanup.forEach(function (fn) { fn(); });
     };
   });
@@ -428,7 +428,7 @@
       active.hidden = !changed;
       active.textContent = String(changed);
       if (holder === 'table') onScroll();
-      delete document.documentElement.dataset.fvPending;
+      delete document.documentElement.dataset.fvPendingState;
       root.dataset.fvState = s.view;
     }
 

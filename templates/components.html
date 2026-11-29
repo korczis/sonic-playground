@@ -1058,7 +1058,7 @@ src="{{ get_url(path=t.thumbnail) }}"
 
   {%- if n_terms > 0 %}
   {#- Skeletons (Pro placeholders) of the view a link names, shown from the first paint while
-      static/js/facets.js loads its data (html[data-fv-pending], set in the page's head): rows for
+      static/js/facets.js loads its data (the html element's data-fv-pending-state flag, set in the page's head): rows for
       the list and the table, cards for tiles and previews. They hold the view's place, so nothing
       on screen moves when it arrives. -#}
   {%- set bone = "rounded-full bg-gray-200 dark:bg-gray-700" %}
