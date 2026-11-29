@@ -24,6 +24,7 @@ from __future__ import annotations
 import html
 import json
 import os
+import re
 import sys
 import tomllib
 from html.parser import HTMLParser
@@ -181,21 +182,22 @@ class Refs(HTMLParser):
 # A class requires what "*" requires, then its kind's, then its own: a later entry overrides a
 # tag, JSON-LD types add up and "no_ld" takes some away. A tag's value is "" (present and not
 # empty), "=<v>" (exactly v), "~<v>" (contains v), "#" (positive integers) or "url" (absolute
-# URLs of this site). "when" adds the tags a fact of the page's catalogue entry makes due (a
-# track with a known length has music:duration). A kind not in the table is refused: a new
-# class is declared here before it ships.
+# URLs of this site, each a file of the build). "when" adds the tags a fact of the page's
+# catalogue entry makes due (a track with a known length has music:duration); "first_ld" is the
+# type the first node of the first JSON-LD block must be. A page or section class is declared
+# here by name before it ships; a term or taxonomy class by its taxonomy in config.toml.
 META_CLASSES: dict[str, dict] = {
     "*": {
         "meta": {"robots": "~max-image-preview:large", "og:locale": "", "og:locale:alternate": "",
-                 "og:image:type": "~image/", "og:image:secure_url": "url", "twitter:image:alt": "",
-                 "twitter:site": ""},
+                 "og:image:type": "~image/", "og:image:secure_url": "url", "og:url": "url",
+                 "twitter:image:alt": "", "twitter:site": ""},
         "ld": ["BreadcrumbList", "ImageObject", "WebPage"],
         "hreflang": ["x-default"],
     },
     "home": {"meta": {"og:type": "=website"}, "ld": ["WebSite", "SearchAction"], "no_ld": ["BreadcrumbList"]},
     "track": {
         "meta": {"og:type": "=music.song", "twitter:label1": "", "twitter:data1": ""},
-        "ld": ["ItemPage", "MusicRecording", "Article", "LearningResource"],
+        "ld": ["ItemPage", "MusicRecording", "Article", "LearningResource"], "first_ld": "MusicRecording",
         "when": {"duration": {"music:duration": "#"}, "dated": {"twitter:label2": "", "twitter:data2": ""}},
     },
     "term": {"meta": {"og:type": "=website", "twitter:label1": "", "twitter:data1": "#",
@@ -208,11 +210,13 @@ META_CLASSES: dict[str, dict] = {
     "page author": {"meta": {"og:type": "=profile", "profile:username": ""}, "ld": ["ProfilePage", "Person"]},
     "page welcome": {"ld": ["AboutPage"]},
     "page archive": {"ld": ["CollectionPage"]},
+    "page insights": {},
     "page yearbook": {"meta": {"og:type": "=music.playlist", "music:creator": "url", "music:song": "url",
                                "music:song:track": "#", "twitter:label1": "", "twitter:data1": "#"},
                       "ld": ["CollectionPage", "MusicPlaylist"]},
     "section": {"meta": {"og:type": "=website"}, "ld": ["CollectionPage"]},
-    "404": {"meta": {"robots": "~noindex", "og:type": "=website"},
+    "section yearbook": {},
+    "404": {"meta": {"robots": "~noindex", "og:type": "=website", "og:url": ""},
             "no_ld": ["BreadcrumbList", "ImageObject", "WebPage"], "hreflang": []},
 }
 # What search engines show of a description, what X takes of one, what an unfurl shows.
@@ -220,49 +224,67 @@ META_LENGTHS = {"description": (50, 160), "twitter:description": (50, 200), "og:
 # The schema.org types a page type counts as too (an ItemPage is a WebPage).
 LD_SUPERTYPES = {"ItemPage": "WebPage", "CollectionPage": "WebPage", "ProfilePage": "WebPage",
                  "AboutPage": "WebPage"}
+# A value escaped twice: the parser has decoded the attribute once, and JSON-LD is not HTML.
+ENTITY = re.compile(r"&(?:amp|quot|apos|lt|gt|nbsp|#\d+|#x[0-9a-fA-F]+);")
+# What a cut text must not end on before its ellipsis (an opening mark, a joiner, a full stop).
+CUT_TAIL = set(",;:–—-'\"„“”‘’([/.!? ")
+IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".svg", ".gif")
 
 
-def meta_requirements(page_class: str) -> dict | None:
-    """The merged requirements of a page class, or None when its kind is not declared."""
-    kind = page_class.split(" ")[0]
-    if kind not in META_CLASSES:
+def meta_requirements(page_class: str, taxonomies: set[str] | frozenset[str] = frozenset()) -> dict | None:
+    """The merged requirements of a page class, or None when the class is not declared."""
+    kind, _, key = page_class.partition(" ")
+    declared = page_class in META_CLASSES or (kind in ("term", "taxonomy") and key in taxonomies)
+    if not declared or kind not in META_CLASSES:
         return None
-    merged: dict = {"meta": {}, "ld": set(), "no_ld": set(), "hreflang": [], "when": {}}
-    for key in dict.fromkeys(("*", kind, page_class)):
-        entry = META_CLASSES.get(key, {})
+    merged: dict = {"meta": {}, "ld": set(), "no_ld": set(), "hreflang": [], "when": {}, "first_ld": ""}
+    for name in dict.fromkeys(("*", kind, page_class)):
+        entry = META_CLASSES.get(name, {})
         merged["meta"].update(entry.get("meta", {}))
         merged["ld"] |= set(entry.get("ld", []))
         merged["no_ld"] |= set(entry.get("no_ld", []))
         merged["hreflang"] = entry.get("hreflang", merged["hreflang"])
         merged["when"].update(entry.get("when", {}))
+        merged["first_ld"] = entry.get("first_ld", merged["first_ld"])
     merged["ld"] -= merged["no_ld"]
     return merged
 
 
-def ld_types(blocks: list[str]) -> tuple[set[str], list[str]]:
-    """Every @type in a page's JSON-LD (with the WebPage a page subtype is too), and the reasons
-    of the blocks that are not JSON."""
-    found: set[str] = set()
-    broken: list[str] = []
+def ld_walk(blocks: list[str]) -> dict:
+    """What a page's JSON-LD holds: every @type (with the WebPage a page subtype is too), every
+    string, every URL a url, item or @id names, the nodes by @id, the first block's first node
+    type, and the reasons of the blocks that are not JSON."""
+    out: dict = {"types": set(), "strings": [], "urls": set(), "ids": {}, "first": "", "broken": []}
 
-    def walk(node) -> None:
+    def walk(node, key="") -> None:
         if isinstance(node, list):
             for x in node:
-                walk(x)
+                walk(x, key)
         elif isinstance(node, dict):
             kinds = node.get("@type") or []
             for k in kinds if isinstance(kinds, list) else [kinds]:
-                found.add(k)
+                out["types"].add(k)
                 if k in LD_SUPERTYPES:
-                    found.add(LD_SUPERTYPES[k])
-            for v in node.values():
-                walk(v)
-    for block in blocks:
+                    out["types"].add(LD_SUPERTYPES[k])
+            if isinstance(node.get("@id"), str):
+                out["ids"].setdefault(node["@id"], node)
+            for k, v in node.items():
+                walk(v, k)
+        elif isinstance(node, str):
+            out["strings"].append(node)
+            if key in ("url", "item", "@id"):
+                out["urls"].add(node)
+    for i, block in enumerate(blocks):
         try:
-            walk(json.loads(block))
+            data = json.loads(block)
         except json.JSONDecodeError as e:
-            broken.append(str(e))
-    return found, broken
+            out["broken"].append(str(e))
+            continue
+        if i == 0:
+            first = (data.get("@graph") or [data])[0] if isinstance(data, dict) else {}
+            out["first"] = str(first.get("@type", "")) if isinstance(first, dict) else ""
+        walk(data)
+    return out
 
 
 def value_problem(name: str, want: str, values: list[str], site: str) -> str:
@@ -281,6 +303,37 @@ def value_problem(name: str, want: str, values: list[str], site: str) -> str:
     return ""
 
 
+def cut_problem(name: str, text: str, stopwords: set[str], quotes: str) -> str:
+    """Why a text cut to its budget ends badly, or "": an ellipsis after an opening mark, a joiner
+    or a full stop, after a stopword of the page's language, or with a quote or a bracket open."""
+    if not text.endswith("…"):
+        return ""
+    body = text[:-1]
+    last = (body.split() or [""])[-1].strip("".join(CUT_TAIL)).lower()
+    opening, closing = (quotes + "  ")[:2]
+    if not body or body[-1] in CUT_TAIL:
+        return f"{name} is cut after {body[-1:]!r}: …{text[-30:]}"
+    if last in stopwords:
+        return f"{name} is cut after the stopword {last!r}: …{text[-30:]}"
+    if body.count(opening) > body.count(closing) or body.count("(") > body.count(")") or body.count('"') % 2:
+        return f"{name} is cut inside a quote or a bracket: …{text[-30:]}"
+    return ""
+
+
+def names_problem(text: str, template: str, cap: int = 3) -> str:
+    """Why the names a term's description lists (data/i18n seo.term_artists, "{artists}") are not
+    at most `cap` distinct people, or ""."""
+    before, _, after = template.partition("{artists}")
+    if not before or before not in text:
+        return ""
+    listed = text.split(before, 1)[1]
+    listed = listed.split(after, 1)[0] if after and after in listed else listed.rstrip("…")
+    names = [n.strip() for n in listed.split(",") if n.strip()]
+    if len(names) > cap or len(set(names)) < len(names):
+        return f"lists {len(names)} names ({len(set(names))} distinct), at most {cap} distinct: {listed[:80]}"
+    return ""
+
+
 def track_facts(catalog: dict) -> dict[str, set[str]]:
     """The facts of each review page (its path in every language) that make tags due."""
     out: dict[str, set[str]] = {}
@@ -296,17 +349,19 @@ def track_facts(catalog: dict) -> dict[str, set[str]]:
     return out
 
 
-def social_meta_problems(rel: str, parser: Refs, facts: dict[str, set[str]], site: str,
-                         locales: dict[str, str]) -> list[str]:
-    """Everything a page's class requires of its head (META_CLASSES), its description lengths,
-    an alt text that describes the card, og:locale in the page's language and every other one
-    as an alternate."""
+def social_meta_problems(rel: str, parser: Refs, facts: dict[str, set[str]], site: str, env: dict) -> list[str]:
+    """Everything a page's class requires of its head (META_CLASSES): its tags and their values,
+    its description lengths and cuts, an alt text that describes the card, og:locale in the
+    page's language and every other one as an alternate, no value escaped twice, every URL it
+    names a file of the build, and the page's JSON-LD node naming its canonical URL and language.
+    `env`: locale_env() and `exists`, whether a URL of the site is a file of the build."""
     page_class = parser.meta.get("page-class", "").strip()
     if not page_class:
         return [f"{rel}: no <meta name=\"page-class\"> (templates/base.html derives it)"]
-    need = meta_requirements(page_class)
+    need = meta_requirements(page_class, env["taxonomies"])
     if need is None:
         return [f"{rel}: page class {page_class!r} is not declared in check-built.py META_CLASSES"]
+    where = f"{rel} ({page_class})"
     values: dict[str, list[str]] = {}
     for name, content in parser.metas:
         values.setdefault(name, []).append(content)
@@ -314,40 +369,80 @@ def social_meta_problems(rel: str, parser: Refs, facts: dict[str, set[str]], sit
     path = rel[: -len("index.html")] if rel.endswith("index.html") else rel
     for fact in sorted(facts.get(path, set())):
         due.update(need["when"].get(fact, {}))
-    out = [f"{rel} ({page_class}): {p}" for name, want in sorted(due.items())
+    out = [f"{where}: {p}" for name, want in sorted(due.items())
            if (p := value_problem(name, want, values.get(name, []), site))]
+    stop = env["stopwords"].get(parser.lang, set())
     for name, (low, high) in META_LENGTHS.items():
-        n = len((parser.meta.get(name) or "").strip())
-        if n and not low <= n <= high:
-            out.append(f"{rel} ({page_class}): {name} is {n} characters, its budget is {low}-{high}")
+        text = (parser.meta.get(name) or "").strip()
+        if text and not low <= len(text) <= high:
+            out.append(f"{where}: {name} is {len(text)} characters, its budget is {low}-{high}")
+        if p := cut_problem(name, text, stop, env["quotes"].get(parser.lang, "")):
+            out.append(f"{where}: {p}")
+    if page_class.startswith("term ") and (
+            p := names_problem(parser.meta.get("og:description", ""), env["artists"].get(parser.lang, ""))):
+        out.append(f"{where}: og:description {p}")
     if parser.meta.get("og:image:alt", "").strip() == parser.meta.get("og:title", "").strip():
-        out.append(f"{rel} ({page_class}): og:image:alt only repeats og:title (describe the card)")
-    own = locales.get(parser.lang, "")
+        out.append(f"{where}: og:image:alt only repeats og:title (describe the card)")
+    own = env["locales"].get(parser.lang, "")
     if own and parser.meta.get("og:locale") != own:
-        out.append(f"{rel} ({page_class}): og:locale {parser.meta.get('og:locale')!r} is not the "
-                   f"page language's {own!r}")
-    others = sorted(v for k, v in locales.items() if k != parser.lang)
+        out.append(f"{where}: og:locale {parser.meta.get('og:locale')!r} is not the page language's {own!r}")
+    others = sorted(v for k, v in env["locales"].items() if k != parser.lang)
     if own and sorted(values.get("og:locale:alternate", [])) != others:
-        out.append(f"{rel} ({page_class}): og:locale:alternate {values.get('og:locale:alternate', [])} "
-                   f"is not every other language {others}")
-    out += [f"{rel} ({page_class}): no hreflang {lang}" for lang in need["hreflang"]
-            if lang not in parser.alternates]
-    found, broken = ld_types(parser.ld)
-    out += [f"{rel} ({page_class}): JSON-LD is not JSON ({e})" for e in broken]
-    if missing := sorted(need["ld"] - found):
-        out.append(f"{rel} ({page_class}): JSON-LD lacks {', '.join(missing)}")
-    if extra := sorted(need["no_ld"] & found):
-        out.append(f"{rel} ({page_class}): JSON-LD has {', '.join(extra)}, which its class must not")
+        out.append(f"{where}: og:locale:alternate {values.get('og:locale:alternate', [])} is not every "
+                   f"other language {others}")
+    out += [f"{where}: no hreflang {lang}" for lang in need["hreflang"] if lang not in parser.alternates]
+    for name, content in parser.metas:
+        if ENTITY.search(content):
+            out.append(f"{where}: {name} is escaped twice: {content[:80]}")
+    ld = ld_walk(parser.ld)
+    out += [f"{where}: JSON-LD is not JSON ({e})" for e in ld["broken"]]
+    out += [f"{where}: JSON-LD holds an HTML entity: {s[:80]}" for s in ld["strings"] if ENTITY.search(s)][:3]
+    if missing := sorted(need["ld"] - ld["types"]):
+        out.append(f"{where}: JSON-LD lacks {', '.join(missing)}")
+    if extra := sorted(need["no_ld"] & ld["types"]):
+        out.append(f"{where}: JSON-LD has {', '.join(extra)}, which its class must not")
+    if need["first_ld"] and ld["first"] != need["first_ld"]:
+        out.append(f"{where}: the first JSON-LD node is {ld['first']!r}, its class needs {need['first_ld']!r}")
+    if "WebPage" in need["ld"]:
+        node = ld["ids"].get(parser.canonical + "#page")
+        if not node:
+            out.append(f"{where}: no JSON-LD page node {parser.canonical}#page")
+        elif node.get("url") != parser.canonical or node.get("inLanguage") != parser.lang:
+            out.append(f"{where}: the JSON-LD page node names {node.get('url')} in {node.get('inLanguage')!r}, "
+                       f"not {parser.canonical} in {parser.lang!r}")
+    named = {u for u in ld["urls"]} | {v for k, vs in values.items() if due.get(k) == "url" for v in vs}
+    for url in sorted(named):
+        bare = url.split("#")[0]
+        if bare.startswith(site) and not bare.lower().endswith(IMAGE_EXT) and not env["exists"](bare):
+            out.append(f"{where}: names {url}, which is not a page of the build")
     return out
 
 
-def locale_codes() -> dict[str, str]:
-    """Each language's og:locale (data/i18n/<lang>.toml seo.locale)."""
-    out = {}
+def paginated_problems(descriptions: dict[str, str]) -> list[str]:
+    """A later page of a listing whose description is its first page's (a duplicate to a search
+    engine)."""
+    out = []
+    for url, text in sorted(descriptions.items()):
+        if m := re.search(r"^(.*/)page/\d+/$", url):
+            if descriptions.get(m.group(1)) == text:
+                out.append(f"{url}: its description is its first page's ({m.group(1)})")
+    return out
+
+
+def locale_env() -> dict:
+    """Each language's og:locale, stopwords, quotation marks and the sentence a term's artists
+    are listed in (data/i18n/<lang>.toml seo.locale, seo.stopwords, seo.quotes, seo.term_artists),
+    and the taxonomies of config.toml."""
+    out: dict = {"locales": {}, "stopwords": {}, "quotes": {}, "artists": {}}
     for f in sorted((ROOT / "data" / "i18n").glob("*.toml")):
         strings = tomllib.loads(f.read_text(encoding="utf-8"))
         if "seo.locale" in strings:
-            out[f.stem] = strings["seo.locale"]
+            out["locales"][f.stem] = strings["seo.locale"]
+            out["stopwords"][f.stem] = set(strings.get("seo.stopwords", "").split())
+            out["quotes"][f.stem] = strings.get("seo.quotes", "")
+            out["artists"][f.stem] = strings.get("seo.term_artists", "")
+    config = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
+    out["taxonomies"] = {t["name"] for t in config.get("taxonomies", [])}
     return out
 
 
@@ -379,7 +474,9 @@ def main() -> int:
     # What each page's class requires of its head (social_meta_problems).
     catalog = public / "data" / "catalog.json"
     facts = track_facts(json.loads(catalog.read_text(encoding="utf-8"))) if catalog.is_file() else {}
-    locales = locale_codes()
+    env = {**locale_env(), "exists": lambda url: (public / unquote(urlsplit(url).path[len(prefix):])
+                                                  / ("index.html" if url.endswith("/") else "")).is_file()}
+    descriptions: dict[str, str] = {}
     for file in files:
         rel = file.relative_to(public).as_posix()
         text = file.read_text(encoding="utf-8", errors="replace")
@@ -390,7 +487,8 @@ def main() -> int:
         if parser.iframes and file.suffix == ".html":
             problems.append(f"{rel}: raw <iframe> (use the video component or a link)")
         if file.suffix == ".html" and "<html" in text[:300]:
-            problems += social_meta_problems(rel, parser, facts, origin + prefix, locales)
+            problems += social_meta_problems(rel, parser, facts, origin + prefix, env)
+            descriptions[page_url(base, rel)] = parser.meta.get("description", "")
             missing = [k for k in SOCIAL if not (parser.meta.get(k) or "").strip()]
             if missing:
                 problems.append(f"{rel}: social preview incomplete, missing {', '.join(missing)}")
@@ -468,6 +566,7 @@ def main() -> int:
             if other != url and other in alternates and url not in alternates[other].values():
                 problems.append(f"{url[len(base):] or '/'}: names {other} as its {lang} counterpart, "
                                 f"which does not name it back (hreflang must be reciprocal)")
+    problems += paginated_problems(descriptions)
     for orphan in sorted(pages - reached - {public / "index.html"}):
         problems.append(f"{orphan.parent.relative_to(public).as_posix()}/: no page links to it "
                         f"(a listing without its pager, a page outside every menu)")
