@@ -180,10 +180,14 @@
   // ---- Bare, on one screen. ----------------------------------------------------------------
 
   var isBare = false;
+  // Whether bare has filled the screen: only leaving a fullscreen it was in ends it (a refused
+  // request, or a late event of an earlier exit, leaves it bare on the page).
+  var bareFilled = false;
   /** @param {boolean} on */
   function bare(on) {
     if (on === isBare) return;
     isBare = on;
+    bareFilled = on && !!document.fullscreenElement;
     html.toggleAttribute('data-viz-bare', on);
     wake(on);
     if (!on) {
@@ -204,7 +208,11 @@
     fill();
     V.notify();
   }
-  document.addEventListener('fullscreenchange', function () { if (isBare && !document.fullscreenElement) bare(false); });
+  document.addEventListener('fullscreenchange', function () {
+    if (!isBare) return;
+    if (document.fullscreenElement) bareFilled = true;
+    else if (bareFilled) bare(false);
+  });
   // The player starts (a media key, the lock screen): the video shows again.
   new MutationObserver(function () {
     if (isBare && html.getAttribute('data-player-state') === 'playing') bare(false);
