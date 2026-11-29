@@ -80,8 +80,10 @@ LOCALES = sorted(p.stem for p in (ROOT / "data" / "i18n").glob("*.toml"))
 CATALOG_EXTRA = ("album", "publisher", "release_year", "video_duration", "country")
 JSONLD = ROOT / "data" / "derived" / "jsonld.json"
 # Per facet, per term, what the facet list pages show beside the count (templates/components.html
-# facet_views): sonic-facets/v1, read by the build only, so the browser's catalogue stays as it was.
-FACET_STATS = ROOT / "data" / "derived" / "facets.json"
+# facet_views builds the grouped view from it, static/js/facets.js the others): sonic-facets/v1,
+# one file for every facet and language, fetched once and cached, so a list page carries only the
+# grouped view in its HTML.
+FACET_STATS = STATIC / "data" / "facets.json"
 # How many stills a term's preview mosaic shows (its newest playable tracks).
 PREVIEW_STILLS = 4
 # When each review entered the repository (sonic-published/v1): a tracked record, so the
@@ -575,11 +577,52 @@ def facet_families(families: list[dict], concepts: list[dict]) -> dict[str, list
     return out
 
 
-def facet_stats(tracks: list[Track], groups: dict[str, list[dict]]) -> dict:
-    """Per facet, per term in use, what a list of terms can show and sort by beside the count:
-    its share of the catalogue, the first and the newest review (index into the catalogue's
-    tracks, which come newest first), the artists it spans and the one reviewed most under it
-    (ties: the most recent), its group (family) and the stills of its newest playable tracks."""
+# The names of a credit: "Oliver Koletzki, Fran" and "Bakermat feat. Alex Clare" are two artists
+# each. The explorer cuts a card's credit with the same pattern (catalog.json search.credit), so an
+# artist the facet lists counts exactly the tracks the explorer's artist filter shows.
+CREDIT_SPLIT = r",\s+|\s+(?:feat\.?|ft\.?|featuring)\s+"
+
+
+def artist_names(artist: str) -> list[str]:
+    """Every artist a credit names, in order, each once."""
+    out: list[str] = []
+    for name in re.split(CREDIT_SPLIT, artist, flags=re.I):
+        if name.strip() and name.strip() not in out:
+            out.append(name.strip())
+    return out
+
+
+def name_key(name: str) -> str:
+    """An artist's name as the explorer compares it: its search tokens (no word forms), joined."""
+    return "".join(search_tokens(name, lang=""))
+
+
+TERM_LABELS = ROOT / "data" / "i18n" / "terms"
+
+
+def term_labels(kind: str, term: str) -> dict[str, str]:
+    """A term's label in every language besides the default (data/i18n/terms/<lang>.toml; a
+    concept's [<lang>] term), as scripts/i18n.py bundles it; the default's label is the term."""
+    out = {}
+    for lang in LANGUAGES:
+        if kind == "concept":
+            label = (KNOWN_CONCEPTS.get(slugify(term), {}).get(lang) or {}).get("term", "")
+        else:
+            path = TERM_LABELS / f"{lang}.toml"
+            table = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+            label = table.get(kind, {}).get(term, "")
+        if label and label != term:
+            out[lang] = label
+    return out
+
+
+def facet_stats(tracks: list[Track], groups: dict[str, list[dict]], concepts: list[dict] | None = None) -> dict:
+    """Per facet, every term, most used first: what a list of terms shows and sorts by beside the
+    count. Its share of the catalogue, the first and the newest review (index into the
+    catalogue's tracks, which come newest first), the artists it spans (credits cut into names)
+    and the one reviewed most under it (ties: the most recent), its group (family), its label in
+    the other languages and the stills of its newest playable tracks. A concept of the glossary
+    no review uses yet is listed with no tracks, so every view counts the same concepts."""
     total = len(tracks) or 1
     out: dict[str, dict] = {}
     for f in FACETS:
@@ -588,21 +631,35 @@ def facet_stats(tracks: list[Track], groups: dict[str, list[dict]]) -> dict:
         for i, t in enumerate(tracks):
             for term in t.facets.get(f, []):
                 by_term[term].append(i)
-        terms = {}
-        for term, idx in sorted(by_term.items()):
+        terms = []
+        for term, idx in sorted(by_term.items(), key=lambda kv: (-len(kv[1]), kv[0])):
             dates = [tracks[i].date for i in idx]
             newest = max(idx, key=lambda i: (tracks[i].date, -i))
-            artists = Counter(tracks[i].artist for i in idx)
-            last_seen = {}
+            names: Counter = Counter()
+            spelling: dict[str, str] = {}
+            last_seen: dict[str, int] = {}
             for i in idx:
-                last_seen.setdefault(tracks[i].artist, i)
-            top = min(artists, key=lambda a: (-artists[a], last_seen[a], a))
+                for name in artist_names(tracks[i].artist):
+                    key = name_key(name)
+                    names[key] += 1
+                    spelling.setdefault(key, name)
+                    last_seen.setdefault(key, i)
+            top = min(names, key=lambda k: (-names[k], last_seen[k], k)) if names else ""
             stills = [i for i in idx if tracks[i].thumbnail and not tracks[i].video_gone][:PREVIEW_STILLS]
-            terms[term] = {"n": len(idx), "pct": f"{100 * len(idx) / total:.1f}",
-                           "first": min(dates), "newest": tracks[newest].date, "latest": newest,
-                           "artists": len(artists), "top": top, "top_n": artists[top],
-                           "family": family.get(term, ""), "stills": stills}
-        out[f] = {"max": max((x["n"] for x in terms.values()), default=0), "terms": terms}
+            labels = term_labels(f, term)
+            terms.append({"term": term, "slug": slugify(term), **({"labels": labels} if labels else {}),
+                          "n": len(idx), "share": round(len(idx) / total, 4),
+                          "first": min(dates), "newest": tracks[newest].date, "latest": newest,
+                          "artists": len(names), "top": spelling.get(top, ""), "top_n": names[top] if top else 0,
+                          "family": family.get(term, ""), "stills": stills})
+        if f == "concept":
+            cat = {c["term"]: c["category"] for c in concepts or []}
+            for c in sorted(concepts or [], key=lambda c: c["term"]):
+                if not c["tracks"] and c["term"] not in by_term:
+                    labels = term_labels(f, c["term"])
+                    terms.append({"term": c["term"], "slug": c["slug"], **({"labels": labels} if labels else {}),
+                                  "n": 0, "family": cat[c["term"]]})
+        out[f] = {"terms": terms}
     return out
 
 
@@ -1272,12 +1329,12 @@ def build(errors: list[str]) -> dict:
         "months": [{"month": m, "count": months[m]} for m in sorted(months)],
         "artists": ranked(artists),
         "lookup": {t.source: i for i, t in enumerate(tracks)},
-        "search": {"fold": SEARCH_FOLD, "forms": SEARCH_FORMS},
+        "search": {"fold": SEARCH_FOLD, "forms": SEARCH_FORMS, "credit": CREDIT_SPLIT},
         "_search": {t.source: t.index for t in tracks},
         "_search_i18n": {lang: {s: x["index"] for s, x in translated[lang].items()} for lang in LANGUAGES},
         "_jsonld": jsonld(tracks, translated),
         "_facet_groups": groups,
-        "_facets": facet_stats(tracks, groups),
+        "_facets": facet_stats(tracks, groups, concepts),
         "tracks": [
             {
                 "source": t.source, "path": t.path, "title": t.title, "artist": t.artist,
@@ -1452,10 +1509,29 @@ def render_search(catalog: dict, lang: str = "") -> str:
 
 
 def render_facets(catalog: dict) -> str:
-    """data/derived/facets.json (sonic-facets/v1): the groups and the term statistics of every
-    facet, for the facet list pages (templates/components.html facet_views)."""
+    """static/data/facets.json (sonic-facets/v1): every facet's groups and terms with their
+    statistics, and the tracks they name (the newest review, the preview stills) with what a link
+    and a still need: the path in every language, artist, track, the YouTube id or the local
+    cover. The stills' sizes are data/media.toml [youtube] (static/data/images.json), the ones the
+    `still` component offers."""
+    media = json.loads(MEDIA.read_text(encoding="utf-8")) if MEDIA.exists() else {}
+    used = sorted({i for f in catalog["_facets"].values() for t in f["terms"]
+                   for i in ([t["latest"]] if "latest" in t else []) + t.get("stills", [])})
+    tracks = {}
+    for i in used:
+        t = catalog["tracks"][i]
+        tracks[str(i)] = {"path": t["path"], "paths": {lang: v["path"] for lang, v in t["i18n"].items()},
+                          "artist": t["artist"], "track": t["track"],
+                          **({"cover": t["thumbnail"]} if t["thumbnail_local"] else {"youtube": t["youtube"]})}
+    missing = {lang: {f: sorted({t["term"] for t in v["terms"] if t["n"]} - set(catalog["lang_terms"][lang][f]))
+                      for f, v in catalog["_facets"].items()} for lang in catalog["lang_terms"]}
     return json.dumps({"schema": "sonic-facets/v1", "generated_by": "scripts/catalog.py",
-                       "families": catalog["_facet_groups"], "stats": catalog["_facets"]},
+                       "default": DEFAULT_LANG,
+                       "stills": [{"file": s["file"], "width": s["width"]} for s in media.get("youtube", {}).get("stills", [])],
+                       "families": catalog["_facet_groups"],
+                       # The terms a language has no page for yet (their link goes to the default's).
+                       "missing": {lang: {f: v for f, v in m.items() if v} for lang, m in missing.items()},
+                       "facets": catalog["_facets"], "tracks": tracks},
                       ensure_ascii=False, separators=(",", ":")) + "\n"
 
 

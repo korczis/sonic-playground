@@ -83,6 +83,12 @@
   }
 }
 
+/* The facet list pages' toolbar acts only through static/js/facets.js; without JavaScript the
+   page is the grouped view alone. Unlayered, so it wins over the utility layer. */
+.no-js [data-fv-toolbar] {
+  display: none;
+}
+
 /* Without JavaScript the mobile drawer cannot open: the shell stacks, the sidebar sits in the
    normal flow above the content, and the toggle that would do nothing is gone. Unlayered, so it
    wins over the utility layer (Tailwind 4 positions with `translate`, not `transform`). */

@@ -57,6 +57,8 @@ interface SonicSearchRules {
   fold: Record<string, string>;
   /** The language's word forms (data/i18n/forms/<lang>.toml). */
   forms: { min_stem: number; suffixes: [string, string][] };
+  /** Where a credit is cut into artists (scripts/catalog.py CREDIT_SPLIT), a RegExp source. */
+  credit?: string;
 }
 
 interface SonicTerm { term: string; slug: string; count: number }

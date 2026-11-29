@@ -97,6 +97,8 @@
 "explorer.sort.title" = "Skladba A–Z"
 "explorer.apply" = "Použít"
 "explorer.reset" = "Zrušit filtry"
+"explorer.artist" = "Interpret: {name}"
+"explorer.artist_clear" = "Zrušit filtr interpreta"
 "explorer.play" = "Přehrát vše zobrazené"
 "explorer.status_all" = { one = "{n} skladba", few = "{n} skladby", other = "{n} skladeb" }
 "explorer.status_some" = { one = "{shown} z {n} skladby", few = "{shown} z {n} skladeb", other = "{shown} z {n} skladeb" }
@@ -228,10 +230,9 @@
 "tax.one.instrument" = "Nástroj"
 
 # Zobrazení seznamů pojmů (templates/components.html facet_views, static/js/facets.js).
-"locale.decimal" = ","
 "facet.toolbar" = "Uspořádat pojmy"
 "facet.search" = "Filtrovat pojmy"
-"facet.search_placeholder" = "Filtrovat podle názvu…"
+"facet.search_placeholder" = "Podle názvu…"
 "facet.view" = "Zobrazení"
 "facet.view.grouped" = "Po skupinách"
 "facet.view.flat" = "Přehled"
@@ -255,7 +256,10 @@
 "facet.order" = "Pořadí"
 "facet.order.desc" = "Sestupně"
 "facet.order.asc" = "Vzestupně"
-"facet.reset" = "Zrušit filtry"
+"facet.reset" = "Zrušit filtry a řazení"
+"facet.filters" = "Filtry"
+"facet.showing" = { one = "Zobrazeno {shown} z {n} pojmu", few = "Zobrazeno {shown} z {n} pojmů", other = "Zobrazeno {shown} z {n} pojmů" }
+"facet.top_link" = "{artist}, {total} z nich v průzkumníku"
 "facet.status" = { one = "{shown} z {n} pojmu", few = "{shown} z {n} pojmů", other = "{shown} z {n} pojmů" }
 "facet.empty_title" = "Žádný pojem neodpovídá"
 "facet.empty_text" = "Uvolněte filtr nebo napište méně písmen."

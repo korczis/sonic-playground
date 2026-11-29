@@ -369,36 +369,52 @@ class GenreFamilies(unittest.TestCase):
 
 
 class FacetStats(unittest.TestCase):
-    """data/derived/facets.json: the groups and the per-term statistics of the facet list pages."""
+    """static/data/facets.json: the groups and the per-term statistics of the facet list pages."""
 
     @staticmethod
-    def t(source, artist, date, genre, thumbnail="still", gone=False):
+    def t(source, artist, date, genre, thumbnail="still", gone=False, concept=()):
         return catalog.Track(source=source, path=source, title=source, artist=artist, track=source,
                              inferred="", date=date, description="", youtube_id=None,
                              thumbnail=thumbnail, thumbnail_local=False, words=1, video_gone=gone,
-                             facets={"genre": genre, "sentiment": [], "mood": [], "concept": [],
+                             facets={"genre": genre, "sentiment": [], "mood": [], "concept": list(concept),
                                      "instrument": []})
 
     def test_term_statistics(self):
         # Newest first, as the catalogue orders its tracks.
-        tracks = [self.t("d", "B", "2026-03-01", ["house"], gone=True),
-                  self.t("c", "A", "2025-06-01", ["house", "techno"]),
-                  self.t("b", "B", "2025-01-01", ["house"], thumbnail=""),
+        tracks = [self.t("d", "B feat. Céline", "2026-03-01", ["house"], gone=True),
+                  self.t("c", "A, B", "2025-06-01", ["house", "techno"]),
+                  self.t("b", "celine", "2025-01-01", ["house"], thumbnail=""),
                   self.t("a", "A", "2024-10-01", ["house"])]
         groups = {"genre": [{"id": "house", "terms": ["house"]}]}
-        stats = catalog.facet_stats(tracks, groups)["genre"]
-        house = stats["terms"]["house"]
-        self.assertEqual(stats["max"], 4)
-        self.assertEqual((house["n"], house["pct"], house["first"], house["newest"], house["latest"]),
-                         (4, "100.0", "2024-10-01", "2026-03-01", 0))
-        # A and B have two reviews each: the one reviewed most recently wins the tie.
-        self.assertEqual((house["artists"], house["top"], house["top_n"]), (2, "B", 2))
+        terms = catalog.facet_stats(tracks, groups)["genre"]["terms"]
+        self.assertEqual([x["term"] for x in terms], ["house", "techno"])  # most used first
+        house = terms[0]
+        self.assertEqual((house["n"], house["share"], house["first"], house["newest"], house["latest"]),
+                         (4, 1.0, "2024-10-01", "2026-03-01", 0))
+        # Credits are cut into names ("A, B", "B feat. Céline"), compared as the explorer does
+        # ("Céline" is "celine"): A, B and Céline have two tracks each; the one reviewed most
+        # recently wins the tie, spelled as it first appears.
+        self.assertEqual((house["artists"], house["top"], house["top_n"]), (3, "B", 2))
         # Stills: newest first, without a gone video or a track with no picture.
         self.assertEqual(house["stills"], [1, 3])
         self.assertEqual(house["family"], "house")
-        techno = stats["terms"]["techno"]
-        self.assertEqual((techno["pct"], techno["family"], techno["top"]), ("25.0", "", "A"))
-        self.assertEqual(catalog.facet_stats([], {})["genre"], {"max": 0, "terms": {}})
+        techno = terms[1]
+        self.assertEqual((techno["share"], techno["family"], techno["top"], techno["artists"]), (0.25, "", "A", 2))
+        self.assertEqual(catalog.facet_stats([], {})["genre"], {"terms": []})
+
+    def test_credit_names(self):
+        self.assertEqual(catalog.artist_names("Oliver Koletzki, Fran"), ["Oliver Koletzki", "Fran"])
+        self.assertEqual(catalog.artist_names("Bakermat Feat. Alex Clare, Bakermat"), ["Bakermat", "Alex Clare"])
+        self.assertEqual(catalog.artist_names("Simon & Garfunkel"), ["Simon & Garfunkel"])
+        self.assertEqual(catalog.name_key("Céline Dion"), catalog.name_key("celine dion"))
+
+    def test_an_unused_concept_is_listed_with_no_tracks(self):
+        tracks = [self.t("a", "A", "2024-10-01", [], concept=["swing"])]
+        concepts = [{"term": "swing", "slug": "swing", "category": "rhythm", "tracks": ["a"]},
+                    {"term": "zz unused", "slug": "zz-unused", "category": "culture", "tracks": []}]
+        terms = catalog.facet_stats(tracks, {}, concepts)["concept"]["terms"]
+        self.assertEqual([(x["term"], x["n"], x["family"]) for x in terms], [("swing", 1, ""), ("zz unused", 0, "culture")])
+        self.assertNotIn("labels", terms[1])
 
     def test_groups_are_the_genre_families_and_the_concept_categories(self):
         families = [{"id": "house", "count": 3, "umbrella": False, "names": ["house", "deep house"]}]
@@ -409,22 +425,27 @@ class FacetStats(unittest.TestCase):
         groups = catalog.facet_families(families, concepts)
         self.assertEqual(groups["genre"], [{"id": "house", "key": "genre.family.house", "count": 3,
                                             "umbrella": False, "terms": ["house", "deep house"]}])
-        # In the schema's order of categories; a concept no review uses is no term of the facet.
         # Most used first (equal counts by name), a concept no review uses last.
         self.assertEqual([(g["id"], g["count"], g["terms"], g["cards"]) for g in groups["concept"]],
                          [("rhythm", 3, ["groove", "swing"], [1, 0]), ("harmony", 1, ["chord"], [3]),
                           ("culture", 0, [], [2])])
         self.assertEqual(catalog.facet_families([], []), {})
 
-    def test_the_derived_file_is_the_catalogue_s(self):
+    def test_the_published_file_is_the_catalogue_s(self):
         data = catalog.build([])
         out = json.loads(catalog.render_facets(data))
         self.assertEqual(out["schema"], "sonic-facets/v1")
-        self.assertEqual({f: len(v["terms"]) for f, v in out["stats"].items()},
-                         {f: len(data["facets"][f]) for f in data["facets"]})
-        house = out["stats"]["genre"]["terms"]["house"]
+        used = {f: [t for t in v["terms"] if t["n"]] for f, v in out["facets"].items()}
+        self.assertEqual({f: len(v) for f, v in used.items()}, {f: len(data["facets"][f]) for f in data["facets"]})
+        self.assertEqual(len(out["facets"]["concept"]["terms"]), len(data["concepts"]))
+        house = next(t for t in out["facets"]["genre"]["terms"] if t["term"] == "house")
         self.assertEqual(house["n"], next(x["count"] for x in data["facets"]["genre"] if x["term"] == "house"))
+        self.assertEqual(out["tracks"][str(house["latest"])]["path"], data["tracks"][house["latest"]]["path"])
         self.assertEqual(data["tracks"][house["latest"]]["date"], house["newest"])
+        self.assertTrue(all(str(i) in out["tracks"] for t in out["facets"]["genre"]["terms"] for i in t["stills"]))
+        self.assertEqual([s["file"] for s in out["stills"]], ["mqdefault", "hqdefault"])
+        # A Czech label of a term, as scripts/i18n.py bundles it.
+        self.assertTrue(any(t.get("labels", {}).get("cs") for t in out["facets"]["genre"]["terms"]))
 
 
 class PublicationOrder(unittest.TestCase):

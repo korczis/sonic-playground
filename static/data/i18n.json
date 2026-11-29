@@ -97,6 +97,8 @@
 "explorer.any.mood": "Jakákoli nálada",
 "explorer.any.sentiment": "Jakýkoli pocit",
 "explorer.apply": "Použít",
+"explorer.artist": "Interpret: {name}",
+"explorer.artist_clear": "Zrušit filtr interpreta",
 "explorer.empty_text": "Uvolněte filtr nebo hledejte méně slov.",
 "explorer.empty_title": "Žádná skladba neodpovídá",
 "explorer.facet.concept": "Pojem",
@@ -150,6 +152,7 @@
 "facet.family.genre": "Rodina",
 "facet.family_any.concept": "Všechny kategorie",
 "facet.family_any.genre": "Všechny rodiny",
+"facet.filters": "Filtry",
 "facet.groups_nav.concept": "Kategorie pojmů",
 "facet.groups_nav.genre": "Rodiny žánrů",
 "facet.min": "Min. skladeb",
@@ -157,11 +160,16 @@
 "facet.order": "Pořadí",
 "facet.order.asc": "Vzestupně",
 "facet.order.desc": "Sestupně",
-"facet.reset": "Zrušit filtry",
+"facet.reset": "Zrušit filtry a řazení",
 "facet.search": "Filtrovat pojmy",
-"facet.search_placeholder": "Filtrovat podle názvu…",
+"facet.search_placeholder": "Podle názvu…",
 "facet.share_text": "{pct} % katalogu",
 "facet.share_value": "{pct} %",
+"facet.showing": {
+"few": "Zobrazeno {shown} z {n} pojmů",
+"one": "Zobrazeno {shown} z {n} pojmu",
+"other": "Zobrazeno {shown} z {n} pojmů"
+},
 "facet.sort": "Řadit podle",
 "facet.sort.artists": "Počtu interpretů",
 "facet.sort.count": "Počtu skladeb",
@@ -174,6 +182,7 @@
 "other": "{shown} z {n} pojmů"
 },
 "facet.toolbar": "Uspořádat pojmy",
+"facet.top_link": "{artist}, {total} z nich v průzkumníku",
 "facet.view": "Zobrazení",
 "facet.view.flat": "Přehled",
 "facet.view.grouped": "Po skupinách",
@@ -302,7 +311,6 @@
 "learn.references": "Zdroje",
 "learn.seek": "Přehrát od {at}",
 "learn.title": "Co se z této skladby naučíte",
-"locale.decimal": ",",
 "locale.name": "Čeština",
 "locale.plural": {
 "few": [
@@ -1257,6 +1265,8 @@
 "explorer.any.mood": "Any mood",
 "explorer.any.sentiment": "Any feeling",
 "explorer.apply": "Apply",
+"explorer.artist": "Artist: {name}",
+"explorer.artist_clear": "Remove the artist filter",
 "explorer.empty_text": "Loosen a filter or search for fewer words.",
 "explorer.empty_title": "No track matches",
 "explorer.facet.concept": "Concept",
@@ -1306,6 +1316,7 @@
 "facet.family.genre": "Family",
 "facet.family_any.concept": "All categories",
 "facet.family_any.genre": "All families",
+"facet.filters": "Filters",
 "facet.groups_nav.concept": "Concept categories",
 "facet.groups_nav.genre": "Genre families",
 "facet.min": "Min. tracks",
@@ -1313,11 +1324,15 @@
 "facet.order": "Order",
 "facet.order.asc": "Ascending",
 "facet.order.desc": "Descending",
-"facet.reset": "Reset",
+"facet.reset": "Reset filters and sort",
 "facet.search": "Filter terms",
 "facet.search_placeholder": "Filter by name…",
 "facet.share_text": "{pct}% of the catalogue",
 "facet.share_value": "{pct}%",
+"facet.showing": {
+"one": "Showing {shown} of {n} term",
+"other": "Showing {shown} of {n} terms"
+},
 "facet.sort": "Sort by",
 "facet.sort.artists": "Artists",
 "facet.sort.count": "Tracks",
@@ -1329,6 +1344,7 @@
 "other": "{shown} of {n} terms"
 },
 "facet.toolbar": "Arrange the terms",
+"facet.top_link": "{artist}, {total} of them in the explorer",
 "facet.view": "View",
 "facet.view.flat": "Overview",
 "facet.view.grouped": "Grouped",
@@ -1448,7 +1464,6 @@
 "learn.references": "References",
 "learn.seek": "Play from {at}",
 "learn.title": "Learn from this track",
-"locale.decimal": ".",
 "locale.name": "English",
 "locale.plural": {
 "one": [

@@ -14,7 +14,10 @@
 {%- elif term is defined -%}{%- set tkey = "term." ~ taxonomy.name ~ "." ~ term.name -%}{%- if tkey in l %}{% set tlabel = l[tkey] %}{% else %}{% set tlabel = term.name %}{% endif -%}
 {%- set tdesc %}{{ <tr key="seo.term" l={l} vars={ {"n": term.page_count, "term": tlabel, "kind": l["tax.one." ~ taxonomy.name] | lower} } /> }}{% endset -%}
 {%- set_global ctx = {"title": tlabel ~ " · " ~ l["tax.one." ~ taxonomy.name], "description": tdesc, "permalink": current_url} -%}
-{%- elif taxonomy is defined -%}{%- set tdesc %}{{ <tr key="seo.taxonomy" l={l} vars={ {"n": terms | length, "kind": l["tax.name." ~ taxonomy.name] | lower} } /> }}{% endset -%}
+{#- A facet's list: as many terms as its page lists and counts (static/data/facets.json; the
+    glossary includes the concepts no review uses yet), the same number in its description. -#}
+{%- elif taxonomy is defined -%}{%- set fx = load_data(path="static/data/facets.json") -%}{%- if taxonomy.name in fx.facets %}{% set n_tax = fx.facets[taxonomy.name].terms | length %}{% else %}{% set n_tax = terms | length %}{% endif -%}
+{%- set tdesc %}{{ <tr key="seo.taxonomy" l={l} vars={ {"n": n_tax, "kind": l["tax.name." ~ taxonomy.name] | lower} } /> }}{% endset -%}
 {%- set_global ctx = {"title": l["tax.name." ~ taxonomy.name], "description": tdesc, "permalink": config.base_url ~ "/" ~ lp ~ taxonomy.name ~ "/"} -%}
 {%- else -%}{%- set_global ctx = {"title": l["404.title"], "description": l["404.text"], "permalink": config.base_url ~ "/404.html"} -%}
 {%- endif -%}

@@ -24906,7 +24906,8 @@
      ]
     ]
    }
-  }
+  },
+  "credit": ",\\s+|\\s+(?:feat\\.?|ft\\.?|featuring)\\s+"
  },
  "tracks": [
   {

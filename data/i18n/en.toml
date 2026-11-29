@@ -101,6 +101,8 @@
 "explorer.sort.title" = "Track A–Z"
 "explorer.apply" = "Apply"
 "explorer.reset" = "Reset"
+"explorer.artist" = "Artist: {name}"
+"explorer.artist_clear" = "Remove the artist filter"
 "explorer.play" = "Play all shown"
 "explorer.status_all" = { one = "{n} track", other = "{n} tracks" }
 "explorer.status_some" = { one = "{shown} of {n} track", other = "{shown} of {n} tracks" }
@@ -232,7 +234,6 @@
 "tax.one.instrument" = "Instrument"
 
 # Facet list views (templates/components.html facet_views, static/js/facets.js).
-"locale.decimal" = "."
 "facet.toolbar" = "Arrange the terms"
 "facet.search" = "Filter terms"
 "facet.search_placeholder" = "Filter by name…"
@@ -259,7 +260,10 @@
 "facet.order" = "Order"
 "facet.order.desc" = "Descending"
 "facet.order.asc" = "Ascending"
-"facet.reset" = "Reset"
+"facet.reset" = "Reset filters and sort"
+"facet.filters" = "Filters"
+"facet.showing" = { one = "Showing {shown} of {n} term", other = "Showing {shown} of {n} terms" }
+"facet.top_link" = "{artist}, {total} of them in the explorer"
 "facet.status" = { one = "{shown} of {n} term", other = "{shown} of {n} terms" }
 "facet.empty_title" = "No term matches"
 "facet.empty_text" = "Loosen a filter or type fewer letters."
