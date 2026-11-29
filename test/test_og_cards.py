@@ -192,7 +192,8 @@ class Built(unittest.TestCase):
             key = rel.strip("/").replace("/", "-")
             (self.dir / rel / "index.html").write_text(
                 f'<!doctype html><html lang="{lang}"><meta property="og:image" content="{BASE}og/{key}.jpg">'
-                f'<meta name="twitter:image" content="{BASE}og/{key}.jpg"><h1>x</h1></html>')
+                f'<meta name="twitter:image" content="{BASE}og/{key}.jpg"><h1>x</h1>'
+                f'<a href="{BASE}{TRACK["path"]}">x</a></html>')
             (self.dir / "og" / f"{key}.jpg").write_bytes(b"\xff\xd8\xff" + b"0" * 100)
 
     def problems(self, cards: dict | None) -> str:

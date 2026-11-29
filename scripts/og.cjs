@@ -544,6 +544,7 @@ function key(rel) {
       await page.setContent(`<!doctype html><meta charset="utf-8"><style>${STYLE}</style><body>${p.body}</body>`, { waitUntil: 'load' });
       // Every text keeps to its lines whatever font the machine has: shrink it until it does.
       await page.evaluate(() => {
+        // untested-begin: runs inside the card's page (page.evaluate), out of Node's coverage; every rendered card runs it
         document.querySelectorAll('[data-fit]').forEach((el) => {
           const e = /** @type {HTMLElement} */ (el);
           const lines = Number(e.dataset.fit);
@@ -555,6 +556,7 @@ function key(rel) {
             e.style.fontSize = size + 'px';
           }
         });
+        // untested-end
       });
       await page.screenshot({ path: path.join(out, p.k + '.' + ext), type: social.format,
         ...(social.format === 'jpeg' ? { quality: social.quality } : {}) });
