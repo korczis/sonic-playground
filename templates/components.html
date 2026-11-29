@@ -34,6 +34,15 @@
   "book": "M12 6.5C10.5 5 8 4.5 5 5v13c3-.5 5.5 0 7 1.5m0-13c1.5-1.5 4-2 7-1.5v13c-3-.5-5.5 0-7 1.5m0-13v13",
   "dots": "M6.5 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm7 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm7 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z",
   "external": "M18 14v4.8a1.2 1.2 0 0 1-1.2 1.2H5.2A1.2 1.2 0 0 1 4 18.8V7.2A1.2 1.2 0 0 1 5.2 6h4.6m4.4-2H20v5.8m-7.1 1.3L19.6 4.4",
+  "layers": "m12 4-9 5 9 5 9-5-9-5Zm-9 10 9 5 9-5",
+  "list": "M9 7h11M9 12h11M9 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01",
+  "grid": "M4 4h6v6H4V4Zm10 0h6v6h-6V4ZM4 14h6v6H4v-6Zm10 0h6v6h-6v-6Z",
+  "table": "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm-1 5h18M3 14.5h18M9 10v9",
+  "photo": "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm-1 11 5-5 4 4 3-3 6 6M15.5 9h.01",
+  "sort": "m8 9 4-4 4 4m0 6-4 4-4-4",
+  "arrow-up": "M12 19V5m0 0-5 5m5-5 5 5",
+  "arrow-down": "M12 5v14m0 0-5-5m5 5 5-5",
+  "filter": "M4 5h16l-6 7.5V18l-4 2v-7.5L4 5Z",
 } -%}
 {%- if name in paths -%}
 <svg class="{{ cls }}" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{{ paths[name] }}"/></svg>
@@ -823,3 +832,237 @@ src="{{ get_url(path=t.thumbnail) }}"
 {%- if source in c.lookup %}{% set t = c.tracks[c.lookup[source]] %}{% set label = t.artist ~ " – " ~ t.track %}{% if code in t.langs %}{% set href = get_url(path='@/' ~ source, lang=code) %}{% else %}{% set href = get_url(path='@/' ~ source, lang=t.langs | first) %}{% endif %}{% else %}{% set label = source %}{% set href = get_url(path='@/' ~ source, lang=c.languages | first) %}{% endif -%}
 <a href="{{ href }}" class="font-medium text-primary-700 hover:underline dark:text-primary-400" data-track-link="{{ source }}">{% if text %}{{ text }}{% else %}{{ label }}{% endif %}</a>
 {%- endcomponent track_link %}
+
+{#- A facet's list page (genre, sentiment, mood, concept, instrument; owner order 2026-11-29): its
+    terms in five views, chosen by a Pro CRUD toolbar with a text filter, a family filter where the
+    facet has groups, a minimum count, sort and order. "grouped" is the default and what a reader
+    without JavaScript gets: the groups (genre families, concept categories; data/derived/
+    facets.json from scripts/catalog.py) as sections #family-<id>, or one grid for a flat facet;
+    `glossary` shows each concept as its glossary card, every concept included. The other views
+    (list, tiles and previews share one element per term; the table its own row) are built here
+    too and stay hidden until static/js/facets.js shows the one the URL names and filters, sorts
+    and orders every view's elements. A term's numbers come from the derivation: its tracks (and
+    the explorer filtered on it), its share of the catalogue, artists, years, newest review, the
+    artist reviewed most under it and the stills of its newest playable tracks, which a preview
+    clones from a <template> only when the previews view is shown. Strings: data/i18n/ facet.*. -#}
+{% component facet_views(kind, terms, l, glossary=false) %}
+{%- set fx = load_data(path="data/derived/facets.json") -%}
+{%- set tc = load_data(path="static/data/catalog.json") -%}
+{%- set bundle = load_data(path="static/data/i18n.json") -%}
+{%- set st = fx.stats[kind] -%}
+{%- if kind in fx.families %}{% set groups = fx.families[kind] %}{% else %}{% set groups = [] %}{% endif -%}
+{%- set home = get_url(path="@/_index.md", lang=l.lang) -%}
+{%- set name_key = "tax.name." ~ kind -%}
+{#- Most used first; equal counts by name (a stable sort: by name descending, then by count, all
+    reversed), the order static/js/facets.js gives the same state. -#}
+{%- set ranked = terms | sort(attribute="name") | reverse | sort(attribute="page_count") | reverse -%}
+{%- set field = "block w-full rounded-lg border border-gray-300 bg-gray-50 p-2.5 text-sm text-gray-900 focus:border-primary-500 focus:ring-primary-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:focus:border-primary-500 dark:focus:ring-primary-500" -%}
+{%- set lbl = "mb-2 block text-sm font-medium text-gray-900 dark:text-white" -%}
+{%- set tile = "flex items-center justify-between rounded-lg border border-gray-200 bg-white px-4 py-3 shadow-sm hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-gray-700" -%}
+{%- set count_badge = "ml-3 shrink-0 rounded-full bg-primary-100 px-2 py-0.5 text-xs font-medium text-primary-800 dark:bg-primary-900 dark:text-primary-300" -%}
+{%- set count_link = "inline-flex shrink-0 items-center rounded-full bg-primary-100 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-primary-800 hover:bg-primary-200 focus:outline-none focus:ring-2 focus:ring-primary-300 dark:bg-primary-900 dark:text-primary-300 dark:hover:bg-primary-800 dark:focus:ring-primary-800" -%}
+{%- set family_link = "inline-flex w-fit items-center rounded-md bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800 hover:bg-gray-200 focus:outline-none focus:ring-2 focus:ring-gray-300 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600 dark:focus:ring-gray-600" -%}
+{%- set text_link = "font-medium text-primary-700 hover:underline focus:outline-none focus:ring-2 focus:ring-primary-300 dark:text-primary-400 dark:focus:ring-primary-800" -%}
+{%- set view_btn = "inline-flex flex-1 items-center justify-center gap-2 border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-900 first:rounded-s-lg last:rounded-e-lg -ms-px first:ms-0 hover:bg-gray-100 hover:text-primary-700 focus:z-10 focus:outline-none focus:ring-2 focus:ring-primary-700 aria-pressed:z-10 aria-pressed:bg-primary-50 aria-pressed:text-primary-700 sm:flex-none dark:border-gray-600 dark:bg-gray-800 dark:text-white dark:hover:bg-gray-700 dark:hover:text-white dark:focus:ring-primary-500 dark:aria-pressed:bg-gray-700 dark:aria-pressed:text-primary-300" -%}
+{%- set th_btn = "group/s inline-flex items-center gap-1 rounded uppercase hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-primary-300 dark:hover:text-white dark:focus:ring-primary-800" -%}
+{%- set btn = "inline-flex items-center justify-center rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-900 hover:bg-gray-100 hover:text-primary-700 focus:outline-none focus:ring-4 focus:ring-gray-100 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white dark:focus:ring-gray-700" -%}
+{%- if groups | length > 0 %}{% set grouped_key = "facet.view.grouped" %}{% set views = [["grouped", "layers"], ["list", "list"], ["tiles", "grid"], ["table", "table"], ["previews", "photo"]] %}{% else %}{% set grouped_key = "facet.view.flat" %}{% set views = [["grouped", "grid"], ["list", "list"], ["tiles", "layers"], ["table", "table"], ["previews", "photo"]] %}{% endif -%}
+{%- if groups | length > 0 %}{% set sorts = ["count", "name", "family", "newest", "first", "artists"] %}{% else %}{% set sorts = ["count", "name", "newest", "first", "artists"] %}{% endif -%}
+{%- set n_terms = ranked | length -%}
+<div data-facet-views="{{ kind }}" class="space-y-6">
+  {%- if n_terms > 0 %}
+  {#- The toolbar (Pro CRUD table header): hidden until facets.js mounts, since only it acts. -#}
+  <form data-fv-toolbar hidden role="search" aria-label="{{ <tr key="facet.toolbar" l={l} /> }}" data-i18n-aria-label="facet.toolbar" action="" method="get" class="rounded-lg border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800">
+    <div class="flex flex-col gap-3 border-b border-gray-200 p-4 xl:flex-row xl:items-center xl:justify-between dark:border-gray-700">
+      <div class="w-full xl:max-w-sm">
+        <label for="fv-q" class="sr-only" data-i18n="facet.search">{{ l["facet.search"] }}</label>
+        <div class="relative">
+          {{ <input_icon name="filter" /> }}
+          <input type="search" id="fv-q" name="q" class="{{ field }} pl-10" placeholder="{{ l["facet.search_placeholder"] }}" data-i18n-placeholder="facet.search_placeholder" autocomplete="off" spellcheck="false">
+        </div>
+      </div>
+      <div role="group" aria-label="{{ l["facet.view"] }}" data-i18n-aria-label="facet.view" class="flex w-full rounded-lg shadow-xs sm:inline-flex sm:w-auto">
+        {%- for v in views %}{% if v[0] == "grouped" %}{% set vk = grouped_key %}{% else %}{% set vk = "facet.view." ~ v[0] %}{% endif %}
+        <button type="button" data-fv-set-view="{{ v[0] }}" aria-pressed="{% if v[0] == "grouped" %}true{% else %}false{% endif %}" title="{{ l[vk] }}" data-i18n-title="{{ vk }}" class="{{ view_btn }}">{{ <icon name={v[1]} cls="h-4 w-4 shrink-0" /> }}<span class="sr-only sm:not-sr-only" data-i18n="{{ vk }}">{{ l[vk] }}</span></button>
+        {%- endfor %}
+      </div>
+    </div>
+    <div class="grid grid-cols-2 gap-3 p-4 md:grid-cols-4">
+      {%- if groups | length > 0 %}
+      <div class="col-span-2 md:col-span-1">
+        <label for="fv-family" class="{{ lbl }}" data-i18n="facet.family.{{ kind }}">{{ l["facet.family." ~ kind] }}</label>
+        <select id="fv-family" name="family" class="{{ field }}">
+          <option value="" data-i18n="facet.family_any.{{ kind }}">{{ l["facet.family_any." ~ kind] }}</option>
+          {%- for g in groups %}
+          <option value="{{ g.id }}" data-i18n="{{ g.key }}">{{ l[g.key] }}</option>
+          {%- endfor %}
+        </select>
+      </div>
+      {%- endif %}
+      <div>
+        <label for="fv-sort" class="{{ lbl }}" data-i18n="facet.sort">{{ l["facet.sort"] }}</label>
+        <select id="fv-sort" name="sort" class="{{ field }}">
+          {%- for s in sorts %}{% if s == "family" %}{% set sk = "facet.family." ~ kind %}{% else %}{% set sk = "facet.sort." ~ s %}{% endif %}
+          <option value="{{ s }}"{% if s == "count" %} selected{% endif %} data-i18n="{{ sk }}">{{ l[sk] }}</option>
+          {%- endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="fv-order" class="{{ lbl }}" data-i18n="facet.order">{{ l["facet.order"] }}</label>
+        <select id="fv-order" name="order" class="{{ field }}">
+          <option value="desc" selected data-i18n="facet.order.desc">{{ l["facet.order.desc"] }}</option>
+          <option value="asc" data-i18n="facet.order.asc">{{ l["facet.order.asc"] }}</option>
+        </select>
+      </div>
+      <div class="col-span-2 {% if groups | length > 0 %}md:col-span-1{% else %}md:col-span-2{% endif %}">
+        <label for="fv-min" class="{{ lbl }}" data-i18n="facet.min">{{ l["facet.min"] }}</label>
+        <input type="number" id="fv-min" name="min" min="1" max="{{ st.max }}" step="1" inputmode="numeric" class="{{ field }}">
+      </div>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 px-4 py-3 dark:border-gray-700">
+      <p class="text-sm text-gray-500 dark:text-gray-400" data-fv-status aria-live="polite">{{ <tr key="facet.status" l={l} vars={ {"shown": n_terms, "n": n_terms} } /> }}</p>
+      <button type="button" data-fv-reset class="{{ btn }}">{{ <icon name="arrow-left" cls="mr-2 h-4 w-4" /> }}{{ <tx key="facet.reset" l={l} /> }}</button>
+    </div>
+  </form>
+  {%- endif %}
+
+  {#- grouped: the groups as sections (or one grid), today's view and the one without JavaScript. -#}
+  <div data-fv-view="grouped">
+  {%- if n_terms > 0 and groups | length > 0 %}
+    <nav aria-label="{{ l["facet.groups_nav." ~ kind] }}" data-i18n-aria-label="facet.groups_nav.{{ kind }}" class="mb-6 flex flex-wrap gap-2">
+      {%- for g in groups %}
+      <a href="#family-{{ g.id }}" data-fv-chip="{{ g.id }}" class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm font-medium {% if g.umbrella %}bg-gray-100 text-gray-800 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600{% else %}bg-primary-100 text-primary-800 hover:bg-primary-200 dark:bg-primary-900 dark:text-primary-300 dark:hover:bg-primary-800{% endif %}"><span data-i18n="{{ g.key }}">{{ l[g.key] }}</span><span class="font-normal tabular-nums">{{ g.count }}</span></a>
+      {%- endfor %}
+    </nav>
+    <div class="space-y-8">
+      {%- for g in groups %}
+      <section id="family-{{ g.id }}" data-fv-group="{{ g.id }}" aria-labelledby="family-{{ g.id }}-title" class="scroll-mt-20">
+        <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="family-{{ g.id }}-title" class="text-lg font-semibold text-gray-900 dark:text-white" data-i18n="{{ g.key }}">{{ l[g.key] }}</h2>
+          <span class="text-sm text-gray-500 dark:text-gray-400">{{ <tx key="chart.track_count" l={l} vars={ {"n": g.count} } /> }}</span>
+        </div>
+        {%- if glossary %}
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
+          {%- for i in g.cards %}{% set c = tc.concepts[i] %}
+          {%- set ck = "term.concept." ~ c.term %}{% if ck in l %}{% set clab = l[ck] %}{% else %}{% set clab = c.term %}{% endif %}
+          <div data-fv-term="{{ c.term }}"{% if c.tracks | length == 0 %} data-fv-n="0" data-fv-label="{{ clab }}" data-fv-family="{{ g.id }}" data-fv-q="{{ c.term }} {{ c.slug }}{% for code, loc in bundle.locales %}{% if ck in loc.strings %} {{ loc.strings[ck] }}{% endif %}{% endfor %}"{% endif %}>{{ <concept_card c={c} l={l} /> }}</div>
+          {%- endfor %}
+        </div>
+        {%- else %}
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {%- for t in ranked %}{% if t.name in g.terms %}
+          {%- set k = "term." ~ kind ~ "." ~ t.name %}{% if k in l %}{% set lab = l[k] %}{% else %}{% set lab = t.name %}{% endif %}
+          <a href="{{ t.permalink }}" data-fv-term="{{ t.name }}" class="{{ tile }}"><span class="truncate text-sm font-medium text-gray-900 dark:text-white">{{ lab }}</span><span class="{{ count_badge }}">{{ t.page_count }}</span></a>
+          {%- endif %}{% endfor %}
+        </div>
+        {%- endif %}
+      </section>
+      {%- endfor %}
+    </div>
+  {%- elif n_terms > 0 %}
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {%- for t in ranked %}
+      {%- set k = "term." ~ kind ~ "." ~ t.name %}{% if k in l %}{% set lab = l[k] %}{% else %}{% set lab = t.name %}{% endif %}
+      <a href="{{ t.permalink }}" data-fv-term="{{ t.name }}" class="{{ tile }}"><span class="truncate text-sm font-medium text-gray-900 dark:text-white">{{ lab }}</span><span class="{{ count_badge }}">{{ t.page_count }}</span></a>
+      {%- endfor %}
+    </div>
+  {%- else %}
+    {{ <empty_state title={l["tax.empty_title"]} text={l["tax.empty_text"]} tkey="tax.empty_title" xkey="tax.empty_text" /> }}
+  {%- endif %}
+  </div>
+
+  {%- if n_terms > 0 %}
+  {#- list, tiles and previews: one element per term, laid out by the list's data-layout. -#}
+  <ul data-fv-view="cards" data-layout="list" hidden aria-label="{{ l[name_key] }}" data-i18n-aria-label="{{ name_key }}" class="group/fv grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 data-[layout=list]:block data-[layout=list]:divide-y data-[layout=list]:divide-gray-200 data-[layout=list]:overflow-hidden data-[layout=list]:rounded-lg data-[layout=list]:border data-[layout=list]:border-gray-200 data-[layout=list]:bg-white data-[layout=list]:shadow-sm dark:data-[layout=list]:divide-gray-700 dark:data-[layout=list]:border-gray-700 dark:data-[layout=list]:bg-gray-800">
+    {%- for t in ranked %}{% if t.name in st.terms %}{% set s = st.terms[t.name] %}
+    {%- set k = "term." ~ kind ~ "." ~ t.name %}{% if k in l %}{% set lab = l[k] %}{% else %}{% set lab = t.name %}{% endif %}
+    {%- set latest = tc.tracks[s.latest] %}{% if l.lang in latest.langs %}{% set lhref = get_url(path="@/" ~ latest.source, lang=l.lang) %}{% else %}{% set lhref = get_url(path="@/" ~ latest.source, lang=latest.langs | first) %}{% endif %}
+    {%- set_global fkey = "" %}{% for g in groups %}{% if g.id == s.family %}{% set_global fkey = g.key %}{% endif %}{% endfor %}
+    <li data-fv-term="{{ t.name }}" class="flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm transition-shadow hover:shadow-md group-data-[layout=list]/fv:flex-row group-data-[layout=list]/fv:items-center group-data-[layout=list]/fv:rounded-none group-data-[layout=list]/fv:border-0 group-data-[layout=list]/fv:shadow-none group-data-[layout=list]/fv:hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:group-data-[layout=list]/fv:hover:bg-gray-700">
+      <div data-fv-mosaic class="hidden aspect-video grid-cols-2 grid-rows-2 gap-px bg-gray-200 group-data-[layout=previews]/fv:grid dark:bg-gray-700">
+        <template data-fv-stills>
+          {%- for i in s.stills %}{% set p = tc.tracks[i] %}{% if l.lang in p.langs %}{% set phref = get_url(path="@/" ~ p.source, lang=l.lang) %}{% else %}{% set phref = get_url(path="@/" ~ p.source, lang=p.langs | first) %}{% endif %}
+          <a href="{{ phref }}" class="group/still relative block overflow-hidden bg-gray-100 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary-500 dark:bg-gray-700"><img {{ <still t={p} sizes="(min-width: 1536px) 10vw, (min-width: 1280px) 14vw, (min-width: 640px) 24vw, 50vw" /> }} alt="{{ p.artist }} – {{ p.track }}" data-thumb loading="lazy" decoding="async" width="320" height="180" class="h-full w-full object-cover transition duration-300 group-hover/still:scale-105"></a>
+          {%- endfor %}
+          {%- for i in range(end=4 - s.stills | length) %}
+          <span class="flex items-center justify-center bg-gradient-to-br from-primary-600 via-primary-800 to-pink-800 text-white/70">{{ <icon name="music" cls="h-6 w-6" /> }}</span>
+          {%- endfor %}
+        </template>
+      </div>
+      <div class="flex min-w-0 flex-1 flex-col gap-3 p-4 group-data-[layout=list]/fv:py-2.5">
+        <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 sm:group-data-[layout=list]/fv:grid-cols-[minmax(0,1fr)_auto_auto_auto] sm:group-data-[layout=list]/fv:gap-x-4">
+          <a href="{{ t.permalink }}" class="col-start-1 row-start-1 min-w-0 truncate text-base font-semibold text-gray-900 hover:text-primary-700 hover:underline focus:outline-none focus:ring-2 focus:ring-primary-300 group-data-[layout=list]/fv:text-sm dark:text-white dark:hover:text-primary-400 dark:focus:ring-primary-800">{{ lab }}</a>
+          {%- if fkey %}<a href="#family-{{ s.family }}" class="{{ family_link }} col-span-2 col-start-1 row-start-2 justify-self-start group-data-[layout=list]/fv:hidden sm:group-data-[layout=list]/fv:inline-flex sm:group-data-[layout=list]/fv:col-span-1 sm:group-data-[layout=list]/fv:col-start-2 sm:group-data-[layout=list]/fv:row-start-1 sm:group-data-[layout=list]/fv:justify-self-end" data-i18n="{{ fkey }}">{{ l[fkey] }}</a>{% endif %}
+          <a href="{{ home }}?{{ kind }}={{ t.name | urlencode }}" class="{{ count_link }} col-start-2 row-start-1 justify-self-end sm:group-data-[layout=list]/fv:col-start-3" aria-label="{{ <tr key="facet.explore" l={l} vars={ {"n": t.page_count} } /> }}" title="{{ <tr key="facet.explore" l={l} vars={ {"n": t.page_count} } /> }}">{{ t.page_count }}</a>
+          <a href="{{ lhref }}" class="col-start-4 row-start-1 hidden shrink-0 items-center text-xs text-gray-500 hover:text-primary-700 hover:underline sm:group-data-[layout=list]/fv:inline-flex dark:text-gray-400 dark:hover:text-primary-400" aria-label="{{ <tr key="facet.newest_link" l={l} vars={ {"date": s.newest, "track": latest.artist ~ " – " ~ latest.track} } /> }}" title="{{ latest.artist }} – {{ latest.track }}">{{ <icon name="calendar" cls="mr-1.5 h-3.5 w-3.5" /> }}<time datetime="{{ s.newest }}">{{ s.newest }}</time></a>
+        </div>
+        <div class="space-y-3 group-data-[layout=list]/fv:hidden">
+          <div>
+            <div class="h-1.5 w-full rounded-full bg-gray-200 dark:bg-gray-700"><div class="h-1.5 rounded-full bg-primary-600 dark:bg-primary-500" style="width: {{ (s.n * 100 / st.max) | round(precision=1) }}%"></div></div>
+            <p class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">{{ <tr key="facet.share_text" l={l} vars={ {"pct": s.pct | replace(from=".", to=l["locale.decimal"])} } /> }} · {{ <tr key="facet.artists_n" l={l} vars={ {"n": s.artists} } /> }}</p>
+          </div>
+          <dl class="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+            <div><dt class="text-gray-500 dark:text-gray-400" data-i18n="facet.col.years">{{ l["facet.col.years"] }}</dt><dd class="font-medium tabular-nums text-gray-900 dark:text-white">{{ s.first | truncate(length=4, end="") }}{% if s.first | truncate(length=4, end="") != s.newest | truncate(length=4, end="") %}–{{ s.newest | truncate(length=4, end="") }}{% endif %}</dd></div>
+            <div><dt class="text-gray-500 dark:text-gray-400" data-i18n="facet.col.newest">{{ l["facet.col.newest"] }}</dt><dd><a href="{{ lhref }}" class="{{ text_link }}" aria-label="{{ <tr key="facet.newest_link" l={l} vars={ {"date": s.newest, "track": latest.artist ~ " – " ~ latest.track} } /> }}" title="{{ latest.artist }} – {{ latest.track }}"><time datetime="{{ s.newest }}">{{ s.newest }}</time></a></dd></div>
+            <div class="col-span-2 min-w-0"><dt class="text-gray-500 dark:text-gray-400" data-i18n="facet.col.top">{{ l["facet.col.top"] }}</dt><dd class="truncate"><a href="{{ home }}?q={{ ('"' ~ s.top ~ '"') | urlencode }}" class="{{ text_link }}">{{ s.top }}</a> <span class="tabular-nums text-gray-500 dark:text-gray-400">· {{ s.top_n }}</span></dd></div>
+          </dl>
+        </div>
+      </div>
+    </li>
+    {%- endif %}{% endfor %}
+  </ul>
+
+  {#- table: the Pro advanced table; its rows carry the data the views are filtered and sorted by. -#}
+  <div data-fv-view="table" hidden class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800">
+    {#- The caption's text, shown above the scrolling table so it never scrolls away on a phone; the
+        caption itself names the table for assistive technology. -#}
+    <div class="border-b border-gray-200 p-4 dark:border-gray-700" aria-hidden="true">
+      <p class="text-base font-semibold text-gray-900 dark:text-white" data-i18n="facet.caption" data-i18n-vars="{{ {"name": l[name_key]} | json_encode }}">{{ <tr key="facet.caption" l={l} vars={ {"name": l[name_key]} } /> }}</p>
+      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400" data-i18n="facet.caption_hint">{{ l["facet.caption_hint"] }}</p>
+    </div>
+    <div class="overflow-x-auto" role="region" tabindex="0" aria-labelledby="fv-caption" data-fv-scroll>
+      <table class="w-full text-left text-sm text-gray-500 dark:text-gray-400">
+        <caption id="fv-caption" class="sr-only"><span data-i18n="facet.caption" data-i18n-vars="{{ {"name": l[name_key]} | json_encode }}">{{ <tr key="facet.caption" l={l} vars={ {"name": l[name_key]} } /> }}</span>. <span data-i18n="facet.caption_hint">{{ l["facet.caption_hint"] }}</span></caption>
+        <thead class="bg-gray-50 text-xs uppercase text-gray-700 dark:bg-gray-700 dark:text-gray-300">
+          <tr>
+            {%- set one_key = "tax.one." ~ kind %}
+            {%- if groups | length > 0 %}{% set cols = [["name", one_key], ["family", "facet.family." ~ kind], ["count", "facet.col.tracks"], ["", "facet.col.share"], ["artists", "facet.col.artists"], ["first", "facet.col.years"], ["newest", "facet.col.newest"], ["", "facet.col.top"]] %}
+            {%- else %}{% set cols = [["name", one_key], ["count", "facet.col.tracks"], ["", "facet.col.share"], ["artists", "facet.col.artists"], ["first", "facet.col.years"], ["newest", "facet.col.newest"], ["", "facet.col.top"]] %}{% endif %}
+            {%- for c in cols %}
+            <th scope="col" class="whitespace-nowrap px-4 py-3"{% if c[0] %} data-fv-col="{{ c[0] }}"{% if c[0] == "count" %} aria-sort="descending"{% endif %}{% endif %}>
+              {%- if c[0] %}<button type="button" data-fv-sort="{{ c[0] }}" class="{{ th_btn }}"><span data-i18n="{{ c[1] }}">{{ l[c[1]] }}</span><span class="text-gray-400" data-fv-dir="none">{{ <icon name="sort" cls="h-3.5 w-3.5" /> }}</span><span hidden data-fv-dir="ascending">{{ <icon name="arrow-up" cls="h-3.5 w-3.5 text-primary-700 dark:text-primary-400" /> }}</span><span hidden data-fv-dir="descending">{{ <icon name="arrow-down" cls="h-3.5 w-3.5 text-primary-700 dark:text-primary-400" /> }}</span></button>
+              {%- else %}<span data-i18n="{{ c[1] }}">{{ l[c[1]] }}</span>{% endif -%}
+            </th>
+            {%- endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {%- for t in ranked %}{% if t.name in st.terms %}{% set s = st.terms[t.name] %}
+          {%- set k = "term." ~ kind ~ "." ~ t.name %}{% if k in l %}{% set lab = l[k] %}{% else %}{% set lab = t.name %}{% endif %}
+          {%- set latest = tc.tracks[s.latest] %}{% if l.lang in latest.langs %}{% set lhref = get_url(path="@/" ~ latest.source, lang=l.lang) %}{% else %}{% set lhref = get_url(path="@/" ~ latest.source, lang=latest.langs | first) %}{% endif %}
+          {%- set_global fkey = "" %}{% for g in groups %}{% if g.id == s.family %}{% set_global fkey = g.key %}{% endif %}{% endfor %}
+          <tr data-fv-term="{{ t.name }}" data-fv-n="{{ t.page_count }}" data-fv-label="{{ lab }}" data-fv-family="{{ s.family }}" data-fv-newest="{{ s.newest }}" data-fv-first="{{ s.first }}" data-fv-artists="{{ s.artists }}" data-fv-q="{{ t.name }} {{ t.slug }}{% for code, loc in bundle.locales %}{% if k in loc.strings %} {{ loc.strings[k] }}{% endif %}{% endfor %}" class="border-t border-gray-200 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-700">
+            <th scope="row" class="whitespace-nowrap px-4 py-3 font-medium text-gray-900 dark:text-white"><a href="{{ t.permalink }}" class="hover:text-primary-700 hover:underline focus:outline-none focus:ring-2 focus:ring-primary-300 dark:hover:text-primary-400 dark:focus:ring-primary-800">{{ lab }}</a></th>
+            {%- if groups | length > 0 %}
+            <td class="whitespace-nowrap px-4 py-3">{% if fkey %}<a href="#family-{{ s.family }}" class="{{ family_link }}" data-i18n="{{ fkey }}">{{ l[fkey] }}</a>{% endif %}</td>
+            {%- endif %}
+            <td class="px-4 py-3"><a href="{{ home }}?{{ kind }}={{ t.name | urlencode }}" class="{{ count_link }}" aria-label="{{ <tr key="facet.explore" l={l} vars={ {"n": t.page_count} } /> }}" title="{{ <tr key="facet.explore" l={l} vars={ {"n": t.page_count} } /> }}">{{ t.page_count }}</a></td>
+            <td class="px-4 py-3"><div class="flex items-center gap-2"><div class="h-1.5 w-16 shrink-0 rounded-full bg-gray-200 dark:bg-gray-600"><div class="h-1.5 rounded-full bg-primary-600 dark:bg-primary-500" style="width: {{ (s.n * 100 / st.max) | round(precision=1) }}%"></div></div><span class="whitespace-nowrap tabular-nums">{{ <tr key="facet.share_value" l={l} vars={ {"pct": s.pct | replace(from=".", to=l["locale.decimal"])} } /> }}</span></div></td>
+            <td class="px-4 py-3 tabular-nums">{{ s.artists }}</td>
+            <td class="whitespace-nowrap px-4 py-3 tabular-nums">{{ s.first | truncate(length=4, end="") }}{% if s.first | truncate(length=4, end="") != s.newest | truncate(length=4, end="") %}–{{ s.newest | truncate(length=4, end="") }}{% endif %}</td>
+            <td class="whitespace-nowrap px-4 py-3"><a href="{{ lhref }}" class="{{ text_link }}" aria-label="{{ <tr key="facet.newest_link" l={l} vars={ {"date": s.newest, "track": latest.artist ~ " – " ~ latest.track} } /> }}" title="{{ latest.artist }} – {{ latest.track }}"><time datetime="{{ s.newest }}">{{ s.newest }}</time></a></td>
+            <td class="px-4 py-3"><div class="max-w-[16rem] truncate"><a href="{{ home }}?q={{ ('"' ~ s.top ~ '"') | urlencode }}" class="{{ text_link }}">{{ s.top }}</a> <span class="tabular-nums">· {{ s.top_n }}</span></div></td>
+          </tr>
+          {%- endif %}{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div data-fv-empty hidden class="space-y-4">
+    {{ <empty_state title={l["facet.empty_title"]} text={l["facet.empty_text"]} tkey="facet.empty_title" xkey="facet.empty_text" /> }}
+    <div class="flex justify-center"><button type="button" data-fv-reset class="{{ btn }}">{{ <tx key="facet.reset" l={l} /> }}</button></div>
+  </div>
+  {%- endif %}
+</div>
+{% endcomponent facet_views %}
