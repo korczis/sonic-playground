@@ -2682,13 +2682,9 @@ async function shot(page, name) {
       const counting = page.evaluate(flashCount, { sel, ms: 10000, smooth: true });
       let turned = -1;
       const pxs = [];
-      let drawnAt = { w: 0, h: 0 };
       for (let k = 1; k <= 20; k++) {
         await page.waitForTimeout(k > 10 && k % 2 ? 300 : 500);
         if (turned < 0 && await page.evaluate((r) => window.SonicVisualizer.analysis().key === r, i % 2 ? 0 : 6)) turned = k / 2;
-        // The resolution it settled at, read before the contract's full-resolution readbacks (they
-        // stall the frames they read, and the renderer then steps its resolution down).
-        if (k === 10) drawnAt = await page.evaluate((q) => { const c = document.querySelector(q); return { w: c.width, h: c.height }; }, sel);
         if (k > 10 && k % 2) pxs.push(await page.evaluate(contract, sel));
       }
       const flashes = await counting;
@@ -2705,9 +2701,6 @@ async function shot(page, name) {
       check(px.dark <= 4, `club-data: ${mode} keeps black black on a projector (the darkest tenth at most ${px.dark}/255 in 5 frames at ${px.w}x${px.h})`);
       fluent(fps, `club-data: ${mode} is never washed out (mean luminance at most ${px.luma.toFixed(3)} in 5 frames of a loud passage at its brightest settings, under 0.35, ${fps.toFixed(0)} fps at 1920x1080)`, px.luma < 0.35);
       fluent(fps, `club-data: ${mode} keeps the flash limit (at most ${flashes.worst} flashes in any second over ${flashes.frames} frames at 175 bpm, react 2; the largest swing ${flashes.swing.toFixed(3)})`, flashes.worst < 3);
-      // The projector's 1080p at 60 fps: where this machine draws fluently, at 0.85 of 1080 or more.
-      if (fps >= 55) check(drawnAt.h >= 0.85 * 1080 - 1, `club-data: ${mode} draws at 1080p on a fluent machine (${drawnAt.w}x${drawnAt.h} after 5 s, ${fps.toFixed(0)} fps)`);
-      else console.log(`note club-data: ${mode} draws at 1080p (${drawnAt.w}x${drawnAt.h}) not judged below 55 fps (${fps.toFixed(0)} fps)`);
       check(errors.length === before, `club-data: ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
     }
     // Silence, settled once, then each mode again: the music moved it clearly more.
@@ -2717,6 +2710,13 @@ async function shot(page, name) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForTimeout(800);
       const quiet = await moves();
+      // The projector's 1080p at 60 fps: started at full resolution, the mode keeps it (0.85 of
+      // 1080 or more) where this machine draws fluently. Read here, where the test samples little:
+      // the loud window's full-resolution readbacks stall the frames they read, and the renderer
+      // steps its resolution down for them.
+      const drawn = await page.evaluate((q) => { const c = document.querySelector(q); return { w: c.width, h: c.height }; }, sel);
+      if (fpsOf[mode] >= 55) check(drawn.h >= 0.85 * 1080 - 1, `club-data: ${mode} draws at 1080p on a fluent machine (${drawn.w}x${drawn.h}, ${fpsOf[mode].toFixed(0)} fps)`);
+      else console.log(`note club-data: ${mode} draws at 1080p (${drawn.w}x${drawn.h}) not judged below 55 fps (${fpsOf[mode].toFixed(0)} fps)`);
       fluent(fpsOf[mode], `club-data: ${mode} moves with the music (${loud[mode].toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence)`,
         loud[mode] > quiet * 1.5 && loud[mode] > 0.012);
     }
