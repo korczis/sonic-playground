@@ -2594,15 +2594,20 @@ async function shot(page, name) {
     await context.grantPermissions(['microphone']);
     await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
     await page.goto(at(''), { waitUntil: 'load' });
-    // A new section on demand: window.__sections is added to the analysis's count before the
-    // grammar reads it (the music's own sections come at most every 6 s, and rarely in a test).
+    // A new section on demand (window.__section()): one more section than the analysis counted,
+    // with its change envelope (1 when it begins, falling over 1.5 s, as the analysis's), which
+    // the grammar crossfades by; the music's own come at most every 6 s, and rarely in a test.
     await page.evaluate(() => {
       const create = window.SonicVizMap.create;
-      window.__sections = 0;
+      let extra = 0, at = -10;
+      window.__section = () => { extra += 1; at = performance.now() / 1000; };
       window.SonicVizMap.create = () => {
         const mapper = create();
         const frame = mapper.frame;
-        mapper.frame = (a, p) => frame(Object.assign({}, a, { section: (a.section || 0) + window.__sections }), p);
+        mapper.frame = (a, p) => {
+          const change = Math.max(a.change || 0, Math.min(1, Math.max(0, 1 - (performance.now() / 1000 - at) / 1.5)));
+          return frame(Object.assign({}, a, { section: (a.section || 0) + extra, change }), p);
+        };
         return mapper;
       };
     });
@@ -2642,8 +2647,9 @@ async function shot(page, name) {
     const memory = [];
     for (const [i, { id }] of family.entries()) {
       const before = errors.length;
-      await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.param('react', 1); window.SonicVisualizer.set(m); }, id);
+      await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); }, id);
       await shown(id);
+      await page.evaluate(() => window.SonicVisualizer.param('react', 1));
       await page.waitForTimeout(500);
       const own = await page.evaluate(() => ({ shown: window.SonicVisualizer.shown(), engine: window.SonicVisualizer.engine(),
         fallback: document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-fallback') }));
@@ -2666,7 +2672,7 @@ async function shot(page, name) {
       const contract = { dark: 0, luma: 0 };
       for (let k = 1; k <= 20; k++) {
         await page.waitForTimeout(500);
-        if (k === 2) await page.evaluate(() => { window.__sections += 1; });
+        if (k === 2) await page.evaluate(() => window.__section());
         if (k === 4) await shot(page, `club-demo-${id}-2-section`);
         // The contract: the worst of five frames over two bars of the loud passage.
         if (k >= 12 && k <= 16) {
@@ -2684,7 +2690,7 @@ async function shot(page, name) {
       await page.evaluate(({ k, v }) => {
         window.__music.tempo(124); window.SonicVisualizer.param('react', 1); window.SonicVisualizer.param(k, v); window.__music.gain(0);
       }, { k: bright, v: defaults[bright] });
-      await page.waitForTimeout(3000);
+      await page.waitForTimeout(2500);
       const quiet = await moves();
       await shot(page, `club-demo-${id}-4-silence`);
       check(own.shown === id && own.engine === 'gl' && !own.fallback,
@@ -2708,17 +2714,19 @@ async function shot(page, name) {
     }
     // At react 0 the bar-locked modes rest: they move as much with the music as without it.
     for (const id of ['rotozoom', 'rasters']) {
-      await page.evaluate((m) => { window.SonicVisualizer.param('react', 0); window.SonicVisualizer.set(m); window.__music.gain(1); }, id);
+      // Each mode keeps its own controls: react is set once the mode is shown.
+      await page.evaluate((m) => { window.SonicVisualizer.set(m); window.__music.gain(1); }, id);
       await shown(id);
-      await page.waitForTimeout(1000);
+      await page.evaluate(() => window.SonicVisualizer.param('react', 0));
+      await page.waitForTimeout(700);
       const withMusic = await moves();
       await page.evaluate(() => window.__music.gain(0));
-      await page.waitForTimeout(1500);
+      await page.waitForTimeout(1200);
       const without = await moves();
+      await page.evaluate(() => window.SonicVisualizer.param('react', 1));
       check(withMusic < without * 1.5 && without < withMusic * 1.5,
         `club (demo): ${id} at react 0 rests (${withMusic.toFixed(4)} a cell with the music, ${without.toFixed(4)} without)`);
     }
-    await page.evaluate(() => window.SonicVisualizer.param('react', 1));
     // Through all five and back to the first: what the modes held on the GPU is freed.
     for (const { id } of family.slice(1).concat(family.slice(0, 1))) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), id);

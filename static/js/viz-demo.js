@@ -216,7 +216,7 @@
   // ---- rotozoom ---------------------------------------------------------------------------------
 
   // The Amiga and PC rotozoomer: one tile, repeated, turned and zoomed. Its turn steps an eighth
-  // of a circle per bar (easing in and out within the bar) and its zoom breathes over two bars,
+  // of a circle every two bars (easing in and out) and its zoom breathes over two bars,
   // both phase-locked to the bar; a kick zooms in. The tile is a neon emblem on black grout:
   // alternate tiles a lit plate in one harmony hue with a diamond, or a ring in the other, each
   // glowing with its band. Some sections fold it into a kaleidoscope of three, four or six.
@@ -269,10 +269,12 @@
     var bars = barClock(), drive = driver(), ang = 0, last = 0;
     return {
       frame: function (an, s) {
-        var m = s.m, B = bars(an, s), f = B - Math.floor(B), w = drive(an, s);
-        // An eighth of a turn a bar, eased within it (it settles on the downbeat), its sense this
-        // section's; the turn is summed, so neither a section nor the speed control jumps it.
-        var turn = (Math.floor(B) + f * f * (3 - 2 * f)) * Math.PI / 4;
+        var m = s.m, B = bars(an, s), H = B / 2, f = H - Math.floor(H), w = drive(an, s);
+        // An eighth of a turn every two bars, eased within them (it settles on a downbeat), its
+        // sense this section's; the turn is summed, so neither a section nor the speed control
+        // jumps it. A turn a bar swept the tiles' edges past a corner about 3 times a second at
+        // 175 bpm, half the field changing in a frame (the review checklist, item 4).
+        var turn = (Math.floor(H) + f * f * (3 - 2 * f)) * Math.PI / 4;
         ang += clamp(turn - last, -0.2, 0.6) * s.params.speed * sense(m) * m.motion * w;
         last = turn;
         p.u.uAng.value = ang + 0.25 * Math.sin(ctx.U.uTime.value * 0.3) * m.motion;
@@ -352,7 +354,8 @@
         // other way, or the speed control, never jumps them.
         var dB = clamp(B - last, -0.1, 0.5) * w;
         last = B;
-        ride += dB * 0.5 * s.params.speed * sense(m);
+        // A circle every four bars: at two, the bars swept a pixel about 5 times a second at 175 bpm.
+        ride += dB * 0.25 * s.params.speed * sense(m);
         wave += dB * Math.PI * s.params.speed * (0.4 + 0.6 * m.motion);
         var n = Math.round(clamp(3 + 2.5 * s.params.density, 3, MAXBARS));
         var ld = loudOf(ctx);
