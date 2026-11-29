@@ -79,6 +79,11 @@ LOCALES = sorted(p.stem for p in (ROOT / "data" / "i18n").glob("*.toml"))
 # the structured data is derived into data/derived/jsonld.json, used by the build only.
 CATALOG_EXTRA = ("album", "publisher", "release_year", "video_duration", "country")
 JSONLD = ROOT / "data" / "derived" / "jsonld.json"
+# Per facet, per term, what the facet list pages show beside the count (templates/components.html
+# facet_views): sonic-facets/v1, read by the build only, so the browser's catalogue stays as it was.
+FACET_STATS = ROOT / "data" / "derived" / "facets.json"
+# How many stills a term's preview mosaic shows (its newest playable tracks).
+PREVIEW_STILLS = 4
 # When each review entered the repository (sonic-published/v1): a tracked record, so the
 # catalogue's order derives from the tree alone, never from a history a copy may not carry.
 PUBLISHED = ROOT / "data" / "published.json"
@@ -541,6 +546,64 @@ def genre_families(tracks: list[Track], families: list[dict], notes: list[str]) 
                     "terms": [{"term": term, "slug": slugify(term), "count": len(by_term[term]),
                                **({"inferred": True} if term in inferred else {})} for term in terms]})
     return sorted(out, key=lambda f: (f["umbrella"], -f["count"], f["id"]))
+
+
+def facet_families(families: list[dict], concepts: list[dict]) -> dict[str, list[dict]]:
+    """The groups each facet's terms fall in, in the order its list page shows them, with the
+    interface string that names each: the genre families (data/genres.toml) and the concept
+    categories (data/concept.schema.json, in the schema's order). A facet with no entry is flat."""
+    out: dict[str, list[dict]] = {}
+    if families:
+        out["genre"] = [{"id": f["id"], "key": f"genre.family.{f['id']}", "count": f["count"],
+                         "umbrella": f["umbrella"], "terms": f["names"]} for f in families]
+    groups: dict[str, list[int]] = defaultdict(list)
+    for i, c in enumerate(concepts):
+        groups[c["category"]].append(i)
+    order = CONCEPT_SCHEMA["properties"]["category"]["enum"] if concepts else []
+    cats = []
+    for cat in order:
+        if cat not in groups:
+            continue
+        # The glossary's cards (indices into catalog.concepts), most used first as every list of
+        # terms is; a concept no review uses yet comes last, as it has no term page.
+        cards = sorted(groups[cat], key=lambda i: (-len(concepts[i]["tracks"]), concepts[i]["term"]))
+        cats.append({"id": cat, "key": f"concept.category.{cat}",
+                     "count": len({s for i in cards for s in concepts[i]["tracks"]}), "umbrella": False,
+                     "terms": [concepts[i]["term"] for i in cards if concepts[i]["tracks"]], "cards": cards})
+    if cats:
+        out["concept"] = cats
+    return out
+
+
+def facet_stats(tracks: list[Track], groups: dict[str, list[dict]]) -> dict:
+    """Per facet, per term in use, what a list of terms can show and sort by beside the count:
+    its share of the catalogue, the first and the newest review (index into the catalogue's
+    tracks, which come newest first), the artists it spans and the one reviewed most under it
+    (ties: the most recent), its group (family) and the stills of its newest playable tracks."""
+    total = len(tracks) or 1
+    out: dict[str, dict] = {}
+    for f in FACETS:
+        family = {term: g["id"] for g in groups.get(f, []) for term in g["terms"]}
+        by_term: dict[str, list[int]] = defaultdict(list)
+        for i, t in enumerate(tracks):
+            for term in t.facets.get(f, []):
+                by_term[term].append(i)
+        terms = {}
+        for term, idx in sorted(by_term.items()):
+            dates = [tracks[i].date for i in idx]
+            newest = max(idx, key=lambda i: (tracks[i].date, -i))
+            artists = Counter(tracks[i].artist for i in idx)
+            last_seen = {}
+            for i in idx:
+                last_seen.setdefault(tracks[i].artist, i)
+            top = min(artists, key=lambda a: (-artists[a], last_seen[a], a))
+            stills = [i for i in idx if tracks[i].thumbnail and not tracks[i].video_gone][:PREVIEW_STILLS]
+            terms[term] = {"n": len(idx), "pct": f"{100 * len(idx) / total:.1f}",
+                           "first": min(dates), "newest": tracks[newest].date, "latest": newest,
+                           "artists": len(artists), "top": top, "top_n": artists[top],
+                           "family": family.get(term, ""), "stills": stills}
+        out[f] = {"max": max((x["n"] for x in terms.values()), default=0), "terms": terms}
+    return out
 
 
 # --- Concepts (the glossary the articles teach from). ----------------------------------------
@@ -1156,6 +1219,8 @@ def build(errors: list[str]) -> dict:
     for t in tracks:
         errors += edu_problems(t)
     facet_counts = {f: Counter(term for t in tracks for term in t.facets[f]) for f in FACETS}
+    concepts = concept_index(tracks)
+    groups = facet_families(families, concepts)
     pairs = Counter((g, s) for t in tracks for g in t.facets["genre"] for s in t.facets["sentiment"])
     months = Counter(t.date[:7] for t in tracks)
     artists = Counter(t.artist for t in tracks)
@@ -1194,7 +1259,7 @@ def build(errors: list[str]) -> dict:
                               for f in FACETS} for lang in LANGUAGES},
         "outline": outline(tracks),
         "facet_names": list(FACETS),
-        "concepts": concept_index(tracks),
+        "concepts": concepts,
         "concept_categories": CONCEPT_SCHEMA["properties"]["category"]["enum"],
         "genre_families": families,
         "yearbooks": books,
@@ -1211,6 +1276,8 @@ def build(errors: list[str]) -> dict:
         "_search": {t.source: t.index for t in tracks},
         "_search_i18n": {lang: {s: x["index"] for s, x in translated[lang].items()} for lang in LANGUAGES},
         "_jsonld": jsonld(tracks, translated),
+        "_facet_groups": groups,
+        "_facets": facet_stats(tracks, groups),
         "tracks": [
             {
                 "source": t.source, "path": t.path, "title": t.title, "artist": t.artist,
@@ -1384,6 +1451,14 @@ def render_search(catalog: dict, lang: str = "") -> str:
                        "tracks": index}, ensure_ascii=False, indent=0) + "\n"
 
 
+def render_facets(catalog: dict) -> str:
+    """data/derived/facets.json (sonic-facets/v1): the groups and the term statistics of every
+    facet, for the facet list pages (templates/components.html facet_views)."""
+    return json.dumps({"schema": "sonic-facets/v1", "generated_by": "scripts/catalog.py",
+                       "families": catalog["_facet_groups"], "stats": catalog["_facets"]},
+                      ensure_ascii=False, separators=(",", ":")) + "\n"
+
+
 def play_track(t: dict) -> dict:
     """One catalogue track projected onto the player's index (PLAY_FIELDS, related sources, paths)."""
     out = {k: t.get(k) for k in PLAY_FIELDS}
@@ -1417,6 +1492,7 @@ def main() -> int:
     outputs = {**pages, OUTPUT: render(catalog), PLAY: render_play(catalog), SEARCH: render_search(catalog),
                **{SEARCH.with_name(f"search.{lang}.json"): render_search(catalog, lang) for lang in LANGUAGES},
                JSONLD: json.dumps(catalog["_jsonld"], ensure_ascii=False, indent=1, sort_keys=True) + "\n",
+               FACET_STATS: render_facets(catalog),
                PUBLISHED: render_published(catalog["_published"])}
     count = catalog["stats"]["tracks"]
     for e in errors:

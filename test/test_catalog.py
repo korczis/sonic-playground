@@ -368,6 +368,65 @@ class GenreFamilies(unittest.TestCase):
         self.assertEqual({f["id"] for f in data["genre_families"]} - {f["id"] for f in families}, set())
 
 
+class FacetStats(unittest.TestCase):
+    """data/derived/facets.json: the groups and the per-term statistics of the facet list pages."""
+
+    @staticmethod
+    def t(source, artist, date, genre, thumbnail="still", gone=False):
+        return catalog.Track(source=source, path=source, title=source, artist=artist, track=source,
+                             inferred="", date=date, description="", youtube_id=None,
+                             thumbnail=thumbnail, thumbnail_local=False, words=1, video_gone=gone,
+                             facets={"genre": genre, "sentiment": [], "mood": [], "concept": [],
+                                     "instrument": []})
+
+    def test_term_statistics(self):
+        # Newest first, as the catalogue orders its tracks.
+        tracks = [self.t("d", "B", "2026-03-01", ["house"], gone=True),
+                  self.t("c", "A", "2025-06-01", ["house", "techno"]),
+                  self.t("b", "B", "2025-01-01", ["house"], thumbnail=""),
+                  self.t("a", "A", "2024-10-01", ["house"])]
+        groups = {"genre": [{"id": "house", "terms": ["house"]}]}
+        stats = catalog.facet_stats(tracks, groups)["genre"]
+        house = stats["terms"]["house"]
+        self.assertEqual(stats["max"], 4)
+        self.assertEqual((house["n"], house["pct"], house["first"], house["newest"], house["latest"]),
+                         (4, "100.0", "2024-10-01", "2026-03-01", 0))
+        # A and B have two reviews each: the one reviewed most recently wins the tie.
+        self.assertEqual((house["artists"], house["top"], house["top_n"]), (2, "B", 2))
+        # Stills: newest first, without a gone video or a track with no picture.
+        self.assertEqual(house["stills"], [1, 3])
+        self.assertEqual(house["family"], "house")
+        techno = stats["terms"]["techno"]
+        self.assertEqual((techno["pct"], techno["family"], techno["top"]), ("25.0", "", "A"))
+        self.assertEqual(catalog.facet_stats([], {})["genre"], {"max": 0, "terms": {}})
+
+    def test_groups_are_the_genre_families_and_the_concept_categories(self):
+        families = [{"id": "house", "count": 3, "umbrella": False, "names": ["house", "deep house"]}]
+        concepts = [{"term": "swing", "category": "rhythm", "tracks": ["a", "b"]},
+                    {"term": "groove", "category": "rhythm", "tracks": ["b", "c"]},
+                    {"term": "unused", "category": "culture", "tracks": []},
+                    {"term": "chord", "category": "harmony", "tracks": ["a"]}]
+        groups = catalog.facet_families(families, concepts)
+        self.assertEqual(groups["genre"], [{"id": "house", "key": "genre.family.house", "count": 3,
+                                            "umbrella": False, "terms": ["house", "deep house"]}])
+        # In the schema's order of categories; a concept no review uses is no term of the facet.
+        # Most used first (equal counts by name), a concept no review uses last.
+        self.assertEqual([(g["id"], g["count"], g["terms"], g["cards"]) for g in groups["concept"]],
+                         [("rhythm", 3, ["groove", "swing"], [1, 0]), ("harmony", 1, ["chord"], [3]),
+                          ("culture", 0, [], [2])])
+        self.assertEqual(catalog.facet_families([], []), {})
+
+    def test_the_derived_file_is_the_catalogue_s(self):
+        data = catalog.build([])
+        out = json.loads(catalog.render_facets(data))
+        self.assertEqual(out["schema"], "sonic-facets/v1")
+        self.assertEqual({f: len(v["terms"]) for f, v in out["stats"].items()},
+                         {f: len(data["facets"][f]) for f in data["facets"]})
+        house = out["stats"]["genre"]["terms"]["house"]
+        self.assertEqual(house["n"], next(x["count"] for x in data["facets"]["genre"] if x["term"] == "house"))
+        self.assertEqual(data["tracks"][house["latest"]]["date"], house["newest"])
+
+
 class PublicationOrder(unittest.TestCase):
     LOG = "\x00300\n\ncontent/b.md\ncontent/b.cs.md\n\x00200\n\ncontent/a.md\ncontent/sub/x.md\n" \
           "\x00100\n\ncontent/a.md\nstatic/y.md\n"
