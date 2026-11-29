@@ -192,6 +192,25 @@
     go(url, true);
   });
 
+  // A direct load of a link with an anchor (a shared link, a new tab: ?genre=…#explorer-title,
+  // /genre/#family-house): the browser's own jump comes before the page's modules have laid the
+  // page out (the explorer renders its results as it mounts) and, with scrolling restored by hand,
+  // it left the reader at the top. The router scrolls to the target once every module has mounted
+  // (DOMContentLoaded follows the deferred scripts), as it does after a navigation, and once more
+  // when the page has loaded if the reader has not moved meanwhile.
+  var moved = false;
+  var anchor = location.hash; // as loaded, before any module rewrites the URL
+  function reader() { moved = true; }
+  function toAnchor() {
+    var target = anchor ? document.getElementById(decodeURIComponent(anchor.slice(1))) : null;
+    if (target && !moved) target.scrollIntoView();
+  }
+  ['wheel', 'touchstart', 'keydown', 'pointerdown'].forEach(function (name) {
+    window.addEventListener(name, reader, { once: true, passive: true });
+  });
+  document.addEventListener('DOMContentLoaded', toAnchor, { once: true });
+  window.addEventListener('load', toAnchor, { once: true });
+
   window.SonicRouter = { go: function (href) { go(new URL(href, location.href), true); } };
 
   window.addEventListener('popstate', function () {

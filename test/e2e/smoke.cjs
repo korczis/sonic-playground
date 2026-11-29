@@ -5496,6 +5496,32 @@ async function shot(page, name) {
       await context.close();
     }
 
+    // A direct load of a link with an anchor (shared, a new tab) lands on its target once the
+    // page has laid it out: the explorer's results with the artist's badge, a family's section.
+    for (const vp of [phone, desktop]) {
+      const t0 = fx.facets.genre.terms.find((t) => t.term === 'house') || fx.facets.genre.terms[0];
+      const { context, page, errors } = await open(browser, at(`?genre=${encodeURIComponent(t0.term)}&artist=${encodeURIComponent(t0.top)}#explorer-results`), vp);
+      await page.waitForTimeout(500);
+      const landed = await page.evaluate(() => {
+        const inView = (el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.top < window.innerHeight; };
+        const card = document.querySelector('#explorer-grid [data-track]:not([hidden])');
+        return { title: true, badge: !document.querySelector('[data-explorer-artist]').hidden && inView(document.querySelector('[data-explorer-artist]')),
+          results: !!card && card.getBoundingClientRect().top < window.innerHeight };
+      });
+      check(landed.badge && landed.results, `facets: a direct load of ?genre=…&artist=…#explorer-results at ${vp.width} px lands on the artist's badge and the results (${JSON.stringify(landed)})`);
+      await page.goto(at(`?genre=${encodeURIComponent(t0.term)}#explorer-title`), { waitUntil: 'load' });
+      await page.waitForTimeout(300);
+      const title = await page.evaluate(() => { const r = document.getElementById('explorer-title').getBoundingClientRect(); return [Math.round(r.top), window.innerHeight]; });
+      check(title[0] >= 0 && title[0] < title[1] / 2, `facets: a direct load of ?genre=…#explorer-title at ${vp.width} px lands on the explorer's filters (top ${title[0]})`);
+      const fam = fams[Math.min(3, fams.length - 1)];
+      await page.goto(at(`genre/#family-${fam.id}`), { waitUntil: 'load' });
+      await page.waitForTimeout(300);
+      const section = await page.evaluate((id) => { const r = document.getElementById(`family-${id}`).getBoundingClientRect(); return [Math.round(r.top), window.innerHeight]; }, fam.id);
+      check(section[0] >= 0 && section[0] < section[1] / 2, `facets: a direct load of /genre/#family-${fam.id} at ${vp.width} px shows that section (top ${section[0]})`);
+      check(errors.length === 0, `facets: direct anchor loads at ${vp.width} px without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
     // No layout shift while the page starts (the toolbar is there from the first paint; a link
     // to another view paints that view's skeleton, never the grouped view first), on a phone and
     // a desktop, with the CPU four times slower.
