@@ -94,3 +94,20 @@ UTC), as messages and through one question dialog. Messages quoted as given (Cze
 - What follows: the orchestration ends with an /evolve phase fed by the problems logged during
   this work, each fixed at its most general level (Majordomus, the fleet skills, this repository),
   proposed through each repository's own workflow.
+
+## Hidden controls, data-driven parameters, a show model (10:40 UTC)
+
+- Order: "pridej hidden navigaci / parametrizaci kazdeho screen, documented, but not visible in
+  ui by default (pokud explicitne nezapnu nejakou klavesou hiden visual controlls), vse data
+  driven, parametrized, documented, in code, in markdowns, data diven, ifnerded, dried,
+  predchystane na flow chaining, blending, pokrocilejsi dramaturgii, workflow managemente, ale
+  deploy asap" (add hidden navigation / parametrisation of every screen, documented, not visible
+  in the UI by default unless explicitly switched on with a key; everything data-driven,
+  parametrised, documented in code and in Markdown, inferred, DRY, prepared for chaining,
+  blending, more advanced dramaturgy and workflow management; but deploy as soon as possible).
+- Read as: every visualiser screen (each mode, the projector output). A hidden control layer
+  toggled by a key shows and edits every parameter and the analysis; parameters, keys and URL
+  keys are declared as data and documented in a Markdown page generated from that data; a show
+  model (sets of cues: mode, parameters, length in bars or until a section, transition) is
+  defined, with chaining working and blending/dramaturgy prepared by interfaces. Wave 1 deploys
+  first with what is ready; this lands in the next wave.
