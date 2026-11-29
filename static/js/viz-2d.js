@@ -958,7 +958,9 @@
       // snare as before it (round 2 pass 2). Motion only.
       if (G.snap > (s.snapWas || 0) + 0.2) s.side = -(s.side || 1);
       s.snapWas = G.snap;
-      var gust = h * 0.07 * G.snap * G.mo, from = s.side || 1;
+      // Half the gust it was drawn with: at h * 0.07 the background (veil, behind every page)
+      // changed 0.064-0.071 a cell where it draws calmly below 0.06 (0.039-0.046 before the gust).
+      var gust = h * 0.035 * G.snap * G.mo, from = s.side || 1;
       // The five curtains fan over a third of the wheel round the key (14 degrees apart they read
       // as one magenta, round 2 pass 1).
       for (var r = 0; r < 5; r++) {

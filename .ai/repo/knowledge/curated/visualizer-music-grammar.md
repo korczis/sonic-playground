@@ -328,31 +328,30 @@ the merge keeps one mechanism each, after an independent review of the rescued w
     `viz analysis`, `viz flashes` and `viz scale`.
 - **The flash meter (static/js/viz-map.js).** Each picture's frame is read back as a grid of 64
   cells along its longer side (WebGL: blitted, mipmapped to a box filter and read through a
-  pixel-pack buffer and a fence two frames later; p5: drawn at 4 px a cell into an atlas and read every
-  second frame), each cell's relative luminance a signal and each 10-degree field's mean another. A
-  transition is a swing of 0.1 whose darker state is below 0.8; the concurrent reading counts a
-  quarter of a field swinging the same way within 50 ms (time, not frames), the field reading the
-  field's mean. Nearing three flashes a second (five transitions within a second at a margin,
-  swings of 0.08) the depth of the music's fast swing falls to 0 within 0.1 s and comes back over
-  2 s once three or fewer remain; what still flashes after the cut (a transition counted after it,
-  or five within a second wholly after it) is dimmed by an output gain down to 0.35. The depth scales the relative levels, the beat shapes, the
-  impulses, the onset envelopes, the waveform and the spectrum the modes see, and the react and
-  speed controls they read; the exposure moves at most 0.6 a second while governed and until it has
-  caught up after. A frame smaller than the grid is refused (the tests had fed 32x24 bytes to a
-  64x48 grid, two thirds NaN, so the field reading never counted). A mode change meters the new
-  picture afresh and lets the governor go.
-  - The margin costs pictures that follow ordinary music. At 124 bpm (a kick on every beat, a
-    snare on two and four, react 1) it held 9 of 15 WebGL modes: tidal moved 0.023 a cell against
-    0.070 on main, prism 0.083 against 0.200, hyperloop sat at depth 0 and gain 0.52, and flux,
-    pocket and swarm read 0.3-0.6 of their light, so main's look checks (lit, moves with the
-    music, loud) fail under it. Governed at WCAG's own reading instead (six transitions of 0.1)
-    those passed, but the meter's lag let pictures past the limit at 175 bpm, react 3 and density
-    2 (tidal and starlane 6 flashes a second, choir 5); taking back only the impulses' share on
-    the margin did not hold them either. Open: an owner decision (the look checks re-measured
-    under the governor, or the modes' own light calmed), not settled by this integration.
-    Dimmed on the count alone (the second of transitions that made the cut), every governed
-    picture darkened, and prism was darker loud than quiet: the gain now waits for a flash after
-    the cut.
+  pixel-pack buffer and a fence two frames later; p5: drawn at 4 px a cell into an atlas and read
+  every second frame), each cell's relative luminance a signal and each 10-degree field's mean
+  another. A transition is a swing of 0.1 whose darker state is below 0.8; the concurrent reading
+  counts a quarter of a field swinging the same way within 50 ms (time, not frames), the field
+  reading the field's mean. The governor reads WCAG's own count (six transitions of 0.1 in a second
+  are three flashes, the limit) and acts graded and early, as the count of events before it did: the
+  impulses' share of brightness is full below half the limit and eases to 0.2 at it (50 ms down, 0.6
+  s back), and above react 1 it falls as react rises, so react raises an impulse's drive, not its
+  light. At the limit a backstop cuts the music's whole fast swing within 0.1 s (back over 2 s once
+  four or fewer remain), and what still flashes after that cut (a transition counted after it, or
+  six within a second wholly after it) is dimmed by an output gain down to 0.35. The depth scales
+  the relative levels, the beat shapes, the impulses, the onset envelopes, the waveform and the
+  spectrum the modes see, and the react and speed controls they read; the exposure moves at most 0.6
+  a second while governed and until it has caught up after. A frame smaller than the grid is refused
+  (the tests had fed 32x24 bytes to a 64x48 grid, two thirds NaN, so the field reading never
+  counted). A mode change meters the new picture afresh and lets the governor go.
+  - Pass 2 cut the whole swing at five transitions of 0.08, a margin. At 124 bpm (a kick on
+    every beat, a snare on two and four, react 1) that held 9 of 15 WebGL modes: tidal moved 0.023
+    a cell against 0.070 on main, prism 0.083 against 0.200, hyperloop sat at depth 0 and gain
+    0.52, and flux, pocket, starlane, ripple and swarm read 0.15-0.6 of their light, so main's look
+    checks failed. Cut only at the limit, the meter's lag let the impulses past it at 175 bpm,
+    react 3 and density 2 (tidal and starlane 6 flashes a second, choir 5). Dimmed on the count
+    alone (the second of transitions that made the cut), every governed picture darkened, and
+    prism was darker loud than quiet: the gain now waits for a flash after the cut.
 - **The snares drawn as motion.** Pass 2 found snares that moved nothing (a change 0.70-1.18x
   the change before them) and gave tower, pocket, veil, hyperloop, chrome, tidal, fold and reef a
   snare motion of its own (a lean, a hop, a gust, a kink, a bell, a roll, a refold, a surge), each

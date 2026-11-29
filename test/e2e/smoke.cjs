@@ -3330,16 +3330,23 @@ async function shot(page, name) {
       requestAnimationFrame(tick);
     });
     const rows = [];
+    // The extreme setting, and the ordinary one (124 bpm, react 1, density 1). SMOKE_FLASH_ALL=1
+    // reads every mode at both, under reduced motion too (a measurement, about 8 minutes).
+    const extreme = { mic: { bpm: 175, chord: [2, 6, 9], hats: 16 }, react: 3, density: 2 };
+    const ordinary = { mic: { bpm: 124, chord: [0, 4, 7] }, react: 1, density: 1 };
+    const every = process.env.SMOKE_FLASH_ALL ? 'all' : null;
     const plan = [
-      ['normal', ['flux', 'tidal', 'choir', 'starlane', 'hyperloop', 'ripple', 'swarm', 'tower']],
-      ['reduced', ['chrome', 'tidal', 'tower', 'pocket']]];
-    for (const [kind, modes] of plan) {
+      ['normal', every || ['flux', 'tidal', 'choir', 'starlane', 'hyperloop', 'ripple', 'swarm', 'tower'], extreme],
+      ['reduced', every || ['chrome', 'tidal', 'tower', 'pocket'], extreme],
+      ...(every ? [['ordinary', every, ordinary]] : [])];
+    for (const [kind, listed, at_] of plan) {
       const screen = { width: 1024, height: 768 };
       const motion = kind === 'reduced' ? { reducedMotion: 'reduce' } : {};
       const { context, page, errors } = await open(browser, at('404.html'), screen, 'dark', motion);
       await context.grantPermissions(['microphone']);
-      await page.addInitScript(musicMic, { bpm: 175, chord: [2, 6, 9], hats: 16 });
+      await page.addInitScript(musicMic, at_.mic);
       await page.goto(at(''), { waitUntil: 'load' });
+      const modes = listed === 'all' ? await page.evaluate(() => window.SonicVisualizer.modes()) : listed;
       await page.evaluate((m) => window.SonicVisualizer.open(m), modes[0]);
       await showViz(page);
       await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
@@ -3353,10 +3360,10 @@ async function shot(page, name) {
         await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
         await page.waitForFunction((m) => window.SonicVisualizer.shown() === m, mode,
           { timeout: 10000 }).catch(() => {});
-        await page.evaluate(() => {
-          window.SonicVisualizer.param('react', 3);
-          window.SonicVisualizer.param('density', 2);
-        });
+        await page.evaluate((q) => {
+          window.SonicVisualizer.param('react', q.react);
+          window.SonicVisualizer.param('density', q.density);
+        }, at_);
         await page.waitForTimeout(2000);
         const hook = () => (window.SonicVisualizer.flashes
           ? window.SonicVisualizer.flashes(true) : null);
@@ -3379,14 +3386,16 @@ async function shot(page, name) {
     // same grid, within one flash.
     const same = (r) => r.meter && r.meter.grid.join() === '64,48'
       && r.meter.window.join() === '21,16' && r.meter.need === 85;
-    for (const [kind, minFps, reads] of [['normal', 30, 3], ['reduced', 18, 1]]) {
+    for (const [kind, minFps, reads] of [['normal', 30, 3], ['reduced', 18, 1], ['ordinary', 30, 0]]) {
       const of = rows.filter((r) => r.kind === kind);
+      if (!of.length) continue;
       const fps = Math.min(...of.map((r) => r.fps));
       const said = of.map((r) => `${r.mode} ${r.wcag.concurrent}/${r.wcag.field}`
         + ` (${r.frames} frames, ${r.fps} fps)`).join(', ');
-      await judgeAtRate(null, { fps, minFps, said: `visualiser (field flashes, ${kind}): at 175 bpm, `
-        + `react 3 and density 2 no field flashes more than 3 times a second, concurrent/field `
-        + `mean: ${said}`, ok: of.every((r) => r.wcag.concurrent <= 3 && r.wcag.field <= 3) });
+      const setting = kind === 'ordinary' ? '124 bpm, react 1 and density 1' : '175 bpm, react 3 and density 2';
+      await judgeAtRate(null, { fps, minFps, said: `visualiser (field flashes, ${kind}): at ${setting} `
+        + `no field flashes more than 3 times a second, concurrent/field mean: ${said}`,
+      ok: of.every((r) => r.wcag.concurrent <= 3 && r.wcag.field <= 3) });
       const off = of.filter((r) => !same(r)
         || Math.abs(r.meter.peakConcurrent - r.wcag.concurrent) > 1
         || Math.abs(r.meter.peakField - r.wcag.field) > 1);
