@@ -41,6 +41,9 @@
     var rr = Math.min(1, react);
     return rr * clamp((m.level - 0.1) / 0.5, 0, 1) + (1 - rr) * 0.6;
   }
+  /** The tempo's pace (1 at 120 bpm), easing to a resting 1 as react goes to 0: a resting picture
+   *  never follows the music's tempo. */
+  function rate(m, react) { var rr = Math.min(1, react); return 1 + (m.rate - 1) * rr; }
   /** A big event starts on this frame (the rule of viz-gl.js's shockwave). */
   function rise(st, m, react) {
     var up = m.punch > st.punch + 0.2 && react > 0;
@@ -65,7 +68,7 @@
   // on a 128-cell grid, vorticity confinement, a pressure solve of 40 Jacobi steps, semi-Lagrangian
   // advection of the velocity and of the dye on a finer grid. Every difference is the central
   // stencil (f(x + h) - f(x - h)) / 2h, algoglyph's finite-differences plate
-  // (src/kernels/numeric/finite-differences.ts).
+  // (kernels/numeric/finite-differences.ts, https://korczis.github.io/algoglyph/).
 
   var FL_CURL = [
     'uniform sampler2D uVel; uniform vec2 uTexel;',
@@ -87,7 +90,10 @@
     '  vec2 f = 0.5 * vec2(abs(T) - abs(B), abs(R) - abs(L));',
     '  f = f / (length(f) + 0.0001) * uVort * C * vec2(1.0, -1.0);',
     '  vec2 v = texture2D(uVel, vUv).xy + f * uDt;',
+    // An empty slot is skipped, never multiplied by zero: 0 x (1 / sqrt(0)) is NaN, and a NaN in
+    // the flow never leaves it (the whole field went dark until the mode was left).
     '  for (int i = 0; i < 4; i++) {',
+    '    if (uSp[i].w <= 0.0 || uSp[i].z <= 0.0) continue;',
     '    vec2 p = vUv - uSp[i].xy; p.x *= uAspect;',
     '    float g = exp(-dot(p, p) / uSp[i].z) * uSp[i].w * uOn;',
     '    v += g * (uSv[i].xy + uSv[i].z * vec2(-p.y, p.x) / sqrt(uSp[i].z));',
@@ -150,6 +156,7 @@
     '  vec2 c = vUv - uDt * texture2D(uVel, vUv).xy * uTexel;',
     '  vec3 d = max(texture2D(uSrc, c).rgb * uKeep - uFloor, 0.0);',
     '  for (int i = 0; i < 4; i++) {',
+    '    if (uSp[i].w <= 0.0 || uSp[i].z <= 0.0) continue;',
     '    vec2 p = vUv - uSp[i].xy; p.x *= uAspect;',
     '    float g = exp(-dot(p, p) / (uSp[i].z * 1.6)) * uSp[i].w;',
     '    d += g * mix(even(tone(uSc[i].x)), accentC(), uSc[i].z) * uSc[i].y;',
@@ -180,7 +187,6 @@
 
   G.define('fluid', {
     palette: [0.08, K.TRIAD],
-    heavy: true,
     build: function (ctx) {
       var texel = { value: new THREE.Vector2(1, 1) };
       var dt = { value: 0 };
@@ -201,7 +207,7 @@
       var copy = K.pass(ctx, COPY, { uSrc: tex() });
       var passes = [curl, force, div, keep, jacobi, grad, advect, dye, show, copy];
       var V = null, P = null, D = null, divT = null, curlT = null, made = '';
-      var st = { punch: 0, snap: 0, kicks: 0, swirls: 0, x: 0.5, y: 0.3 };
+      var st = { punch: 0, snap: 0, kicks: 0, swirls: 0, x: 0.5, y: 0.3, phase: 0, at: -9, t: 0 };
       function pair(w, h) { return [K.target(ctx, w, h), K.target(ctx, w, h)]; }
       function free(list) { list.forEach(function (t) { if (t) t.dispose(); }); }
       // The grids follow the screen's aspect: 128 cells on its short side for the flow, up to 720
@@ -253,21 +259,32 @@
       }
       return {
         frame: function (an, s) {
-          var m = s.m, p = s.params, rr = Math.min(1, p.react), U = ctx.U;
-          var t = U.uTime.value, h = step(an);
+          var m = s.m, p = s.params, rr = Math.min(1, p.react);
+          var h = step(an);
+          st.t += h * p.speed * rate(m, p.react) * ctx.pace;
+          var t = st.t;
           var amp = Math.min(2, p.react) * m.motion;
-          var ink = (0.3 + 0.35 * m.flashGain) * Math.min(1.5, p.react);
+          // Dye is light: the kicks' share of it under the flash gain, mix(0.4, 1, gain).
+          var ink = 0.65 * (0.4 + 0.6 * m.flashGain) * Math.min(1.5, p.react);
           var i;
           for (i = 0; i < 4; i++) sp[i].w = 0;
-          // The resting stir, the music's or not: one slow emitter wandering round the screen.
+          // A slow emitter wandering round the screen: a faint stir at rest, a stream as wide and
+          // as strong as the music is heard (it carries the picture where the kicks are missed:
+          // the analysis hears few onsets below 30 fps).
           var hx = 0.5 + 0.32 * Math.cos(t * 0.21), hy = 0.5 + 0.26 * Math.sin(t * 0.29);
-          var amb = h * 60;
-          splat(0, hx, hy, 0.0016, -Math.sin(t * 0.21) * 9 * amb, Math.cos(t * 0.29) * 8 * amb,
-            0, Math.sin(t * 0.13), 0.012 * amb * (0.4 + 0.6 * heard(m, p.react)), 0);
+          var amb = h * 60, hd = heard(m, p.react);
+          splat(0, hx, hy, 0.0014 + 0.0022 * hd, -Math.sin(t * 0.21) * (6 + 14 * hd) * amb,
+            Math.cos(t * 0.29) * (5 + 12 * hd) * amb, 0, Math.sin(t * 0.13), 0.012 * amb * (0.25 + 1.5 * hd), 0);
           // A kick: dye from where the sound stands (the balance), thrown as this section and this
           // four-bar phrase throw it: two jets rising from the floor, a burst from the middle, or
           // two jets from the sides.
-          if (rise(st, m, p.react)) {
+          // A kick, or a beat on which no kick was heard: below 30 fps the analysis misses most
+          // onsets, and the beat clock still keeps the music's time.
+          var wrap = (an.phase || 0) < st.phase - 0.5;
+          st.phase = an.phase || 0;
+          var beat = 60 / clamp(an.bpm || 120, 60, 200);
+          if (rise(st, m, p.react) || (wrap && p.react > 0 && hd > 0.35 && an.t - st.at > 0.6 * beat)) {
+            st.at = an.t;
             st.kicks += 1;
             var cx = 0.5 + clamp(m.pan * 1.6, -0.35, 0.35);
             var k = st.kicks, style = (Math.floor(m.variant * 3) + Math.floor(k / 16)) % 3, tone = Math.sin(k * 2.4);
@@ -339,7 +356,8 @@
     'vec3 shapeOf(float k, vec2 cell, vec4 sd) {',
     '  float N = uS * uS; float i = cell.y * uS + cell.x; float u = i / N;',
     '  k = mod(k, 6.0);',
-    // A sphere: the Fibonacci lattice, algoglyph's plate (src/kernels/graph/fibonacci-sphere.ts):
+    // A sphere: the Fibonacci lattice, algoglyph's plate (kernels/graph/fibonacci-sphere.ts,
+    // https://korczis.github.io/algoglyph/):
     // height 1 - (2i + 1)/N, turning by the golden angle; i * g taken by row and column (uGold is
     // fract(S g)), so a quarter of a million turns keep their precision.
     '  if (k < 0.5) {',
@@ -353,7 +371,8 @@
     '    vec3 c = vec3(rr * cos(2.0 * t), 0.42 * sin(3.0 * t), rr * sin(2.0 * t)) * 1.15;',
     '    return c + (sd.xyz - 0.5) * 0.2;',
     '  }',
-    // A Lissajous knot (3, 2, 5), algoglyph's plate (src/kernels/signal/lissajous.ts) in three axes.
+    // A Lissajous knot (3, 2, 5), algoglyph's plate (kernels/signal/lissajous.ts,
+    // https://korczis.github.io/algoglyph/) in three axes.
     '  if (k < 2.5) {',
     '    float t = u * TAU;',
     '    vec3 c = vec3(sin(3.0 * t + 0.7), sin(2.0 * t), sin(5.0 * t + 0.3) * 0.75) * 0.95;',
@@ -423,14 +442,15 @@
     'void main() {',
     '  vec2 cell = position.xy; vec2 uv = (cell + 0.5) / uS;',
     '  vec4 sd = texture2D(uSeed, uv);',
-    '  vec3 x = home(cell, sd) + texture2D(uP, uv).xyz;',
+    '  vec3 hm = home(cell, sd);',
+    '  vec3 x = hm + texture2D(uP, uv).xyz;',
     '  x *= 1.0 + (0.06 * uPulse + 0.05 * uSnap) * uMotion;',
     '  vec4 mv = modelViewMatrix * vec4(x, 1.0);',
     '  gl_Position = projectionMatrix * mv;',
     '  float depth = max(0.2, -mv.z);',
     // At least 2 output pixels (a buffer pixel is at least an output pixel), larger near.
     '  gl_PointSize = max(2.0, 2.3 * uRes.y / 1080.0 * 3.6 / depth);',
-    '  vT = sin((cell.y * uS + cell.x) / (uS * uS) * TAU * 3.0 + sd.x * 0.6);',
+    '  vT = sin(dot(hm, vec3(1.3, 2.6, 0.8)) + sd.x * 0.5);',
     '  vHeat = clamp(length(texture2D(uV, uv).xyz) * 0.45, 0.0, 1.0);',
     '  vNear = clamp(4.6 / depth - 0.55, 0.35, 1.3);',
     '  vUv = vec2(0.0);',
@@ -460,7 +480,6 @@
 
   G.define('particles', {
     palette: [0.55, K.SPLIT],
-    heavy: true,
     build: function (ctx) {
       var shared = {
         uSeed: { value: null }, uS: { value: 512 }, uGold: { value: 0 },
@@ -479,7 +498,7 @@
       var scene = new THREE.Scene();
       var cam = new THREE.PerspectiveCamera(48, ctx.w / ctx.h, 0.05, 40);
       var geo = null, points = null, S = 0, SD = null, Pt = null, Vt = null, glow = null;
-      var st = { punch: 0, spin: 0, tilt: 0, section: -1, live: 0 };
+      var st = { punch: 0, spin: 0, tilt: 0, section: -1, live: 0, t: 0 };
       function free(list) { list.forEach(function (t) { if (t) t.dispose(); }); }
       // The flow of this section: four plane waves, their directions and wavelengths its own.
       function waves(v) {
@@ -522,16 +541,19 @@
       sized(ctx.w, ctx.h);
       return {
         frame: function (an, s) {
-          var m = s.m, p = s.params, rr = Math.min(1, p.react), U = ctx.U, h = step(an);
+          var m = s.m, p = s.params, rr = Math.min(1, p.react), h = step(an);
           if (Math.abs(p.density - st.live) > 0.05 || !geo) build(p.density);
           if (an.section !== st.section) { st.section = an.section; waves(m.variant); }
           var hd = heard(m, p.react);
-          var t = U.uTime.value;
+          st.t += h * p.speed * rate(m, p.react) * ctx.pace;
+          var t = st.t;
           ph.set(t * 0.7, t * 0.53 + 1.3, t * 0.61 + 2.9, t * 0.47 + 4.1);
           // A punch throws the sculpture apart; the flow stirs harder as the passage is loud.
           // A kick on the downbeat blows it apart, every other kick ripples it.
           var big = (an.downbeat || 0) > 0.5 ? 2.4 : 0.8;
-          vel.u.uBoom.value = rise(st, m, p.react) ? big * Math.min(2, p.react) * m.motion * (0.7 + 0.3 * m.punch) : 0;
+          // The burst spreads the light over more of the screen: under the flash gain too.
+          vel.u.uBoom.value = rise(st, m, p.react)
+            ? big * Math.min(2, p.react) * m.motion * (0.7 + 0.3 * m.punch) * (0.4 + 0.6 * m.flashGain) : 0;
           vel.u.uFlow.value = (0.3 + 0.9 * hd) * (0.5 + 0.5 * p.warp) * m.motion;
           shared.uDt.value = h;
           vel.u.uP.value = Pt[0].texture; vel.u.uV.value = Vt[0].texture;
@@ -540,12 +562,12 @@
           pos.render(Pt[1]); Pt.reverse();
           shared.uP.value = Pt[0].texture;
           // A turn at the tempo's pace, faster as more music is heard, a slow tilt; a snare pushes.
-          var paced = h * ctx.pace * m.rate * p.speed;
+          var paced = h * ctx.pace * rate(m, p.react) * p.speed;
           st.spin += paced * (0.12 + 0.35 * hd + 1.2 * m.snap * rr);
           st.tilt += paced * 0.09;
           points.rotation.set(0.35 * Math.sin(st.tilt), st.spin, 0.12 * Math.sin(st.tilt * 0.7));
           var back = 1 / Math.pow(Math.min(1, ctx.w / ctx.h), 0.85);
-          cam.position.set(m.pan * 1.2, 0.15, 3.7 * back);
+          cam.position.set(m.pan * 1.2 * Math.min(1, p.react), 0.15, 3.7 * back);
           cam.lookAt(0, 0, 0);
           ctx.renderer.setRenderTarget(glow);
           ctx.renderer.render(scene, cam);
@@ -570,7 +592,7 @@
   // none), and are shown smooth (a B-spline of the grid) in the key's flame colours.
 
   var IN_STEP = [
-    'uniform sampler2D uState; uniform vec2 uSim; uniform float uStep, uHot, uCool, uWind;',
+    'uniform sampler2D uState; uniform vec2 uSim; uniform float uStep, uHot, uDecay, uCool, uWind;',
     'uniform vec4 uEmb;',
     // The emblem kind k in cells p (centred, the short side 1): its stroke, at least two cells.
     'float emblem(float k, vec2 p, float cw) {',
@@ -586,7 +608,9 @@
     '  vec2 uv = vUv + vec2(sway * px.x, 0.0);',
     '  float h = (texture2D(uState, uv + vec2(-px.x, -px.y)).r + texture2D(uState, uv - vec2(0.0, px.y)).r',
     '    + texture2D(uState, uv + vec2(px.x, -px.y)).r + texture2D(uState, uv - vec2(0.0, 2.0 * px.y)).r) * 0.25;',
-    '  h -= uCool * (0.7 + 0.6 * hash(cell + vec2(uStep, 3.0)));',
+    // Each step keeps a share of the heat (lodev's 32/129 of the sum: the flames' height) and
+    // loses a little more at random, so a tongue burns out instead of fading for ever.
+    '  h = h * uDecay - uCool * hash(cell + vec2(uStep, 3.0));',
     // The hot line: coals two cells wide, each lit at random every step, hotter where the
     // spectrum is (low bands left, high right, placed by the balance) and on a kick.
     '  if (cell.y < 2.0) {',
@@ -619,7 +643,7 @@
     // whatever the heat).
     'vec3 flame(float h) {',
     '  float H = baseH(), s = satK();',
-    '  vec3 c = hsv(H - 0.02, min(1.0, s * 1.15), 1.0) * 0.5 * smoothstep(0.03, 0.32, h);',
+    '  vec3 c = hsv(H - 0.02, min(1.0, s * 1.15), 1.0) * 0.5 * smoothstep(0.1, 0.34, h);',
     '  c = mix(c, hsv(H + 0.035, s, 1.0) * 0.95, smoothstep(0.28, 0.58, h));',
     '  c = mix(c, hsv(H + 0.09, s * 0.7, 1.0) * 1.1, smoothstep(0.52, 0.85, h));',
     '  return mix(c, vec3(1.0, 0.96, 0.88) * 0.92, 0.6 * smoothstep(0.95, 1.45, h));',
@@ -636,7 +660,7 @@
       var sim = new THREE.Vector2(1, 1);
       var emb = new THREE.Vector4(0, 0, 1, 0.6);
       var stepP = K.pass(ctx, IN_STEP, { uState: { value: null }, uSim: { value: sim }, uStep: { value: 0 },
-        uHot: { value: 1 }, uCool: { value: 0.01 }, uWind: { value: 0.6 }, uEmb: { value: emb } });
+        uHot: { value: 1 }, uDecay: { value: 0.97 }, uCool: { value: 0.01 }, uWind: { value: 0.6 }, uEmb: { value: emb } });
       var show = K.pass(ctx, IN_SHOW, { uState: { value: null }, uSim: { value: sim } });
       var copy = K.pass(ctx, COPY, { uSrc: { value: null } });
       var A = null, made = '', detail = -1, acc = 0, count = 0;
@@ -656,7 +680,7 @@
           var m = s.m, p = s.params, rr = Math.min(1, p.react), h = step(an);
           if (Math.abs(p.detail - detail) > 0.05) { detail = p.detail; make(); }
           // The surge: a kick's heat, its light under the flash gain, decaying over 0.35 s.
-          if (rise(st, m, p.react)) st.surge = Math.min(1.5, p.react) * (0.55 + 0.45 * m.flashGain) * m.motion;
+          if (rise(st, m, p.react)) st.surge = Math.min(1.5, p.react) * (0.4 + 0.6 * m.flashGain) * m.motion;
           st.surge *= Math.exp(-h / 0.35);
           st.gust = Math.max(st.gust * Math.exp(-h / 0.25), m.snap * rr * m.motion);
           // A section burns a new emblem, crossfaded.
@@ -668,7 +692,11 @@
           var loud = clamp((m.exposure - 0.4) / 0.6, 0, 1);
           var hot = rr * (0.5 + 0.5 * loud) + (1 - rr) * 0.8;
           stepP.u.uHot.value = 1.1 * hot + 0.5 * st.surge;
-          stepP.u.uCool.value = (2.7 / sim.y) * (1.15 - 0.45 * st.surge - 0.2 * rr * clamp(m.drive.bass, 0, 1));
+          // The flames reach about 0.4 of the screen, 0.6 on a surge: the heat falls to a twentieth
+          // over that many rows.
+          var reach = 0.38 + 0.25 * st.surge + 0.06 * rr * clamp(m.drive.bass, 0, 1);
+          stepP.u.uDecay.value = Math.pow(0.05, 1 / (reach * sim.y));
+          stepP.u.uCool.value = 1.6 / sim.y;
           stepP.u.uWind.value = 0.7 + 7 * st.gust;
           emb.w = 0.75 + 0.5 * st.surge;
           // Sixty steps a second at speed 1 (slower in a quiet passage), whatever the frame rate.
@@ -703,7 +731,7 @@
   // the kick, rippling on a snare, mirrored in a black floor.
 
   var VB_VS = [
-    'uniform float uN, uK, uR, uVariant, uPrevVariant, uMorph, uTime, uPulse, uSnap, uShimmer, uMotion, uBounce, uMirror, uFloor, uBeats;',
+    'uniform float uN, uK, uR, uVariant, uPrevVariant, uMorph, uClock, uPulse, uSnap, uShimmer, uMotion, uBounce, uMirror, uFloor, uBeats;',
     'uniform vec2 uRes;',
     'varying float vT; varying float vLit; varying float vFade; varying float vSize; varying vec2 vUv;',
     '#define TAU 6.2831853',
@@ -714,7 +742,8 @@
     '    vec3 g = vec3(mod(i, uK), mod(floor(i / uK), uK), floor(i / (uK * uK)));',
     '    return (g / max(1.0, uK - 1.0) - 0.5) * 1.45;',
     '  }',
-    // The Fibonacci lattice, algoglyph's plate (src/kernels/graph/fibonacci-sphere.ts).
+    // The Fibonacci lattice, algoglyph's plate (kernels/graph/fibonacci-sphere.ts,
+    // https://korczis.github.io/algoglyph/).
     '  if (k < 1.5) {',
     '    float y = 1.0 - (2.0 * i + 1.0) / uN; float r = sqrt(max(0.0, 1.0 - y * y));',
     '    float a = i * 2.39996323;',
@@ -726,15 +755,15 @@
     '    return vec3((0.78 + 0.3 * cos(b)) * cos(a), 0.3 * sin(b), (0.78 + 0.3 * cos(b)) * sin(a));',
     '  }',
     '  float W = ceil(sqrt(uN)); vec2 g = vec2(mod(i, W), floor(i / W)) / max(1.0, W - 1.0) - 0.5;',
-    '  return vec3(g.x * 2.0, 0.2 * sin(length(g) * 10.0 - uTime * 2.4) + 0.1 * sin(g.x * 6.0 + uTime), g.y * 2.0);',
+    '  return vec3(g.x * 2.0, 0.2 * sin(length(g) * 10.0 - uClock * 2.4) + 0.1 * sin(g.x * 6.0 + uClock), g.y * 2.0);',
     '}',
     'void main() {',
     '  float i = position.x;',
     '  float t = smoothstep(0.0, 1.0, clamp(uMorph * 1.8 - fract(i * 0.618034) * 0.8, 0.0, 1.0));',
     '  vec3 p = mix(form(floor(uPrevVariant * 4.0), i), form(floor(uVariant * 4.0), i), t);',
-    '  vT = clamp(0.75 * sin(i / uN * TAU * 2.0 + uTime * 0.35) + 0.45 * p.y, -1.0, 1.0);',
+    '  vT = clamp(0.75 * sin(i / uN * TAU * 2.0 + uClock * 0.35) + 0.45 * p.y, -1.0, 1.0);',
     '  float r = length(p);',
-    '  p *= 1.0 + (0.05 * uPulse + 0.14 * uSnap * sin(r * 7.0 - uTime * 3.0)) * uMotion;',
+    '  p *= 1.0 + (0.05 * uPulse + 0.14 * uSnap * sin(r * 7.0 - uClock * 3.0)) * uMotion;',
     '  vec4 w = modelMatrix * vec4(p, 1.0);',
     '  w.y += uBounce;',
     '  float below = 0.0;',
@@ -769,14 +798,15 @@
   G.define('vectorballs', {
     palette: [0.3, K.COMPL],
     build: function (ctx) {
-      var own = { uN: { value: 216 }, uK: { value: 6 }, uR: { value: 0.09 }, uBounce: { value: 0 }, uFloor: { value: -1.35 } };
+      var own = { uN: { value: 216 }, uK: { value: 6 }, uR: { value: 0.09 }, uBounce: { value: 0 }, uFloor: { value: -1.35 },
+        uClock: { value: 0 } };
       var extra = { vertexShader: VB_VS, depthTest: true, depthWrite: true };
       var up = K.material(ctx, VB_FS, Object.assign({}, own, { uMirror: { value: 0 } }), extra);
       var down = K.material(ctx, VB_FS, Object.assign({}, own, { uMirror: { value: 1 } }), extra);
       var scene = new THREE.Scene();
       var cam = new THREE.PerspectiveCamera(42, ctx.w / ctx.h, 0.05, 40);
       var geo = null, balls = null, mirror = null, live = -1;
-      var st = { punch: 0, y: 0, vy: 0, spin: 0, swing: 0, heard: 0 };
+      var st = { punch: 0, y: 0, vy: 0, spin: 0, tilt: 0, heard: 0, clock: 0 };
       // k^3 balls (216 at density 1, 64 to 512), as large as they fit the cube lattice.
       function build(d) {
         var k = Math.round(clamp(6 * Math.cbrt(d), 4, 8)), n = k * k * k;
@@ -798,20 +828,32 @@
           var m = s.m, p = s.params, h = step(an);
           if (Math.abs(p.density - live) > 0.05) build(p.density);
           // A kick throws the formation up, gravity brings it down onto the mirror with a bounce.
-          if (rise(st, m, p.react)) st.vy = 2.3 * Math.min(1.5, p.react) * m.motion * (0.7 + 0.3 * m.punch);
+          // The throw lands within a beat (at 175 bpm and react 2 the kicks once caught it in the
+          // air, each throwing it higher, until it left the screen).
+          var beat = 60 / clamp(an.bpm || 120, 60, 200);
+          if (rise(st, m, p.react)) {
+            var up = 2.3 * Math.min(1.5, p.react) * m.motion * (0.7 + 0.3 * m.punch);
+            st.vy = Math.max(st.vy, Math.min(up, 15 * beat * 0.45));
+          }
           st.vy -= 15 * h;
-          st.y += st.vy * h;
+          st.y = Math.min(0.45, st.y + st.vy * h);
           if (st.y < 0) { st.y = 0; st.vy = st.vy < -0.6 ? -st.vy * 0.3 : 0; }
           own.uBounce.value = st.y;
           // Turned with the bar: a quarter turn a bar at speed 1, as far as music is heard, and a
           // sway locked to the bar's phase.
           st.heard += (heard(m, p.react) - st.heard) * (1 - Math.exp(-h / 0.5));
-          st.spin += h * p.speed * (m.rate / 2) * (Math.PI / 2) * (0.15 + 0.85 * st.heard);
-          var sway = 0.28 * st.heard * Math.sin((an.bar || 0) * Math.PI * 2) * m.motion;
-          balls.rotation.set(0.4 + 0.18 * Math.sin(ctx.U.uTime.value * 0.23), st.spin + sway, 0.1 * Math.sin(st.spin * 0.5));
+          // A silence all but stills it.
+          var pace = h * p.speed * rate(m, p.react);
+          st.spin += pace * 0.5 * (Math.PI / 2) * (0.03 + 0.97 * st.heard);
+          st.tilt += pace * 0.23 * st.heard;
+          // The wave and the colours drift as far as music is heard (still in a silence).
+          st.clock += pace * (0.1 + 0.9 * st.heard);
+          own.uClock.value = st.clock;
+          var sway = 0.28 * st.heard * Math.min(1, p.react) * Math.sin((an.bar || 0) * Math.PI * 2) * m.motion;
+          balls.rotation.set(0.4 + 0.18 * Math.sin(st.tilt), st.spin + sway, 0.1 * Math.sin(st.spin * 0.5));
           mirror.rotation.copy(balls.rotation);
           var back = 1 / Math.pow(Math.min(1, ctx.w / ctx.h), 0.85);
-          cam.position.set(m.pan * 1.5, 0.75, 4.1 * back);
+          cam.position.set(m.pan * 1.5 * Math.min(1, p.react), 0.75, 4.1 * back);
           cam.lookAt(0, -0.25, 0);
           ctx.renderer.setRenderTarget(null);
           ctx.renderer.render(scene, cam);
@@ -886,28 +928,30 @@
     '    float x = fract(along * n - uB * (vSeed < 0.25 || vSeed > 0.75 ? 0.5 : -0.5));',
     '    lit = band(x - 0.5, max(0.2, fw * n * 1.5), fw * n);',
     '  } else if (k < 1.5) {',
-    // A grid of cells, a few of them lit, a new few each beat (a chase), the gaps three pixels.
+    // A grid of cells, a few of them lit, a new few every two beats (a chase, under 3 Hz at any
+    // tempo), the gaps three pixels.
     '    float n = floor(2.0 + 2.5 * uDetail);',
     '    vec2 g = floor(f * n); vec2 r = fract(f * n);',
     '    float gap = fw * n * 3.0;',
     '    float cell = smoothstep(gap, gap + fw * n, min(min(r.x, 1.0 - r.x), min(r.y, 1.0 - r.y)));',
-    '    float on = step(0.62, hash(g + vec2(vCube * 7.0 + vFace * 3.0, floor(uB) * 1.7)));',
-    '    lit = cell * on * (0.75 + 0.25 * cos(fract(uB) * TAU));',
+    '    float on = step(0.62, hash(g + vec2(vCube * 7.0 + vFace * 3.0, floor(uB * 0.5) * 1.7)));',
+    '    lit = cell * on * (0.75 + 0.25 * cos(fract(uB * 0.5) * TAU));',
     '  } else if (k < 2.5) {',
-    // A band scanning the face over the bar.
-    '    float pos = fract(uScan + vSeed);',
-    '    lit = band(along - pos, max(0.06, fw * 3.0), fw * 2.0) + 0.35 * exp(-abs(along - pos) * 9.0);',
+    // A band scanning the face over the bar, wrapping round it (never a jump from edge to edge).
+    '    float dd = fract(along - fract(uScan + vSeed) + 0.5) - 0.5;',
+    '    lit = band(dd, max(0.06, fw * 3.0), fw * 2.0) + 0.35 * exp(-abs(dd) * 9.0);',
     '  } else {',
-    // A fill wiping in on its beat of six and fading over it: a wipe, never a cut.
+    // A fill wiping in over a third of its beat of six and fading out by the next: a wipe, never
+    // a cut; its light under the flash gain.
     '    float mine = mod(floor(uB) - floor(vSeed * 6.0), 6.0);',
     '    float ph = fract(uB);',
-    '    lit = mine < 0.5 ? smoothstep(ph * 3.0 - 0.05, ph * 3.0, 1.0 - along) * (1.0 - 0.6 * ph) : 0.0;',
+    '    lit = mine < 0.5 ? (1.0 - smoothstep(ph * 3.3 - 0.1, ph * 3.3, along)) * (1.0 - ph) * mix(0.4, 1.0, uFlash) : 0.0;',
     '  }',
     '  float t = fract(vCube * 0.37 + vFace * 0.11) * 2.0 - 1.0;',
     '  vec3 ink = even(tone(t));',
     '  float shade = 0.55 + 0.45 * max(dot(normalize(vN), normalize(vec3(-0.3, 0.7, 0.6))), 0.0);',
     // The solid: a dark face in the key, lit as a box; its pattern and outline in the palette.
-    '  vec3 c = deep(0.035) * shade;',
+    '  vec3 c = deep(0.015) * shade;',
     '  c += ink * lit * uLit * shade;',
     // The hats trace the edges (the light of a glint, under the flash gain).
     '  c += mix(ink, accentC(), 0.35) * outline * (0.3 + 0.35 * uLit + (0.5 * uPulse + 0.4 * uBarPulse + 0.5 * uShimmer) * uFlash);',
@@ -946,7 +990,7 @@
       var scene = new THREE.Scene();
       scene.add(mesh);
       var cam = new THREE.PerspectiveCamera(38, ctx.w / ctx.h, 0.05, 40);
-      var st = { beats: 0, scan: 0, heard: 0, section: -1, from: 0, to: 0 };
+      var st = { beats: 0, scan: 0, heard: 0, section: -1, from: 0, to: 0, drift: 0 };
       return {
         frame: function (an, s) {
           var m = s.m, p = s.params, h = step(an);
@@ -960,18 +1004,22 @@
             var k = clamp(m.morph * 1.7 - i * 0.08, 0, 1);
             k = k * k * (3 - 2 * k);
             box[i].set(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k);
-            turn[i].set(a[4] + (b[4] - a[4]) * k, m.variant * 17.0, 0, 0);
+            // Its faces take this section's patterns as it moves: never all at once.
+            turn[i].set(a[4] + (b[4] - a[4]) * k, (k < 0.5 ? m.prevVariant : m.variant) * 17.0, 0, 0);
           }
           // The patterns' clock: the beat's, running as far as music is heard; the scan the bar's.
           st.heard += (heard(m, p.react) - st.heard) * (1 - Math.exp(-h / 0.4));
-          st.beats += h * (m.rate * 2) * p.speed * st.heard;
-          st.scan += h * (m.rate / 2) * p.speed * st.heard;
+          var r = rate(m, p.react);
+          st.beats += h * (r * 2) * p.speed * st.heard;
+          st.scan += h * (r / 2) * p.speed * st.heard;
+          st.drift += h * r * p.speed * (0.15 + 0.85 * st.heard);
           mat.uniforms.uB.value = st.beats;
-          mat.uniforms.uScan.value = st.scan + 0.2 * Math.sin((an.bar || 0) * Math.PI * 2) * st.heard;
+          mat.uniforms.uScan.value = st.scan + 0.2 * Math.sin((an.bar || 0) * Math.PI * 2) * st.heard * Math.min(1, p.react);
           mat.uniforms.uLit.value = 0.25 + 0.75 * st.heard;
-          // A projector stands still in front of the set: the camera drifts only a little.
+          // A projector stands still in front of the set: the camera drifts only a little, and
+          // hardly at all in a silence.
           var back = 1 / Math.pow(Math.min(1, ctx.w / ctx.h), 0.85);
-          var yaw = 0.42 + 0.12 * Math.sin(ctx.U.uTime.value * 0.07) + m.pan;
+          var yaw = 0.42 + 0.12 * Math.sin(st.drift * 0.07) + m.pan * Math.min(1, p.react);
           cam.position.set(Math.sin(yaw) * 5.2 * back, 2.3, Math.cos(yaw) * 5.2 * back);
           cam.lookAt(0, 0.95, 0);
           ctx.renderer.setRenderTarget(null);
