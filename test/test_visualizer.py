@@ -259,7 +259,7 @@ class Video(unittest.TestCase):
                 self.assertIn(key, strings, f"{locale}: {key}")
 
     def test_keys_do_not_take_the_visualisers_or_the_players(self):
-        taken = {"arrowleft", "arrowright", "c", "f", "p", "k", "q", " "}
+        taken = {"arrowleft", "arrowright", "c", "f", "p", "k", "q", " ", "h", "n", "o", "r", "s"}
         for k in VIDEO["keys"]:
             self.assertNotIn(k["key"], taken, k["action"])
         self.assertEqual(len({k["key"] for k in VIDEO["keys"]}), len(VIDEO["keys"]))

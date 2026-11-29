@@ -24,7 +24,7 @@
 // screen only on a gesture in the window that asks).
 //
 // The overlay. Off by default. Only the reader switches it on: the switch in the settings or its
-// key (O), remembered in localStorage. A link never carries it: setUrl writes no key for it, and
+// key (Y), remembered in localStorage. A link never carries it: setUrl writes no key for it, and
 // a picture opened from a link (?viz) shows no overlay until the reader switches it on in that
 // page. While on and the picture open, #viz-player-overlay lies over the player's video with the part of
 // the picture under it, blended by CSS (data: "overlay".blend, "overlay".opacity), letting the
@@ -378,7 +378,7 @@
     if (t.hasAttribute('data-viz-video-param')) setParam(t.getAttribute('data-viz-video-param'), Number(t.value));
   });
   // The keys of data/visualizer.json "video".keys, while the picture is open (never in a field,
-  // never with a modifier: Shift+N is the player's next track).
+  // never with a modifier: Shift+N is the player's next track; the HUD's keys are its own).
   document.addEventListener('keydown', function (e) {
     if (OUTPUT || !V.mode() || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     var t = /** @type {HTMLElement} */ (e.target);

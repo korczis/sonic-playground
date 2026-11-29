@@ -2627,10 +2627,10 @@ async function shot(page, name) {
       `viz video: a change of blend fades through the picture alone (${turn.filter((r, i) => i % 8 === 0).map((r) => r.op + r.a.toFixed(2)).join(' ')})`);
     // The next clip (N) and the next blend (B).
     await page.mouse.move(70, 70);
-    await page.keyboard.press('n');
+    await page.keyboard.press('v');
     await page.keyboard.press('b');
     const keyed = await page.evaluate(() => ({ s: window.SonicVizVideo.state(), status: document.querySelector('[data-viz-video-status]').textContent }));
-    check(keyed.s.blend === 'luma' && keyed.status.includes('2'), `viz video: N plays the next clip, B the next blend (${JSON.stringify(keyed)})`);
+    check(keyed.s.blend === 'luma' && keyed.status.includes('2'), `viz video: V plays the next clip, B the next blend (${JSON.stringify(keyed)})`);
     // Black stays black: a black clip (its grey black crushed) multiplied, or mixed in full, leaves
     // no light at all anywhere, the dither included.
     await pickClips(page, [CLIP.black]);
@@ -2719,7 +2719,7 @@ async function shot(page, name) {
     await videoSeen(page, 'viz overlay (default: off)');
     // A negative control: the check sees the overlay when it is there.
     await page.mouse.move(80, 80);
-    await page.keyboard.press('o');
+    await page.keyboard.press('y');
     await page.waitForTimeout(400);
     const on = await page.evaluate(() => {
       const v = document.querySelector('#player-panel > div').getBoundingClientRect();
@@ -2735,7 +2735,7 @@ async function shot(page, name) {
     });
     const lit = await page.evaluate(litShare, '#viz-player-overlay canvas');
     check(on.on && on.attr === 'on' && on.fits && on.pointer === 'none' && on.blend === 'screen' && on.opacity > 0 && on.usable && lit > 0 && on.said,
-      `viz overlay: O lays the picture over the playing video, the player still usable (${JSON.stringify(on)}, lit ${lit})`);
+      `viz overlay: Y lays the picture over the playing video, the player still usable (${JSON.stringify(on)}, lit ${lit})`);
     check(on.saved === true && !on.url.some((k) => /overlay/.test(k)), `viz overlay: remembered, never written into the link (${JSON.stringify(on.url)})`);
     await videoSeen(page, 'viz overlay (switched on by the reader)', { overlay: true });
     await shot(page, 'viz-overlay-on');
