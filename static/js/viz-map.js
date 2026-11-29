@@ -18,10 +18,11 @@
 //                    kick's (punch) strongest, the snare's (snap) about half of it, the hats a
 //                    shimmer of scattered light.
 //   form             a new section of the song draws a new variant of the scene, crossfaded.
-//   safety           brightness rides the slow loudness; impulses move, scale and colour, and
-//                    their brightness share is cut to 0.3 once two flashes fell within a second
-//                    (WCAG 2.3.1 allows three); reduced motion caps motion and turns impulses
-//                    into colour.
+//   safety           brightness rides the slow loudness; impulses move, scale and colour; the
+//                    picture drawn is metered for flashes as WCAG 2.3.1 defines them (meter()
+//                    below), and near three a second the music's fast swing reaching it is cut
+//                    and comes back slowly; reduced motion caps motion and turns impulses into
+//                    colour, with no brightness share at all.
 (function () {
   'use strict';
   var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -52,15 +53,199 @@
   var REL = [['bass', 0.02, 0.18, 'bass'], ['mid', 0.03, 0.25, 'mid'], ['high', 0.01, 0.12, 'high'],
     ['level', 0.05, 0.4, 'level'], ['flux', 0.03, 0.25, 'flux'], ['energy', 1, 3, 'level']];
 
+  // ---- The flash meter (WCAG 2.3.1). ------------------------------------------------------------
+  // The governor before it counted the musical events that fire an impulse and cut an impulse's
+  // brightness share past two a second. The exposure, the geometry and every bright structure that
+  // moves went unmetered: at 175 bpm, react 3 and density 2, 16 modes flashed more than three times
+  // a second by readings of the picture itself, and 4 under reduced motion (round 2, pass 2). So
+  // the picture drawn is metered as WCAG defines a flash. A renderer hands meter() a small grid of
+  // its frame (RGBA bytes, read back without stalling the GPU); each cell's relative luminance is
+  // a signal, and so is the mean of every field window (a 10-degree field is 341x256 CSS pixels,
+  // capped at the canvas). A transition is a swing of at least 0.1 between extremes whose darker
+  // state is below 0.8; a flash is a pair of opposing transitions. Two readings, each counted per
+  // sliding second, the most of any window:
+  //   field       the window's mean luminance as one signal (the field as a whole brightening);
+  //   concurrent  a quarter of the window's cells swinging the same way within 45 ms (three frames
+  //               at 60 fps), opposing such events alternating.
+  // The grid is 64 cells along the longer side, 16 px cells at 1024x768 as the offline method
+  // has them: on 32 cells the meter read a third of the concurrent flashes it found (garden 1.5
+  // against 5 a second), so it never governed them.
+  // It ports the offline method round 2 pass 2 counted recorded frames with (its scripts were not
+  // kept; test/e2e/smoke.cjs reads the picture the same way and holds the meter to it). No
+  // algoglyph kernel meters flashes (2026-11-25): this is a plate to offer it.
+  var LIN = new Float32Array(256);
+  for (var li = 0; li < 256; li++) {
+    var cv = li / 255;
+    LIN[li] = cv <= 0.04045 ? cv / 12.92 : Math.pow((cv + 0.055) / 1.055, 2.4);
+  }
+  var SWING = 0.1, GUARD = 0.08, DARK = 0.8, SPAN = 0.045, KEEP = 16;
+
+  /** The transitions of many signals at one swing (th): per signal its direction (0 before the
+   *  first swing, 1 rising with ext the peak, -1 falling with ext the trough). */
+  function signals(n, th) {
+    return { th: th, dir: new Int8Array(n), ext: new Float32Array(n),
+      lo: new Float32Array(n).fill(9), hi: new Float32Array(n).fill(-9) };
+  }
+  /** One step of signal i: +1 a counted rise, -1 a counted fall, 0 none (a rise counts when
+   *  the trough it leaves is below DARK, a fall when it ends below DARK). */
+  function swing(q, i, v) {
+    var d = q.dir[i], th = q.th;
+    if (d === 0) {
+      if (v < q.lo[i]) q.lo[i] = v;
+      if (v > q.hi[i]) q.hi[i] = v;
+      if (q.hi[i] - q.lo[i] < th) return 0;
+      q.ext[i] = v;
+      if (v >= q.hi[i]) { q.dir[i] = 1; return q.lo[i] < DARK ? 1 : 0; }
+      q.dir[i] = -1;
+      return v < DARK ? -1 : 0;
+    }
+    if (d === 1) {
+      if (v > q.ext[i]) { q.ext[i] = v; return 0; }
+      if (q.ext[i] - v < th) return 0;
+      q.dir[i] = -1; q.ext[i] = v;
+      return v < DARK ? -1 : 0;
+    }
+    if (v < q.ext[i]) { q.ext[i] = v; return 0; }
+    if (v - q.ext[i] < th) return 0;
+    var dark = q.ext[i];
+    q.dir[i] = 1; q.ext[i] = v;
+    return dark < DARK ? 1 : 0;
+  }
+
+  /** The flash meter of one picture. layout() says the grid a renderer reads, feed() takes it.
+   *  It reads twice: at WCAG's swing of 0.1 (the reading it reports) and at 0.08, the margin
+   *  the governor acts on, so that it holds a picture's swings under the limit, not at it (its
+   *  grid's box filter reads fewer swings than a sharper sampling of the same picture does). */
+  function meter() {
+    var gw = 0, gh = 0, fw = 0, fh = 0, need = 0, nx = 0, ny = 0, cssKey = '', last = 0;
+    /** @type {any[]} */
+    var reads = [];
+    /** @type {any} */
+    var S, lum;
+    var R = {
+      field: 0, concurrent: 0, n: 0, peakField: 0, peakConcurrent: 0, samples: 0, ms: 0, at: 0,
+      grid: [0, 0], window: [0, 0], need: 0,
+    };
+    /** The grid for a canvas of cssW x cssH CSS pixels: 64 cells along its longer side. */
+    function layout(cssW, cssH) {
+      var W = Math.max(1, cssW), H = Math.max(1, cssH);
+      var key = Math.round(W) + 'x' + Math.round(H);
+      if (key === cssKey) return R.grid;
+      cssKey = key;
+      gw = W >= H ? 64 : Math.max(16, Math.round(64 * W / H));
+      gh = W >= H ? Math.max(16, Math.round(64 * H / W)) : 64;
+      var ew = Math.min(gw, 341 / W * gw), eh = Math.min(gh, 256 / H * gh);
+      fw = clamp(Math.round(ew), 2, gw); fh = clamp(Math.round(eh), 2, gh);
+      need = Math.max(1, Math.round(0.25 * ew * eh));
+      nx = gw - fw + 1; ny = gh - fh + 1;
+      var N = gw * gh, nw = nx * ny, ns = (gw + 1) * (gh + 1);
+      S = new Float64Array(ns); lum = new Float32Array(N);
+      reads = [SWING, GUARD].map(function (th) {
+        return {
+          cells: signals(N, th), up: new Float64Array(N).fill(-9), dn: new Float64Array(N).fill(-9),
+          SU: new Float64Array(ns), SD: new Float64Array(ns), fields: signals(nw, th),
+          sign: new Int8Array(nw), wT: new Float64Array(nw * KEEP).fill(-9),
+          sT: new Float64Array(nw * KEEP).fill(-9),
+          wAt: new Uint8Array(nw), sAt: new Uint8Array(nw),
+          field: 0, concurrent: 0,
+        };
+      });
+      last = 0;
+      R.grid = [gw, gh]; R.window = [fw, fh]; R.need = need;
+      R.field = R.concurrent = R.n = 0;
+      return R.grid;
+    }
+    /** The transitions of window w within the second up to t (a ring of the last KEEP). */
+    function within(ring, w, t) {
+      var n = 0;
+      for (var j = w * KEEP, e = j + KEEP; j < e; j++) if (ring[j] > t - 1) n++;
+      return n;
+    }
+    function box(T, x, y) {
+      var s = gw + 1;
+      return T[(y + fh) * s + x + fw] - T[y * s + x + fw] - T[(y + fh) * s + x] + T[y * s + x];
+    }
+    /** One reading of the frame in lum (its summed areas in S) at time t. */
+    function count(q, t) {
+      var s = gw + 1, k = 0;
+      for (var y = 0; y < gh; y++) {
+        var ru = 0, rd = 0;
+        for (var x = 0; x < gw; x++, k++) {
+          var sw = swing(q.cells, k, lum[k]);
+          if (sw > 0) q.up[k] = t; else if (sw < 0) q.dn[k] = t;
+          ru += t - q.up[k] <= SPAN ? 1 : 0; rd += t - q.dn[k] <= SPAN ? 1 : 0;
+          var o = (y + 1) * s + x + 1;
+          q.SU[o] = q.SU[o - s] + ru; q.SD[o] = q.SD[o - s] + rd;
+        }
+      }
+      var most = 0, mostS = 0, area = fw * fh;
+      for (var wy = 0, w = 0; wy < ny; wy++) {
+        for (var wx = 0; wx < nx; wx++, w++) {
+          if (swing(q.fields, w, box(S, wx, wy) / area)) {
+            q.wT[w * KEEP + q.wAt[w]] = t; q.wAt[w] = (q.wAt[w] + 1) % KEEP;
+          }
+          var sg = box(q.SU, wx, wy) >= need ? 1 : box(q.SD, wx, wy) >= need ? -1 : 0;
+          if (sg && sg !== q.sign[w]) {
+            q.sign[w] = sg;
+            q.sT[w * KEEP + q.sAt[w]] = t; q.sAt[w] = (q.sAt[w] + 1) % KEEP;
+          }
+          most = Math.max(most, within(q.wT, w, t));
+          mostS = Math.max(mostS, within(q.sT, w, t));
+        }
+      }
+      q.field = most; q.concurrent = mostS;
+    }
+    /** One frame drawn at time t (s), as RGBA bytes, rows in either order: `cell` x `cell`
+     *  pixels a cell (their bytes averaged, then made linear: a box filter), from column x0 of
+     *  an image `stride` pixels wide (two frames side by side); by default the grid alone. */
+    function feed(px, t, x0, stride, cell) {
+      if (!gw || t <= last) return;
+      last = t;
+      var s = gw + 1, from = x0 || 0, wide = stride || gw, c = cell || 1, cc = c * c;
+      for (var y = 0, k = 0; y < gh; y++) {
+        var row = 0;
+        for (var x = 0; x < gw; x++, k++) {
+          var r = 0, g = 0, b = 0;
+          for (var yy = y * c; yy < y * c + c; yy++) {
+            for (var i = (yy * wide + from + x * c) * 4, e = i + c * 4; i < e; i += 4) {
+              r += px[i]; g += px[i + 1]; b += px[i + 2];
+            }
+          }
+          var v = 0.2126 * LIN[Math.round(r / cc)] + 0.7152 * LIN[Math.round(g / cc)]
+            + 0.0722 * LIN[Math.round(b / cc)];
+          lum[k] = v;
+          row += v;
+          S[(y + 1) * s + x + 1] = S[y * s + x + 1] + row;
+        }
+      }
+      count(reads[0], t);
+      count(reads[1], t);
+      R.field = reads[0].field / 2; R.concurrent = reads[0].concurrent / 2;
+      R.n = Math.max(reads[1].field, reads[1].concurrent);
+      R.peakField = Math.max(R.peakField, R.field);
+      R.peakConcurrent = Math.max(R.peakConcurrent, R.concurrent);
+      R.samples += 1; R.at = t;
+    }
+    return {
+      layout: layout, feed: feed, reading: R,
+      /** A reader's cost of one sample in ms (the read back and feed()), averaged. */
+      cost: function (/** @type {number} */ ms) { R.ms = R.ms ? R.ms * 0.95 + ms * 0.05 : ms; },
+      /** Forgets the peaks (a test reads the most since it last asked). */
+      reset: function () { R.peakField = R.peakConcurrent = 0; },
+    };
+  }
+
   function create() {
     var st = {
       fast: /** @type {Record<string, number>} */ ({}), long: /** @type {Record<string, number>} */ ({}),
       hue: -1, accent: 0, sat: 0.5, light: 0.5, exposure: 0.4, flat: 0, roll: 0.5, width: 0, pan: 0,
       dyn: 0, punch: 0, latched: -10, snap: 0, snapAt: -10, shimmer: 0, shimAt: -10,
-      section: -1, variant: 0, prevVariant: 0, flashes: /** @type {number[]} */ ([]),
-      flashGain: 1, glints: /** @type {number[]} */ ([]), shimGain: 1, rate: 1, lastPunch: 0,
-      heard: 0, silent: 0, peak: 0,
+      section: -1, variant: 0, prevVariant: 0,
+      glints: /** @type {number[]} */ ([]), shimGain: 1, rate: 1, lastPunch: 0,
+      heard: 0, silent: 0, peak: 0, depth: 1, shown: 0.4, gain: 1,
+      bands: /** @type {Float32Array | null} */ (null),
     };
+    var gauge = meter();
     REL.forEach(function (r) { st.fast[r[0]] = 0; st.long[r[0]] = 0; });
     /** @type {SonicVizMap} */
     var M = {
@@ -69,7 +254,7 @@
       hue: 0, sat: 0.5, light: 0.5, accent: 0, exposure: 0.4,
       rough: 0, halo: 0.5, pan: 0, spread: 0, contrast: 0,
       rate: 1, pulse: 0, pre: 0, barPulse: 0, punch: 0, snap: 0, shimmer: 0,
-      variant: 0, prevVariant: 0, morph: 1, flashGain: 1, motion: 1, reduced: false,
+      variant: 0, prevVariant: 0, morph: 1, flashGain: 1, motion: 1, reduced: false, gain: 1,
     };
 
     /**
@@ -90,13 +275,36 @@
       if ((a.level || 0) < 0.02) { st.silent += dt; if (st.silent > 2) st.heard = 0; }
       else { st.silent = 0; st.heard += dt; }
       var warm = st.heard < 4;
+      // The flash governor, on the meter's reading of the picture: the most transitions in the
+      // last second of any field by either reading, at the meter's margin (swings of 0.08).
+      // Nearing three flashes (five transitions, or four while already governed) the depth of
+      // the music's fast swing falls to 0 within a tenth of a second; it holds at four and comes
+      // back over 2 s once three or fewer remain. The cut is the fall of the flash already under
+      // way, never a new one, and the slow return brightens a field by 0.1 in far more than the
+      // 167 ms that three flashes a second leave a swing. The depth scales every fast term that
+      // moves or lights the picture: the levels against their last seconds, the beat's shapes,
+      // the impulses and their brightness share, the onset envelopes, the waveform and the
+      // spectrum the modes read (picture() below), and the react control and the pace they see
+      // (static/js/visualizer.js).
+      var n = gauge.reading.n;
+      if (n >= 5 || (n >= 4 && st.depth < 1)) st.depth = Math.max(0, st.depth - dt / 0.1);
+      else if (n <= 3) st.depth = Math.min(1, st.depth + dt / 2);
+      // What still flashes once the depth is down is the mode's own light and motion (choir's
+      // cloud, chrome's highlights, tidal's terrain): there the output gain dims the whole
+      // picture, 0.6 a second at most (a swing of 0.1 in 167 ms), to 0.35 at the least, and
+      // comes back at 0.15 a second. Dimmed only once the depth was at 0, choir and chrome
+      // still flashed 4 and 3.5 times a second (the depth came back between the cuts).
+      if (n >= 5 && st.depth < 0.5) st.gain = Math.max(0.35, st.gain - 0.6 * dt);
+      else if (n <= 3) st.gain = Math.min(1, st.gain + 0.15 * dt);
+      M.gain = st.gain;
+      var D = st.depth;
       REL.forEach(function (r) {
         var k = r[0];
         var x = /** @type {number} */ (a[/** @type {'bass'} */ (r[3])]) || 0;
         st.fast[k] = follow(st.fast[k], x, dt, r[1], r[2]);
         st.long[k] = st.long[k] > 0 ? st.long[k] + (x - st.long[k]) * longK : x;
         if (warm) st.long[k] = Math.max(st.long[k], st.fast[k]);
-        var rel = st.fast[k] / Math.max(0.02, st.long[k]);
+        var rel = 1 + (st.fast[k] / Math.max(0.02, st.long[k]) - 1) * D;
         M[/** @type {'bass'} */ (k)] = clamp(rel, 0, 3);
         M.drive[/** @type {'bass'} */ (k)] = clamp((rel - 1) * react, -1, 2);
       });
@@ -143,7 +351,10 @@
       M.accent = ((st.accent + hueParam) % 1 + 1) % 1;
       M.sat = st.sat;
       M.light = st.light;
-      M.exposure = st.exposure;
+      // Governed, the exposure moves at most 0.6 a second (0.1 in 167 ms).
+      st.shown = D < 1
+        ? st.shown + clamp(st.exposure - st.shown, -0.6 * dt, 0.6 * dt) : st.exposure;
+      M.exposure = st.shown;
       M.rough = st.flat;
       M.halo = st.roll;
       M.spread = st.width;
@@ -159,45 +370,35 @@
       st.rate = follow(st.rate, clamp((a.bpm || 120) / 120, 0.6, 1.6), dt, 2, 2);
       M.rate = st.rate;
       var phase = a.phase || 0;
-      M.pulse = Math.exp(-6 * phase);
-      M.pre = smoothstep(0.85, 1, phase);
-      M.barPulse = Math.exp(-4 * (a.bar || 0));
+      M.pulse = Math.exp(-6 * phase) * D;
+      M.pre = smoothstep(0.85, 1, phase) * D;
+      M.barPulse = Math.exp(-4 * (a.bar || 0)) * D;
       // A big event fires on the kick or the beat, whichever comes first, latched for a quarter
       // beat; louder for punchy (dynamic) music than for a compressed master.
       var beatLen = 60 / (a.bpm || 120);
       if ((a.beat || a.kick > 0.95) && a.t - st.latched > beatLen / 4) {
         st.latched = a.t;
         st.punch = 0.6 + 0.4 * st.dyn;
-        // A snare heard up to 60 ms before this kick was the kick's own attack in the snare's
-        // range: one event, so its flash is not counted twice (two entries for one kick held
-        // techno's flash gain at 0.3).
-        if (a.t - st.snapAt < 0.06) {
-          var was = st.flashes.lastIndexOf(st.snapAt);
-          if (was >= 0) st.flashes.splice(was, 1);
-        }
-        st.flashes.push(a.t);
       }
       st.punch *= Math.exp(-dt / 0.15);
-      M.punch = st.punch * (calm ? 0.35 : 1);
+      M.punch = st.punch * (calm ? 0.35 : 1) * D;
       // The snare (or a clap) is the beat's second voice: an impulse of its own, about half a
       // kick's and shorter, latched for a quarter beat too. Within 60 ms of a big event it is the
       // kick's own attack heard in the snare's range (a kick tripped it 72 times in 100), and the
-      // kick has spoken already. It counts as a flash. While only the kick fired an impulse, no
-      // mode drew a snare: the motion 0-150 ms after one was 0.67-1.14 of the motion after it
-      // (round 2, pass 1).
+      // kick has spoken already. While only the kick fired an impulse, no mode drew a snare: the
+      // motion 0-150 ms after one was 0.67-1.14 of the motion after it (round 2, pass 1).
       if (a.snare > 0.95 && a.t - st.snapAt > beatLen / 4 && a.t - st.latched > 0.06) {
         st.snapAt = a.t;
         st.snap = 0.45 + 0.2 * st.dyn;
-        st.flashes.push(a.t);
       }
       st.snap *= Math.exp(-dt / 0.1);
-      M.snap = st.snap * (calm ? 0.35 : 1);
+      M.snap = st.snap * (calm ? 0.35 : 1) * D;
       // The hats shimmer: a short glint on every hat onset, as strong as the treble is against its
       // last seconds. Hats come four to eight a second, too often for flashes: a mode draws the
       // shimmer on a sparse subset only (twinkles, glints, grain), never the whole screen, scales
       // whatever brightness it adds by the flash gain, and the hats have a rate governor of their
       // own: past three glints within a second, the shimmer falls to 0.3 at once and comes back
-      // over 0.6 s, as the flash gain does.
+      // over 0.6 s.
       if (a.hat > 0.95 && a.t - st.shimAt > 0.05) {
         st.shimAt = a.t;
         st.shimmer = 0.7 + 0.3 * clamp(M.drive.high, 0, 1);
@@ -206,15 +407,10 @@
       while (st.glints.length && a.t - st.glints[0] > 0.98) st.glints.shift();
       st.shimGain = follow(st.shimGain, st.glints.length > 3 ? 0.3 : 1, dt, 0.6, 0.05);
       st.shimmer *= Math.exp(-dt / 0.07);
-      M.shimmer = st.shimmer * st.shimGain * (calm ? 0.35 : 1);
-      // The flashes of the last second, the window just under it: beats exactly half a second apart
-      // (two a second) put three onsets at 0, 0.5 and 1.0 s, which is not three within a second.
-      while (st.flashes.length && a.t - st.flashes[0] > 0.98) st.flashes.shift();
-      // At most three flashes a second: past two, an impulse's brightness share drops to 0.3 at
-      // once (50 ms) and comes back slowly (0.6 s). follow() takes the rise's time first: here
-      // that is the recovery.
-      st.flashGain = follow(st.flashGain, st.flashes.length > 2 ? 0.3 : 1, dt, 0.6, 0.05);
-      M.flashGain = calm ? Math.min(0.2, st.flashGain) : st.flashGain;
+      M.shimmer = st.shimmer * st.shimGain * (calm ? 0.35 : 1) * D;
+      // An impulse's share of brightness: the governor's depth, and none under reduced motion
+      // (at 0.2 chrome, tidal, tower and pocket still flashed more than three times a second).
+      M.flashGain = calm ? 0 : D;
 
       // Form: a new section draws a new variant, crossfaded by the change envelope.
       var section = a.section || 0;
@@ -230,7 +426,33 @@
       M.reduced = calm;
       return M;
     }
-    return { frame: frame, map: M };
+    // The analysis as the modes see it: while governed, the onset envelopes and the waveform
+    // scaled by the depth and the spectrum smoothed over up to 1.5 s (a kick's bars and terrain
+    // lit whole fields on every beat; smoothed over 0.3 s, tidal's terrain still flashed 4.5
+    // times a second); ungoverned, the analysis itself. One copy, reused.
+    var shown = /** @type {Record<string, any>} */ ({});
+    var wave = new Float32Array(0);
+    /** @param {SonicVizAnalysis} a @returns {SonicVizAnalysis} */
+    function picture(a) {
+      var D = st.depth, b = a.bands;
+      if (!st.bands || st.bands.length !== b.length) st.bands = new Float32Array(b);
+      var held = (1 - D) * (1 - D);
+      var k = 1 - Math.exp(-(a.dt || 1 / 60) / Math.max(1e-3, 1.5 * held));
+      for (var i = 0; i < b.length; i++) st.bands[i] += (b[i] - st.bands[i]) * k;
+      if (D >= 1) return a;
+      for (var key in a) shown[key] = /** @type {Record<string, any>} */ (a)[key];
+      shown.kick = a.kick * D; shown.snare = a.snare * D; shown.hat = a.hat * D;
+      shown.beat = a.beat && D > 0.5;
+      shown.bands = st.bands;
+      if (wave.length !== a.wave.length) wave = new Float32Array(a.wave.length);
+      for (var j = 0; j < wave.length; j++) wave[j] = a.wave[j] * D;
+      shown.wave = wave;
+      return /** @type {SonicVizAnalysis} */ (/** @type {unknown} */ (shown));
+    }
+    return {
+      frame: frame, map: M, picture: picture, meter: gauge,
+      depth: function () { return st.depth; },
+    };
   }
 
   window.SonicVizMap = { create: create, fifths: fifths };
