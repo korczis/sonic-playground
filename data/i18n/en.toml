@@ -104,6 +104,8 @@
 "explorer.play" = "Play all shown"
 "explorer.status_all" = { one = "{n} track", other = "{n} tracks" }
 "explorer.status_some" = { one = "{shown} of {n} track", other = "{shown} of {n} tracks" }
+"explorer.artist" = "Artist:"
+"explorer.artist_clear" = "Show every artist"
 "explorer.more" = "Show {page} more ({left} left)"
 "explorer.empty_title" = "No track matches"
 "explorer.empty_text" = "Loosen a filter or search for fewer words."
@@ -392,6 +394,21 @@
 
 # The welcome and author pages (templates/welcome.html, templates/author.html): the parts
 # derived from the catalogue around their text.
+# A date and a large number in the page's language (welcome, author).
+"number.thousands" = "{total}k"
+"date.long" = "{d} {month} {y}"
+"date.month.1" = "January"
+"date.month.2" = "February"
+"date.month.3" = "March"
+"date.month.4" = "April"
+"date.month.5" = "May"
+"date.month.6" = "June"
+"date.month.7" = "July"
+"date.month.8" = "August"
+"date.month.9" = "September"
+"date.month.10" = "October"
+"date.month.11" = "November"
+"date.month.12" = "December"
 "welcome.numbers" = "The catalogue in numbers"
 "welcome.doors" = "Ways in"
 "welcome.doors_lead" = "Every part of the site with what it holds today. A card opens it."

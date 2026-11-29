@@ -10,6 +10,11 @@
 {%- if page.description %}{% set lead = page.description %}{% else %}{% set lead = "" %}{% endif %}
 {%- set home = get_url(path="@/_index.md", lang=lang) %}
 {%- set viz = load_data(path="data/visualizer.json") %}
+{#- The first review's date and the words of every review, in the page's language (date.*,
+    number.thousands): "1 October 2024", "1. října 2024"; "735k", "735 tis.". -#}
+{%- set fp = s.first | split(pat="-") %}
+{%- set first %}{{ <tr key="date.long" l={l} vars={ {"d": fp[2] | int, "month": l["date.month." ~ (fp[1] | int)], "y": fp[0]} } /> }}{% endset %}
+{%- set words %}{{ <tr key="number.thousands" l={l} vars={ {"total": (s.words / 1000) | round | int} } /> }}{% endset %}
 {{ <page_header title={page.title} crumbs={[[l["site.home"], home, "site.home"], [page.title, "", ""]]} lead={lead} l={l} /> }}
 <div class="{{ <layout part="body" /> }}">
   <div class="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,40rem)_minmax(0,1fr)]">
@@ -19,10 +24,12 @@
         side is wide enough, all of it stands beside the text. -#}
     <div class="contents min-[1800px]:block min-[1800px]:min-w-0" data-page-side>
       {#- Every part of the site, each with what it holds today. -#}
-      <section aria-labelledby="welcome-doors" class="min-w-0">
+      <section aria-labelledby="welcome-doors" class="@container min-w-0">
         <h2 id="welcome-doors" class="text-lg font-semibold text-gray-900 dark:text-white">{{ <tx key="welcome.doors" l={l} /> }}</h2>
         <p class="mb-4 mt-1 text-sm text-gray-600 dark:text-gray-300">{{ <tx key="welcome.doors_lead" l={l} /> }}</p>
-        <ul class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-4" data-doors>
+        {#- Columns by the width the section gets, so eleven doors make full rows where they can:
+            2 beside the text at 1440 px, 4 at 1920 px, 6 at 2560 px (6 + 5; auto-fill left 7 + 4). -#}
+        <ul class="grid grid-cols-1 gap-3 @sm:grid-cols-2 @sm:gap-4 @2xl:grid-cols-3 @4xl:grid-cols-4 @7xl:grid-cols-6" data-doors>
           {{ <door_card door="explorer" icon_name="search" key="welcome.door.explorer" xkey="welcome.door.explorer_text" vars={ {"n": s.tracks} } href={home ~ "#explorer-title"} l={l} /> }}
           {{ <door_card door="genre" icon_name="tag" key="welcome.door.genres" xkey="welcome.door.genres_text" vars={ {"n": s.genre_terms, "f": catalog.genre_families | length} } href={get_url(path=lp ~ "genre", trailing_slash=true)} l={l} /> }}
           {{ <door_card door="sentiment" icon_name="heart" key="welcome.door.feelings" xkey="welcome.door.feelings_text" vars={ {"n": s.sentiment_terms} } href={get_url(path=lp ~ "sentiment", trailing_slash=true)} l={l} /> }}
@@ -32,7 +39,7 @@
           {{ <door_card door="yearbook" icon_name="calendar" key="welcome.door.yearbooks" xkey="welcome.door.yearbooks_text" vars={ {"n": s.yearbooks} } href={get_url(path="@/yearbook/_index.md", lang=lang)} l={l} /> }}
           {%- endif %}
           {{ <door_card door="insights" icon_name="chart" key="welcome.door.insights" xkey="welcome.door.insights_text" href={get_url(path="@/pages/insights.md", lang=lang)} l={l} /> }}
-          {{ <door_card door="archive" icon_name="archive" key="welcome.door.archive" xkey="welcome.door.archive_text" vars={ {"date": s.first} } href={get_url(path="@/pages/archive.md", lang=lang)} l={l} /> }}
+          {{ <door_card door="archive" icon_name="archive" key="welcome.door.archive" xkey="welcome.door.archive_text" vars={ {"date": first} } href={get_url(path="@/pages/archive.md", lang=lang)} l={l} /> }}
           {{ <door_card door="visualiser" icon_name="waves" key="welcome.door.visualiser" xkey="welcome.door.visualiser_text" vars={ {"n": viz.modes | length} } l={l} /> }}
           {{ <door_card door="author" icon_name="user" key="welcome.door.author" xkey="welcome.door.author_text" href={get_url(path="@/pages/author.md", lang=lang)} l={l} /> }}
           {{ <door_card door="feed" icon_name="rss" key="welcome.door.feed" xkey="welcome.door.feed_text" href={get_url(path=lp ~ "atom.xml", trailing_slash=false)} l={l} /> }}
@@ -52,7 +59,7 @@
             {%- if s.yearbooks > 0 %}
             {{ <stat_card value={s.yearbooks} label={l["stat.yearbooks"]} lkey="stat.yearbooks" icon_name="calendar" href={get_url(path="@/yearbook/_index.md", lang=lang)} /> }}
             {%- endif %}
-            {{ <stat_card value={(s.words / 1000) | round | int ~ "k"} label={l["stat.words"]} lkey="stat.words" icon_name="archive" /> }}
+            {{ <stat_card value={words} label={l["stat.words"]} lkey="stat.words" icon_name="archive" /> }}
           </div>
         </section>
         <aside aria-labelledby="page-recent" class="min-w-0 rounded-lg border border-gray-200 bg-white p-4 shadow-sm sm:p-6 dark:border-gray-700 dark:bg-gray-800">

@@ -1,6 +1,6 @@
 // The explorer on the home page: faceted filtering, text search and sorting over the cards the
 // build rendered (their data-* attributes mirror static/data/catalog.json). State lives in the
-// URL (?q=&genre=&sentiment=&mood=&sort=), so every view is a link; without this script the
+// URL (?q=&genre=&sentiment=&mood=&sort=&artist=), so every view is a link; without this script the
 // form still submits and the page shows every track. A query ranks the matches by relevance
 // unless the reader chose another order (the URL keeps only a sort that is not the default).
 // A page module (static/js/core.js): mounts on every page that has the explorer, and unmounts
@@ -21,6 +21,12 @@ window.Sonic.module('explorer', function mount() {
   var sort = /** @type {HTMLSelectElement} */ (form.elements.namedItem('sort'));
   var facets = Array.prototype.slice.call(form.querySelectorAll('[data-facet]'));
   var KEYS = ['q', 'sort'].concat(facets.map(function (s) { return s.name; }));
+  // An artist exactly as the catalogue credits it (?artist=, the links of the author's taste
+  // profile and the insights): that credit's reviews and no other, so a link opens the number it
+  // shows (a full-text ?q=Gorillaz found 35 reviews where 16 are by Gorillaz; review 2026-11-29).
+  var artist = /** @type {HTMLInputElement | null} */ (form.elements.namedItem('artist'));
+  var artistChip = /** @type {HTMLElement | null} */ (document.querySelector('[data-explorer-artist]'));
+  if (artist) KEYS.push('artist');
   // Matches beyond the first PAGE are rendered but folded ([data-overflow]) behind "Show more";
   // they stay matches, so "Play these" still queues every one of them.
   var PAGE = Number(grid.getAttribute('data-page') || 24);
@@ -113,7 +119,7 @@ window.Sonic.module('explorer', function mount() {
 
   function state() {
     var q = query.value.trim();
-    var s = { q: q, sort: chosen || byDefault(q), units: parse(q) };
+    var s = { q: q, sort: chosen || byDefault(q), units: parse(q), artist: artist ? artist.value : '' };
     facets.forEach(function (sel) { s[sel.name] = sel.value; });
     return s;
   }
@@ -204,6 +210,7 @@ window.Sonic.module('explorer', function mount() {
   // carries every chosen facet term; `skip` leaves one facet out, to count what choosing
   // another term would give.
   function matches(it, s, skip) {
+    if (s.artist && it.artist !== s.artist) return false;
     for (var i = 0; i < facets.length; i += 1) {
       var name = facets[i].name;
       if (name !== skip && s[name] && it.terms[name].indexOf(s[name]) < 0) return false;
@@ -268,6 +275,11 @@ window.Sonic.module('explorer', function mount() {
         : window.Sonic.t('explorer.status_some', { shown: shown, n: items.length });
     }
     if (empty) empty.hidden = shown !== 0;
+    if (artistChip) {
+      artistChip.hidden = !s.artist;
+      var name = artistChip.querySelector('[data-explorer-artist-name]');
+      if (name) name.textContent = s.artist;
+    }
     grid.hidden = shown === 0;
 
     // The explorer owns its KEYS only; every other component's state in the URL (the
@@ -295,6 +307,7 @@ window.Sonic.module('explorer', function mount() {
     limit = (history.state && history.state.explorerLimit) || PAGE;
     var params = new URLSearchParams(window.location.search);
     query.value = params.get('q') || '';
+    if (artist) artist.value = params.get('artist') || '';
     // A sort the select does not offer leaves its value empty: the default for the query.
     sort.value = params.get('sort') || '';
     chosen = sort.value;
@@ -327,6 +340,7 @@ window.Sonic.module('explorer', function mount() {
     reset.addEventListener('click', function (event) {
       event.preventDefault();
       form.reset();
+      if (artist) artist.value = '';
       chosen = '';
       limit = PAGE;
       render(true);
@@ -334,6 +348,14 @@ window.Sonic.module('explorer', function mount() {
     });
   }
   if (submit) submit.classList.add('sm:hidden');
+  var artistClear = artistChip && artistChip.querySelector('[data-explorer-artist-clear]');
+  if (artist && artistClear) {
+    artistClear.addEventListener('click', function () {
+      /** @type {HTMLInputElement} */ (artist).value = '';
+      limit = PAGE;
+      render(true);
+    });
+  }
   window.addEventListener('popstate', load);
   cleanup.push(function () { window.removeEventListener('popstate', load); });
 

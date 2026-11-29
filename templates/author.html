@@ -3,13 +3,17 @@
     genre families, genres, feelings, instruments, concepts and artists it holds most, each a
     link to its tracks) and the yearbooks (beside the text from 1800 px, a full-width row under it
     below that; container queries reflow the cards to the width they get); then the taste year by
-    year, full width (the charts layer's `taste` form over the yearbooks). Rule project.catalogue-derived: nothing here is a
-    number or a list typed by hand. -#}
+    year, full width (the charts layer's `taste` form over the yearbooks). Rule
+    project.catalogue-derived: nothing here is a number or a list typed by hand. -#}
 {% extends "base.html" %}
 {%- block content %}
 {%- set s = catalog.stats %}
+{%- set words %}{{ <tr key="number.thousands" l={l} vars={ {"total": (s.words / 1000) | round | int} } /> }}{% endset %}
 {%- if page.description %}{% set lead = page.description %}{% else %}{% set lead = "" %}{% endif %}
 {{ <page_header title={page.title} crumbs={[[l["site.home"], get_url(path="@/_index.md", lang=lang), "site.home"], [page.title, "", ""]]} lead={lead} l={l} /> }}
+{#- The badge tones of the taste profile: a family in the genres' tone, an artist neutral (as
+    facet_badges gives them). -#}
+{%- set tones = {"genre": "bg-primary-100 text-primary-800 hover:bg-primary-200 dark:bg-primary-900 dark:text-primary-300 dark:hover:bg-primary-800", "neutral": "bg-gray-100 text-gray-800 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"} %}
 <div class="{{ <layout part="body" /> }} space-y-6">
   <div class="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,40rem)_minmax(0,1fr)]">
     {{ <page_card html={page.content} /> }}
@@ -22,7 +26,7 @@
         <h2 id="author-numbers" class="mb-3 text-lg font-semibold text-gray-900 dark:text-white">{{ <tx key="author.numbers" l={l} /> }}</h2>
         <div class="grid grid-cols-1 gap-4 @md:grid-cols-2 @4xl:grid-cols-4">
           {{ <stat_card value={s.tracks} label={l["stat.tracks"]} lkey="stat.tracks" icon_name="music" href={get_url(path="@/pages/archive.md", lang=lang)} /> }}
-          {{ <stat_card value={(s.words / 1000) | round | int ~ "k"} label={l["stat.words"]} lkey="stat.words" icon_name="archive" /> }}
+          {{ <stat_card value={words} label={l["stat.words"]} lkey="stat.words" icon_name="archive" /> }}
           {{ <stat_card value={s.artists} label={l["stat.artists"]} lkey="stat.artists" icon_name="user" href={get_url(path="@/pages/insights.md", lang=lang)} /> }}
           {%- if s.yearbooks > 0 %}
           {{ <stat_card value={s.yearbooks} label={l["stat.yearbooks"]} lkey="stat.yearbooks" icon_name="calendar" href={get_url(path="@/yearbook/_index.md", lang=lang)} /> }}
@@ -39,7 +43,7 @@
             <h3 class="mb-2 text-sm font-medium text-gray-900 dark:text-white" data-i18n="tax.families_nav">{{ l["tax.families_nav"] }}</h3>
             <ul class="flex flex-wrap gap-2">
               {%- for f in catalog.genre_families %}{% if not f.umbrella %}
-              <li><a href="{{ get_url(path=lp ~ 'genre', trailing_slash=true) }}#family-{{ f.id }}" class="inline-flex items-center gap-1.5 rounded-md bg-primary-100 px-2.5 py-0.5 text-xs font-medium text-primary-800 hover:bg-primary-200 dark:bg-primary-900 dark:text-primary-300 dark:hover:bg-primary-800"><span data-i18n="genre.family.{{ f.id }}">{{ l["genre.family." ~ f.id] }}</span><span class="font-normal tabular-nums">{{ f.count }}</span></a></li>
+              <li>{{ <link_badge href={get_url(path=lp ~ "genre", trailing_slash=true) ~ "#family-" ~ f.id} label={l["genre.family." ~ f.id]} i18n={"genre.family." ~ f.id} count={f.count} tone={tones.genre} /> }}</li>
               {%- endif %}{% endfor %}
             </ul>
           </div>
@@ -50,11 +54,13 @@
             <div class="flex flex-wrap gap-2">{{ <facet_badges terms={[]} kind={kind} l={l} limit={12} ranked={catalog.facets[kind]} /> }}</div>
           </div>
           {%- endif %}{% endfor %}
+          {#- Each artist opens the explorer filtered to that exact credit (?artist=), so the
+              number on the badge is the number of reviews the link shows. -#}
           <div data-taste-group="artist">
             <h3 class="mb-2 text-sm font-medium text-gray-900 dark:text-white">{{ <tx key="author.artists" l={l} /> }}</h3>
             <ul class="flex flex-wrap gap-2">
               {%- for a in catalog.artists %}{% if loop.index > 12 %}{% break %}{% endif %}
-              <li><a href="{{ get_url(path='@/_index.md', lang=lang) }}?q={{ a.term | urlencode }}" class="inline-flex items-center gap-1.5 rounded-md bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-800 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600">{{ a.term }}<span class="font-normal tabular-nums">{{ a.count }}</span></a></li>
+              <li>{{ <link_badge href={get_url(path="@/_index.md", lang=lang) ~ "?artist=" ~ a.term | urlencode} label={a.term} count={a.count} tone={tones.neutral} /> }}</li>
               {%- endfor %}
             </ul>
           </div>
@@ -62,7 +68,7 @@
       </section>
       </div>
       {%- if catalog.yearbooks | length > 0 %}
-      <section aria-labelledby="author-yearbooks" class="min-w-0 space-y-3 xl:col-span-2 min-[1800px]:col-span-1">
+      <section aria-labelledby="author-yearbooks" class="@container min-w-0 space-y-3 xl:col-span-2 min-[1800px]:col-span-1">
         <div class="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 id="author-yearbooks" class="text-lg font-semibold text-gray-900 dark:text-white">{{ <tx key="yearbook.title" l={l} /> }}</h2>
@@ -70,12 +76,17 @@
           </div>
           <a href="{{ get_url(path='@/yearbook/_index.md', lang=lang) }}" class="inline-flex items-center text-sm font-medium text-primary-700 hover:underline dark:text-primary-400">{{ <tx key="home.all_yearbooks" l={l} vars={ {"n": catalog.yearbooks | length} } /> }}</a>
         </div>
-        <div class="grid grid-cols-2 gap-4 lg:grid-cols-5">{% for b in catalog.yearbooks %}{{ <yearbook_card b={b} catalog={catalog} l={l} /> }}{% endfor %}</div>
+        <div class="grid grid-cols-2 gap-4 @2xl:grid-cols-5">{% for b in catalog.yearbooks %}{{ <yearbook_card b={b} catalog={catalog} l={l} /> }}{% endfor %}</div>
       </section>
       {%- endif %}
     </div>
   </div>
   {%- if catalog.genre_families | length > 0 and catalog.yearbooks | length > 1 %}
+  {#- The taste year by year reads catalog.yearbooks[].families and catalog.genre_families from the
+      catalogue, the one source of every chart (static/js/charts.js), fetched with ECharts only when
+      the chart comes near the viewport, never with the page. A slice of its own (or the play index,
+      which carries neither) would be a second copy of the yearbooks to keep in step for one chart;
+      kept lazy instead (review 2026-11-29). -#}
   {{ <chart_card id="author-taste-years" chart="taste" ckey="chart.taste" l={l} height="h-[32rem]" /> }}
   {%- endif %}
 </div>

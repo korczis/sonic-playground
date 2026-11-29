@@ -1,21 +1,27 @@
 +++
 title = "Welcome"
-description = "What Sonic Playground is and how to use it: a hand-picked music journal in English and Czech, where every review also teaches."
+description = "What Sonic Playground is and how to use it: a hand-picked music journal in English and Czech, where the reviews also teach."
 path = "welcome"
 template = "welcome.html"
 +++
 
 ## What this is
 
-Sonic Playground is a music journal kept by one person. Every track here was picked by hand,
-and every one has a review of its own: what the song is, how it is built, where it comes from
-and what it does to a listener. No algorithm recommends anything, and there are no ads or
-sign-ups.
+Sonic Playground is a music journal kept by one person, its author. Every track here was picked
+by hand, and every one has a review of its own: what the song is, how it is built, where it comes
+from and what it does to a listener. No streaming service's algorithm chooses the music. The only
+suggestions the site computes are the related tracks under each review, and the player's radio
+built from them, scored by the genres, feelings, concepts and instruments two tracks share. There
+are no ads or sign-ups.
 
-Each review is also a short lesson. It names the musical concepts the song demonstrates and links
-each one to the glossary, and it carries a listening guide that walks through the song part by
-part; where the time of a part is known, a click on it moves the player there. Sources, credits
-and open identifiers close every review.
+The reviews are also short lessons. Of the {{ <catalogue_number of="tracks" /> }} reviews,
+{{ <catalogue_number of="concept" /> }} name the musical concepts the song demonstrates and link
+each one to the {{ <term_link kind="concept" text="glossary" /> }}, and
+{{ <catalogue_number of="learning" /> }} carry a listening guide that walks through the song part
+by part; where the time of a part is known, a click on it moves the player there.
+{{ <catalogue_number of="sources" /> }} cite their sources, {{ <catalogue_number of="credits" /> }}
+list the credits and {{ <catalogue_number of="musicbrainz" /> }} link the recording's open
+identifiers.
 
 The journal is bilingual. Every page and every review exists in English and in Czech, and the
 language switch opens the same page in the other language.
@@ -27,11 +33,15 @@ language switch opens the same page in the other language.
 1. **Press play anywhere.** The player at the bottom of the screen keeps going while you browse.
    Add tracks to its queue from any card, play a whole list at once, or let the random button
    choose.
-2. **Pick a way in.** Browse by genre family, by feeling, by concept or by instrument, or search
-   the full text of every review in the explorer on the home page.
+2. **Pick a way in.** Browse by {{ <term_link kind="genre" text="genre family" /> }}, by
+   {{ <term_link kind="sentiment" text="feeling" /> }}, by
+   {{ <term_link kind="concept" text="concept" /> }} or by
+   {{ <term_link kind="instrument" text="instrument" /> }}, or search the full text of every
+   review in the {{ <explorer_link text="explorer on the home page" /> }}.
 3. **Read while you listen.** A review tells the story behind the song, guides your ear through
    it and points to the tracks it connects with.
 4. **Follow the threads.** Every genre, feeling, concept and instrument has a page with all the
-   tracks that share it, and the insights turn the whole catalogue into charts you can click.
+   tracks that share it, and the [insights](@/pages/insights.md) turn the whole catalogue into
+   charts you can click.
 5. **Watch the music.** The visualiser turns what is playing into moving pictures, full screen if
-   you like.
+   you like: {{ <visualiser_link text="open the visualiser" /> }}.

@@ -588,7 +588,7 @@ class Versions(unittest.TestCase):
         _, errors = self.load(f"{OWN},\n  {REMIX}", body="\nThe track draws t\nhe listener in.\n")
         self.assertTrue(any("split across lines" in e for e in errors), errors)
         self.assertFalse(any("own video" in e for e in errors), errors)
-        _, errors = self.load(f"{OWN},\n  {REMIX}", body='\n{{ <figure src="images/car_1.png" /> }}\n')
+        _, errors = self.load(f"{OWN},\n  {REMIX}", body='\n{{ <figure src="images/colors_1.png" /> }}\n')
         self.assertFalse(any("own video" in e for e in errors), errors)
 
     def test_another_reviews_video_names_that_review(self):
