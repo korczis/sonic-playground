@@ -42,20 +42,26 @@
     '',
   ].join('\n');
 
-  /** A bar counter: the bars passed plus the phase in this one (the analysis's bar is 0..1). */
+  /** A bar counter: the bars passed plus the phase in this one, summed frame by frame. With the
+   *  music (react 1) it follows the analysis's bar (0..1, wrapping on the downbeat); at react 0 it
+   *  is a steady 120 bpm clock that neither the tempo nor the music moves, and between the two by
+   *  the react control. */
   function barClock() {
-    var bars = 0, last = 0;
-    return function (an) {
-      var b = an.bar || 0;
-      if (b < last - 0.5) bars += 1;
+    var B = 0, last = -1;
+    return function (an, s) {
+      var b = an.bar || 0, rr = Math.min(1, s.params.react);
+      var heard = last < 0 ? 0 : b - last + (b < last - 0.5 ? 1 : 0);
       last = b;
-      return bars + b;
+      B += rr * clamp(heard, -0.1, 0.5) + (1 - rr) * clamp(an.dt, 0, 0.3) / 2;
+      return B;
     };
   }
   function clamp(x, lo, hi) { return x < lo ? lo : x > hi ? hi : x; }
-  /** The paced step of this frame: real time, the speed control, the tempo's rate and pace. */
+  /** The paced step of this frame: real time, the speed control, the tempo's rate (towards 1 as
+   *  the react control falls: at react 0 the tempo moves nothing) and the pace. */
   function pacedStep(ctx, an, s) {
-    return clamp(an.dt, 0, 0.3) * s.params.speed * s.m.rate * ctx.pace;
+    var rr = Math.min(1, s.params.react);
+    return clamp(an.dt, 0, 0.3) * s.params.speed * (1 + (s.m.rate - 1) * rr) * ctx.pace;
   }
   /** How far the music drives a bar-locked motion, eased: the bar clock runs on through a silence,
    *  so the motion it locks rests there (0.12 of its pace) and runs fully with music; at react 0
@@ -89,8 +95,9 @@
   // races out on every beat; a kick lunges in, a snare twists, the hats glint on the walls.
   var WORMHOLE = [
     'uniform vec4 uRingR, uRingA;',
-    'uniform float uSpin;',
-    // algoglyph's plate geometry/h3-hex-binning (hexCell): the pointy-top hexagon of
+    'uniform float uSpin, uB;',
+    // After algoglyph's plate kernels/geometry/h3-hex-binning.ts (hexCell),
+    // https://korczis.github.io/algoglyph/: the pointy-top hexagon of
     // circumradius 1 holding p, in axial coordinates from a linear map, rounded in cube
     // coordinates (q + r + s = 0) to the nearest centre. Returns the offset from it and q, r.
     'vec4 hexCell(vec2 p) {',
@@ -138,7 +145,7 @@
     '  vec2 p = centred(vUv) * (1.0 - 0.07 * uPunch * uMotion);',
     '  float ld = loud();',
     // The camera sways with the bar: the far end moves, the near walls hold, so the tunnel bends.
-    '  vec2 sway = vec2(sin(uBar * TAU), 0.45 * sin(uBar * TAU * 2.0 + 0.6)) * (0.05 + 0.04 * ld) * uMotion;',
+    '  vec2 sway = vec2(sin(uB * TAU), 0.45 * sin(uB * TAU * 2.0 + 0.6)) * (0.05 + 0.04 * ld) * uMotion;',
     '  vec2 q = p - (sway + panC() * 0.3) * exp(-length(p) * 3.0);',
     '  float r = max(length(q), 1e-4);',
     '  float z = 1.0 / r + uTravel * 1.6;',
@@ -166,7 +173,7 @@
     var ring = { r: [0, 0, 0, 0], a: [0, 0, 0, 0], next: 0 };
     var p = K.pass(ctx, DEMO + WORMHOLE.join('\n'), {
       uRingR: { value: new THREE.Vector4(0, 0, 0, 0) }, uRingA: { value: new THREE.Vector4(0, 0, 0, 0) },
-      uSpin: { value: 0 },
+      uSpin: { value: 0 }, uB: { value: 0 },
     });
     var lastBeat = -1, lastBeats = 0, bars = barClock(), drive = driver(), spin = 0, lastB = 0;
     return {
@@ -186,7 +193,8 @@
         lastBeat = beat;
         // The walls spin a turn every eight bars (the fly runs on the tempo's own clock, apart),
         // the sense this section's; resting in silence.
-        var B = bars(an);
+        var B = bars(an, s);
+        p.u.uB.value = B;
         spin += clamp(B - lastB, -0.1, 0.5) / 8 * Math.PI * 2 * sense(m) * drive(an, s) * m.motion;
         lastB = B;
         p.u.uSpin.value = spin;
@@ -222,7 +230,8 @@
     '  float d = roundBox(f, 0.36, 0.09);',
     '  float rim = lineT(d, 0.022, 3.0);',
     '  float body = fillA(d);',
-    '  float swell = 1.0 + (0.22 * uPulse + 0.12 * uSnap) * uMotion;',
+    // A beat's growth of the lit area is impulse light: under the flash gain too.
+    '  float swell = 1.0 + (0.22 * uPulse + 0.12 * uSnap) * uMotion * mix(0.4, 1.0, uFlash);',
     '  float e = par < 0.5 ? (abs(f.x) + abs(f.y)) - 0.2 * swell : length(f) - 0.17 * swell;',
     // Only inside the plate: e jumps from tile to tile, and its fwidth there lit the grout.
     '  float em = lineT(e, 0.035, 3.0) * step(d, 0.0);',
@@ -260,7 +269,7 @@
     var bars = barClock(), drive = driver(), ang = 0, last = 0;
     return {
       frame: function (an, s) {
-        var m = s.m, B = bars(an), f = B - Math.floor(B), w = drive(an, s);
+        var m = s.m, B = bars(an, s), f = B - Math.floor(B), w = drive(an, s);
         // An eighth of a turn a bar, eased within it (it settles on the downbeat), its sense this
         // section's; the turn is summed, so neither a section nor the speed control jumps it.
         var turn = (Math.floor(B) + f * f * (3 - 2 * f)) * Math.PI / 4;
@@ -290,7 +299,7 @@
     'uniform float uBY[' + MAXBARS + '], uBZ[' + MAXBARS + '], uBT[' + MAXBARS + '];',
     'uniform float uN, uH, uSineA, uSineK, uSineP;',
     'vec3 copper(float d, float t, float z, float b) {',
-    '  float prof = cos(clamp(d, -1.0, 1.0) * PI * 0.5);',
+    '  float prof = max(cos(clamp(d, -1.0, 1.0) * PI * 0.5), 0.0);',
     '  vec3 ink = vivid(tone(t));',
     '  vec3 c = ink * (0.12 + 0.6 * prof * prof) * (0.8 + 0.4 * b);',
     // The copper ramp round a white-hot highlight: what reads as metal on the Amiga.
@@ -305,10 +314,10 @@
     '  float ph = p.x * uSineK + uSineP;',
     '  float ys = uSineA * sin(ph) + 0.03 * sin(ph * 2.3 - uTime * 0.9);',
     '  float sl = uSineA * uSineK * cos(ph) + 0.069 * uSineK * cos(ph * 2.3 - uTime * 0.9);',
-    '  float hsn = 0.024 * (0.8 + 0.5 * spec(xs)) * (1.0 + (0.4 * uPulse + 0.7 * uSnap) * uMotion);',
+    '  float hsn = 0.024 * (0.8 + 0.5 * spec(xs)) * (1.0 + (0.4 * uPulse + 0.7 * uSnap) * uMotion * mix(0.4, 1.0, uFlash));',
     '  float ds = (p.y - ys) / sqrt(1.0 + sl * sl) / hsn;',
     '  float sa = 1.0 - smoothstep(0.7, 1.0, abs(ds));',
-    '  float sp = cos(clamp(ds, -1.0, 1.0) * PI * 0.5);',
+    '  float sp = max(cos(clamp(ds, -1.0, 1.0) * PI * 0.5), 0.0);',
     '  float glint = step(0.8, hash(vec2(floor(p.x * 18.0), floor(mod(uTime * 17.0, 1021.0))))) * uShimmer * uFlash;',
     '  vec3 sine = vivid(even(mix(tone(sin(p.x * 1.7 + uTime * 0.4)), accentC(), 0.3 * uPunch))) * (0.15 + 0.6 * sp * sp + 0.5 * glint * sp);',
     // Back to front (the bars come sorted by depth); the sine band at middle depth.
@@ -338,7 +347,7 @@
     var bars = barClock(), drive = driver(), jump = 0, punch = 0, ride = 0, wave = 0, last = 0;
     return {
       frame: function (an, s) {
-        var m = s.m, U = ctx.U, B = bars(an), v = K.varied(m), w = drive(an, s);
+        var m = s.m, U = ctx.U, B = bars(an, s), v = K.varied(m), w = drive(an, s);
         // The bars' ride and the sine's phase are summed bar by bar: a section that turns them the
         // other way, or the speed control, never jumps them.
         var dB = clamp(B - last, -0.1, 0.5) * w;
@@ -450,7 +459,7 @@
     var bars = barClock(), spin = 0, cols = 1, want = 1, wob = 0;
     return {
       frame: function (an, s) {
-        var m = s.m, U = ctx.U, B = bars(an), dt = clamp(an.dt, 0, 0.3);
+        var m = s.m, U = ctx.U, B = bars(an, s), dt = clamp(an.dt, 0, 0.3);
         var ld = loudOf(ctx), rr = Math.min(1, s.params.react);
         spin += pacedStep(ctx, an, s) * (0.9 + 1.4 * ld * rr) * m.motion;
         // A drop: the passage near the song's loudest (with hysteresis), at react 0 never.
@@ -619,7 +628,7 @@
     var bars = barClock(), spin = 0, tilt = 0, jolt = 0;
     return {
       frame: function (an, s) {
-        var m = s.m, U = ctx.U, B = bars(an), dt = clamp(an.dt, 0, 0.3);
+        var m = s.m, U = ctx.U, B = bars(an, s), dt = clamp(an.dt, 0, 0.3);
         var ld = loudOf(ctx), mo = Math.min(1, m.morph);
         // A snare spins it on (a push that decays over half a second).
         jolt = Math.max(jolt * Math.exp(-dt / 0.5), U.uSnap.value * 2.5 * m.motion);
@@ -638,7 +647,8 @@
         p.u.uA0.value.set(Math.sin(tilt) * 0.6 + 0.4, spin, tilt * 0.5);
         p.u.uA1.value.set(-tilt * 0.9, -spin * 1.3, 0.3);
         p.u.uA2.value.set(spin * 1.1, tilt, -spin * 0.7);
-        var beat = 1 + (0.05 * U.uPulse.value + 0.08 * U.uPunch.value) * m.motion;
+        // The beat's growth of the glass is impulse light: under the flash gain.
+        var beat = 1 + (0.05 * U.uPulse.value + 0.08 * U.uPunch.value) * m.motion * (0.4 + 0.6 * m.flashGain);
         p.u.uS0.value = 0.6 * beat;
         p.u.uS1.value = 0.34 * beat;
         p.u.uS2.value = 0.19 * beat;
