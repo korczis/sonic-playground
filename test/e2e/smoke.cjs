@@ -633,11 +633,11 @@ function musicMic({ bpm = 124, chord = [0, 4, 7], kicks = [0, 1, 2, 3], snares =
       g.gain.exponentialRampToValueAtTime(0.001, at + len);
       s.connect(f).connect(g).connect(bus); s.start(at, (at * 7.3) % 0.5, len + 0.02);
     };
-    const period = 60 / bpm;
+    let period = 60 / bpm;
     const offset = performance.now() / 1000 - ac.currentTime;
     const played = [];
     let next = ac.currentTime + 0.2, beat = 0;
-    const barAt = next;
+    let barAt = next;
     // Scheduled a little ahead, bar by bar, for as long as the page lives: kicks and snares where
     // the patterns put them (beats from the bar's start, 0-4), hats on every off-beat.
     let bar = 0;
@@ -662,7 +662,9 @@ function musicMic({ bpm = 124, chord = [0, 4, 7], kicks = [0, 1, 2, 3], snares =
     };
     plan();
     setInterval(plan, 100);
-    window.__music = { kicks: played, chord: setChord, gain: (g) => master.gain.setTargetAtTime(2.2 * g, ac.currentTime, 0.02) };
+    // tempo(b): from the next bar on, b beats a minute.
+    const tempo = (b) => { plan(); barAt += bar * 4 * period; bar = 0; period = 60 / b; };
+    window.__music = { kicks: played, chord: setChord, tempo, gain: (g) => master.gain.setTargetAtTime(2.2 * g, ac.currentTime, 0.02) };
     return out.stream;
   };
 }
@@ -671,18 +673,24 @@ function musicMic({ bpm = 124, chord = [0, 4, 7], kicks = [0, 1, 2, 3], snares =
 // 32x18 sample every frame for ms milliseconds (each channel made linear first, as WCAG's relative
 // luminance is), and the mean change of a cell from frame to frame. page.evaluate(flashCount,
 // { sel, ms }) resolves with the most flashes in any one second, the largest swing, the frames.
-function flashCount({ sel, ms }) {
+function flashCount({ sel, ms, smooth = false }) {
   return new Promise((done) => {
     const g = document.createElement('canvas');
     g.width = 32; g.height = 18;
     const x = g.getContext('2d', { willReadFrequently: true });
+    // smooth: through 480x270 first, so the 32x18 sample is a mean of the whole picture, not of the
+    // few pixels its bilinear taps land on (the dark gaps of a fine structure).
+    const mid = document.createElement('canvas');
+    mid.width = 480; mid.height = 270;
+    const mx = mid.getContext('2d');
     const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
     const LUT = Array.from({ length: 256 }, (_, i) => lin(i / 255));
     const rows = [];
-    let prev = null, moved = 0;
+    let prev = null, moved = 0, most = 0;
     const t0 = performance.now();
     const tick = () => {
-      x.drawImage(document.querySelector(sel), 0, 0, 32, 18);
+      if (smooth) mx.drawImage(document.querySelector(sel), 0, 0, 480, 270);
+      x.drawImage(smooth ? mid : document.querySelector(sel), 0, 0, 32, 18);
       const d = x.getImageData(0, 0, 32, 18).data;
       const cells = new Float32Array(576);
       let sum = 0;
@@ -690,7 +698,11 @@ function flashCount({ sel, ms }) {
         cells[k] = 0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]];
         sum += cells[k];
       }
-      if (prev) moved += cells.reduce((acc, y, k) => acc + Math.abs(y - prev[k]), 0) / 576;
+      if (prev) {
+        moved += cells.reduce((acc, y, k) => acc + Math.abs(y - prev[k]), 0) / 576;
+        // The largest share of the field one frame changed (a cut shows as most of it at once).
+        most = Math.max(most, cells.reduce((acc, y, k) => acc + (Math.abs(y - prev[k]) > 0.1 ? 1 : 0), 0) / 576);
+      }
       prev = cells;
       rows.push([performance.now() / 1000, sum / 576]);
       if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
@@ -720,7 +732,7 @@ function flashCount({ sel, ms }) {
       for (const p of pairs) {
         worst = Math.max(worst, pairs.filter((q) => q >= p && q < p + 1).length);
       }
-      done({ worst, swing, frames: rows.length, moved: moved / Math.max(1, rows.length - 1) });
+      done({ worst, swing, frames: rows.length, moved: moved / Math.max(1, rows.length - 1), most });
     };
     requestAnimationFrame(tick);
   });
@@ -2582,7 +2594,7 @@ async function shot(page, name) {
     const FALLBACK = { datamatrix: 'moire', glitch: 'flux', scope: 'ripple', marquee: 'rave', emergence: 'swarm' };
     const projector = { width: 1920, height: 1080 };
     const { context, page, errors } = await open(browser, at('404.html'), projector, 'dark');
-    await page.addInitScript(musicMic, { bpm: 175, chord: [0, 4, 7] });
+    await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
     await context.addInitScript(fakeWake);
     // A second screen, for the output window's check at the end.
     await page.addInitScript(() => {
@@ -2645,6 +2657,10 @@ async function shot(page, name) {
     const C = [0, 4, 7], FIS = [6, 10, 1];
     const loud = {}, fpsOf = {};
     let siteName = null;
+    // The brightest settings each mode offers, held through its loud window.
+    const BRIGHT = { datamatrix: { density: 2 }, glitch: { trails: 1, warp: 2 }, scope: { glow: 2, trails: 1 },
+      marquee: { density: 2 }, emergence: { speed: 3 } };
+    const setParams = (o) => page.evaluate((q) => Object.entries(q).forEach(([k, v]) => window.SonicVisualizer.param(k, v)), o);
     for (const [i, mode] of IDS.entries()) {
       const before = errors.length;
       await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); }, mode);
@@ -2654,28 +2670,44 @@ async function shot(page, name) {
       check(drawn.shown === mode && drawn.engine === 'gl' && !drawn.fallback, `club-data: ${mode} draws on its own WebGL engine (${JSON.stringify(drawn)})`);
       if (mode === 'marquee') siteName = await page.evaluate(() => window.SonicVizData.marquee().lines);
       const from = await page.evaluate(pictureStats, sel);
+      // Its motion with the music is judged at react 1 and 124 bpm (as 'viz gl-music').
       loud[mode] = await moves();
-      // The chord turns and the picture reacts twice as hard while its flashes are counted.
-      await page.evaluate((c) => { window.__music.chord(c); window.SonicVisualizer.param('react', 2); }, i % 2 ? C : FIS);
+      // Then a loud window of 10 s: the chord turns, the tempo rises to 175 bpm, the picture reacts
+      // twice as hard at its brightest settings while its flashes are counted, and the projector's
+      // contract is read five times over its last 5 s (about four bars).
+      const before2 = await page.evaluate(() => window.SonicVisualizer.params());
+      await page.evaluate((c) => { window.__music.chord(c); window.__music.tempo(175); window.SonicVisualizer.param('react', 2); }, i % 2 ? C : FIS);
+      await setParams(BRIGHT[mode]);
       const f0 = await frameNo();
-      const counting = page.evaluate(flashCount, { sel, ms: 10000 });
+      const counting = page.evaluate(flashCount, { sel, ms: 10000, smooth: true });
       let turned = -1;
+      const pxs = [];
+      let drawnAt = { w: 0, h: 0 };
       for (let k = 1; k <= 20; k++) {
-        await page.waitForTimeout(500);
+        await page.waitForTimeout(k > 10 && k % 2 ? 300 : 500);
         if (turned < 0 && await page.evaluate((r) => window.SonicVisualizer.analysis().key === r, i % 2 ? 0 : 6)) turned = k / 2;
+        // The resolution it settled at, read before the contract's full-resolution readbacks (they
+        // stall the frames they read, and the renderer then steps its resolution down).
+        if (k === 10) drawnAt = await page.evaluate((q) => { const c = document.querySelector(q); return { w: c.width, h: c.height }; }, sel);
+        if (k > 10 && k % 2) pxs.push(await page.evaluate(contract, sel));
       }
       const flashes = await counting;
       const fps = ((await frameNo()) - f0) / 10;
       fpsOf[mode] = fps;
       const to = await page.evaluate(pictureStats, sel);
-      const px = await page.evaluate(contract, sel);
+      const px = { dark: Math.max(...pxs.map((q) => q.dark)), luma: Math.max(...pxs.map((q) => q.luma)),
+        w: Math.min(...pxs.map((q) => q.w)), h: Math.min(...pxs.map((q) => q.h)) };
       await shot(page, `club-data-${mode}`);
-      await page.evaluate(() => window.SonicVisualizer.param('react', 1));
+      await page.evaluate(() => { window.SonicVisualizer.param('react', 1); window.__music.tempo(124); });
+      await setParams(Object.fromEntries(Object.keys(BRIGHT[mode]).map((k) => [k, before2[k]])));
       check(from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
         `club-data: ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${turned < 0 ? 'more than 10' : turned} s)`);
-      check(px.dark <= 4, `club-data: ${mode} keeps black black on a projector (the darkest tenth at most ${px.dark}/255 at ${px.w}x${px.h})`);
-      fluent(fps, `club-data: ${mode} is never washed out (mean luminance ${px.luma.toFixed(3)} in a loud passage, under 0.35, ${fps.toFixed(0)} fps at 1920x1080)`, px.luma < 0.35);
+      check(px.dark <= 4, `club-data: ${mode} keeps black black on a projector (the darkest tenth at most ${px.dark}/255 in 5 frames at ${px.w}x${px.h})`);
+      fluent(fps, `club-data: ${mode} is never washed out (mean luminance at most ${px.luma.toFixed(3)} in 5 frames of a loud passage at its brightest settings, under 0.35, ${fps.toFixed(0)} fps at 1920x1080)`, px.luma < 0.35);
       fluent(fps, `club-data: ${mode} keeps the flash limit (at most ${flashes.worst} flashes in any second over ${flashes.frames} frames at 175 bpm, react 2; the largest swing ${flashes.swing.toFixed(3)})`, flashes.worst < 3);
+      // The projector's 1080p at 60 fps: where this machine draws fluently, at 0.85 of 1080 or more.
+      if (fps >= 55) check(drawnAt.h >= 0.85 * 1080 - 1, `club-data: ${mode} draws at 1080p on a fluent machine (${drawnAt.w}x${drawnAt.h} after 5 s, ${fps.toFixed(0)} fps)`);
+      else console.log(`note club-data: ${mode} draws at 1080p (${drawnAt.w}x${drawnAt.h}) not judged below 55 fps (${fps.toFixed(0)} fps)`);
       check(errors.length === before, `club-data: ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
     }
     // Silence, settled once, then each mode again: the music moved it clearly more.
@@ -2699,20 +2731,26 @@ async function shot(page, name) {
     const after = await page.evaluate(() => window.SonicVisualizer.memory());
     check(!!held && !!after && held.textures === after.textures && held.geometries === after.geometries,
       `club-data: switching through all five and back leaves no GPU memory behind (${JSON.stringify(held)} -> ${JSON.stringify(after)})`);
-    // Sections: a remote analysis whose section counts up every 1.5 s (a glitch moshes, a crystal
-    // melts and grows a new habit, the data and the type wipe in a new layout).
+    // Sections: a remote analysis whose section counts up every 1.5 s, its change decaying over
+    // 1.2 s, no onsets (a glitch moshes, a crystal melts and grows a new habit, the data and the type
+    // wipe in a new layout). No frame of a section's change turns over more than a third of the
+    // field: a wipe, a slide or a block-by-block reveal, never a cut of the whole picture.
     await page.evaluate(() => {
       window.SonicAudio.remote(true);
-      let n = 100;
-      window.__sections = [setInterval(() => window.SonicAudio.receive({ section: n, change: 1, level: 0.3, loudness: 0.7 }), 16),
-        setInterval(() => { n += 1; }, 1500)];
+      let n = 100, at = performance.now();
+      window.__sections = [setInterval(() => window.SonicAudio.receive({ section: n, change: Math.max(0, 1 - (performance.now() - at) / 1200),
+        level: 0.3, loudness: 0.7, kick: 0, snare: 0, hat: 0, beat: false }), 16),
+      setInterval(() => { n += 1; at = performance.now(); }, 1500)];
     });
     const variants = new Set();
-    for (const [mode, ms] of [['glitch', 1600], ['emergence', 4200], ['datamatrix', 900], ['marquee', 900]]) {
+    for (const [mode, ms] of [['glitch', 1600], ['emergence', 4200], ['datamatrix', 1600], ['marquee', 1600]]) {
       const before = errors.length;
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
-      await page.waitForTimeout(ms);
+      await page.waitForTimeout(300);
+      const cut = await page.evaluate(flashCount, { sel, ms: ms - 300, smooth: true });
       variants.add(await page.evaluate(() => window.SonicVisualizer.map().variant));
+      // Below 30 fps a frame spans the motion of several, and the share counts that too.
+      fluent(fpsOf[mode], `club-data: ${mode} changes section without a cut (at most ${(cut.most * 100).toFixed(0)}% of the field changed in one frame)`, cut.most < 0.34);
       check(errors.length === before, `club-data: ${mode} through new sections: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
     }
     await page.evaluate(() => { window.__sections.forEach(clearInterval); window.SonicAudio.remote(false); });
@@ -2794,6 +2832,7 @@ async function shot(page, name) {
       for (let i = 0; i < 256; i++) { l += A.waveL[i] ** 2; r += A.waveR[i] ** 2; x += A.waveL[i] * A.waveR[i]; }
       return { l: Math.sqrt(l / 256), r: Math.sqrt(r / 256), corr: x / Math.sqrt(l * r + 1e-12) };
     });
+    await second.page.waitForFunction(() => window.SonicAudio.features.waveL.some((v) => Math.abs(v) > 0.05), null, { timeout: 8000 }).catch(() => {});
     const clock = await corr();
     check(second.page && clock.l > 0.05 && clock.r > 0.05 && Math.abs(clock.corr) < 0.5,
       `club-data: the clock draws a figure on the two channels (${JSON.stringify(clock)})`);

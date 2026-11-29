@@ -6,7 +6,7 @@
 //
 //   datamatrix  monochrome data fields: barcodes, binary grids, streams of digits, the spectrum
 //               as LED columns, the waveform, a timeline; white on black, the key's colour a rare
-//               accent; the kicks cut the fields (a jump each, a new layout every two bars), the snare
+//               accent; the kicks cut the fields (a jump each, a new layout wiped in every two bars), the snare
 //               tears them, a section wipes in a new layout. After the data-driven concerts of
 //               Japanese sound artists (Ryoji Ikeda's datamatics).
 //   glitch      a datamosh of a bold neon base (a polygon, frames running outward, the spectrum's
@@ -15,8 +15,9 @@
 //               I-frame, more of them on a snare, all of them at a new section (the next scene is
 //               revealed block by block); on a snare blocks are displaced and slices thrown sideways.
 //   scope       an X-Y oscilloscope: the left channel against the right, delayed by a few samples
-//               (a delay embedding, algoglyph's takens-embedding plate, so a mono source draws a
-//               figure, not a line; the X-Y figure itself after its lissajous plate), a beam that
+//               (a delay embedding after algoglyph's plate kernels/numeric/takens-embedding.ts, so a
+//               mono source draws a figure, not a line; the X-Y figure after its plate
+//               kernels/signal/lissajous.ts, https://korczis.github.io/algoglyph/), a beam that
 //               burns brighter where it moves slowly, on a phosphor that fades by the trails.
 //   marquee     kinetic type of what plays: the artist and the title (SonicProjector.playing(),
 //               the controller's track in a projector's output window), set huge in rows that
@@ -83,8 +84,11 @@
   // Design pixels: the screen's height is 1080 of them at any resolution, so a bar, a digit's pixel
   // and a gap keep their size against the picture (at least 3-4 output pixels at 1080p).
   var DATAMATRIX = [
-    'uniform float uKicks, uSnaps, uHats;',
+    'uniform float uKicks, uSnaps, uHats, uCut, uCutPrev, uCutMorph;',
     HASH2, VIVID,
+    // The bar's phase: the music's, at react 0 a clock of its own (a resting picture does not keep
+    // the tempo).
+    'float barPh() { return uReact > 0.0 ? uBar : fract(uTime * 0.125); }',
     // A digit of a 3x5 font, 15 bits from the top left; q is the cell, x 0..2, y 0..4 from below.
     'float glyph(float d, vec2 q) {',
     '  if (q.x < 0.0 || q.x > 2.0 || q.y < 0.0 || q.y > 4.0) return 0.0;',
@@ -97,9 +101,9 @@
     // across, L along. The layout is cut anew every two bars of kicks; a row jumps on every kick and
     // tears on the snare. Returns how lit the pixel is; acc the share of the key's colour, tt its
     // place in the harmony.
-    'float field(vec2 p, float v, float E, float L, out float acc, out float tt) {',
+    'float field(vec2 p, float v, float cut, float E, float L, out float acc, out float tt) {',
     '  acc = 0.0; tt = 0.0;',
-    '  float seed = v * 113.0 + floor(uKicks / 8.0) * 7.31;',
+    '  float seed = v * 113.0 + cut * 7.31;',
     '  float n = 4.0 + floor(h1(seed) * 3.0 + 1.5 * clamp(uDensity - 0.5, 0.0, 1.0));',
     '  float total = 0.0;',
     '  for (int i = 0; i < 8; i++) { if (float(i) < n) total += 0.35 + h1(seed + float(i) * 1.7); }',
@@ -120,32 +124,32 @@
     '  x += floor((h2(rs, floor(uKicks)) - 0.5) * 12.0) * 32.0 * uMotion;',
     '  x += (h2(rs, uSnaps) - 0.5) * 260.0 * uSnap * uMotion;',
     '  float fine = 1.0 / max(uDetail, 0.25);',
-    // Barcodes, half of them changing their data on every kick.
+    // Barcodes, half of them changing their data every second kick (under 3 Hz at 175 bpm).
     '  if (t < 0.5) {',
     '    float u = max(4.0, floor(mix(4.0, 9.0, h1(rs + 2.1)) * fine));',
     '    float k = floor(x / u);',
-    '    return step(0.52, h2(k + rs * 31.0, floor(uKicks) * step(0.5, h1(rs + 3.1))));',
+    '    return step(0.52, h2(k + rs * 31.0, floor(uKicks / 2.0) * step(0.5, h1(rs + 3.1))));',
     '  }',
-    // A binary grid of cells with 3 px gaps: some flip on the kicks, others every third hat (a large
+    // A binary grid of cells with 3 px gaps: some flip every second kick, others every third hat (a large
     // high-contrast field changing faster than 3 Hz flickers on a projector); a few cells in the
     // key's colour.
     '  if (t < 1.5) {',
     '    float c = max(12.0, floor(mix(16.0, 44.0, h1(rs + 4.1)) * sqrt(fine)));',
     '    vec2 id = floor(vec2(x, ly) / c); vec2 f = mod(vec2(x, ly), c);',
     '    if (f.x < 3.0 || f.y < 3.0 || (id.y + 1.0) * c > H) return 0.0;',
-    '    float ep = h2(id.x, id.y) > 0.5 ? floor(uKicks) : floor(uHats / 3.0);',
+    '    float ep = h2(id.x, id.y) > 0.5 ? floor(uKicks / 2.0) : floor(uHats / 3.0);',
     '    float d = h2(id.x + rs * 17.0, id.y + ep * 3.1);',
     '    float on = step(1.0 - (0.2 + 0.14 * uDensity + 0.3 * spec(fract(id.x * 0.031))), d);',
     '    if (on > 0.0 && h2(id.y + ep, id.x * 1.3) > 0.93) { acc = 1.0; tt = sin(id.x + rs); }',
     '    return on;',
     '  }',
-    // Streams of digits in groups of six, each changing every one to four hats.
+    // Streams of digits in groups of six, each changing every three to five hats.
     '  if (t < 2.5) {',
     '    float g = max(3.0, floor(mix(4.0, 7.0, h1(rs + 5.1)) * sqrt(fine)));',
     '    vec2 cs = vec2(4.0, 7.0) * g;',
     '    vec2 id = floor(vec2(x, ly) / cs); vec2 q = floor(mod(vec2(x, ly), cs) / g);',
     '    if ((id.y + 1.0) * cs.y > H || mod(id.x, 7.0) > 5.5) return 0.0;',
-    '    float k = 1.0 + floor(h2(id.x, id.y + rs) * 4.0);',
+    '    float k = 3.0 + floor(h2(id.x, id.y + rs) * 3.0);',
     '    float d = floor(h2(id.x + rs, id.y + floor((uHats + h2(id.y, id.x) * 7.0) / k)) * 10.0);',
     '    float on = glyph(d, q - vec2(0.0, 1.0));',
     '    if (on > 0.0 && h2(id.x * 0.7, id.y + floor(uKicks)) > 0.95) { acc = 1.0; tt = 0.8; }',
@@ -155,7 +159,8 @@
     '  if (t < 3.5) {',
     '    float bw = max(10.0, floor(mix(14.0, 34.0, h1(rs + 6.1)) * sqrt(fine)));',
     '    float b = floor(p.x / bw), nb = max(1.0, floor(L / bw));',
-    '    float s = clamp(spec((b + 0.5) / nb) * 0.7, 0.0, 0.8);',
+    // A kick's rise of the columns is lit area: scaled by the flash gain.
+    '    float s = clamp(spec((b + 0.5) / nb) * 0.7 * mix(0.4, 1.0, uFlash), 0.0, 0.8);',
     '    float lit = step(ly, s * H) * step(mod(ly, 12.0), 8.0) * step(mod(p.x, bw), bw - 4.0);',
     '    if (lit > 0.0 && ly > s * H - 12.0) { acc = 0.8; tt = -0.8 + 1.6 * b / nb; }',
     '    return lit;',
@@ -169,30 +174,36 @@
     // A timeline: ticks, every fourth tall, and a playhead that crosses the row once a bar.
     '  float tall = mod(floor(x / 24.0), 4.0) < 0.5 ? 0.75 : 0.32;',
     '  float on = step(mod(x, 24.0), 4.0) * step(ly, H * tall);',
-    '  float dx = p.x - fract(uBar + h1(rs)) * L;',
+    '  float dx = p.x - fract(barPh() + h1(rs)) * L;',
     '  on = max(on, step(abs(dx + 6.0), 6.0));',
     '  return max(on, 0.28 * step(dx, 0.0) * exp(dx / 160.0) * step(mod(p.x, 8.0), 5.0));',
     '}',
     // A layout: rows or (some sections) columns of fields, white with the key's colour as accent.
-    'vec3 fields(vec2 p, float v, float W) {',
+    'vec3 fields(vec2 p, float v, float cut, float W) {',
     '  bool cols = h1(v * 3.3 + 0.2) > 0.7;',
     '  vec2 q = cols ? vec2(p.y, p.x) : p;',
     '  float acc, tt;',
-    '  float w = field(q, v, cols ? W : 1080.0, cols ? 1080.0 : W, acc, tt);',
-    '  return mix(vec3(0.75), vivid(even(tone(tt))) * 1.1, acc) * w;',
+    '  float w = field(q, v, cut, cols ? W : 1080.0, cols ? 1080.0 : W, acc, tt);',
+    // The accent is the key's own hue (tone() near 0): spread over the harmony, its complementary
+    // half cancelled the base in the picture's mean hue, which then missed a change of key.
+    '  return mix(vec3(0.75), vivid(even(tone(0.3 * tt))) * 1.1, acc) * w;',
     '}',
     'void main() {',
     '  float W = uRes.x / uRes.y * 1080.0;',
     '  vec2 p = vUv * vec2(W, 1080.0);',
-    '  vec3 col = fields(p, uVariant, W);',
+    // Every two bars of kicks a new cut of the rows slides down over the last within 0.3 s (in one
+    // frame it would change the whole field at once).
+    '  float cy = (1.0 - uCutMorph) * 1100.0 - 10.0;',
+    '  vec3 col = fields(p, uVariant, p.y > cy ? uCut : uCutPrev, W);',
+    '  col = mix(col, vec3(0.75), step(abs(p.y - cy), 3.0) * step(uCutMorph, 0.999));',
     // A new section wipes its layout in from the left behind a line in the key's colour.
     '  if (uMorph < 0.999) {',
     '    float wx = uMorph * (W + 60.0) - 30.0;',
-    '    if (p.x > wx) col = fields(p, uPrevVariant, W);',
+    '    if (p.x > wx) col = fields(p, uPrevVariant, uCut, W);',
     '    col = mix(col, vivid(even(tone(0.0))) * 1.2, step(abs(p.x - wx), 4.0));',
     '  }',
     // A scan line sweeps down twice a bar while the music sounds.
-    '  float sy = (1.0 - fract(uBar * 2.0)) * 1080.0;',
+    '  float sy = (1.0 - fract(barPh() * 2.0)) * 1080.0;',
     '  col = max(col, vec3(0.75) * step(abs(p.y - sy), 4.0) * clamp(lvl(), 0.0, 1.0));',
     '  gl_FragColor = vec4(club(col, vUv), 1.0);',
     '}',
@@ -202,11 +213,18 @@
     palette: [0.04, K.COMPL],
     build: function (ctx) {
       var ev = events();
-      var p = K.pass(ctx, DATAMATRIX.join('\n'), own());
+      var p = K.pass(ctx, DATAMATRIX.join('\n'), own({ uCut: { value: 0 }, uCutPrev: { value: 0 }, uCutMorph: { value: 1 } }));
+      var cut = 0, morph = 1;
       return {
         frame: function (an, s) {
           ev.step(s);
           counters(p.u, ev);
+          // The rows are cut anew every eight kicks, wiped in over 0.3 s.
+          var next = Math.floor(ev.kicks / 8) % 997;
+          if (next !== cut) { p.u.uCutPrev.value = cut; cut = next; morph = 0; }
+          morph = Math.min(1, morph + Math.max(0, an.dt) / 0.3);
+          p.u.uCut.value = cut;
+          p.u.uCutMorph.value = morph;
           p.render(null);
         },
         resize: function () {},
@@ -228,13 +246,14 @@
     'void main() {',
     '  vec2 p = centred(vUv) - panC() * 0.3;',
     '  float n = 3.0 + floor(varyNow(1.0) * 4.0);',
-    '  float R = 0.3 * (1.0 + (0.1 * uPulse + 0.16 * uPunch + 0.08 * uSnap) * uMotion);',
+    '  float R = 0.3 * (1.0 + (0.1 * uPulse + 0.16 * uPunch + 0.08 * uSnap) * uMotion * mix(0.4, 1.0, uFlash));',
     '  vec2 q = rot(p, uTime * 0.35 * (varyNow(2.0) > 0.5 ? 1.0 : -1.0) + uTurn * TAU / n * 0.5 * uMotion);',
     '  float d = poly(q, n, R);',
     '  float sq = max(abs(p.x), abs(p.y));',
     '  float fd = (fract(sq * 6.0 - uTime * 0.5) - 0.5) / 6.0;',
     '  vec3 col = even(tone(-0.7)) * 0.3 * stroke(fd, 6.0) * smoothstep(0.08, 0.3, sq);',
-    '  float st = step(0.5, fract((q.x + q.y) * 9.0 + uTime * 0.8));',
+    '  float sv = (q.x + q.y) * 9.0 + uTime * 0.8;',
+    '  float st = smoothstep(-fwidth(sv), fwidth(sv), abs(fract(sv) - 0.5) - 0.25);',
     '  float inside = 1.0 - smoothstep(-pxw(1.5), pxw(1.5), d);',
     '  col = mix(col, even(tone(0.7)) * (0.16 + 0.3 * st), inside);',
     '  col += even(tone(0.1)) * 1.1 * stroke(d, 16.0);',
@@ -266,8 +285,8 @@
     '  gl_FragColor = vec4(max(c - 0.002 * uFr, 0.0), 1.0);',
     '}',
   ];
-  // The screen: block displacement. On a snare, macroblocks (of the mosh's grid) show a block a few
-  // blocks away and horizontal slices are thrown sideways, both as far as the glitch still rings;
+  // The screen: block displacement. On a snare, a few macroblocks (at most 15%) (of the mosh's grid) show a block a few
+  // blocks away and a fifth of the horizontal slices are thrown sideways, both as far as the glitch still rings;
   // an RGB split of 2-12 design pixels on the kick. Moved, never lit: the picture's light stays its own.
   var GLITCH_SHOW = [
     'uniform sampler2D uMoshT; uniform float uKicks, uSnaps, uHats, uGl;',
@@ -275,11 +294,11 @@
     '  vec2 uv = vUv;',
     '  vec2 bs = 32.0 * uRes.y / 1080.0 / uRes;',
     '  vec2 blk = floor(uv / bs);',
-    '  float jump = step(1.0 - 0.3 * uGl, h1(blk.x * 3.1 + blk.y * 17.3 + uSnaps * 5.7));',
+    '  float jump = step(1.0 - 0.15 * uGl, h1(blk.x * 3.1 + blk.y * 17.3 + uSnaps * 5.7));',
     '  uv += floor((vec2(h1(blk.x + uSnaps * 1.3), h1(blk.y + uSnaps * 2.9)) - 0.5) * 8.0) * bs * jump * uWarp * uMotion;',
     '  float ns = 10.0 + floor(h1(uSnaps * 1.7 + uVariant) * 24.0);',
     '  float sl = floor(vUv.y * ns);',
-    '  float hit = step(0.62, h1(sl * 3.7 + uSnaps * 11.1));',
+    '  float hit = step(0.8, h1(sl * 3.7 + uSnaps * 11.1));',
     '  uv.x += (h1(sl * 9.1 + uSnaps) - 0.5) * 0.3 * uGl * hit * uWarp * uMotion;',
     '  uv = fract(uv);',
     '  float sh = (2.0 + 10.0 * uPunch) * uMotion / 1080.0 * uRes.y / uRes.x;',
@@ -442,7 +461,7 @@
       beam.frustumCulled = false;
       var scene = new THREE.Scene();
       scene.add(beam);
-      var a = null, b = null, spin = 0, twist = 0;
+      var a = null, b = null, spin = 0, twist = 0, tau = TAUS[1];
       function make(W, H) {
         if (a) { a.dispose(); b.dispose(); }
         a = K.target(ctx, W, H, false, true);
@@ -453,7 +472,9 @@
         frame: function (an, s) {
           ev.step(s);
           var m = s.m, U = ctx.U, rr = Math.min(1, s.params.react), dt = Math.max(0, Math.min(0.3, an.dt));
-          var tau = TAUS[Math.floor(m.variant * 3.999)];
+          // The delay eases to this section's over half a second (cut, the figure changed at once).
+          tau += (TAUS[Math.floor(m.variant * 3.999)] - tau) * (1 - Math.exp(-dt / 0.5));
+          var ti = Math.floor(tau), tf = tau - ti;
           // Each channel smoothed twice by a [1 2 1] kernel (a low pass near 1.5 kHz): the hats and
           // the snare's noise scribbled over the figure the voices draw.
           var L = smooth(smooth(an.waveL, sl), sl), R = smooth(smooth(an.waveR, sr), sr);
@@ -461,7 +482,7 @@
           // At react 0 a 3:2 figure turning slowly stands in for the sound.
           for (var k = 0; k < 256; k++) {
             var x = L[k] * rr + (1 - rr) * 0.8 * Math.sin(k / 255 * Math.PI * 6 + t * 0.3);
-            var y = R[Math.min(255, k + tau)] * rr + (1 - rr) * 0.8 * Math.sin(k / 255 * Math.PI * 4);
+            var y = (R[Math.min(255, k + ti)] * (1 - tf) + R[Math.min(255, k + ti + 1)] * tf) * rr + (1 - rr) * 0.8 * Math.sin(k / 255 * Math.PI * 4);
             lr[k * 4] = x;
             lr[k * 4 + 1] = y;
             sum += x * x + y * y;
@@ -475,7 +496,7 @@
           var S = Math.max(0.5, Math.min(ctx.w, ctx.h) / 1080);
           var u = mat.uniforms;
           u.uSpin.value = -Math.PI / 4 + 0.3 * Math.sin(spin) + twist;
-          u.uScale.value = 0.42 * (1 + (0.08 * U.uPulse.value + 0.12 * m.punch * rr) * m.motion);
+          u.uScale.value = 0.42 * (1 + (0.08 * U.uPulse.value + 0.12 * m.punch * rr) * m.motion * (0.4 + 0.6 * m.flashGain));
           u.uBeam.value = Math.max(1.5, 2 * S);
           u.uWide.value = Math.max(4, 8 * S);
           // The beam's light: as bright as the passage is loud (the exposure does the rest), none
@@ -536,10 +557,10 @@
     '  float sl = floor(ly * ns);',
     '  x += (h1(rs + sl * 7.1 + uKicks * 0.37) - 0.5) * 360.0 * min(uReact, 1.0) * uMotion;',
     '  x += uSnap * (sl - ns * 0.5) * 140.0 * uMotion;',
-    '  float sy = (ly - 0.5) / (1.0 + 0.22 * uPulse * uMotion) + 0.5;',
+    '  float sy = (ly - 0.5) / (1.0 + 0.22 * uPulse * uMotion * mix(0.4, 1.0, uFlash)) + 0.5;',
     '  vec2 a = ink(li, x, sy);',
     '  float fill = a.x, edge = a.y;',
-    '  vec3 c = vivid(even(tone(sin(row * 1.9 + v * 5.0))));',
+    '  vec3 c = vivid(even(tone(sin(mod(row, 64.0) * 1.9 + v * 5.0))));',
     '  c = mix(c, accentC(), 0.7 * uSnap * step(0.5, h1(rs + uSnaps)));',
     '  float outline = step(0.5, h1(rs + 2.3));',
     '  return c * mix(fill * 0.42 + edge * 0.5, edge, outline) * inRow;',
@@ -683,7 +704,7 @@
     VIVID,
     'uniform sampler2D uState; uniform vec2 uSim;',
     'void main() {',
-    '  vec2 uv = (vUv - 0.5) * (1.0 - (0.05 * uPunch + 0.03 * uPulse) * uMotion) + 0.5;',
+    '  vec2 uv = (vUv - 0.5) * (1.0 - (0.05 * uPunch + 0.03 * uPulse) * uMotion * mix(0.4, 1.0, uFlash)) + 0.5;',
     '  vec2 px = 1.0 / uSim;',
     '  vec4 s = texture2D(uState, uv);',
     '  float pe = texture2D(uState, uv + vec2(px.x, 0.0)).r, pw = texture2D(uState, uv - vec2(px.x, 0.0)).r;',
@@ -762,9 +783,9 @@
           rest += dt;
           var seed = growing && seeds < 5 && (seeds < 3 || (rr > 0 ? ev.kick : rest > 4));
           // The steps of the simulation follow the clock (520 a second at the tempo's pace, slower
-          // as the music falls quiet), at most 24 a frame.
+          // as the music falls quiet), at most 40 a frame (at 4 fps a fifth of the clock's).
           carry += 520 * s.params.speed * ctx.pace * dt;
-          var steps = Math.min(24, Math.floor(carry));
+          var steps = Math.min(40, Math.floor(carry));
           carry = Math.min(carry - steps, 1);
           for (var i = 0; i < steps; i++) {
             if (i === 0 && seed) {
