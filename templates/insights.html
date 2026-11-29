@@ -34,7 +34,7 @@
     <p class="mb-4 text-sm text-gray-500 dark:text-gray-400">{{ <tx key="insights.artists_caption" l={l} vars={ {"n": s.artists} } /> }}</p>
     <ul class="flex flex-wrap gap-2">
       {%- for a in catalog.artists %}
-      <li><a href="{{ get_url(path='@/_index.md', lang=lang) }}?q={{ a.term | urlencode }}" class="inline-flex items-center rounded-md bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600">{{ a.term }}{% if a.count > 1 %}<span class="ml-1.5 rounded-full bg-primary-700 px-1.5 text-[10px] text-white">{{ a.count }}</span>{% endif %}</a></li>
+      <li><a href="{{ get_url(path='@/_index.md', lang=lang) }}?q={{ a.term | urlencode }}#explorer-title" class="inline-flex items-center rounded-md bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600">{{ a.term }}{% if a.count > 1 %}<span class="ml-1.5 rounded-full bg-primary-700 px-1.5 text-[10px] text-white">{{ a.count }}</span>{% endif %}</a></li>
       {%- endfor %}
     </ul>
   </section>

@@ -148,6 +148,7 @@
 "one": "{n} skladba, v průzkumníku",
 "other": "{n} skladeb, v průzkumníku"
 },
+"facet.failed": "Další zobrazení se nepodařilo načíst, pojmy jsou proto po skupinách. Zkuste stránku načíst znovu.",
 "facet.family.concept": "Kategorie",
 "facet.family.genre": "Rodina",
 "facet.family_any.concept": "Všechny kategorie",
@@ -162,7 +163,7 @@
 "facet.order.desc": "Sestupně",
 "facet.reset": "Zrušit filtry a řazení",
 "facet.search": "Filtrovat pojmy",
-"facet.search_placeholder": "Podle názvu…",
+"facet.search_placeholder": "Filtr…",
 "facet.share_text": "{pct} % katalogu",
 "facet.share_value": "{pct} %",
 "facet.showing": {
@@ -1312,6 +1313,7 @@
 "one": "{n} track, in the explorer",
 "other": "{n} tracks, in the explorer"
 },
+"facet.failed": "The list views could not be loaded, so the terms are shown grouped. Reload the page to try again.",
 "facet.family.concept": "Category",
 "facet.family.genre": "Family",
 "facet.family_any.concept": "All categories",
@@ -1326,7 +1328,7 @@
 "facet.order.desc": "Descending",
 "facet.reset": "Reset filters and sort",
 "facet.search": "Filter terms",
-"facet.search_placeholder": "Filter by name…",
+"facet.search_placeholder": "Filter…",
 "facet.share_text": "{pct}% of the catalogue",
 "facet.share_value": "{pct}%",
 "facet.showing": {

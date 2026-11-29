@@ -5011,8 +5011,11 @@ async function shot(page, name) {
       release();
       await page.waitForFunction(() => !document.documentElement.dataset.fvPending, null, { timeout: 10000 }).catch(() => {});
       const failed = await page.evaluate(() => ({ grouped: getComputedStyle(document.querySelector('[data-fv-view="grouped"]')).display,
-        rows: getComputedStyle(document.querySelector('[data-fv-skeleton="rows"]')).display, inert: document.querySelector('[data-fv-toolbar]').inert }));
-      check(failed.grouped !== 'none' && failed.rows === 'none' && failed.inert, `facets: without its data the page falls back to the grouped view (${JSON.stringify(failed)})`);
+        rows: getComputedStyle(document.querySelector('[data-fv-skeleton="rows"]')).display,
+        toolbar: document.querySelector('[data-fv-toolbar]').hidden,
+        alert: document.querySelector('[data-fv-failed]').hidden ? '' : document.querySelector('[data-fv-failed]').textContent.trim() }));
+      check(failed.grouped !== 'none' && failed.rows === 'none' && failed.toolbar && /could not be loaded/.test(failed.alert),
+        `facets: without its data the page falls back to the grouped view, hides the toolbar and says why ("${failed.alert.slice(0, 50)}…")`);
       await page.locator('#sidebar a[href$="/sentiment/"]').first().click();
       await page.waitForFunction(() => !!document.querySelector('[data-facet-views="sentiment"]')?.dataset.fvState, null, { timeout: 15000 })
         .then(() => check(asked === 2, 'facets: the next page asks for the data again and its views work'), () => check(false, 'facets: the next page asks for the data again and its views work'));
@@ -5024,6 +5027,9 @@ async function shot(page, name) {
       const { context, page, errors } = await open(browser, at(''), desktop);
       await page.locator('#sidebar a[href$="/genre/"]').first().click();
       await ready(page);
+      const gap = await page.evaluate(() => document.querySelector('[data-fv-toolbar]').getBoundingClientRect().top
+        - document.querySelector('h1').closest('div').getBoundingClientRect().bottom);
+      check(gap === 24, `facets: the toolbar keeps the page body's one gap under the header at ${desktop.width} px (${gap} px)`);
       // Another component's key (as the player's and the visualiser's are) that the views keep.
       await page.evaluate(() => history.replaceState(history.state, '', location.pathname + '?foo=bar'));
       let s = await shown(page);
@@ -5171,11 +5177,14 @@ async function shot(page, name) {
       await page.goBack();
       await page.goBack();
       await until(page, () => new URL(location.href).searchParams.get('view') === 'tiles', null, 'Back from the family returns to tiles');
-      const count = card.locator(`a[href$="?genre=${encodeURIComponent(rowTerm).replace(/%20/g, '+')}"]`).first();
+      const count = card.locator(`a[href$="?genre=${encodeURIComponent(rowTerm).replace(/%20/g, '+')}#explorer-title"]`).first();
       const href = await count.getAttribute('href');
-      check(new URL(href).searchParams.get('genre') === rowTerm, `facets: a count links the explorer filtered on its term (${href.split('?')[1]})`);
+      check(new URL(href).searchParams.get('genre') === rowTerm && new URL(href).hash === '#explorer-title',
+        `facets: a count links the explorer filtered on its term, at its results (${href.split('?')[1]})`);
       await count.click();
       await until(page, (t) => document.getElementById('explorer-genre') && document.getElementById('explorer-genre').value === t, rowTerm, 'the count opens the explorer filtered');
+      const atResults = await page.evaluate(() => { const r = document.getElementById('explorer-title').getBoundingClientRect(); return r.top >= 0 && r.top < window.innerHeight; });
+      check(atResults, 'facets: the explorer opens at its results, not at the hero');
       const exp = await page.evaluate(() => document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length);
       check(exp === genres.find((g) => g.term === rowTerm).count, `facets: the explorer opens filtered on ${rowTerm}, its ${exp} tracks`);
       await page.goBack();
@@ -5190,11 +5199,12 @@ async function shot(page, name) {
         badge: document.querySelector('[data-explorer-artist-label]').textContent }));
       check(filtered.n === topTerm.top_n && filtered.badge === `Artist: ${topTerm.top}`,
         `facets: the most reviewed artist opens the explorer on ${rowTerm} and ${topTerm.top}: ${filtered.n} tracks, as counted (${topTerm.top_n})`);
+      check(new URL(page.url()).searchParams.get('artist') === topTerm.top, 'facets: the artist link names the artist in the URL');
       await page.click('[data-explorer-artist-clear]');
       const cleared = await page.evaluate(() => ({ artist: new URL(location.href).searchParams.get('artist'), hidden: document.querySelector('[data-explorer-artist]').hidden,
-        n: document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length }));
-      check(cleared.artist === null && cleared.hidden && cleared.n === genres.find((g) => g.term === rowTerm).count,
-        `facets: the badge's button lifts the artist filter, the term's ${cleared.n} tracks remain`);
+        n: document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length, focus: document.activeElement.id }));
+      check(cleared.artist === null && cleared.hidden && cleared.n === genres.find((g) => g.term === rowTerm).count && cleared.focus === 'explorer-q',
+        `facets: the badge's button lifts the artist filter, the term's ${cleared.n} tracks remain, the focus moves to the search (${cleared.focus})`);
       // Every term of every facet: the artist named beside it counts exactly the explorer's tracks.
       const pairs = [];
       for (const [kind, v] of Object.entries(fx.facets)) for (const t of v.terms) if (t.n) pairs.push([kind, t.term, t.top, t.top_n]);
@@ -5249,11 +5259,22 @@ async function shot(page, name) {
       const { context, page, errors } = await open(browser, at('genre/'), phone);
       await ready(page);
       const bar = await page.evaluate(() => document.querySelector('[data-fv-toolbar]').getBoundingClientRect().height);
+      const gap = await page.evaluate(() => document.querySelector('[data-fv-toolbar]').getBoundingClientRect().top
+        - document.querySelector('h1').closest('div').getBoundingClientRect().bottom);
+      check(gap === 24, `facets: the toolbar keeps the page body's one gap under the header at ${phone.width} px (${gap} px)`);
+      const groupedY = () => page.evaluate(() => Math.round(document.querySelector('[data-fv-view="grouped"]').getBoundingClientRect().top + window.scrollY));
+      const before = await groupedY();
       await page.evaluate(() => window.scrollTo(0, 3000));
       await page.waitForTimeout(150);
+      const after = await groupedY();
+      check(before === after, `facets: pinning the toolbar moves nothing below it (the grouped view at ${before} px, then ${after} px)`);
       const top = await page.evaluate(() => document.querySelector('[data-fv-toolbar]').getBoundingClientRect().top);
       const nav = await page.evaluate(() => document.querySelector('nav').getBoundingClientRect().bottom);
       check(bar <= 80 && Math.abs(top - nav) <= 1, `facets: the phone toolbar is one row (${Math.round(bar)} px) and stays under the navbar (top ${Math.round(top)}, navbar ${Math.round(nav)})`);
+      await page.evaluate(() => window.SonicPlayer.notify('facets toast'));
+      const toast = await page.evaluate(() => ({ top: document.getElementById('player-toast').getBoundingClientRect().top,
+        bar: document.querySelector('[data-fv-toolbar]').getBoundingClientRect().bottom }));
+      check(toast.top >= toast.bar, `facets: the player's toast comes below the pinned toolbar (${Math.round(toast.top)} >= ${Math.round(toast.bar)})`);
       check(!(await page.isVisible('#fv-sort')) && (await page.getAttribute('[data-fv-filters]', 'aria-expanded')) === 'false', 'facets: the filters wait in a closed panel');
       await page.click('[data-fv-filters]');
       const opened = await page.evaluate(() => ({ expanded: document.querySelector('[data-fv-filters]').getAttribute('aria-expanded'), focus: document.activeElement.id,
@@ -5302,6 +5323,16 @@ async function shot(page, name) {
       const famKey = await page.$eval('[data-fv-view="cards"] li:not([hidden]) [data-fv-key]', (k) => k.textContent.trim());
       check(/^\d+ artists?$/.test(artistsKey) && /^\d{4}-\d\d-\d\d$/.test(firstKey) && fams.some((f) => i18n.locales.en.strings[`genre.family.${f.id}`] === famKey),
         `facets: sorted by artists, first review or family, the row says so ("${artistsKey}", "${firstKey}", "${famKey}")`);
+      // The explorer's artist badge: its button is a phone-sized target; a track page's link to
+      // the explorer opens at its results too.
+      const top0 = fx.facets.genre.terms[0];
+      await page.goto(at(`?genre=${encodeURIComponent(top0.term)}&artist=${encodeURIComponent(top0.top)}`), { waitUntil: 'load' });
+      await until(page, () => !document.querySelector('[data-explorer-artist]')?.hidden, null, 'the artist badge shows on a phone');
+      const clear = await page.$eval('[data-explorer-artist-clear]', (b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
+      check(clear[0] >= 40 && clear[1] >= 40, `facets: the artist badge's button is ${clear.join('x')} px on a phone (>= 40)`);
+      await page.goto(at(catalog.tracks.find((t) => t.facets.genre.length).path), { waitUntil: 'load' });
+      const more = await page.$$eval('main a[href*="?genre="]', (as) => as.map((a) => new URL(a.href).hash));
+      check(more.length > 0 && more.every((h) => h === '#explorer-title'), `facets: a track page's links to the explorer open at its results (${more.length})`);
       check(errors.length === 0, `facets: phone run without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }
@@ -5319,6 +5350,14 @@ async function shot(page, name) {
         .map((x) => x.match(/\d+/g)));
       check(Number(said[0][0]) === n && Number(said[1][0]) === n && Number(said[2][1]) === n,
         `facets: ${kind}: description, lead and status all count ${n} terms (${said.map((x) => x.join('/')).join(', ')})`);
+      const fits = await page.evaluate(() => {
+        const q = document.getElementById('fv-q');
+        const cs = getComputedStyle(q);
+        const ctx = document.createElement('canvas').getContext('2d');
+        ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        return [Math.ceil(ctx.measureText(q.placeholder).width), q.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)];
+      });
+      check(fits[0] <= fits[1], `facets: ${kind} at ${vp.width} px: the filter's placeholder fits (${fits[0]} of ${Math.round(fits[1])} px)`);
       const families = await page.$$eval('#fv-family option', (os) => os.length);
       check(['genre', 'concept'].includes(kind) ? families === fx.families[kind].length + 1 : families === 0,
         `facets: ${kind} has ${['genre', 'concept'].includes(kind) ? 'a family or category filter' : 'no family filter'} (${families} options)`);

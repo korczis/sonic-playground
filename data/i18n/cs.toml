@@ -232,7 +232,7 @@
 # Zobrazení seznamů pojmů (templates/components.html facet_views, static/js/facets.js).
 "facet.toolbar" = "Uspořádat pojmy"
 "facet.search" = "Filtrovat pojmy"
-"facet.search_placeholder" = "Podle názvu…"
+"facet.search_placeholder" = "Filtr…"
 "facet.view" = "Zobrazení"
 "facet.view.grouped" = "Po skupinách"
 "facet.view.flat" = "Přehled"
@@ -257,6 +257,7 @@
 "facet.order.desc" = "Sestupně"
 "facet.order.asc" = "Vzestupně"
 "facet.reset" = "Zrušit filtry a řazení"
+"facet.failed" = "Další zobrazení se nepodařilo načíst, pojmy jsou proto po skupinách. Zkuste stránku načíst znovu."
 "facet.filters" = "Filtry"
 "facet.showing" = { one = "Zobrazeno {shown} z {n} pojmu", few = "Zobrazeno {shown} z {n} pojmů", other = "Zobrazeno {shown} z {n} pojmů" }
 "facet.top_link" = "{artist}, {total} z nich v průzkumníku"
