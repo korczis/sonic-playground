@@ -106,7 +106,7 @@ interface SonicVizAnalysis {
   level: number; bass: number; mid: number; high: number;
   /** Onset envelopes: 1 on an onset in that range, decaying. */
   kick: number; snare: number; hat: number;
-  /** True on the first picture frame since a kick onset (the analysis's own frames keep it). */
+  /** True on the reader's first frame since a kick onset (each reader sees every beat once). */
   beat: boolean;
   /** Spectral flux (novelty) and centroid (brightness), 0..1. */
   flux: number; centroid: number;
@@ -114,8 +114,8 @@ interface SonicVizAnalysis {
   bpm: number; phase: number;
   /** Loudness over the last few seconds, 0..1. */
   energy: number;
-  /** Seconds since the page started; the time since the last frame a picture read, in seconds
-   *  (at most 0.3). The analysis itself steps by the real time passed, up to a second. */
+  /** Seconds since the page started; the time since this reader last read, in seconds (at most
+   *  0.3). The analysis itself steps by the real time passed, up to a second. */
   t: number; dt: number;
   source: SonicAudioSource;
   /** Stereo, over 0.2 s: the balance, -1 (left) .. 1 (right); the width, 0 (mono) .. 1 (out of
@@ -182,6 +182,9 @@ interface SonicVizMap {
   gain: number;
 }
 
+/** One reader of the analysis (static/js/viz-audio.js): when it last read, the kicks it saw. */
+interface SonicAudioReader { at: number; beats: number }
+
 /** The flash meter's reading of a picture (static/js/viz-map.js, WCAG 2.3.1): flashes in the
  *  last second, the most of any field window, by the field-mean and the concurrent readings;
  *  n the most transitions of either; their peaks since the last reset; the samples read, a
@@ -202,7 +205,10 @@ interface SonicFlashMeter {
     cell?: number): void;
   reading: SonicFlashReading;
   cost(ms: number): void;
+  /** Forgets the peaks. */
   reset(): void;
+  /** Forgets every signal: a new picture is metered afresh. */
+  restart(): void;
 }
 
 interface SonicVizMapper {
@@ -271,7 +277,8 @@ interface Window {
   SonicVizMap: { create(): SonicVizMapper; fifths(pc: number): number };
   /** The sound the visualiser follows (static/js/viz-audio.js). */
   SonicAudio: {
-    analyse(): SonicVizAnalysis;
+    analyse(reader?: SonicAudioReader): SonicVizAnalysis;
+    reader(): SonicAudioReader;
     features: SonicVizAnalysis;
     source(): SonicAudioSource;
     /** The input heard (a device or the microphone), or null. */
@@ -294,6 +301,8 @@ interface Window {
     map(): SonicVizMap | null;
     /** The full screen's flash meter and the governor's depth (null while closed). */
     flashes(reset?: boolean): (SonicFlashReading & { depth: number }) | null;
+    /** The full screen's flash meter (null while closed). */
+    meter(): SonicFlashMeter | null;
     /** The full screen's WebGL renderer holdings; null for a p5 picture or while closed. */
     memory(): { textures: number; geometries: number; scale: number } | null;
     modes(): string[];

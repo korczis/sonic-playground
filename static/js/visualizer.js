@@ -163,6 +163,8 @@
       params: opt.params || paramsFor(opt.mode) };
     // The grammar's signals for this picture, with its own envelopes (static/js/viz-map.js).
     var mapper = window.SonicVizMap.create();
+    // Its own reader of the analysis: its own step and its own beats.
+    var who = SA.reader();
     /** @type {SonicVizScratch} */
     var scratch = { t: 0, params: st.params, m: mapper.map };
     /** @type {{engine: string, set: (id: string) => void, remove: () => void, resize: () => void, memory?: () => {textures: number, geometries: number, scale: number}} | null} */
@@ -192,10 +194,13 @@
     }) : null;
     if (seen) seen.observe(el);
     var size = el.clientWidth + 'x' + el.clientHeight;
+    // Its size in CSS pixels, read on a resize only (the flash meter's grid follows it).
+    var dims = [el.clientWidth || 1, el.clientHeight || 1];
     var sized = 'ResizeObserver' in window ? new ResizeObserver(function () {
       var now = el.clientWidth + 'x' + el.clientHeight;
       if (now === size) return;
       size = now;
+      dims = [el.clientWidth || 1, el.clientHeight || 1];
       scratch = { t: scratch.t, params: st.params, m: mapper.map };
       if (runner) runner.resize();
     }) : null;
@@ -206,7 +211,7 @@
     /** One frame's bookkeeping, shared by both engines: null when nothing should be drawn. */
     function step() {
       if (gone || document.hidden || !st.visible) return null;
-      var a = analyse();
+      var a = analyse(who);
       var age = (performance.now() - st.started) / 1000;
       if (st.cycle && age > 40 && !cycling) {
         cycling = true;
@@ -226,7 +231,8 @@
       // 0 is each mode's calm picture. The controls themselves stay as the reader set them.
       var depth = mapper.depth();
       if (depth < 1) {
-        held = Object.assign(held, st.params);
+        for (var k in held) if (!(k in st.params)) delete held[k];
+        Object.assign(held, st.params);
         held.react = st.params.react * depth;
         // And the pace: what still moves at react 0 (a cloud's turn, a tunnel's travel) moves
         // at half the speed, so bright structures sweep a field less often.
@@ -256,7 +262,7 @@
     /** @param {HTMLCanvasElement} src */
     function look2d(src) {
       var t0 = performance.now();
-      var g = mapper.meter.layout(el.clientWidth || 1, el.clientHeight || 1);
+      var g = mapper.meter.layout(dims[0], dims[1]);
       var w = g[0] * 4, h = g[1] * 4;
       if (small.width !== w * 2 || small.height !== h) {
         atlas.width = small.width = w * 2;
@@ -367,7 +373,11 @@
         if (now - last < gap) return;
         last = now;
         var a = step();
-        if (a) { h.look(mapper.meter); h.frame(a, scratch); }
+        if (a) {
+          mapper.meter.layout(dims[0], dims[1]);
+          h.look(mapper.meter);
+          h.frame(a, scratch);
+        }
       }
       raf = requestAnimationFrame(loop);
       return {
@@ -412,6 +422,8 @@
         st.started = performance.now();
         st.params = paramsFor(id);
         scratch = { t: 0, params: st.params, m: mapper.map };
+        // The new picture is metered afresh: the switch is no flash of the music's.
+        mapper.meter.restart();
         el.setAttribute('data-visualizer-mode', id);
         flash();
         mount();
@@ -427,6 +439,8 @@
         if (reset) mapper.meter.reset();
         return r;
       },
+      /** The flash meter itself (a test feeds it a flashing picture). */
+      meter: function () { return mapper.meter; },
       /** The WebGL renderer's GPU holdings, or null for a p5 picture. */
       memory: function () { return runner && runner.memory ? runner.memory() : null; },
       /** @param {string} k @param {number} v */
@@ -1110,6 +1124,8 @@
     flashes: function (/** @type {boolean | undefined} */ reset) {
       return full ? JSON.parse(JSON.stringify(full.flashes(reset))) : null;
     },
+    /** The full screen's flash meter (null while closed): a test feeds it to hold the picture. */
+    meter: function () { return full ? full.meter() : null; },
     memory: function () { return full ? full.memory() : null; },
     param: function (k, v) {
       var s = shell();

@@ -67,7 +67,7 @@
     'uTime', 'uPace', 'uBeats', 'uPhase', 'uBar', 'uTravel', 'uShock', 'uTurn', 'uFr',
     'uBass', 'uMid', 'uHigh', 'uLevel', 'uFlux', 'uEnergy', 'uKick', 'uSnare', 'uHat',
     'uPulse', 'uPre', 'uBarPulse', 'uPunch', 'uSnap', 'uShimmer', 'uFlash', 'uMotion', 'uDrift',
-    'uExpo', 'uReact',
+    'uExpo', 'uReact', 'uHit', 'uSide',
     'uHueK', 'uAccent', 'uSat', 'uLight', 'uHueP', 'uRough', 'uHalo', 'uPan', 'uSpread', 'uContrast',
     'uVariant', 'uPrevVariant', 'uMorph', 'uHueOff', 'uHarmA', 'uHarmB',
     'uWarp', 'uTrails', 'uGlow', 'uZoom', 'uSymmetry', 'uDetail', 'uDensity',
@@ -87,6 +87,11 @@
     'float spec(float x) { return texture2D(uSpec, vec2(clamp(x, 0.0, 1.0), 0.25)).r * uReact; }',
     'float wave(float x) { return (texture2D(uSpec, vec2(clamp(x, 0.0, 1.0), 0.75)).r * 2.0 - 1.0) * min(uReact, 1.5); }',
     'float lvl() { return clamp(1.0 + uLevel, 0.0, 2.0); }',
+    // A kick's or a big event's throw eased in over 50 ms from its onset (uHit: the seconds since
+    // it), not jumped in one frame; a frame longer than that (below 20 fps) throws at once.
+    'float hitRise() { return smoothstep(0.0, 0.05, uHit + uFr / 60.0); }',
+    // The beat's pulse eased in over the first tenth of the beat's phase.
+    'float beatRise() { return smoothstep(0.0, 0.1, uPhase); }',
     'float flx() { return clamp(1.0 + uFlux, 0.0, 2.5); }',
     'vec3 hsv(float h, float s, float v) {',
     '  vec3 k = clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);',
@@ -459,11 +464,11 @@
     // end in the accent; sparks on the hats.
     hyperloop: [
       'void main() {',
-      // A snare kinks the tunnel: its vanishing point is thrown aside (to alternate sides on the
-      // two and the four) and settles with the snare's envelope. Its twist and a smaller zoom,
+      // A snare kinks the tunnel: its vanishing point is thrown aside (to the other side on each
+      // snare, uSide) and settles with the snare's envelope. Its twist and a smaller zoom,
       // like the kick's, changed the picture 0.86-0.88x as much after a snare as before it
       // (round 2 pass 2). Motion only.
-      '  float sd = mod(floor(uBeats * 0.5), 2.0) * 2.0 - 1.0;',
+      '  float sd = uSide;',
       '  vec2 p = (centred(vUv) - panC() * 0.4 - vec2(0.16 * sd, 0.06) * uSnap * uMotion)',
       '    * (1.0 - 0.1 * uPunch * uMotion);',
       '  float k = mix(2.0, 6.0, vary(1.0));',
@@ -572,13 +577,13 @@
     // colours: two soft boxes (the key and the leading note), the voices' colour along the
     // horizon, a highlight rougher as the sound is noisier.
     mercury: [
-      // The beat's and the kick's throws rise over the first tenth of the beat, not in one frame:
-      // a one-frame jump of every blob on each beat put 65-69% of the metal's motion above 8 Hz
-      // on real music, a flicker (round 2 pass 2; the hats and the grain had no part in it).
-      // Without a beat (the phase held at 0) they are as they were.
-      'float rise() { return uPhase > 0.0 ? smoothstep(0.0, 0.1, uPhase) : 1.0; }',
+      // The kick's throws ease in over 50 ms from the onset and the beat's over the first tenth of
+      // its phase, not in one frame: a one-frame jump of every blob on each beat put 65-69% of the
+      // metal's motion above 8 Hz on real music, a flicker (round 2 pass 2; the hats and the
+      // grain had no part in it). Gated by the phase alone, a kick just before the beat's wrap
+      // was thrown at once and taken back at the wrap (a review, 2026-11-29).
       'float field(vec2 p, out vec2 g) {',
-      '  float f = 0.0; g = vec2(0.0); float at = rise();',
+      '  float f = 0.0; g = vec2(0.0); float hit = hitRise(), beat = beatRise();',
       // The blobs fly apart and swell as far as the passage is loud, and every other one is
       // thrown out on the kick: on fixed orbits at one size the metal looked the same quiet and
       // loud (analysis pass 3).
@@ -588,10 +593,10 @@
       '  for (int i = 0; i < 8; i++) {',
       '    float fi = float(i);',
       '    float ph = vary(2.0 + fi) * 2.0;',
-      '    float kick = 1.0 + 0.25 * min(uKick, 1.0) * at * mod(fi, 2.0) * uMotion;',
+      '    float kick = 1.0 + 0.25 * min(uKick, 1.0) * hit * mod(fi, 2.0) * uMotion;',
       '    vec2 c = C + vec2(sin(uTime * (0.31 + fi * 0.07) + fi * 1.7 + ph), cos(uTime * (0.27 + fi * 0.05) + fi * 2.3 + ph)) * orbit * kick;',
       '    float rr = (0.045 + 0.02 * ld) + spec(fi / 8.0 + 0.03) * 0.06 * uDetail',
-      '      + (0.015 * max(uBass, 0.0) + (0.025 * uPulse + 0.015 * uPunch) * at) * uMotion;',
+      '      + (0.015 * max(uBass, 0.0) + 0.025 * uPulse * beat + 0.015 * uPunch * hit) * uMotion;',
       '    vec2 d = p - c; float q = dot(d, d) + 1e-4;',
       '    float w = rr * rr / q;',
       '    f += w; g -= 2.0 * w / q * d;',
@@ -612,7 +617,7 @@
       '  vec3 L = normalize(vec3(-0.5 + uPan, 0.7, 0.6));',
       '  float sp = pow(max(dot(R, L), 0.0), 80.0 / (1.0 + 3.0 * uRough));',
       '  vec3 metal = mix(vec3(0.04), env, 0.45 + fres * 0.55)',
-      '    + vec3(sp) * (0.8 + uPunch * rise() * uFlash * 1.2);',
+      '    + vec3(sp) * (0.8 + uPunch * hitRise() * uFlash * 1.2);',
       '  vec3 halo = tone(uLight * 2.0 - 1.0) * pow(min(f, 1.0), 3.0) * 0.12 * uGlow;',
       '  vec3 col = mix(halo + deep(0.006), metal, inside);',
       '  gl_FragColor = vec4(finish(col, vUv), 1.0);',
@@ -642,14 +647,14 @@
       '  return length(max(abs(p) - 1.0, 0.0)) / s;',
       '}',
       'void main() {',
-      // A snare refolds the lattice for a moment and rolls the view a little, to alternate sides
-      // on the two and the four (it showed nothing: 0.87-1.16x the change before it, round 2
+      // A snare refolds the lattice for a moment and rolls the view a little, to the other side
+      // on each snare (it showed nothing: 0.87-1.16x the change before it, round 2
       // pass 2); the kick sends its wall of light. Motion and form, no light.
       // The lattice breathes with the bass and the beat, and the view rolls over the bar, as far
       // as the passage is loud (loud()): driven by the deviations alone (zero in a steady chorus)
       // and by impulses lit under the flash gain, fold calmed as the music got louder (r -0.62
       // against the loudness on rock, +0.13 at 95d6f38c; round 2 pass 2).
-      '  float sd = mod(floor(uBeats * 0.5), 2.0) * 2.0 - 1.0;',
+      '  float sd = uSide;',
       '  float ld = loud();',
       '  gRot = 0.08 + 0.08 * vary(1.0) + (0.06 * uSnap',
       '    + (0.05 * max(uBass, 0.0) + 0.04 * uPulse) * (0.5 + 1.2 * ld)) * uMotion;',
@@ -729,15 +734,14 @@
     'uniform sampler2D uState; uniform vec2 uSim;',
     'void main() {',
     '  vec2 px = 1.0 / uSim;',
-    // A snare is a surge of the current: the whole reef sways aside (to alternate sides on the
-    // two and the four) and back with the snare's envelope; the kick zooms it. It drew no snare:
-    // on techno 0.96x the change before one (round 2 pass 2). Motion only.
-    // The kick's and the beat's zoom rises over the first tenth of the beat: in one frame it
-    // put 66% of the reef's motion above 8 Hz, a flicker (round 2 pass 2: .43 without it).
-    '  float sd = mod(floor(uBeats * 0.5), 2.0) * 2.0 - 1.0;',
-    '  float at = uPhase > 0.0 ? smoothstep(0.0, 0.1, uPhase) : 1.0;',
-    '  vec2 uv = (vUv - 0.5) * (1.0 - (0.015 * uPulse + 0.03 * uPunch) * at * uMotion) + 0.5',
-    '    + vec2(0.014 * sd, 0.006) * uSnap * uMotion;',
+    // A snare is a surge of the current: the whole reef sways aside (to the other side on each
+    // snare) and back with the snare's envelope; the kick zooms it. It drew no snare: on techno
+    // 0.96x the change before one (round 2 pass 2). Motion only.
+    // The kick's zoom eases in over 50 ms from its onset, the beat's over the first tenth of the
+    // beat: in one frame it put 66% of the reef's motion above 8 Hz, a flicker (round 2 pass 2:
+    // .43 eased in).
+    '  vec2 uv = (vUv - 0.5) * (1.0 - (0.015 * uPulse * beatRise() + 0.03 * uPunch * hitRise())',
+    '    * uMotion) + 0.5 + vec2(0.014 * uSide, 0.006) * uSnap * uMotion;',
     '  float b = texture2D(uState, uv).g;',
     '  float bx = texture2D(uState, uv + vec2(px.x, 0.0)).g - texture2D(uState, uv - vec2(px.x, 0.0)).g;',
     '  float by = texture2D(uState, uv + vec2(0.0, px.y)).g - texture2D(uState, uv - vec2(0.0, px.y)).g;',
@@ -1455,7 +1459,9 @@
     /** Hands the meter every finished read, oldest first, and takes the frame on the canvas. */
     function look(meter) {
       var t0 = performance.now();
-      var g = meter.layout(el.clientWidth || 1, el.clientHeight || 1);
+      // The grid the meter was laid out on for this frame (static/js/visualizer.js).
+      var g = meter.reading.grid;
+      if (!g[0]) return;
       if (g[0] !== eye.w || g[1] !== eye.h) build(g[0], g[1]);
       var PACK = gl.PIXEL_PACK_BUFFER, w = eye.w, h = eye.h;
       for (var i = 0; i < EYES; i++) {
@@ -1529,7 +1535,8 @@
     // The clocks the modes share: time paced by the tempo (and slowed with the picture under
     // reduced motion), the beats counted, the age of the last big event's shockwave, the
     // symmetry steps it took, and the exposure.
-    var clock = { last: 0, t: 0, travel: 0, beats: 0, phase: 0, shock: 9, punch: 0, turn: 0, turnTo: 0, expo: 0.7 };
+    var clock = { last: 0, t: 0, travel: 0, beats: 0, phase: 0, shock: 9, punch: 0, turn: 0, turnTo: 0, expo: 0.7,
+      kick: 0, hitAt: -10, snap: 0, side: 1 };
     var noteSum = [0, 0, 0];
     function updateUniforms(a, s) {
       var p = s.params, m = s.m, U = ctx.U;
@@ -1548,6 +1555,15 @@
       clock.travel += dt * p.speed * m.rate * ((1 - rr) * 0.8 + rr * (0.05 + 0.7 * Math.min(1.5, m.level) + 0.8 * a.kick)) * drift;
       if (a.phase < clock.phase - 0.5) clock.beats += 1;
       clock.phase = a.phase;
+      // The onset of a kick or a big event (the time its throws ease in from), and the side a
+      // snare throws to, turned on each snare's onset and held through its envelope (taken from
+      // the beat count, it turned mid-envelope where a snare fell off the grid).
+      if (a.kick > clock.kick + 0.3 || m.punch > clock.punch + 0.2) clock.hitAt = a.t;
+      clock.kick = a.kick;
+      if (m.snap > clock.snap + 0.2) clock.side = -clock.side;
+      clock.snap = m.snap;
+      U.uHit.value = Math.max(0, a.t - clock.hitAt);
+      U.uSide.value = clock.side;
       // A big event: the shockwave starts again and the symmetry takes a step.
       if (m.punch > clock.punch + 0.2 && r > 0) { clock.shock = 0; clock.turnTo += 1; }
       clock.punch = m.punch;

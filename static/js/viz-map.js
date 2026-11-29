@@ -65,8 +65,8 @@
   // state is below 0.8; a flash is a pair of opposing transitions. Two readings, each counted per
   // sliding second, the most of any window:
   //   field       the window's mean luminance as one signal (the field as a whole brightening);
-  //   concurrent  a quarter of the window's cells swinging the same way within 45 ms (three frames
-  //               at 60 fps), opposing such events alternating.
+  //   concurrent  a quarter of the window's cells swinging the same way within 50 ms (three frames
+  //               at 60 fps, at least the frame itself), opposing such events alternating.
   // The grid is 64 cells along the longer side, 16 px cells at 1024x768 as the offline method
   // has them: on 32 cells the meter read a third of the concurrent flashes it found (garden 1.5
   // against 5 a second), so it never governed them.
@@ -78,7 +78,7 @@
     var cv = li / 255;
     LIN[li] = cv <= 0.04045 ? cv / 12.92 : Math.pow((cv + 0.055) / 1.055, 2.4);
   }
-  var SWING = 0.1, GUARD = 0.08, DARK = 0.8, SPAN = 0.045, KEEP = 16;
+  var SWING = 0.1, GUARD = 0.08, DARK = 0.8, SPAN = 0.05, KEEP = 16;
 
   /** The transitions of many signals at one swing (th): per signal its direction (0 before the
    *  first swing, 1 rising with ext the peak, -1 falling with ext the trough). */
@@ -199,9 +199,11 @@
      *  pixels a cell (their bytes averaged, then made linear: a box filter), from column x0 of
      *  an image `stride` pixels wide (two frames side by side); by default the grid alone. */
     function feed(px, t, x0, stride, cell) {
-      if (!gw || t <= last) return;
-      last = t;
       var s = gw + 1, from = x0 || 0, wide = stride || gw, c = cell || 1, cc = c * c;
+      // A frame smaller than the grid is refused, never read past its end (a 32x24 frame fed to
+      // the 64x48 grid left two thirds of it NaN, and the field reading never counted).
+      if (!gw || t <= last || px.length < ((gh * c - 1) * wide + from + gw * c) * 4) return;
+      last = t;
       for (var y = 0, k = 0; y < gh; y++) {
         var row = 0;
         for (var x = 0; x < gw; x++, k++) {
@@ -232,6 +234,9 @@
       cost: function (/** @type {number} */ ms) { R.ms = R.ms ? R.ms * 0.95 + ms * 0.05 : ms; },
       /** Forgets the peaks (a test reads the most since it last asked). */
       reset: function () { R.peakField = R.peakConcurrent = 0; },
+      /** Forgets every signal and transition: the next layout() lays the grid out afresh, and
+       *  the frame after it is the first of a new picture. */
+      restart: function () { cssKey = ''; },
     };
   }
 
@@ -242,7 +247,7 @@
       dyn: 0, punch: 0, latched: -10, snap: 0, snapAt: -10, shimmer: 0, shimAt: -10,
       section: -1, variant: 0, prevVariant: 0,
       glints: /** @type {number[]} */ ([]), shimGain: 1, rate: 1, lastPunch: 0,
-      heard: 0, silent: 0, peak: 0, depth: 1, shown: 0.4, gain: 1,
+      heard: 0, silent: 0, peak: 0, depth: 1, shown: 0.4, easing: false, gain: 1,
       bands: /** @type {Float32Array | null} */ (null),
     };
     var gauge = meter();
@@ -351,9 +356,13 @@
       M.accent = ((st.accent + hueParam) % 1 + 1) % 1;
       M.sat = st.sat;
       M.light = st.light;
-      // Governed, the exposure moves at most 0.6 a second (0.1 in 167 ms).
-      st.shown = D < 1
-        ? st.shown + clamp(st.exposure - st.shown, -0.6 * dt, 0.6 * dt) : st.exposure;
+      // Governed, the exposure moves at most 0.6 a second (0.1 in 167 ms), and so it goes on
+      // after the governor lets go until it has caught up (released at once, it snapped back by
+      // as much as it had been held, in one frame).
+      var lag = st.exposure - st.shown;
+      if (D < 1) st.easing = true;
+      else if (Math.abs(lag) <= 0.6 * dt) st.easing = false;
+      st.shown = st.easing ? st.shown + clamp(lag, -0.6 * dt, 0.6 * dt) : st.exposure;
       M.exposure = st.shown;
       M.rough = st.flat;
       M.halo = st.roll;

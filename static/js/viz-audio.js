@@ -115,7 +115,8 @@
     return { from: fromHz, to: toHz, lo: bandOf(fromHz), hi: bandOf(toHz), a: 1, z: 2, gap: gap, tau: tau,
       bins: false, k: 1.5, min: 1.2, lift: 0, level: -200, prev: -200, lag: -200, slow: -200,
       mean: 0, vari: 1, last: -10, split: 0, topPrev: -200, topLag: -200,
-      hist: /** @type {number[][]} */ ([]) };
+      // The last five levels and their times, a ring (the rise from the lowest of the last 80 ms).
+      lowT: new Float64Array(5), lowL: new Float64Array(5), lowAt: 0, lowN: 0 };
   }
   var dsp = {
     db: new Float32Array(BANDS), prevDb: new Float32Array(BANDS), primed: false, ceil: -30,
@@ -398,32 +399,38 @@
   // (r2 pass 2, 2026-11-25). Its own frames run while a stream is heard and a picture read the
   // analysis within the last half second.
   var pump = 0, askedAt = -1;
-  // Whether a reader has had this frame's beat: frames that no picture draws keep a beat for the
-  // next one that does, so a picture at 24 or 30 fps misses none.
-  var beatSeen = true;
   function pumpFrame() {
     pump = 0;
     if (!audio.analyser || performance.now() - askedAt > 500) return;
-    frame(false);
+    frame();
     pump = requestAnimationFrame(pumpFrame);
   }
-  /** @returns {SonicVizAnalysis} */
-  function analyse() {
-    askedAt = performance.now();
+  // The kick beats heard so far: each reader is told of a beat once, on the first frame it draws
+  // after the beat, so a picture at 24 or 30 fps misses none and two pictures share every one (a
+  // flag shared by every reader was used up by the first).
+  var kicksHeard = 0;
+  /** A reader of its own: the hero, the background and the full screen each keep one.
+   *  @returns {{at: number, beats: number}} */
+  function reader() { return { at: -1, beats: kicksHeard }; }
+  var anyone = reader();
+  /** The analysis as one reader sees it. A.dt is that reader's step, the time since it last read
+   *  (the analysis's own frames and the other readers' do not shorten it), capped at 0.3 s so a
+   *  picture's easing keeps real time down to 4 fps: capped at 0.1 s, the palette's 3 s turn to a
+   *  new key ran at 40% there, and 9 of 15 WebGL modes failed the harmony check at 4 fps (3 at
+   *  0.3; 2026-11-25). One step shared by every reader halved it for two sketches drawn in one
+   *  frame. A.beat is true on the reader's first frame since a kick beat.
+   *  @param {{at: number, beats: number}} [who] @returns {SonicVizAnalysis} */
+  function analyse(who) {
+    var r = who || anyone;
+    var now = performance.now();
+    askedAt = now;
     if (!pump && audio.analyser) pump = requestAnimationFrame(pumpFrame);
-    return frame(true);
-  }
-  // A.dt is the picture's step: the time since the last frame a picture read, and the
-  // analysis's own frames do not shorten it. It is capped at 0.3 s, so a picture's easing keeps
-  // real time down to 4 fps: capped at 0.1 s, the palette's 3 s turn to a new key ran at 40%
-  // there, and 9 of 15 WebGL modes failed the harmony check at 4 fps (3 at 0.3; 2026-11-25).
-  var readAt = -1;
-  /** @param {number} now */
-  function read(now) {
-    beatSeen = true;
-    if (readAt >= 0 && now - readAt < 12) return;
-    A.dt = readAt < 0 ? 1 / 60 : Math.min(0.3, (now - readAt) / 1000);
-    readAt = now;
+    frame();
+    A.dt = r.at < 0 ? 1 / 60 : Math.min(0.3, Math.max(0, now - r.at) / 1000);
+    r.at = now;
+    A.beat = kicksHeard > r.beats;
+    r.beats = kicksHeard;
+    return A;
   }
   // The analysis steps by the time that really passed, so its averages (the key's 8 s and its
   // 2 s hold, the section's, the decays) keep real time at any frame rate: a step capped at 0.1 s
@@ -435,16 +442,13 @@
   // real time: the audio clock itself advances in blocks, and some frames would read a step of 0
   // (the novelty's heardAt). dsp.step, the mean step, tells the onsets how coarse the frames are.
   var GAP_S = 1;
-  /** @param {boolean} reader a picture reads this frame @returns {SonicVizAnalysis} */
-  function frame(reader) {
+  /** One step of the analysis, shared by every reader within a frame. */
+  function frame() {
     var now = performance.now();
     // The sketches of one frame share it. Two sketches drawing at 30 fps out of step (the hero and
     // the background) would otherwise read the spectrum twice within a few milliseconds, and the
     // rise of an onset would be split between two near-identical frames.
-    if (analysedAt >= 0 && now - analysedAt < 12) {
-      if (reader) read(now);
-      return A;
-    }
+    if (analysedAt >= 0 && now - analysedAt < 12) return;
     var gap = analysedAt < 0 ? Infinity : (now - analysedAt) / 1000;
     if (analysedAt >= 0 && gap > GAP_S) dsp.primed = false;
     var dt = gap > GAP_S ? 1 / 60 : gap;
@@ -453,14 +457,10 @@
     var t = now / 1000;
     A.t = t;
     A.source = audio.analyser ? audio.kind : 'clock';
-    if (beatSeen) A.beat = false;
     if (audio.analyser) fromAudio(dt, t); else fromClock();
     features(dt, t, !audio.analyser);
-    beatSeen = false;
-    if (reader) read(now);
     // What the analysis costs: the mean milliseconds of a frame's analysis, over about 20 frames.
     dsp.cost += (performance.now() - now - dsp.cost) * 0.05;
-    return A;
   }
 
   /** @param {number} dt @param {number} t */
@@ -590,13 +590,14 @@
     // fps; 55 and 53 now at 44 and 30). The flash limit counts the kicks it hears, so where it
     // missed them it let the picture flash 3-4 times a second (starlane, CI at 44 fps). At 60 fps
     // the rule is not needed, and it found a loud room's noise a kick 7 times in 8 s, not 2.
-    var low = ref, hist = d.hist;
-    if (!dsp.primed) hist.length = 0;
+    var low = ref;
+    if (!dsp.primed) d.lowN = 0;
     if (dsp.step > 0.02) {
-      for (var q = 0; q < hist.length; q++) if (t - hist[q][0] <= 0.08) low = Math.min(low, hist[q][1]);
+      for (var q = 0; q < d.lowN; q++) if (t - d.lowT[q] <= 0.08) low = Math.min(low, d.lowL[q]);
     }
-    hist.push([t, level]);
-    if (hist.length > 5) hist.shift();
+    d.lowT[d.lowAt] = t; d.lowL[d.lowAt] = level;
+    d.lowAt = (d.lowAt + 1) % 5;
+    d.lowN = Math.min(5, d.lowN + 1);
     d.lag = d.prev;
     d.prev = level;
     // The snare's bands above 1 kHz on their own, read the same way (the snare's `split`).
@@ -956,7 +957,7 @@
     }
     if (dsp.onsets.length > 64) dsp.onsets.shift();
     if (name === 'kick') {
-      A.beat = !reduced;
+      if (!reduced) kicksHeard += 1;
       if (audio.analyser) tempo(t);
     }
   }
@@ -1214,8 +1215,10 @@
   }
 
   window.SonicAudio = {
-    /** The analysis of this frame (shared by every caller within it). */
+    /** The analysis of this frame (shared by every caller within it), as one reader sees it. */
     analyse: analyse,
+    /** A new reader for analyse(): its own step and its own beats. */
+    reader: reader,
     /** The live features, as last analysed (the same object analyse() returns). */
     features: A,
     /** 'tab', 'system', 'device', 'mic' or 'clock'. */

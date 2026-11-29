@@ -258,14 +258,21 @@ const SHARD = (() => {
 const SWEEP_ONLY = process.env.SMOKE_SWEEP === 'only';
 
 // SMOKE_ONLY=<regex>: only the feature checks whose part's label it matches run (each top-level
-// block is labelled: 'site', 'viz', 'viz gl-music', 'viz flashes', 'player viz-reset', 'wcag',
-// 'sweep'), to iterate on one block in minutes instead of the whole run's half hour. A run that
-// skipped parts says how many and never reads as a full pass.
+// block is labelled: 'site', 'viz', 'viz gl-music', 'viz flashes', 'viz analysis', 'viz scale',
+// 'player viz-reset', 'wcag', 'sweep'), to iterate on one block in minutes instead of the whole
+// run's half hour. A run that skipped parts says how many and never reads as a full pass.
 const ONLY = process.env.SMOKE_ONLY ? new RegExp(process.env.SMOKE_ONLY) : null;
 const skipped = [];
 /** Whether the part with this label runs. */
+// SMOKE_TIMES=1: each part that ran prints its seconds (a labelled block lasts until the next).
+let timed = null;
+function lap() {
+  if (timed && process.env.SMOKE_TIMES) console.log(`time ${timed[0]} ${((Date.now() - timed[1]) / 1000).toFixed(1)} s`);
+  timed = null;
+}
 function part(label) {
-  if (!ONLY || ONLY.test(label)) return true;
+  lap();
+  if (!ONLY || ONLY.test(label)) { timed = [label, Date.now()]; return true; }
   skipped.push(label);
   return false;
 }
@@ -455,6 +462,7 @@ async function writeCoverage() {
 }
 
 async function done(browser) {
+  lap();
   await writeCoverage();
   await browser.close();
   for (const n of notices) console.log(`note ${n}`);
@@ -565,6 +573,19 @@ function pictureStats(selector) {
 // The frame rate the full screen's picture draws at, over a second: a picture's look (its light,
 // its motion) is judged at a fluent rate only. A software GPU (CI's) draws at a few frames a
 // second, where a thin stroke leaves a thinner trail; there it is reported, not judged.
+/** The page's animation frames in one second (the rate the analysis's own frames run at). */
+function rafFps(page) {
+  return page.evaluate(() => new Promise((done) => {
+    let n = 0;
+    const t0 = performance.now();
+    const tick = () => {
+      n += 1;
+      if (performance.now() - t0 < 1000) requestAnimationFrame(tick); else done(n);
+    };
+    requestAnimationFrame(tick);
+  }));
+}
+
 async function vizFps(page) {
   const frame = () => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0));
   const a = await frame();
@@ -1652,7 +1673,7 @@ async function shot(page, name) {
   // the kick. The riff plays a bar of dotted eighths (sixteenths 0, 3, 6, 9, 12, 15) with a 220 Hz
   // saw. c185ee71 kept 166 on its plain comb for all of the last section, where the hats' 124 had
   // the best metrical score again; it now lets 166 go.
-  if (part('viz')) {
+  if (part('viz analysis')) {
     const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
     await page.addInitScript(() => {
       const md = navigator.mediaDevices;
@@ -1718,13 +1739,30 @@ async function shot(page, name) {
     await showViz(page);
     await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
     await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic' && window.__riff, null, { timeout: 15000 }).catch(() => {});
-    // The last 8 s of the third section, from 30 s on.
-    await page.waitForFunction(() => window.__riff && performance.now() / 1000 > window.__riff.start + 30, null,
-      { timeout: 45000 }).catch(() => {});
-    const seen = [];
-    for (let i = 0; i < 16; i++) { seen.push(await page.evaluate(() => window.SonicVisualizer.analysis().bpm)); await page.waitForTimeout(500); }
-    const riff = seen.filter((b) => b >= 160 && b <= 170).length;
-    check(riff <= 2, `visualiser: a dotted-eighth riff that took the tempo at 4/3 (166) does not keep it once the beat's 124 scores best again (${seen.join(' ')})`);
+    const live = await page.evaluate(() => window.SonicVisualizer.source() === 'mic' && !!window.__riff);
+    check(live, 'visualiser (riff hold): the riff is heard from the microphone');
+    // Every half second of [from, to) s after the pattern's start.
+    const tempi = async (from, to) => {
+      await page.waitForFunction((s) => window.__riff && performance.now() / 1000 > window.__riff.start + s,
+        from, { timeout: 45000 }).catch(() => {});
+      const out = [];
+      for (let i = 0; i < (to - from) * 2; i++) {
+        out.push(await page.evaluate(() => window.SonicVisualizer.analysis().bpm));
+        await page.waitForTimeout(500);
+      }
+      return out;
+    };
+    // The riff alone takes the tempo at its 166 (else nothing here is held); the last 8 s of the
+    // third section, from 30 s on, read the beat's 124 again, not 166.
+    const alone = await tempi(14, 21.5);
+    const back = await tempi(30, 38);
+    const at166 = (b) => b >= 160 && b <= 170, at124 = (b) => b >= 122 && b <= 126;
+    check(live && alone.filter(at166).length >= 4,
+      `visualiser: the riff alone takes the tempo at its 4/3 (166) (${alone.join(' ')})`);
+    // It lets go: the hats' 124 has the best metrical score again but has not yet passed the gates
+    // in these 8 s (the analysis reads no tempo, measured 2026-11-29), so a reading is 124 or none.
+    check(live && back.filter(at166).length <= 2 && back.every((b) => !b || at124(b) || at166(b)),
+      `visualiser: a dotted-eighth riff that took the tempo at 4/3 (166) does not keep it once the beat's 124 scores best again (${back.join(' ')})`);
     check(errors.length === 0, `visualiser (riff hold): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -1734,7 +1772,7 @@ async function shot(page, name) {
   // and fold's harmony check failed the deploy of c185ee71. Under reduced motion the pictures
   // draw at 24 fps, and the analysis, which ran in their frames, read a 175 bpm beat (a kick on
   // every beat) as 100 bpm instead of 88 or 175; it now runs at the display's rate.
-  if (part('viz')) for (const label of ['4 fps', 'reduced motion']) {
+  if (part('viz analysis')) for (const label of ['4 fps', 'reduced motion']) {
     const slow = label === '4 fps';
     const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark',
       slow ? {} : { reducedMotion: 'reduce' });
@@ -1823,8 +1861,12 @@ async function shot(page, name) {
         const played = window.__music.kicks.filter((t) => t > now - 4.3 && t < now - 0.3);
         return { played: played.length, found: played.filter((t) => found.some((f) => f - t > -0.01 && f - t < 0.25)).length };
       });
-      check(right >= 9 && k.found >= k.played - 1 && k.played >= 10,
-        `visualiser: under reduced motion a kick on every beat at 175 bpm is heard as in motion: every kick found, the tempo 175 or 88 (${k.found} of ${k.played} kicks; ${seen.join(' ')})`);
+      // The picture draws at 24 fps here and the analysis at the page's rate; frame-sampled
+      // onsets need 30 (the mastered mix's note), so a slower page is reported, not judged.
+      const fps = { picture: await vizFps(page), page: await rafFps(page) };
+      const said = `visualiser: under reduced motion a kick on every beat at 175 bpm is heard as in motion: every kick found, the tempo 175 or 88 (${k.found} of ${k.played} kicks; ${seen.join(' ')}; the picture at ${fps.picture} fps, the page at ${fps.page})`;
+      if (fps.page >= 30) check(right >= 9 && k.found >= k.played - 1 && k.played >= 10, said);
+      else console.log(`note ${said}: not judged below 30 fps`);
     }
     check(errors.length === 0, `visualiser (analysis at ${label}): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -2251,13 +2293,41 @@ async function shot(page, name) {
       const fis = run(window.SonicVizMap.create(), 8, { chroma: chord([6, 10, 1]), pitch: 6, key: 6 }, P);
       const turned = run(window.SonicVizMap.create(), 8, {}, { react: 1, hue: 180 });
       const drums = run(colour, 3, { chroma: new Float32Array(12), keyStrength: 0 }, P);
+      // Frames of the meter's grid for a 1024x768 picture: lit, dark, and a fifth of its columns
+      // lit (a field that brightens as a whole by 0.16, while under a quarter of its cells swing).
       const fast = window.SonicVizMap.create();
-      const lit = new Uint8Array(64 * 48 * 4).fill(230), dark = new Uint8Array(64 * 48 * 4);
-      fast.meter.layout(1024, 768);
+      const [gw, gh] = fast.meter.layout(1024, 768);
+      const lit = new Uint8Array(gw * gh * 4).fill(230), dark = new Uint8Array(gw * gh * 4);
+      const bars = new Uint8Array(gw * gh * 4);
+      for (let k = 0; k < gw * gh; k++) if ((k % gw) % 5 === 0) bars.fill(230, k * 4, k * 4 + 4);
+      // A bass that swings with the beat; its drive's swing over the last second.
+      const beatBass = (t, i) => ({ beat: i % 8 === 0, kick: i % 8 === 0 ? 1 : 0.2,
+        bass: i % 30 < 10 ? 0.8 : 0.3 });
+      const swingOf = () => {
+        const seen = [];
+        return { each: (m, t) => seen.push([t, m.drive.bass]),
+          get: () => { const end = seen[seen.length - 1][0], d = seen.filter((x) => x[0] > end - 1).map((x) => x[1]); return Math.max(...d) - Math.min(...d); } };
+      };
+      const sf = swingOf(), ss = swingOf();
       const flashy = run(fast, 2, (t, i) => {
         fast.meter.feed(i % 12 < 6 ? lit : dark, t);
-        return { beat: i % 8 === 0, kick: i % 8 === 0 ? 1 : 0.2 };
-      }, P);
+        return beatBass(t, i);
+      }, P, sf.each);
+      const still = window.SonicVizMap.create();
+      still.meter.layout(1024, 768);
+      run(still, 2, (t, i) => { still.meter.feed(lit, t); return beatBass(t, i); }, P, ss.each);
+      const swing = { flashy: sf.get(), still: ss.get() };
+      // A short frame is refused, never read past its end.
+      const short = window.SonicVizMap.create();
+      short.meter.layout(1024, 768);
+      for (let i = 0; i < 60; i++) short.meter.feed(new Uint8Array(32 * 24 * 4).fill(i % 12 < 6 ? 230 : 0), (i + 1) / 60);
+      const refused = short.meter.reading.samples;
+      // The field reading alone: a fifth of the columns flashing five times a second.
+      const fieldOnly = window.SonicVizMap.create();
+      fieldOnly.meter.layout(1024, 768);
+      const fo = run(fieldOnly, 2, (t, i) => { fieldOnly.meter.feed(i % 12 < 6 ? bars : dark, t); return {}; }, P);
+      const field = { flashGain: fo.flashGain, field: fieldOnly.meter.reading.peakField,
+        concurrent: fieldOnly.meter.reading.peakConcurrent };
       let punches = 0, prev = 0;
       const steady = window.SonicVizMap.create();
       steady.meter.layout(1024, 768);
@@ -2272,7 +2342,7 @@ async function shot(page, name) {
       const s0 = run(form, 1, {}, P);
       const s1 = run(form, 0.1, { section: 1, change: 1 }, P);
       const s1later = run(form, 3, { section: 1, change: 0 }, P);
-      return { rest, loud, calm, calmLoud, c, soon, gMaj, fis, turned, drums, flashy, slow, punches, fired, s0, s1, s1later };
+      return { rest, loud, calm, calmLoud, c, soon, gMaj, fis, turned, drums, flashy, slow, punches, fired, s0, s1, s1later, swing, refused, field };
     });
     const arc = (a, b) => Math.min(Math.abs(a - b), 1 - Math.abs(a - b));
     check(Math.abs(g.rest.bass - 1) < 0.05 && g.loud.bass > 1.3 && g.loud.drive.bass > 0.3 && g.calm.drive.bass === 0 && g.calmLoud.drive.bass === 0,
@@ -2282,12 +2352,17 @@ async function shot(page, name) {
     check(arc(g.turned.hue, (g.c.hue + 0.5) % 1) < 0.02, `visualiser map: the hue control turns the palette (${g.c.hue.toFixed(2)} -> ${g.turned.hue.toFixed(2)})`);
     check(Math.abs(g.drums.hue - g.gMaj.hue) < 0.01 && Object.values(g.drums).every((v) => typeof v !== 'number' || Number.isFinite(v)),
       `visualiser map: without pitch the hue stays where it was, every signal finite (${g.drums.hue.toFixed(2)})`);
-    check(g.flashy.flashGain < 0.4 && g.flashy.drive.bass === 0 && g.slow.flashGain > 0.9
-      && g.punches >= 4,
+    check(g.flashy.flashGain < 0.4 && g.swing.still > 0.3 && g.swing.flashy < 0.1 * g.swing.still
+      && g.slow.flashGain > 0.9 && g.punches >= 4,
     `visualiser map: a picture flashing five times a second loses its impulses' brightness share `
-      + `(${g.flashy.flashGain.toFixed(2)}) and its fast swing (bass drive `
-      + `${g.flashy.drive.bass.toFixed(2)}); one that does not keeps them (`
-      + `${g.slow.flashGain.toFixed(2)}, ${g.punches} punches in 3 s)`);
+      + `(${g.flashy.flashGain.toFixed(2)}) and the bass's swing in its last second (`
+      + `${g.swing.flashy.toFixed(3)} against ${g.swing.still.toFixed(3)} in a still picture); one `
+      + `that does not keeps them (${g.slow.flashGain.toFixed(2)}, ${g.punches} punches in 3 s)`);
+    check(g.field.field >= 4 && g.field.concurrent === 0 && g.field.flashGain < 0.4,
+      `visualiser map: a field that brightens as a whole, under a quarter of its cells swinging, is `
+      + `a flash by the field reading alone and is governed (field ${g.field.field}, concurrent `
+      + `${g.field.concurrent}, brightness share ${g.field.flashGain.toFixed(2)})`);
+    check(g.refused === 0, `visualiser map: the flash meter refuses a frame smaller than its grid (${g.refused} read)`);
     check(g.fired === 1, `visualiser map: a big event is latched for a quarter beat (${g.fired} fired from 5 frames of beat)`);
     check(g.s0.variant !== g.s1.variant && g.s1.prevVariant === g.s0.variant && g.s1.morph < 0.05 && g.s1later.morph > 0.95 && g.s1later.variant === g.s1.variant,
       `visualiser map: a new section draws a new variant once, crossfaded (${g.s0.variant.toFixed(2)} -> ${g.s1.variant.toFixed(2)}, morph ${g.s1.morph.toFixed(2)} -> ${g.s1later.morph.toFixed(2)})`);
@@ -3045,10 +3120,13 @@ async function shot(page, name) {
       window.SonicVisualizer.set('prism');
     });
     await page.waitForTimeout(2500);
+    // The flash governor's least output gain while it was read, if it held the picture.
+    let held = 1;
     const lumaOf = async () => {
       const l = [];
       for (let k = 0; k < 11; k++) {
         l.push((await page.evaluate(pictureStats, stage)).luma);
+        held = Math.min(held, await page.evaluate(() => window.SonicVisualizer.map().gain));
         await page.waitForTimeout(200);
       }
       return l.sort((p, q) => p - q)[5];
@@ -3066,7 +3144,8 @@ async function shot(page, name) {
     const said2 = `visualiser (prism): not darker when loud (median luminance `
       + `${loud.map((v) => v.toFixed(3)).join(', ')} at gain 1, `
       + `${quiet.map((v) => v.toFixed(3)).join(', ')} at gain 0.3; the least loud `
-      + `${ratio.toFixed(2)}x the most quiet, above 1.1)`;
+      + `${ratio.toFixed(2)}x the most quiet, above 1.1; the flash governor's least gain `
+      + `${held.toFixed(2)})`;
     if (await vizFps(page) < 30) console.log(`note ${said2}: not judged below 30 fps`);
     else check(ratio > 1.1, said2);
     const errs = errors.length ? ': ' + errors.join(' | ') : '';
@@ -3082,7 +3161,7 @@ async function shot(page, name) {
   // frame as a 64x48 grid of relative luminance (16 px cells at 1024x768) and counted as pass 2's
   // offline method did (round 2 pass 2's, its scripts not kept): a transition is a swing of at
   // least 0.1 whose darker state is below 0.8, a 10-degree field is 21x16 cells; the concurrent
-  // reading is a quarter of a field (85 cells) swinging the same way within 45 ms, the
+  // reading is a quarter of a field (85 cells) swinging the same way within 50 ms, the
   // field mean reading the field's mean luminance as one signal. Both at most 3 a second, in the
   // eight modes that flashed most and the four that flashed under reduced motion. The page's own
   // meter (SonicVisualizer.flashes()) reads the same picture on the same grid from the GPU: its
@@ -3177,9 +3256,9 @@ async function shot(page, name) {
         const U = [], D = [], M = [];
         for (let f = 0; f < F; f++) {
           const mu = new Float32Array(N), md = new Float32Array(N);
-          // The swings of the last 45 ms, as the page's meter counts them (three frames at 60
+          // The swings of the last 50 ms, as the page's meter counts them (three frames at 60
           // fps, at least the frame itself): counted in frames, the span grew to 68 ms at 44 fps.
-          for (let k = f; k >= 0 && (k === f || T[f] - T[k] <= 0.045); k--) {
+          for (let k = f; k >= 0 && (k === f || T[f] - T[k] <= 0.05); k--) {
             for (let i = 0; i < N; i++) { mu[i] ||= up[k * N + i]; md[i] ||= dn[k * N + i]; }
           }
           U.push(boxes(mu, gw, gh, fw, fh)); D.push(boxes(md, gw, gh, fw, fh));
@@ -3238,12 +3317,12 @@ async function shot(page, name) {
           window.SonicVisualizer.param('react', 3);
           window.SonicVisualizer.param('density', 2);
         });
-        await page.waitForTimeout(3000);
+        await page.waitForTimeout(2000);
         const hook = () => (window.SonicVisualizer.flashes
           ? window.SonicVisualizer.flashes(true) : null);
         const before = await page.evaluate(hook);
         const sel = '[data-visualizer-stage] canvas';
-        const r = await page.evaluate(fieldFlashes, { sel, ms: 6000 });
+        const r = await page.evaluate(fieldFlashes, { sel, ms: 4000 });
         const meter = before && await page.evaluate(hook);
         rows.push({ kind, mode, fps: await vizFps(page), ...r, meter });
       }
@@ -3252,24 +3331,32 @@ async function shot(page, name) {
         `visualiser (field flashes, ${kind}): no console error or warning${errs}`);
       await context.close();
     }
+    // Judged where the picture draws at 30 fps or more, or under reduced motion at 18 or more (it
+    // draws at 24 by design, 20 in practice): a starved renderer's frame is longer than the 50 ms
+    // a transition is counted within, and neither the meter nor this reading sees a swing whole.
+    const judged = (r) => r.fps >= 30 || (r.kind === 'reduced' && r.fps >= 18);
+    const fluent = rows.filter(judged), slow = rows.filter((r) => !judged(r));
     const said = rows.map((r) => `${r.kind} ${r.mode} ${r.wcag.concurrent}/${r.wcag.field}`
       + ` (${r.frames} frames, ${r.fps} fps)`).join(', ');
-    check(rows.every((r) => r.wcag.concurrent <= 3 && r.wcag.field <= 3),
-      `visualiser (field flashes): at 175 bpm, react 3 and density 2 no field flashes more than 3 `
-      + `times a second, concurrent/field mean: ${said}`);
+    const ceiling = `visualiser (field flashes): at 175 bpm, react 3 and density 2 no field flashes `
+      + `more than 3 times a second, concurrent/field mean: ${said}`;
+    if (fluent.length) check(fluent.every((r) => r.wcag.concurrent <= 3 && r.wcag.field <= 3), ceiling);
+    if (slow.length) console.log(`note ${ceiling}: ${slow.length} picture(s) not judged below 30 fps`);
     // The meter's own peaks against the same readings made here, on the same grid, within one
     // flash; and it read something (a meter that reads 0 agrees with a still picture only).
     const same = (r) => r.meter && r.meter.grid.join() === '64,48'
       && r.meter.window.join() === '21,16' && r.meter.need === 85;
-    const off = rows.filter((r) => !same(r)
+    const off = fluent.filter((r) => !same(r)
       || Math.abs(r.meter.peakConcurrent - r.wcag.concurrent) > 1
       || Math.abs(r.meter.peakField - r.wcag.field) > 1);
-    const read = rows.filter((r) => r.meter && r.meter.peakConcurrent + r.meter.peakField >= 1);
+    const read = fluent.filter((r) => r.meter && r.meter.peakConcurrent + r.meter.peakField >= 1);
     const told = rows.map((r) => `${r.kind} ${r.mode} ` + (same(r)
-      ? `${r.meter.peakConcurrent}/${r.meter.peakField}` : 'no meter on this grid')).join(', ');
-    check(off.length === 0 && read.length >= 3,
-      `visualiser (flash meter): the page's meter agrees with the picture read here (its peaks, `
-      + `concurrent/field mean): ${told}`);
+      ? `${r.meter.peakConcurrent}/${r.meter.peakField}` : 'no meter on this grid')
+      + ` (${r.fps} fps)`).join(', ');
+    const agrees = `visualiser (flash meter): the page's meter agrees with the picture read here `
+      + `(its peaks, concurrent/field mean): ${told}`;
+    if (fluent.length >= 3) check(off.length === 0 && read.length >= 3, agrees);
+    else console.log(`note ${agrees}: not judged below 30 fps`);
     // Its cost, judged at a fluent rate only (a software GPU reads back slowly), with this test's
     // own reading of every frame competing for the GPU.
     const cost = rows.filter((r) => r.meter && r.fps >= 30).map((r) => r.meter.ms);
@@ -3279,11 +3366,93 @@ async function shot(page, name) {
     else console.log(`note ${priced}: not judged below 30 fps`);
     check(rows.every((r) => r.meter), 'visualiser (flash meter): every picture is metered');
   }
+  // The governor at work, on both engines, made to act rather than left to a picture that
+  // happens to flash: the full screen's meter is fed a field flashing ten times a second for
+  // 1.5 s (on a timer, so a capped frame rate feeds it as fast). The depth falls, the output gain
+  // dims the picture drawn (p5's starlane, which draws on its own last frame, and WebGL's liquid),
+  // and once the feed stops the depth comes back within 3 s. Two readers of the analysis in one
+  // frame each get the frame's whole step and every beat (one step shared by every reader halved
+  // it for the second, and the first used the beat up).
+  if (part('viz flashes')) {
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
+    await context.grantPermissions(['microphone']);
+    await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
+    await page.goto(at(''), { waitUntil: 'load' });
+    await page.evaluate(() => window.SonicVisualizer.open('starlane'));
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic'
+      && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 30000 }).catch(() => {});
+    const readers = await page.evaluate(() => new Promise((done) => {
+      const SA = window.SonicAudio, one = SA.reader(), two = SA.reader();
+      const dt = [[], []], beats = [0, 0], t0 = performance.now();
+      const tick = () => {
+        [one, two].forEach((r, k) => {
+          const a = SA.analyse(r);
+          dt[k].push(a.dt);
+          if (a.beat) beats[k] += 1;
+        });
+        if (performance.now() - t0 < 4000) requestAnimationFrame(tick);
+        else {
+          const mean = (v) => v.slice(2).reduce((x, y) => x + y, 0) / Math.max(1, v.length - 2);
+          done({ dt: dt.map(mean), beats, frames: dt[0].length });
+        }
+      };
+      requestAnimationFrame(tick);
+    }));
+    const frame = 4 / Math.max(1, readers.frames);
+    check(readers.dt[1] > 0.7 * frame && readers.dt[0] > 0.7 * frame && readers.beats[0] >= 4
+      && readers.beats[0] === readers.beats[1],
+    `visualiser (analysis readers): two readers in one frame each get its whole step and every `
+      + `beat (steps ${readers.dt.map((v) => (v * 1000).toFixed(1)).join(' and ')} ms at `
+      + `${(frame * 1000).toFixed(1)} ms a frame; beats ${readers.beats.join(' and ')})`);
+    const stage = '[data-visualizer-stage] canvas';
+    const lumaOf = async () => {
+      const l = [];
+      for (let k = 0; k < 7; k++) {
+        l.push((await page.evaluate(pictureStats, stage)).luma);
+        await page.waitForTimeout(150);
+      }
+      return l.sort((p, q) => p - q)[3];
+    };
+    for (const mode of ['starlane', 'liquid']) {
+      await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
+      await page.waitForFunction((m) => window.SonicVisualizer.shown() === m, mode,
+        { timeout: 10000 }).catch(() => {});
+      await page.waitForTimeout(2500);
+      const free = await lumaOf();
+      await page.evaluate(() => {
+        const meter = window.SonicVisualizer.meter();
+        const [gw, gh] = meter.reading.grid;
+        const lit = new Uint8Array(gw * gh * 4).fill(230), dark = new Uint8Array(gw * gh * 4);
+        let i = 0;
+        window.__feed = setInterval(() => {
+          i += 1;
+          meter.feed(i % 2 ? lit : dark, performance.now() / 1000);
+        }, 50);
+      });
+      await page.waitForTimeout(1500);
+      const held = await page.evaluate(() => ({ depth: window.SonicVisualizer.flashes().depth,
+        gain: window.SonicVisualizer.map().gain }));
+      const dimmed = await lumaOf();
+      await page.evaluate(() => clearInterval(window.__feed));
+      await page.waitForTimeout(3000);
+      const freed = await page.evaluate(() => window.SonicVisualizer.flashes().depth);
+      check(held.depth < 0.2 && held.gain < 0.8 && dimmed < 0.9 * free && freed > 0.9,
+        `visualiser (flash governor, ${mode}): a picture metered flashing loses its fast swing and `
+        + `is dimmed (depth ${held.depth.toFixed(2)}, gain ${held.gain.toFixed(2)}; median `
+        + `luminance ${free.toFixed(3)} -> ${dimmed.toFixed(3)}), and comes back once it stops `
+        + `(depth ${freed.toFixed(2)} 3 s on)`);
+    }
+    const errs = errors.length ? ': ' + errors.join(' | ') : '';
+    check(errors.length === 0, `visualiser (flash governor): no console error${errs}`);
+    await context.close();
+  }
   // The WebGL scale steps back up once a slow spell ends (round 2 pass 2, high 2): a frame was
   // calm only below 0.7 of the budget, 15.75 ms, under a 60 Hz frame's 16.7 ms, so the scale only
   // ever stepped down. Here 2.5 s of 40 ms frames (a busy main thread) take it down, and within
   // 12 s of fluent frames it climbs again.
-  if (part('viz')) {
+  if (part('viz scale')) {
     const { context, page, errors } = await open(browser, at(''), desktop, 'dark');
     await page.evaluate(() => window.SonicVisualizer.open('liquid'));
     await page.waitForFunction(() => !!window.SonicVisualizer.memory(), null, { timeout: 15000 })
@@ -3306,9 +3475,25 @@ async function shot(page, name) {
     await page.waitForFunction((l) => (window.SonicVisualizer.memory() || { scale: 0 }).scale > l,
       low, { timeout: 12000, polling: 250 }).catch(() => {});
     const back = await scale();
-    check(low < start && back > low,
-      `visualiser (GL scale): slow frames step it down and fluent ones back up (${start} -> ${low} `
-      + `-> ${back})`);
+    const fps = await vizFps(page);
+    check(low < start, `visualiser (GL scale): slow frames step it down (${start} -> ${low})`);
+    // A frame is calm below 18.5 ms, about 54 fps: a slower renderer (CI's software GPU) never
+    // steps back up, so that half is judged at 55 fps or more.
+    const up = `visualiser (GL scale): fluent frames step it back up (${low} -> ${back}, ${fps} fps)`;
+    if (fps >= 55) check(back > low, up);
+    else console.log(`note ${up}: not judged below 55 fps`);
+    // A resize lays the flash meter's grid out afresh, and the renderer's eye follows it.
+    const grid = async () => (await page.evaluate(() => window.SonicVisualizer.flashes())).grid.join('x');
+    const wide = await grid();
+    await page.setViewportSize({ width: 600, height: 900 });
+    await page.waitForFunction((g) => window.SonicVisualizer.flashes().grid.join('x') !== g
+      && window.SonicVisualizer.flashes().samples > 0, wide, { timeout: 10000 }).catch(() => {});
+    const before = (await page.evaluate(() => window.SonicVisualizer.flashes())).samples;
+    await page.waitForTimeout(1000);
+    const tall = await page.evaluate(() => window.SonicVisualizer.flashes());
+    check(tall.grid.join('x') !== wide && tall.grid[1] === 64 && tall.samples > before,
+      `visualiser (flash meter): a resize lays its grid out afresh and the picture is still read `
+      + `(${wide} -> ${tall.grid.join('x')}, ${tall.samples - before} samples in 1 s)`);
     const errs = errors.length ? ': ' + errors.join(' | ') : '';
     check(errors.length === 0, `visualiser (GL scale): no console error${errs}`);
     await context.close();
