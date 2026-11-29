@@ -4902,7 +4902,7 @@ async function shot(page, name) {
   // body from gutter to gutter (the side was empty right of a 48rem card); at 320 px nothing
   // overflows; the footer card sits on the body's gutter on every page (it was 16 px left of it at
   // xl); every way in is there, its count the catalogue's, its link a built page in the page's
-  // language; the visualiser door opens the visualiser; the author's taste chart is built.
+  // language; the visualiser door is wired to the visualiser; the author's taste chart is built.
   if (part('pages welcome-author')) {
     const exists = async (url) => {
       const u = new URL(url);
@@ -4972,7 +4972,8 @@ async function shot(page, name) {
       await context.close();
     }
     // The footer of every kind of page sits on the body's gutters (it was 16 px left of it at xl).
-    for (const [name, rel] of [['home', ''], ['track', sample.path], ['archive', 'archive/'], ['genres', 'genre/'], ['cs insights', 'cs/insights/']]) {
+    // (Not the home page: its hero draws the visualiser, which this part leaves to the 'viz' part.)
+    for (const [name, rel] of [['concepts', 'concept/'], ['track', sample.path], ['archive', 'archive/'], ['genres', 'genre/'], ['cs insights', 'cs/insights/']]) {
       for (const width of [390, 1440]) {
         const { context, page } = await open(browser, at(rel), { width, height: 900 });
         const f = await page.evaluate(() => {
@@ -5026,12 +5027,15 @@ async function shot(page, name) {
           `welcome ${lang}: the feelings door opens the feelings without a reload`);
         await page.goBack();
         await page.waitForSelector('[data-door="visualiser"] button');
-        await page.locator('[data-door="visualiser"] button').click();
-        await page.waitForFunction(() => !document.getElementById('visualizer-full').hidden, null, { timeout: 5000 }).catch(() => {});
-        check(await page.evaluate(() => !document.getElementById('visualizer-full').hidden), `welcome ${lang}: the visualiser door opens the visualiser`);
-        await page.keyboard.press('Escape');
-        await page.waitForFunction(() => document.getElementById('visualizer-full').hidden, null, { timeout: 5000 }).catch(() => {});
-        check(await page.evaluate(() => document.getElementById('visualizer-full').hidden), `welcome ${lang}: Escape closes it again`);
+        // Wired as every other opener of the visualiser (the 'viz' part opens and closes it), not
+        // opened here: this part draws no WebGL, so it runs beside the visualiser suites.
+        const wired = await page.evaluate(() => {
+          const b = document.querySelector('[data-door="visualiser"] button');
+          const target = document.getElementById(b.getAttribute('aria-controls') || '');
+          return b.hasAttribute('data-visualizer-open') && b.getAttribute('aria-haspopup') === 'dialog'
+            && !!target && target.getAttribute('role') === 'dialog' && !!document.querySelector('nav [data-visualizer-open]');
+        });
+        check(wired, `welcome ${lang}: the visualiser door is the visualiser's opener, controlling its dialog`);
       } else check(false, `welcome ${lang}: the feelings and visualiser doors are there to follow`);
       check(errors.length === 0, `welcome ${lang}: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
       await context.close();
