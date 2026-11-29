@@ -68,6 +68,11 @@
     },
     "blend": { "inputs": ["picture"], "ops": ["mix"] }
   },
+  "$url": "The visualiser's keys in the page's URL (static/js/visualizer.js setUrl and its readers; the player keeps its own play= and t=): each key and the id of its description, viz.url.<id>.",
+  "url": {
+    "viz": "mode", "viz.<param>": "param", "viz.video": "video", "viz.overlay": "overlay",
+    "viz.set": "set", "viz.hud": "hud", "viz.output": "output", "viz.session": "session"
+  },
   "modes": [
     { "id": "liquid",    "engine": "gl", "group": "plugin", "fallback": "flux",     "params": ["warp", "trails", "react", "hue"] },
     { "id": "patchbay",  "engine": "gl", "group": "plugin", "fallback": "kaleido",  "params": ["symmetry", "trails", "react", "speed"] },

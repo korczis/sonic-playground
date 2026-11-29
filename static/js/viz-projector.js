@@ -89,8 +89,26 @@
     return;
   }
 
-  /** The controller's state, followed by the output. @param {{mode: string, params: Record<string, number>, cycle: boolean}} d */
+  // The last cue the output played (its number in the controller's show).
+  var cueSeen = 0;
+  /**
+   * The controller's state, followed by the output: its overlays, a new cue's transition (played
+   * here as there, so both screens change together), else its mode and live controls.
+   * @param {{mode: string, params: Record<string, number>, cycle: boolean, overlays?: string[], cue?: VizCue | null}} d
+   */
   function apply(d) {
+    if (d.overlays && d.overlays.join() !== V.overlays().join()) V.overlays(d.overlays);
+    if (d.cue && d.cue.n !== cueSeen) {
+      cueSeen = d.cue.n;
+      // The cue's mode and parameters from the set's own data: the controller's state still names
+      // the mode it is leaving.
+      var set = V.registry().sets.filter(function (x) { return x.id === d.cue.set; })[0];
+      var cue = set && set.cues[d.cue.index];
+      if (cue) V.transition(d.cue.kind, cue.mode, cue.params || {}, d.cue.ms);
+    }
+    // While a transition plays its own mode change comes at its middle: the state sent meanwhile
+    // waits for the next.
+    if (V.transitioning()) return;
     if (d.mode && d.mode !== V.mode()) V.set(d.mode);
     var now = V.params() || {};
     Object.keys(d.params || {}).forEach(function (k) {
@@ -109,7 +127,8 @@
     var s = V.state();
     // While this window shows the picture it changes the mode and the output follows; closed, the
     // output walks the modes by itself.
-    return { type: 'state', session: session, mode: s.mode, params: s.params, cycle: open ? false : s.cycle };
+    return { type: 'state', session: session, mode: s.mode, params: s.params, cycle: open ? false : s.cycle,
+      overlays: s.overlays, cue: s.cue };
   }
   function send() {
     raf = requestAnimationFrame(send);
@@ -139,6 +158,7 @@
     u.searchParams.set('viz.session', session);
     u.searchParams.set('viz', s.mode);
     Object.keys(s.params).forEach(function (k) { u.searchParams.set('viz.' + k, String(s.params[k])); });
+    if (s.overlays.length) u.searchParams.set('viz.overlay', s.overlays.join(','));
     return u.href;
   }
 
@@ -220,18 +240,13 @@
   // The picture closes: so does bare.
   V.onState(function () { if (isBare && !V.mode()) bare(false); });
 
-  // The cluster's button and P.
+  // The cluster's button, and the key table's action "project" (P; Shift+P stays the player's
+  // previous track, data/visualizer.json "keys").
   document.addEventListener('click', function (e) {
     var t = /** @type {HTMLElement} */ (e.target);
     if (t.closest && t.closest('[data-viz-project]')) { e.preventDefault(); project(); }
   });
-  document.addEventListener('keydown', function (e) {
-    // Plain P only: Shift+P is the player's previous track.
-    if (!V.mode() || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-    var t = /** @type {HTMLElement} */ (e.target);
-    if (t && t.closest && t.closest('input:not([type=checkbox]), textarea, select, [contenteditable="true"]')) return;
-    if (e.key === 'p' || e.key === 'P') { e.preventDefault(); project(); }
-  });
+  V.action('project', project);
 
   window.SonicProjector = {
     project: project,
