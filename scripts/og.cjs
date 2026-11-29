@@ -1,8 +1,8 @@
 // Social preview images (Open Graph / X cards), one per page, generated at build time.
 //
 //   node scripts/og.cjs <public dir> [<key>...]     render every card (or only those keys)
-//   node scripts/og.cjs <public dir> --plan         classify every page and write the manifest
-//                                                   only (no browser): what each card would show
+//   node scripts/og.cjs <public dir> --plan         classify every page, fetch its stills and write
+//                                                   og/plan.json (no browser): what each card shows
 //
 // For every page of <public dir>/sitemap.xml (and the 404 page) it renders a 1200x630 card in a
 // headless browser and writes <public dir>/og/<key>.<ext>, where <key> is the page path slugified
@@ -13,12 +13,18 @@
 // own data: a track's still, artist, track, facts and localised genres and feelings; a term's
 // family, count, neighbours and the stills of the tracks the page lists; a concept's category
 // and definition in that language; a yearbook's ranks. A page whose kind has no card here is an
-// error, never a generic card. og/manifest.json records, for every card, its kind, language, the
-// track and the tracks whose stills it shows, so scripts/check-built.py, the smoke test and
-// test/e2e/live.cjs judge what a card shows, not only that a file exists. Exit 0 ok, 1 failure
-// (an unclassified page among them), 3 skipped (playwright-core not installed). Keys after the
-// directory render only those cards (a quick look); the manifest keeps its other entries.
+// error, never a generic card. Every still is fetched once per run, through one cache, with a
+// timeout and one retry (data/media.toml [social]); a still that fails or is YouTube's 120x90
+// placeholder falls back to the record art and is recorded, and more such stills than
+// still_failures_max fail the run. og/manifest.json, written after the cards are rendered,
+// records for every card its kind, language, the track and the tracks whose stills it shows, the
+// size its titles were fitted to, its bytes and their sha256, so scripts/check-built.py, the
+// smoke test and test/e2e/live.cjs judge what a card shows and that the file is that card. Exit
+// 0 ok, 1 failure (an unclassified page, too many failed stills, a card that would not render),
+// 3 skipped (playwright-core not installed). Keys after the directory render only those cards (a
+// quick look); the manifest keeps its other entries.
 'use strict';
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -37,6 +43,8 @@ const i18n = JSON.parse(fs.readFileSync(path.join(root, 'data/i18n.json'), 'utf8
 // The card's format and quality: data/media.toml [social], carried by static/data/images.json.
 const social = JSON.parse(fs.readFileSync(path.join(root, 'data/images.json'), 'utf8')).social;
 const ext = social.format === 'jpeg' ? 'jpg' : social.format;
+// Where the YouTube stills come from (a test points it at its own host).
+const STILL_HOST = (process.env.OG_STILL_HOST || 'https://i.ytimg.com').replace(/\/$/, '');
 const icon = 'data:image/svg+xml;base64,' + fs.readFileSync(path.join(root, 'favicon.svg')).toString('base64');
 
 const strip = (p) => p.replace(/^\/+|\/+$/g, '');
@@ -73,7 +81,26 @@ function t(lang, k, vars = {}) {
     const cat = Object.keys(rule).find((c) => rule[c].includes(n) && c in text);
     text = text[cat || 'other'];
   }
-  return String(text).replace(/\{([a-z_]+)\}/g, (m, name) => (name in vars ? String(vars[name]) : m));
+  return String(text).replace(/\{([a-z_]+)\}/g, (m, name) => (!(name in vars) ? m
+    : COUNTS.has(name) ? num(lang, vars[name]) : String(vars[name])));
+}
+// The variables of the interface strings that are counts, written in the language's digits
+// ("1 331 skladeb"); a year is not a count.
+const COUNTS = new Set(['n', 's', 'r', 'tracks', 'artists']);
+function num(lang, n) {
+  return typeof n === 'number' ? new Intl.NumberFormat(lang).format(n) : String(n);
+}
+// The artists of a credit: "Oliver Koletzki, Fran" and "Bakermat feat. Alex Clare" are two each,
+// cut as the explorer cuts a card's credit (catalog.json search.credit when the catalogue carries
+// it, else the same pattern).
+const CREDIT = new RegExp((catalog.search && typeof catalog.search.credit === 'string' && catalog.search.credit)
+  || ',\\s+|\\s+(?:feat\\.?|ft\\.?|featuring)\\s+', 'i');
+function artistNames(credit) {
+  return [...new Set(String(credit || '').split(CREDIT).map((n) => n.trim()).filter(Boolean))];
+}
+/** Names with their counts, most first, then by name (code points, as everywhere). */
+function ranked(count) {
+  return [...count].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }
 /** A taxonomy term's label in a language (term.<facet>.<term>), the term itself otherwise. */
 function term(lang, facet, name) {
@@ -90,21 +117,24 @@ function meta(html, prop) {
   return m ? m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'")
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>') : '';
 }
+// The videos whose still failed to load this run: their tracks are shown without one.
+const failedStills = new Set();
 function playable(x) {
-  return !!(x && x.youtube && !x.video_gone);
+  return !!(x && x.youtube && !x.video_gone && !failedStills.has(x.youtube));
 }
 function still(x, size = 'hqdefault') {
-  return playable(x) ? `https://i.ytimg.com/vi/${x.youtube}/${size}.jpg` : '';
+  return playable(x) ? `${STILL_HOST}/vi/${x.youtube}/${size}.jpg` : '';
 }
-/** The tracks a built page lists in its <main>, in its order: what a collection card shows. */
-function ownTracks(html) {
+/** The tracks a built page lists in its <main>, in its order, its hrefs resolved against the
+ *  page's own URL: what a collection card shows. */
+function ownTracks(html, pageUrl) {
   const start = html.indexOf('<main');
   const end = html.lastIndexOf('</main>');
   const seen = new Set();
   const out = [];
   if (start < 0 || end < start) return out;
   for (const m of html.slice(start, end).matchAll(/href="([^"#?]+)/g)) {
-    const p = new URL(m[1].replace(/&amp;/g, '&'), base).pathname;
+    const p = new URL(m[1].replace(/&amp;/g, '&'), pageUrl).pathname;
     const x = p.startsWith(prefix) && trackAt.get(strip(p.slice(prefix.length)));
     if (x && !seen.has(x.source)) { seen.add(x.source); out.push(x); }
   }
@@ -173,7 +203,9 @@ p{margin-top:20px;font-size:26px;line-height:1.35;color:#d1d5db;display:-webkit-
 .fade{position:absolute;inset:0;background:linear-gradient(90deg,#030712 38%,rgba(3,7,18,.55) 62%,rgba(3,7,18,0) 82%)}
 .home .host,.coll .host{color:#d1d5db}
 .coll .text{width:640px}
-.coll .wall{top:-24px}
+.coll .wall{top:-24px;right:-96px}
+.coll .kicker{max-width:600px}
+.coll p.def{font-size:24px;line-height:1.4;-webkit-line-clamp:2}
 .coll .brand .site{color:#9ca3af;font-size:20px;font-weight:500}
 .coll .kicker{display:flex;align-items:center;gap:12px;white-space:nowrap;margin:0;color:#e5e7eb;font-size:24px}
 .coll .kicker .pill{flex:none;padding:6px 16px;border-radius:999px;font-weight:800;background:linear-gradient(90deg,var(--a1),var(--a2));color:#fff}
@@ -212,12 +244,12 @@ function accent(kind) {
 function chipsHtml(chips) {
   return chips.map((c) => `<span class="chip">${c}</span>`).join('');
 }
-function countChip(n, label) {
-  return `<b>${esc(n)}</b> ${esc(label)}`;
+function countChip(lang, n, label) {
+  return `<b>${esc(num(lang, n))}</b> ${esc(label)}`;
 }
 /** A counted phrase ("24 skladeb") with its number in bold. */
-function counted(text, n) {
-  return esc(text).replace(String(n), `<b>${n}</b>`);
+function counted(lang, text, n) {
+  return esc(text).replace(num(lang, n), `<b>${num(lang, n)}</b>`);
 }
 /** The brand and the address; `inline` keeps the address beside the brand, clear of a wall. */
 function footer(lang, inline = false) {
@@ -251,7 +283,7 @@ function homeCard(lang) {
   const shown = catalog.tracks.filter(playable).slice(0, 15);
   const wall = shown.map((x) => `<div style="background-image:url('${still(x, 'mqdefault')}')"></div>`).join('');
   const chips = [[s.tracks, 'home.stat_tracks'], [s.artists, 'home.stat_artists'], [catalog.concepts.length, 'home.stat_concepts']]
-    .map(([n, k]) => `<span class="chip">${countChip(n, t(lang, k))}</span>`).join('');
+    .map(([n, k]) => `<span class="chip">${countChip(lang, n, t(lang, k))}</span>`).join('');
   const body = `<div class="home"><div class="bg"></div><div class="wall">${wall}</div><div class="fade"></div>${eq()}
   <div class="wrap"><div class="text">
     <div class="badge"><img src="${icon}">${site}</div>
@@ -288,7 +320,7 @@ function collection(o) {
   <div class="wrap"><div class="text">
     <div class="kicker"><span class="pill">${esc(o.pill)}</span>${o.kicker ? `<span>${esc(o.kicker)}</span>` : ''}</div>
     <h1 data-fit="2" data-min="44">${esc(o.title)}</h1>
-    ${o.lead ? `<p data-fit="3" data-min="20">${esc(o.lead)}</p>` : ''}
+    ${o.lead ? (o.definition ? `<p class="def">${esc(o.lead)}</p>` : `<p data-fit="3" data-min="20">${esc(o.lead)}</p>`) : ''}
     <div class="chips">${chipsHtml(o.chips)}</div>
   </div></div>${footer(o.lang, true)}</div>`;
   return { body, data: { title: o.title, tracks: shown.map((x) => x.source), ...o.data } };
@@ -303,8 +335,8 @@ function termCard(c, html) {
   return collection({
     lang, accent: facet, pill: t(lang, `tax.one.${facet}`), kicker: fam ? t(lang, `genre.family.${fam}`) : '',
     title: term(lang, facet, entry.term), lead,
-    chips: topTerms(tracksWith(facet, entry.term), other, 4).map(([y, n]) => countChip(n, term(lang, other, y))),
-    tracks: ownTracks(html), data: { facet, term: entry.term, page },
+    chips: topTerms(tracksWith(facet, entry.term), other, 4).map(([y, n]) => countChip(lang, n, term(lang, other, y))),
+    tracks: ownTracks(html, c.url), data: { facet, term: entry.term, page },
   });
 }
 
@@ -314,10 +346,10 @@ function conceptCard(c, html) {
   const def = concept.definition || {};
   return collection({
     lang, accent: 'concept', pill: t(lang, 'tax.one.concept'), kicker: t(lang, `concept.category.${concept.category}`),
-    title: term(lang, 'concept', concept.term), lead: def[lang] || def[i18n.default] || '',
-    chips: [counted(t(lang, 'concept.tracks', { n: all.length }), all.length)]
+    title: term(lang, 'concept', concept.term), lead: def[lang] || def[i18n.default] || '', definition: true,
+    chips: [counted(lang, t(lang, 'concept.tracks', { n: all.length }), all.length)]
       .concat(topTerms(all, 'genre', 3).map(([y]) => esc(term(lang, 'genre', y)))),
-    tracks: ownTracks(html), data: { facet: 'concept', term: concept.term, page },
+    tracks: ownTracks(html, c.url), data: { facet: 'concept', term: concept.term, page },
   });
 }
 
@@ -333,19 +365,24 @@ function taxonomyCard(c, html) {
   }
   return collection({
     lang, accent: facet, pill: site, title: t(lang, `tax.name.${facet}`), lead: meta(html, 'og:description'),
-    chips: terms.slice(0, 4).map((x) => countChip(x.count, term(lang, facet, x.term))), tracks: firsts, data: { facet },
+    chips: terms.slice(0, 4).map((x) => countChip(lang, x.count, term(lang, facet, x.term))), tracks: firsts, data: { facet },
   });
 }
 
 function yearbookCard(c, html) {
   const { lang, year: y } = c;
   const rankOf = new Map((y.tracks || []).filter((x) => x.source).map((x) => [x.source, x.n]));
+  // The year's artists: each credit cut into its names, a name counted once per recording.
+  const count = new Map();
+  (y.tracks || []).forEach((x) => artistNames(x.artist).forEach((n) => count.set(n, (count.get(n) || 0) + 1)));
+  const artists = ranked(count).slice(0, 2);
   return collection({
     lang, accent: 'yearbook', pill: t(lang, 'yearbook.title'), kicker: t(lang, 'yearbook.one', { year: y.year }),
     title: String(y.year), lead: t(lang, 'yearbook.count', { n: y.items, s: y.songs }),
-    chips: (y.artists || []).slice(0, 2).map((a) => countChip(a.count, a.term))
-      .concat((y.genres || []).slice(0, 2).map((g) => countChip(g.count, term(lang, 'genre', g.term)))),
-    tracks: ownTracks(html), rank: (x) => (rankOf.has(x.source) ? '#' + rankOf.get(x.source) : ''), data: { year: y.year },
+    chips: artists.map(([a, n]) => countChip(lang, n, a))
+      .concat((y.genres || []).slice(0, 2).map((g) => countChip(lang, g.count, term(lang, 'genre', g.term)))),
+    tracks: ownTracks(html, c.url), rank: (x) => (rankOf.has(x.source) ? '#' + rankOf.get(x.source) : ''),
+    data: { year: y.year, artists },
   });
 }
 
@@ -361,7 +398,7 @@ function yearbooksCard(c) {
   return collection({
     lang, accent: 'yearbook', pill: site, kicker: years.length ? `${years[0]}–${years[years.length - 1]}` : '',
     title: t(lang, 'yearbook.title'), lead: t(lang, 'yearbook.lead', { n: years.length, r: s.recurring }),
-    chips: [countChip(s.yearbooks, t(lang, 'stat.yearbooks')), countChip(s.recurring, t(lang, 'stat.recurring'))],
+    chips: [countChip(lang, s.yearbooks, t(lang, 'stat.yearbooks')), countChip(lang, s.recurring, t(lang, 'stat.recurring'))],
     tracks: tops, rank: (x) => String(topped.get(x.source) || ''), data: {},
   });
 }
@@ -378,8 +415,8 @@ function archiveCard(c, html) {
   return collection({
     lang, accent: 'page', pill: site, title: meta(html, 'og:title'),
     lead: t(lang, 'archive.lead', { n: s.tracks, first: dateLabel(lang, s.first, day), last: dateLabel(lang, s.last, day) }),
-    chips: months.map((m) => countChip(m.count, dateLabel(lang, m.month, { month: 'long', year: 'numeric' }))),
-    tracks: ownTracks(html), data: {},
+    chips: months.map((m) => countChip(lang, m.count, dateLabel(lang, m.month, { month: 'long', year: 'numeric' }))),
+    tracks: ownTracks(html, c.url), data: {},
   });
 }
 
@@ -389,7 +426,7 @@ function welcomeCard(c, html) {
     lang, accent: 'page', pill: site, kicker: t(lang, 'home.recurring', { n: catalog.recurring.length }),
     title: meta(html, 'og:title'), lead: meta(html, 'og:description'),
     chips: [[s.tracks, 'stat.tracks'], [s.artists, 'stat.artists'], [catalog.concepts.length, 'stat.concepts']]
-      .map(([n, k]) => countChip(n, t(lang, k))),
+      .map(([n, k]) => countChip(lang, n, t(lang, k))),
     // The songs back in the most yearbooks first.
     tracks: catalog.recurring.map((x) => bySource.get(x)).filter(Boolean)
       .sort((a, b) => b.yearbooks.length - a.yearbooks.length || a.source.localeCompare(b.source)), data: {},
@@ -398,14 +435,23 @@ function welcomeCard(c, html) {
 
 function authorCard(c, html) {
   const { lang } = c;
-  // The artists picked most, each by a still of one of their tracks.
-  const artists = catalog.artists.slice(0, 12);
-  const shown = artists.map((a) => catalog.tracks.find((x) => playable(x) && x.artist === a.term)
-    || catalog.tracks.find((x) => playable(x) && x.artist.includes(a.term))).filter(Boolean);
+  // The artists picked most (each credit cut into its names, a name counted once per review),
+  // each by a still of one of their own tracks: a name matched exactly, a track used once.
+  const count = new Map();
+  catalog.tracks.forEach((x) => artistNames(x.artist).forEach((n) => count.set(n, (count.get(n) || 0) + 1)));
+  const artists = ranked(count).slice(0, 12);
+  const picks = [];
+  artists.forEach(([name]) => {
+    const x = catalog.tracks.find((y) => playable(y) && !picks.some(([, z]) => z === y.source)
+      && artistNames(y.artist).includes(name));
+    if (x) picks.push([name, x.source]);
+  });
   return collection({
-    lang, accent: 'page', pill: site, kicker: `${s.tracks} ${t(lang, 'stat.tracks')} · ${s.artists} ${t(lang, 'stat.artists')}`,
+    lang, accent: 'page', pill: site,
+    kicker: `${num(lang, s.tracks)} ${t(lang, 'stat.tracks')} · ${num(lang, s.artists)} ${t(lang, 'stat.artists')}`,
     title: meta(html, 'og:title'), lead: meta(html, 'og:description'),
-    chips: artists.slice(0, 3).map((a) => countChip(a.count, a.term)), tracks: shown, data: {},
+    chips: artists.slice(0, 3).map(([a, n]) => countChip(lang, n, a)), tracks: picks.map(([, x]) => bySource.get(x)),
+    data: { artists, picks },
   });
 }
 
@@ -414,9 +460,9 @@ function insightsCard(c, html) {
   const top = (catalog.facets.genre || []).slice(0, 7);
   const max = Math.max(1, ...top.map((x) => x.count));
   const bars = top.map((x) => `<div><span>${esc(term(lang, 'genre', x.term))}</span>` +
-    `<i style="width:${Math.round(220 * x.count / max)}px"></i><em>${x.count}</em></div>`).join('');
+    `<i style="width:${Math.round(220 * x.count / max)}px"></i><em>${num(lang, x.count)}</em></div>`).join('');
   const chips = [[s.genre_terms, 'stat.genres'], [s.sentiment_terms, 'stat.feelings'], [s.instrument_terms, 'stat.instruments']]
-    .map(([n, k]) => countChip(n, t(lang, k)));
+    .map(([n, k]) => countChip(lang, n, t(lang, k)));
   const title = meta(html, 'og:title');
   const body = `<div class="coll" style="${accent('genre')}"><div class="bg"></div>${eq()}<div class="bars">${bars}</div>
   <div class="wrap"><div class="text" style="width:560px">
@@ -454,6 +500,9 @@ const CARDS = { track: (c) => trackCard(c.track, c.lang), home: (c) => homeCard(
   insights: insightsCard, welcome: welcomeCard, author: authorCard, 404: notFoundCard };
 
 function classify(rel) {
+  return Object.assign(kindOf(rel) || { kind: null }, { url: base + (rel === '404' ? '404.html' : rel + (rel ? '/' : '')) });
+}
+function kindOf(rel) {
   if (rel === '404') return { kind: '404', lang: i18n.default };
   let lang = i18n.default;
   let r = rel;
@@ -485,6 +534,63 @@ function key(rel) {
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
+// ---- the stills: each fetched once per run ----------------------------------------------------
+/** A JPEG's width and height from its frame header, null when it has none. */
+function jpegSize(buf) {
+  let i = 2;
+  while (i + 9 < buf.length && buf[i] === 0xff) {
+    const marker = buf[i + 1];
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+    }
+    i += 2 + buf.readUInt16BE(i + 2);
+  }
+  return null;
+}
+const stills = new Map(); // URL -> Promise<{ ok, body }>
+/** A still, fetched once per run: a timeout, one retry for an error or a timeout; a 404 or
+ *  YouTube's 120x90 placeholder (what a missing still is) is final. */
+function fetchStill(url) {
+  if (!stills.has(url)) {
+    stills.set(url, (async () => {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          const res = await fetch(url, { signal: AbortSignal.timeout(social.still_timeout_ms) });
+          const body = Buffer.from(await res.arrayBuffer());
+          const size = jpegSize(body);
+          const placeholder = !!size && size.width === 120 && size.height === 90;
+          if (res.ok && !placeholder) return { ok: true, body };
+          if (res.status === 404 || placeholder) return { ok: false, body };
+        } catch (e) {
+          // a timeout or a network error: the retry below
+        }
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      return { ok: false, body: Buffer.alloc(0) };
+    })());
+  }
+  return stills.get(url);
+}
+/** Fetch every still the plans name (sixteen at a time); a video whose still failed is shown
+ *  without one, and the plans that showed it are drawn again (which may name new stills). */
+async function settleStills(plans, cardOf) {
+  const pattern = new RegExp(`${STILL_HOST.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/vi/([^/]+)/[a-z]+\\.jpg`, 'g');
+  for (let round = 0; round < 4; round += 1) {
+    const wanted = new Set(plans.flatMap((p) => [...p.body.matchAll(pattern)].map((m) => m[0])));
+    const queue = [...wanted];
+    await Promise.all(Array.from({ length: 16 }, async () => {
+      while (queue.length) {
+        const url = queue.shift();
+        const r = await fetchStill(url);
+        if (!r.ok) failedStills.add(url.match(/\/vi\/([^/]+)\//)[1]);
+      }
+    }));
+    const stale = plans.filter((p) => [...p.body.matchAll(pattern)].some((m) => failedStills.has(m[1])));
+    if (!stale.length) return;
+    stale.forEach(cardOf);
+  }
+}
+
 (async () => {
   const out = path.join(root, 'og');
   fs.mkdirSync(out, { recursive: true });
@@ -500,71 +606,118 @@ function key(rel) {
     // A redirect stub (a listing's /page/1/) is not a page: no tags, no card.
     if (!html.slice(0, 300).includes('<html')) continue;
     const c = classify(rel);
-    if (!c) { unknown.push(rel); continue; }
+    if (!c.kind) { unknown.push(rel); continue; }
     const k = key(rel);
     if (only.size && !only.has(k)) continue;
-    const { body, data } = CARDS[c.kind](c, html);
-    plans.push({ k, body, entry: { kind: c.kind, lang: c.lang, path: rel === '404' || !rel ? rel : rel + '/', ...data } });
+    plans.push({ k, c, html, rel });
   }
   if (unknown.length) {
     console.error(`og: ${unknown.length} page(s) of no card kind (${Object.keys(CARDS).join(', ')}); give their ` +
       `class a card in scripts/og.cjs: ${unknown.slice(0, 10).map((r) => '/' + r).join(' ')}`);
     process.exit(1);
   }
-  const file = path.join(out, 'manifest.json');
-  const cards = only.size && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).cards : {};
-  plans.forEach((p) => { cards[p.k] = p.entry; });
-  const sorted = Object.fromEntries(Object.keys(cards).sort().map((k) => [k, cards[k]]));
-  fs.writeFileSync(file, JSON.stringify({ schema: 'sonic-og/v1', generated_by: 'scripts/og.cjs', format: social.format,
-    ext, kinds: Object.keys(CARDS), cards: sorted }) + '\n');
+  const cardOf = (p) => {
+    const { body, data } = CARDS[p.c.kind](p.c, p.html);
+    const own = p.c.kind === 'track' ? p.c.track : null;
+    const lost = !!own && !!own.youtube && !own.video_gone && failedStills.has(own.youtube);
+    p.body = body;
+    p.entry = { kind: p.c.kind, lang: p.c.lang, path: p.rel === '404' || !p.rel ? p.rel : p.rel + '/', ...data,
+      ...(own ? { still_ok: !lost } : {}) };
+  };
+  plans.forEach(cardOf);
+  await settleStills(plans, cardOf);
+  const failed = [...failedStills].sort();
   const tally = {};
   plans.forEach((p) => { const n = `${p.entry.lang}:${p.entry.kind}`; tally[n] = (tally[n] || 0) + 1; });
-  console.log(`og: manifest of ${Object.keys(sorted).length} card(s); this run ` +
-    Object.entries(tally).sort().map(([n, c]) => `${n}=${c}`).join(' '));
-  if (planOnly) return;
+  console.log(`og: ${plans.length} card(s) planned (${Object.entries(tally).sort().map(([n, c]) => `${n}=${c}`).join(' ')}); ` +
+    `${stills.size} still(s) fetched once each, ${failed.length} failed`);
+
+  /** The plan or the manifest: what every card shows, the entries of a partial run merged in. */
+  const write = (name, extra) => {
+    const file = path.join(out, name);
+    const cards = only.size && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).cards : {};
+    plans.filter((p) => p.entry).forEach((p) => { cards[p.k] = p.entry; });
+    const sorted = Object.fromEntries(Object.keys(cards).sort().map((k) => [k, cards[k]]));
+    fs.writeFileSync(file, JSON.stringify({ schema: 'sonic-og/v1', generated_by: 'scripts/og.cjs', format: social.format,
+      ext, version: social.version, kinds: Object.keys(CARDS), still_failures: failed, cards: sorted, ...extra }) + '\n');
+    return Object.keys(sorted).length;
+  };
+  if (failed.length > social.still_failures_max) {
+    console.error(`og: ${failed.length} still(s) failed to load, over still_failures_max ${social.still_failures_max} ` +
+      `(data/media.toml [social]): ${failed.slice(0, 10).join(' ')}`);
+    process.exit(1);
+  }
+  if (planOnly) {
+    write('plan.json', {});
+    return;
+  }
 
   let chromium;
-  // untested-begin: the gate always has playwright-core; without it the run is a skip (exit 3)
   try {
     ({ chromium } = require('playwright-core'));
   } catch (e) {
     console.log('og: playwright-core not installed (npm ci); skipped');
     process.exit(3);
   }
-  // untested-end
   const launch = { headless: true };
   if (process.env.CHROME_PATH) launch.executablePath = process.env.CHROME_PATH;
   const browser = await chromium.launch(launch);
+  const context = await browser.newContext({ viewport: { width: 1200, height: 630 } });
+  // Every still a card asks for comes from the run's one cache, never from the network again.
+  await context.route(`${STILL_HOST}/**`, async (route) => {
+    const r = await fetchStill(route.request().url());
+    await route.fulfill(r.ok ? { status: 200, contentType: 'image/jpeg', body: r.body } : { status: 404, body: '' });
+  });
+  const started = Date.now();
   let next = 0;
-  let written = 0;
+  const broken = [];
+  async function render(page, p) {
+    await page.setContent(`<!doctype html><meta charset="utf-8"><style>${STYLE}</style><body>${p.body}</body>`,
+      { waitUntil: 'load', timeout: 30000 });
+    // Every text keeps to its lines whatever font the machine has: shrink it until it does. The
+    // sizes it settles on are recorded (the smoke test checks a long title was shrunk).
+    const fit = await page.evaluate(() => {
+      const sizes = {};
+      // untested-begin: runs inside the card's page (page.evaluate), out of Node's coverage; the smoke test checks its effect
+      document.querySelectorAll('[data-fit]').forEach((el) => {
+        const e = /** @type {HTMLElement} */ (el);
+        const lines = Number(e.dataset.fit);
+        const min = Number(e.dataset.min);
+        let size = parseFloat(getComputedStyle(e).fontSize);
+        const ratio = parseFloat(getComputedStyle(e).lineHeight) / size;
+        while (e.scrollHeight > size * ratio * lines + 6 && size > min) {
+          size -= 2;
+          e.style.fontSize = size + 'px';
+        }
+        sizes[e.tagName.toLowerCase()] = size;
+      });
+      // untested-end
+      return sizes;
+    });
+    const buf = await page.screenshot({ type: social.format, ...(social.format === 'jpeg' ? { quality: social.quality } : {}) });
+    fs.writeFileSync(path.join(out, p.k + '.' + ext), buf);
+    Object.assign(p.entry, { fit, bytes: buf.length, sha256: crypto.createHash('sha256').update(buf).digest('hex') });
+  }
   async function worker() {
-    const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
+    const page = await context.newPage();
     while (next < plans.length) {
       const p = plans[next++];
-      await page.setContent(`<!doctype html><meta charset="utf-8"><style>${STYLE}</style><body>${p.body}</body>`, { waitUntil: 'load' });
-      // Every text keeps to its lines whatever font the machine has: shrink it until it does.
-      await page.evaluate(() => {
-        // untested-begin: runs inside the card's page (page.evaluate), out of Node's coverage; every rendered card runs it
-        document.querySelectorAll('[data-fit]').forEach((el) => {
-          const e = /** @type {HTMLElement} */ (el);
-          const lines = Number(e.dataset.fit);
-          const min = Number(e.dataset.min);
-          let size = parseFloat(getComputedStyle(e).fontSize);
-          const ratio = parseFloat(getComputedStyle(e).lineHeight) / size;
-          while (e.scrollHeight > size * ratio * lines + 6 && size > min) {
-            size -= 2;
-            e.style.fontSize = size + 'px';
-          }
-        });
-        // untested-end
-      });
-      await page.screenshot({ path: path.join(out, p.k + '.' + ext), type: social.format,
-        ...(social.format === 'jpeg' ? { quality: social.quality } : {}) });
-      written += 1;
+      // One card that will not render is tried once more, then reported; it never stops the rest.
+      await render(page, p).catch(() => render(page, p)).catch((e) => { broken.push(`${p.k}: ${e.message.split('\n')[0]}`); });
     }
     await page.close();
   }
   await Promise.all(Array.from({ length: 6 }, worker));
   await browser.close();
-  console.log(`og: ${written} social cards in ${path.relative(process.cwd(), out) || out}`);
+  const written = plans.filter((p) => p.entry.sha256);
+  plans.forEach((p) => { if (!p.entry.sha256) p.entry = null; });
+  const total = write('manifest.json', {});
+  console.log(`og: ${written.length} social card(s) in ${Math.round((Date.now() - started) / 1000)} s, manifest of ${total} ` +
+    `in ${path.relative(process.cwd(), out) || out}`);
+  if (broken.length) {
+    // untested-begin: a card that fails twice is a browser fault no fixture reproduces; check-built refuses its missing entry
+    console.error(`og: ${broken.length} card(s) did not render: ${broken.slice(0, 5).join(' | ')}`);
+    process.exit(1);
+    // untested-end
+  }
 })().catch((e) => { console.error('og:', e.message); process.exit(1); });

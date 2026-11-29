@@ -46,7 +46,8 @@
 {#- Its format comes from data/media.toml [social] (static/data/images.json). -#}
 {%- set media = load_data(path="static/data/images.json") -%}{%- set social = media.social -%}
 {%- if social.format == "jpeg" %}{% set og_ext = "jpg" %}{% else %}{% set og_ext = social.format %}{% endif -%}
-{%- set og_image = get_url(path="og/" ~ og_key ~ "." ~ og_ext) -%}
+{#- ?v=<[social] version>: a network caches a card by its URL, so a new version is a new URL. -#}
+{%- set og_image = get_url(path="og/" ~ og_key ~ "." ~ og_ext) ~ "?v=" ~ social.version -%}
 <!doctype html>
 <html lang="{{ lang }}" class="no-js">
 <head>

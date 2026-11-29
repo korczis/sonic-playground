@@ -2,24 +2,39 @@
 
   - scripts/og.cjs --plan classifies every page of a small built site (a track in both languages,
     a facet list, a term, a concept, a yearbook, the section pages, the homes and the 404) and
-    writes og/manifest.json: each card of its own kind, in the page's language, showing the
-    page's own track or the tracks the page lists; a page of no known kind fails the run, and so
-    does a missing interface string; a run of named keys keeps the other entries;
+    writes og/plan.json: each card of its own kind, in the page's language, showing the page's
+    own track or the tracks the page lists (hrefs resolved against the page); a page of no known
+    kind fails the run, and so does a missing interface string; a run of named keys keeps the
+    other entries; a credit is cut into its artists, counted and matched by exact name;
+  - every still is fetched once through one cache with a timeout and a retry: one that fails, is
+    YouTube's 120x90 placeholder or never answers falls back to the record art and is recorded
+    (still_ok false), and more failures than data/media.toml [social] still_failures_max fail
+    the run; without playwright-core a render is a skip (exit 3);
   - scripts/check-built.py refuses a card that is not the page's own: no manifest entry, another
-    page's card, another language, a generic kind, a track page without its track card or its
-    still, a listing card showing tracks the page does not list, and a missing manifest.
+    page's card, another language, a generic kind, a track page without its track card or with
+    another video's still, a listing card showing tracks its page's <main> does not list in that
+    order, a card file that is a stub or not the bytes the manifest's digest names, an og:image
+    without the cache-buster of data/media.toml [social] version, and a missing manifest.
 
     python3 -m unittest discover -s test -p 'test_*.py'
 """
 import contextlib
+import hashlib
+import http.server
 import importlib.util
 import io
 import json
+import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+import tomllib
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest import mock
 
@@ -30,21 +45,75 @@ check_built = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(check_built)
 
 BASE = "https://example.org/sonic-playground/"
+SOCIAL = tomllib.loads((ROOT / "data" / "media.toml").read_text(encoding="utf-8"))["social"]
 CATALOG = json.loads((ROOT / "static" / "data" / "catalog.json").read_text(encoding="utf-8"))
 TRACK = next(t for t in CATALOG["tracks"] if t.get("youtube") and "cs" in (t.get("i18n") or {}))
 CS = TRACK["i18n"]["cs"]["path"]
 GENRE = CATALOG["facets"]["genre"][0]
+GENRE2 = CATALOG["facets"]["genre"][1]
 CONCEPT = CATALOG["concepts"][0]
 YEAR = CATALOG["yearbooks"][0]
 YEAR_TRACK = next(x["source"] for x in YEAR["tracks"] if x.get("source"))
 BY_SOURCE = {t["source"]: t for t in CATALOG["tracks"]}
+# The names of a credit, cut as the explorer cuts them (independently of og.cjs).
+CREDIT = r",\s+|\s+(?:feat\.?|ft\.?|featuring)\s+"
 
 
-def page(lang: str, title: str, links: tuple[str, ...] | list[str] = ()) -> str:
+def names(credit: str) -> list[str]:
+    return list(dict.fromkeys(n.strip() for n in re.split(CREDIT, credit, flags=re.I) if n.strip()))
+
+
+def jpeg(width: int, height: int, pad: int = 0) -> bytes:
+    """A JPEG's header with its size (what og.cjs reads), padded."""
+    return (b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xc0\x00\x11\x08"
+            + height.to_bytes(2, "big") + width.to_bytes(2, "big")
+            + b"\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01" + b"\x00" * pad + b"\xff\xd9")
+
+
+class Stills:
+    """A still host: a missing id answers 404 with YouTube's 120x90 placeholder, a placeholder id
+    200 with it, a slow id never in time; any other id a 480x360 still. Counts each request."""
+
+    def __init__(self, missing=(), placeholder=(), slow=()):
+        self.missing, self.placeholder, self.slow = set(missing), set(placeholder), set(slow)
+        self.hits: Counter = Counter()
+        owner = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                vid = self.path.split("/")[2] if self.path.startswith("/vi/") else ""
+                owner.hits[self.path] += 1
+                if vid in owner.slow:
+                    time.sleep(1.5)
+                status = 404 if vid in owner.missing else 200
+                body = jpeg(120, 90) if vid in owner.missing | owner.placeholder else jpeg(480, 360, 64)
+                try:
+                    self.send_response(status)
+                    self.send_header("Content-Type", "image/jpeg")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+            def log_message(self, format, *args):  # noqa: A002
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.host = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def page(lang: str, title: str, links: tuple[str, ...] | list[str] = (), raw: str = "") -> str:
     anchors = "".join(f'<a href="{BASE}{p}">x</a>' for p in links)
     return (f'<!doctype html><html lang="{lang}"><head><meta property="og:title" content="{title}">'
             f'<meta property="og:description" content="About {title}."></head>'
-            f'<body><main id="main">{anchors}</main></body></html>')
+            f'<body><main id="main">{anchors}{raw}</main></body></html>')
 
 
 def site(dir_: Path, extra: dict[str, str] | None = None) -> Path:
@@ -61,6 +130,8 @@ def site(dir_: Path, extra: dict[str, str] | None = None) -> Path:
         CS: page("cs", TRACK["title"]),
         "genre/": page("en", "Genres"),
         f"cs/genre/{GENRE['slug']}/": page("cs", GENRE["term"], [CS]),
+        # A relative link resolves against the page, not against the site's root.
+        f"cs/genre/{GENRE2['slug']}/": page("cs", GENRE2["term"], raw=f'<a href="../../../{CS}">x</a>'),
         f"genre/{GENRE['slug']}/page/2/": page("en", GENRE["term"], [TRACK["path"]]),
         f"concept/{CONCEPT['slug']}/": page("en", CONCEPT["term"]),
         f"yearbook/{YEAR['year']}/": page("en", str(YEAR["year"]), [year_path]),
@@ -83,31 +154,48 @@ def site(dir_: Path, extra: dict[str, str] | None = None) -> Path:
     return dir_
 
 
-def plan(dir_: Path, *keys: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["node", str(ROOT / "scripts" / "og.cjs"), str(dir_), "--plan", *keys],
-                          capture_output=True, text=True, check=False)
+def social(dir_: Path, **kw) -> None:
+    """Change the fixture's [social] settings (static/data/images.json)."""
+    file = dir_ / "data" / "images.json"
+    data = json.loads(file.read_text())
+    data["social"].update(kw)
+    file.write_text(json.dumps(data))
 
 
 class Plan(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir)
+        self.stills = Stills()
+        self.addCleanup(self.stills.close)
+
+    def plan(self, *keys: str, pre: list[str] | None = None) -> subprocess.CompletedProcess:
+        args = ["node", *(pre or []), str(ROOT / "scripts" / "og.cjs"), str(self.dir), *keys]
+        env = {**os.environ, "OG_STILL_HOST": self.stills.host}
+        return subprocess.run(args, capture_output=True, text=True, check=False, env=env)
+
+    def cards(self) -> dict:
+        return json.loads((self.dir / "og" / "plan.json").read_text())
 
     def test_every_page_gets_the_card_of_its_kind_and_language(self):
-        run = plan(site(self.dir))
+        site(self.dir)
+        run = self.plan("--plan")
         self.assertEqual(run.returncode, 0, run.stderr)
-        cards = json.loads((self.dir / "og" / "manifest.json").read_text())["cards"]
+        self.assertFalse((self.dir / "og" / "manifest.json").exists(), "a plan is not a manifest")
+        cards = self.cards()["cards"]
         kinds = {k: (v["kind"], v["lang"]) for k, v in cards.items()}
         slug = TRACK["path"].strip("/")
         self.assertEqual(kinds[slug], ("track", "en"))
         cs = cards[CS.strip("/").replace("/", "-")]
         self.assertEqual((cs["kind"], cs["lang"], cs["track"], cs["path"]), ("track", "cs", TRACK["source"], CS))
         self.assertTrue(cs["still"].endswith(f"/vi/{TRACK['youtube']}/hqdefault.jpg"))
+        self.assertTrue(cs["still_ok"])
         self.assertEqual(kinds["home"], ("home", "en"))
         self.assertEqual(kinds["cs"], ("home", "cs"))
         self.assertEqual(kinds["genre"], ("taxonomy", "en"))
         term = cards[f"cs-genre-{GENRE['slug']}"]
         self.assertEqual((term["kind"], term["lang"], term["tracks"]), ("term", "cs", [TRACK["source"]]))
+        self.assertEqual(cards[f"cs-genre-{GENRE2['slug']}"]["tracks"], [TRACK["source"]], "relative href")
         self.assertEqual(cards[f"genre-{GENRE['slug']}-page-2"]["page"], 2)
         self.assertEqual(cards[f"concept-{CONCEPT['slug']}"]["kind"], "concept")
         self.assertEqual(cards[f"concept-{CONCEPT['slug']}"]["tracks"], [])
@@ -119,13 +207,78 @@ class Plan(unittest.TestCase):
             self.assertEqual(cards[key]["kind"], kind, key)
         self.assertGreaterEqual(len(cards["welcome"]["tracks"]), 6)
         self.assertNotIn("genre-page-1", cards)
-        # Named keys render only those and keep the rest of the manifest.
-        run = plan(self.dir, "home")
+        # One fetch per still per run, however many cards show it.
+        self.assertTrue(self.stills.hits and max(self.stills.hits.values()) == 1, self.stills.hits.most_common(2))
+        # Named keys plan only those and keep the rest of the plan.
+        run = self.plan("--plan", "home")
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertEqual(json.loads((self.dir / "og" / "manifest.json").read_text())["cards"], cards)
+        self.assertEqual(self.cards()["cards"], cards)
+
+    def test_a_credit_is_cut_into_its_artists_counted_and_matched_by_name(self):
+        site(self.dir)
+        run = self.plan("--plan")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        cards = self.cards()["cards"]
+        counts: Counter = Counter()
+        for item in YEAR["tracks"]:
+            counts.update(names(item.get("artist", "")))
+        year = cards[f"yearbook-{YEAR['year']}"]
+        top = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:2]
+        self.assertEqual([tuple(a) for a in year["artists"]], top)
+        every: Counter = Counter()
+        for t in CATALOG["tracks"]:
+            every.update(names(t["artist"]))
+        author = cards["cs-author"]
+        self.assertTrue(all(", " not in a for a, _ in author["artists"]), author["artists"])
+        self.assertEqual([tuple(a) for a in author["artists"]][:3],
+                         sorted(every.items(), key=lambda kv: (-kv[1], kv[0]))[:3])
+        for name, source in author["picks"]:
+            self.assertIn(name, names(BY_SOURCE[source]["artist"]), "an exact name, never a substring")
+
+    def test_a_failed_still_falls_back_to_the_record_and_is_recorded(self):
+        site(self.dir)
+        social(self.dir, still_timeout_ms=300)
+        # The welcome card's first still: the song back in the most yearbooks.
+        welcome = sorted((t for t in CATALOG["tracks"] if t["source"] in CATALOG["recurring"] and t.get("youtube")),
+                         key=lambda t: (-len(t["yearbooks"]), t["source"]))[0]
+        self.stills.missing = {TRACK["youtube"]}
+        self.stills.placeholder = {BY_SOURCE[YEAR_TRACK]["youtube"]}
+        self.stills.slow = {welcome["youtube"]}
+        run = self.plan("--plan")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        plan = self.cards()
+        cards = plan["cards"]
+        for key in (TRACK["path"].strip("/"), CS.strip("/").replace("/", "-")):
+            self.assertEqual((cards[key]["still"], cards[key]["still_ok"]), ("", False), key)
+        self.assertNotIn(TRACK["source"], cards["archive"]["tracks"])
+        self.assertEqual(cards[f"yearbook-{YEAR['year']}"]["tracks"], [])
+        self.assertNotIn(welcome["source"], cards["welcome"]["tracks"])
+        self.assertEqual(sorted(plan["still_failures"]),
+                         sorted([TRACK["youtube"], BY_SOURCE[YEAR_TRACK]["youtube"], welcome["youtube"]]))
+        slow = [n for p, n in self.stills.hits.items() if f"/vi/{welcome['youtube']}/" in p]
+        self.assertTrue(slow and max(slow) == 2, "a timed-out still is retried once")
+
+    def test_more_failed_stills_than_allowed_fail_the_run(self):
+        site(self.dir)
+        social(self.dir, still_failures_max=0)
+        self.stills.missing = {TRACK["youtube"]}
+        run = self.plan("--plan")
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("still(s) failed", run.stderr)
+
+    def test_without_playwright_a_render_is_a_skip(self):
+        site(self.dir)
+        shim = self.dir / "no-playwright.cjs"
+        shim.write_text("const M = require('module'); const r = M._resolveFilename;"
+                        "M._resolveFilename = function (req, ...a) {"
+                        " if (req === 'playwright-core') throw new Error('absent'); return r.call(this, req, ...a); };")
+        run = self.plan("home", pre=["-r", str(shim)])
+        self.assertEqual(run.returncode, 3, run.stderr)
+        self.assertIn("skipped", run.stdout)
 
     def test_a_page_of_no_kind_fails_the_run(self):
-        run = plan(site(self.dir, {"mystery/": page("en", "Mystery")}))
+        site(self.dir, {"mystery/": page("en", "Mystery")})
+        run = self.plan("--plan")
         self.assertEqual(run.returncode, 1)
         self.assertIn("/mystery", run.stderr)
         self.assertIn("no card kind", run.stderr)
@@ -136,46 +289,61 @@ class Plan(unittest.TestCase):
         for loc in bundle["locales"].values():
             loc["strings"].pop("tax.one.genre", None)
         (self.dir / "data" / "i18n.json").write_text(json.dumps(bundle))
-        run = plan(self.dir)
+        run = self.plan("--plan")
         self.assertEqual(run.returncode, 1)
         self.assertIn("no interface string tax.one.genre", run.stderr)
 
 
 def entry(**kw):
-    out = {"kind": "track", "lang": "cs", "path": CS, "track": TRACK["source"], "still": "s", "tracks": [TRACK["source"]]}
+    out = {"kind": "track", "lang": "cs", "path": CS, "track": TRACK["source"],
+           "still": f"https://i.ytimg.com/vi/{TRACK['youtube']}/hqdefault.jpg", "still_ok": True,
+           "tracks": [TRACK["source"]]}
     out.update(kw)
     return out
 
 
 class CardProblems(unittest.TestCase):
     def test_the_track_card_of_the_page_passes(self):
-        self.assertEqual(check_built.card_problems(CS, "cs", set(), entry(), TRACK), [])
+        self.assertEqual(check_built.card_problems(CS, "cs", [], entry(), TRACK), [])
 
     def test_a_missing_entry_is_refused(self):
-        self.assertIn("not in og/manifest.json", check_built.card_problems(CS, "cs", set(), None, TRACK)[0])
+        self.assertIn("not in og/manifest.json", check_built.card_problems(CS, "cs", [], None, TRACK)[0])
 
     def test_the_generic_card_on_a_czech_track_page_is_refused(self):
-        found = check_built.card_problems(CS, "cs", set(), entry(kind="page", track=None), TRACK)
+        found = check_built.card_problems(CS, "cs", [], entry(kind="page", track=None), TRACK)
         self.assertTrue(any("not one of the designed kinds" in f for f in found), found)
         self.assertTrue(any("not the track card of" in f for f in found), found)
 
     def test_another_track_or_page_or_language_is_refused(self):
-        found = check_built.card_problems(CS, "cs", set(), entry(track="other.md", path="x/", lang="en"), TRACK)
+        found = check_built.card_problems(CS, "cs", [], entry(track="other.md", path="x/", lang="en"), TRACK)
         self.assertEqual(len(found), 3, found)
 
-    def test_a_track_with_a_video_needs_its_still(self):
-        found = check_built.card_problems(CS, "cs", set(), entry(still=""), TRACK)
+    def test_a_track_with_a_video_needs_its_own_still(self):
+        found = check_built.card_problems(CS, "cs", [], entry(still=""), TRACK)
         self.assertIn("has no still", found[0])
+        found = check_built.card_problems(CS, "cs", [], entry(still="https://i.ytimg.com/vi/other/hqdefault.jpg"), TRACK)
+        self.assertIn(f"not the still of {TRACK['youtube']}", found[0])
+        # A still that failed to load is recorded, the record art shown: counted, not refused here.
+        self.assertEqual(check_built.card_problems(CS, "cs", [], entry(still="", still_ok=False), TRACK), [])
 
     def test_a_track_card_on_another_page_is_refused(self):
-        found = check_built.card_problems("archive/", "cs", set(), entry(path="archive/"), None)
+        found = check_built.card_problems("archive/", "cs", [], entry(path="archive/"), None)
         self.assertIn("the page is no track", found[0])
 
-    def test_a_listing_card_shows_only_the_tracks_its_page_lists(self):
-        card = {"kind": "term", "lang": "en", "path": "genre/house/", "tracks": ["a.md", "b.md"]}
-        self.assertEqual(check_built.card_problems("genre/house/", "en", {"a.md", "b.md"}, card, None), [])
-        found = check_built.card_problems("genre/house/", "en", {"a.md"}, card, None)
-        self.assertIn("does not list: b.md", found[0])
+    def test_a_listing_card_shows_the_tracks_its_main_lists_in_that_order(self):
+        card = {"kind": "term", "lang": "en", "path": "genre/house/", "tracks": ["a.md", "c.md"]}
+        self.assertEqual(check_built.card_problems("genre/house/", "en", ["a.md", "b.md", "c.md"], card, None), [])
+        found = check_built.card_problems("genre/house/", "en", ["a.md"], card, None)
+        self.assertIn("does not list: c.md", found[0])
+        found = check_built.card_problems("genre/house/", "en", ["c.md", "a.md"], card, None)
+        self.assertIn("not in the order", found[0])
+
+    def test_only_links_inside_main_are_listed(self):
+        parser = check_built.Refs()
+        parser.feed('<nav><a href="/n">n</a></nav><main><a href="/a">a</a><div><a href="/b">b</a></div></main>'
+                    '<footer><a href="/f">f</a></footer>')
+        parser.close()
+        self.assertEqual(parser.main_links, ["/a", "/b"])
 
 
 class Built(unittest.TestCase):
@@ -187,14 +355,31 @@ class Built(unittest.TestCase):
         (self.dir / "data").mkdir()
         (self.dir / "data" / "catalog.json").write_text(json.dumps({"tracks": [TRACK]}))
         (self.dir / "og").mkdir()
+        self.version = f"?v={SOCIAL['version']}"
+        self.page()
+        self.digests = {}
+        for key in self.keys():
+            body = jpeg(1200, 630, 20000)
+            (self.dir / "og" / f"{key}.jpg").write_bytes(body)
+            self.digests[key] = {"sha256": hashlib.sha256(body).hexdigest(), "bytes": len(body)}
+
+    def keys(self):
+        return [TRACK["path"].strip("/"), CS.strip("/").replace("/", "-")]
+
+    def page(self, version: str | None = None):
         for rel, lang in [(TRACK["path"], "en"), (CS, "cs")]:
-            (self.dir / rel).mkdir(parents=True)
+            (self.dir / rel).mkdir(parents=True, exist_ok=True)
             key = rel.strip("/").replace("/", "-")
+            url = f"{BASE}og/{key}.jpg{self.version if version is None else version}"
             (self.dir / rel / "index.html").write_text(
-                f'<!doctype html><html lang="{lang}"><meta property="og:image" content="{BASE}og/{key}.jpg">'
-                f'<meta name="twitter:image" content="{BASE}og/{key}.jpg"><h1>x</h1>'
-                f'<a href="{BASE}{TRACK["path"]}">x</a></html>')
-            (self.dir / "og" / f"{key}.jpg").write_bytes(b"\xff\xd8\xff" + b"0" * 100)
+                f'<!doctype html><html lang="{lang}"><meta property="og:image" content="{url}">'
+                f'<meta name="twitter:image" content="{url}"><h1>x</h1>'
+                f'<main><a href="{BASE}{TRACK["path"]}">x</a></main></html>')
+
+    def cards(self, **cs):
+        en, cz = self.keys()
+        return {en: entry(lang="en", path=TRACK["path"], **self.digests[en]),
+                cz: {**entry(**self.digests[cz]), **cs}}
 
     def problems(self, cards: dict | None) -> str:
         if cards is not None:
@@ -206,15 +391,28 @@ class Built(unittest.TestCase):
         return err.getvalue()
 
     def test_track_cards_in_both_languages_pass_the_card_checks(self):
-        slug = TRACK["path"].strip("/")
-        out = self.problems({slug: entry(lang="en", path=TRACK["path"]), CS.strip("/").replace("/", "-"): entry()})
+        out = self.problems(self.cards())
         self.assertNotIn("social card", out)
+        self.assertNotIn("og:image http", out)
 
     def test_the_generic_czech_card_is_refused(self):
-        slug = TRACK["path"].strip("/")
-        out = self.problems({slug: entry(lang="en", path=TRACK["path"]),
-                             CS.strip("/").replace("/", "-"): entry(kind="page", track=None, still="")})
+        out = self.problems(self.cards(kind="page", track=None, still=""))
         self.assertIn(f"{CS}index.html: its social card is a 'page' card", out)
+
+    def test_a_stub_card_is_refused_though_its_digest_matches(self):
+        stub = b"\xff\xd8\xff\xd9"
+        (self.dir / "og" / f"{self.keys()[1]}.jpg").write_bytes(stub)
+        out = self.problems(self.cards(sha256=hashlib.sha256(stub).hexdigest(), bytes=len(stub)))
+        self.assertIn("is a stub", out)
+
+    def test_a_card_that_is_not_the_bytes_the_manifest_names_is_refused(self):
+        (self.dir / "og" / f"{self.keys()[1]}.jpg").write_bytes(jpeg(1200, 630, 20001))
+        self.assertIn("not the card og.cjs rendered", self.problems(self.cards()))
+        self.assertIn("no digest", self.problems(self.cards(sha256=None)))
+
+    def test_an_image_url_without_the_cache_buster_is_refused(self):
+        self.page(version="")
+        self.assertIn(f"without {self.version}", self.problems(self.cards()))
 
     def test_a_missing_manifest_is_refused(self):
         self.assertIn("og/manifest.json: missing", self.problems(None))

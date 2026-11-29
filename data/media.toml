@@ -25,6 +25,17 @@ image_kb = 300
 format = "jpeg"
 quality = 85
 card_kb = 180
+# A card under this is a stub, never a rendered card (the smallest rendered card is ~45 kB).
+card_min_kb = 10
+# The cards' version: templates/base.html appends ?v=<version> to og:image, so a network that
+# cached a card by its URL (Facebook keeps one about 30 days) fetches the new one. Raise it when
+# the cards change for every page (2: each page's own card, 2026-11-29).
+version = 2
+# Every YouTube still a card shows is fetched once per run with this timeout and one retry; one
+# that fails or is YouTube's 120x90 placeholder falls back to the record art and is recorded.
+# More failures than this fail the run (a network outage is not a deploy).
+still_timeout_ms = 15000
+still_failures_max = 25
 
 [youtube]
 # The stills YouTube serves for every video (i.ytimg.com/vi/<id>/<file>.jpg), smallest first. A page
