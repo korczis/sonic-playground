@@ -212,6 +212,12 @@
     // Over the open visualiser it keeps below its controls (the button row and the mode's name)
     // where it would cross them: centred, it crossed them on phones only (a review, 2026-11-22).
     var floor = 8;
+    // A toolbar pinned under the navbar (static/js/facets.js, [data-stuck]) is the reader's work:
+    // the toast comes below it.
+    document.querySelectorAll('[data-stuck]').forEach(function (r) {
+      var b = r.getBoundingClientRect();
+      if (b.height && across(b)) floor = Math.max(floor, b.bottom + 8);
+    });
     if (html.dataset.visualizer === 'open') {
       document.querySelectorAll('[data-viz-cluster] > :not(#visualizer-settings)').forEach(function (r) {
         var b = r.getBoundingClientRect();

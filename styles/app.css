@@ -83,6 +83,26 @@
   }
 }
 
+/* The facet list pages' toolbar acts only through static/js/facets.js; without JavaScript the
+   page is the grouped view alone. Unlayered, so it wins over the utility layer. */
+.no-js [data-fv-toolbar] {
+  display: none;
+}
+
+/* A facet list linked to another view (html[data-fv-pending], set before the first paint): the
+   skeleton of that view instead of the grouped view until static/js/facets.js has built it. */
+html[data-fv-pending] [data-fv-view='grouped'] {
+  display: none;
+}
+html[data-fv-pending='list'] [data-fv-skeleton='rows'],
+html[data-fv-pending='table'] [data-fv-skeleton='rows'] {
+  display: block;
+}
+html[data-fv-pending='tiles'] [data-fv-skeleton='cards'],
+html[data-fv-pending='previews'] [data-fv-skeleton='cards'] {
+  display: grid;
+}
+
 /* Without JavaScript the mobile drawer cannot open: the shell stacks, the sidebar sits in the
    normal flow above the content, and the toggle that would do nothing is gone. Unlayered, so it
    wins over the utility layer (Tailwind 4 positions with `translate`, not `transform`). */

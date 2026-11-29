@@ -1,6 +1,6 @@
 // The explorer on the home page: faceted filtering, text search and sorting over the cards the
 // build rendered (their data-* attributes mirror static/data/catalog.json). State lives in the
-// URL (?q=&genre=&sentiment=&mood=&sort=&artist=), so every view is a link; without this script the
+// URL (?q=&genre=&sentiment=&mood=&sort=), so every view is a link; without this script the
 // form still submits and the page shows every track. A query ranks the matches by relevance
 // unless the reader chose another order (the URL keeps only a sort that is not the default).
 // A page module (static/js/core.js): mounts on every page that has the explorer, and unmounts
@@ -20,13 +20,11 @@ window.Sonic.module('explorer', function mount() {
   var query = /** @type {HTMLInputElement} */ (form.elements.namedItem('q'));
   var sort = /** @type {HTMLSelectElement} */ (form.elements.namedItem('sort'));
   var facets = Array.prototype.slice.call(form.querySelectorAll('[data-facet]'));
-  var KEYS = ['q', 'sort'].concat(facets.map(function (s) { return s.name; }));
-  // An artist exactly as the catalogue credits it (?artist=, the links of the author's taste
-  // profile and the insights): that credit's reviews and no other, so a link opens the number it
-  // shows (a full-text ?q=Gorillaz found 35 reviews where 16 are by Gorillaz; review 2026-11-29).
-  var artist = /** @type {HTMLInputElement | null} */ (form.elements.namedItem('artist'));
-  var artistChip = /** @type {HTMLElement | null} */ (document.querySelector('[data-explorer-artist]'));
-  if (artist) KEYS.push('artist');
+  // An artist (?artist=, the facet list pages link the artist reviewed most under a term): a
+  // hidden field of the form, shown as a removable badge while it filters.
+  var artist = /** @type {HTMLInputElement} */ (form.elements.namedItem('artist'));
+  var artistBadge = /** @type {HTMLElement | null} */ (document.querySelector('[data-explorer-artist]'));
+  var KEYS = ['q', 'sort', 'artist'].concat(facets.map(function (s) { return s.name; }));
   // Matches beyond the first PAGE are rendered but folded ([data-overflow]) behind "Show more";
   // they stay matches, so "Play these" still queues every one of them.
   var PAGE = Number(grid.getAttribute('data-page') || 24);
@@ -72,6 +70,13 @@ window.Sonic.module('explorer', function mount() {
   }
   function tokens(text) { return rawTokens(text).map(wordForm); }
 
+  // The artists a credit names, each as it is compared: cut where scripts/catalog.py cuts it
+  // (catalog.json search.credit: "A, B", "A feat. B"), each name its tokens joined, so an
+  // artist's tracks here are the ones the facet list pages counted for it.
+  var CREDIT = new RegExp(rules.credit || ',\\s+', 'i');
+  function nameKey(name) { return rawTokens(name).join(''); }
+  function names(credit) { return credit.split(CREDIT).map(nameKey).filter(Boolean); }
+
   // A text as the matcher reads it: its tokens between spaces, so ' w ' is the whole word w and
   // ' w' a word that starts with w.
   function field(text) { return ' ' + tokens(text).join(' ') + ' '; }
@@ -86,7 +91,7 @@ window.Sonic.module('explorer', function mount() {
     });
     return {
       el: el, source: d.source || '', title: d.title || '', artist: d.artist || '',
-      date: d.date || '', rank: rank, terms: terms, hit: true, score: 0,
+      date: d.date || '', rank: rank, terms: terms, hit: true, score: 0, names: names(d.artist || ''),
       words: {
         title: field(d.title || ''), artist: field(d.artist || ''), text: field(d.text || ''),
         review: '',
@@ -119,7 +124,7 @@ window.Sonic.module('explorer', function mount() {
 
   function state() {
     var q = query.value.trim();
-    var s = { q: q, sort: chosen || byDefault(q), units: parse(q), artist: artist ? artist.value : '' };
+    var s = { q: q, sort: chosen || byDefault(q), units: parse(q), artist: nameKey(artist.value) };
     facets.forEach(function (sel) { s[sel.name] = sel.value; });
     return s;
   }
@@ -210,7 +215,7 @@ window.Sonic.module('explorer', function mount() {
   // carries every chosen facet term; `skip` leaves one facet out, to count what choosing
   // another term would give.
   function matches(it, s, skip) {
-    if (s.artist && it.artist !== s.artist) return false;
+    if (s.artist && it.names.indexOf(s.artist) < 0) return false;
     for (var i = 0; i < facets.length; i += 1) {
       var name = facets[i].name;
       if (name !== skip && s[name] && it.terms[name].indexOf(s[name]) < 0) return false;
@@ -275,12 +280,11 @@ window.Sonic.module('explorer', function mount() {
         : window.Sonic.t('explorer.status_some', { shown: shown, n: items.length });
     }
     if (empty) empty.hidden = shown !== 0;
-    if (artistChip) {
-      artistChip.hidden = !s.artist;
-      var name = artistChip.querySelector('[data-explorer-artist-name]');
-      if (name) name.textContent = s.artist;
-    }
     grid.hidden = shown === 0;
+    if (artistBadge) {
+      artistBadge.hidden = !artist.value;
+      /** @type {HTMLElement} */ (artistBadge.querySelector('[data-explorer-artist-label]')).textContent = window.Sonic.t('explorer.artist', { name: artist.value });
+    }
 
     // The explorer owns its KEYS only; every other component's state in the URL (the
     // visualiser's viz keys, the player's play and t) is kept, or a deep link to it would be
@@ -307,7 +311,7 @@ window.Sonic.module('explorer', function mount() {
     limit = (history.state && history.state.explorerLimit) || PAGE;
     var params = new URLSearchParams(window.location.search);
     query.value = params.get('q') || '';
-    if (artist) artist.value = params.get('artist') || '';
+    artist.value = params.get('artist') || '';
     // A sort the select does not offer leaves its value empty: the default for the query.
     sort.value = params.get('sort') || '';
     chosen = sort.value;
@@ -340,7 +344,7 @@ window.Sonic.module('explorer', function mount() {
     reset.addEventListener('click', function (event) {
       event.preventDefault();
       form.reset();
-      if (artist) artist.value = '';
+      artist.value = ''; // a hidden field's value is its default: reset() keeps it
       chosen = '';
       limit = PAGE;
       render(true);
@@ -348,12 +352,12 @@ window.Sonic.module('explorer', function mount() {
     });
   }
   if (submit) submit.classList.add('sm:hidden');
-  var artistClear = artistChip && artistChip.querySelector('[data-explorer-artist-clear]');
-  if (artist && artistClear) {
-    artistClear.addEventListener('click', function () {
-      /** @type {HTMLInputElement} */ (artist).value = '';
+  if (artistBadge) {
+    artistBadge.querySelector('[data-explorer-artist-clear]').addEventListener('click', function () {
+      artist.value = '';
       limit = PAGE;
       render(true);
+      query.focus(); // the button is gone with its badge
     });
   }
   window.addEventListener('popstate', load);
