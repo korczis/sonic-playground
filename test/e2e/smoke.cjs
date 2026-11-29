@@ -2540,9 +2540,11 @@ async function shot(page, name) {
     };
     // In the page: the flashes over ms, counted as 'viz flashes' counts them (a transition is a
     // swing of the mean linear luminance by 0.1 within 50 ms, a flash a pair of opposite ones; the
-    // most in any one second), and the largest share of the field that changed (a cell's linear
-    // luminance by 0.1) from one frame to the next: a cut. The picture is smoothed to 480x270
-    // first, so the 32x18 cells average its structure and never read only its gaps.
+    // most in any one second), and the share of the field that changed (a cell's linear luminance
+    // by 0.1) from one frame to the next: its usual (median) and its most. A cut is a frame that
+    // changes far more of the field than the picture's own motion does (the share itself grows
+    // with the motion between frames, so at a lower frame rate). The picture is smoothed to
+    // 480x270 first, so the 32x18 cells average its structure and never read only its gaps.
     const flashWindow = ({ selector, ms }) => new Promise((done) => {
       const h = document.createElement('canvas');
       h.width = 480; h.height = 270;
@@ -2550,7 +2552,8 @@ async function shot(page, name) {
       const g = document.createElement('canvas');
       g.width = 32; g.height = 18;
       const x = g.getContext('2d', { willReadFrequently: true });
-      let prev = null, cut = 0;
+      let prev = null;
+      const shares = [];
       const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
       const LUT = Array.from({ length: 256 }, (_, i) => lin(i / 255));
       const rows = [];
@@ -2566,7 +2569,7 @@ async function shot(page, name) {
           sum += cells[k];
           if (prev && Math.abs(cells[k] - prev[k]) > 0.1) changed++;
         }
-        cut = Math.max(cut, changed / 576);
+        if (prev) shares.push(changed / 576);
         prev = cells;
         rows.push([performance.now() / 1000, sum / 576]);
         if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
@@ -2585,7 +2588,8 @@ async function shot(page, name) {
         for (let n = 1; n < ev.length; n++) if (ev[n][1] !== ev[n - 1][1]) { pairs.push(ev[n][0]); n++; }
         let worst = 0;
         for (const p of pairs) worst = Math.max(worst, pairs.filter((q) => q >= p && q < p + 1).length);
-        done({ worst, swing, cut, frames: rows.length });
+        shares.sort((p, q) => p - q);
+        done({ worst, swing, cut: shares[shares.length - 1] || 0, usual: shares[Math.floor(shares.length / 2)] || 0, frames: rows.length });
       };
       requestAnimationFrame(tick);
     });
@@ -2707,8 +2711,8 @@ async function shot(page, name) {
       const said = `club (demo): ${id} holds the flash limit at 175 bpm, react 2, ${bright} ${most} (at most ${flashes.worst} in any second over ${flashes.frames} frames; the largest swing of the mean luminance ${flashes.swing.toFixed(3)})`;
       if (fps >= 30) check(flashes.worst < 3, said);
       else console.log(`note ${said} not judged below 30 fps (${fps} fps)`);
-      const said2 = `club (demo): ${id} never cuts, a new section included (at most ${(flashes.cut * 100).toFixed(0)}% of the field changed in one frame${sectioned ? '' : '; no new section came'})`;
-      if (fps >= 30) check(flashes.cut < 0.5 && sectioned, said2);
+      const said2 = `club (demo): ${id} never cuts, a new section included (at most ${(flashes.cut * 100).toFixed(0)}% of the field changed in one frame, usually ${(flashes.usual * 100).toFixed(0)}%, under 30 points more${sectioned ? '' : '; no new section came'})`;
+      if (fps >= 30) check(flashes.cut < flashes.usual + 0.3 && sectioned, said2);
       else console.log(`note ${said2} not judged below 30 fps (${fps} fps)`);
       check(errors.length === before, `club (demo): ${id}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
     }

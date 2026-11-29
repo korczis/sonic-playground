@@ -30,8 +30,14 @@
     'float fillA(float d) { float w = max(fwidth(d), 1e-5); return 1.0 - smoothstep(-w, w, d); }',
     // A line of a texture: wt texture units wide (it grows as it nears), never under px output
     // pixels (no hairline far away) nor over 8 px (no slab of light up close).
+    // uOut: render pixels per output pixel (below 1 where the resolution adapted down); opx(px)
+    // is px output pixels in render pixels, never under 1.25 (no aliasing). Given in render
+    // pixels, the minimums fattened every line at a low scale: rotozoom's mean luminance rose
+    // from 0.25 to 0.48 at 0.38 of the resolution, its black grout filled.
+    'uniform float uOut;',
+    'float opx(float px) { return max(px * uOut, 1.25); }',
     'float lineT(float d, float wt, float px) {',
-    '  float f = max(fwidth(d), 1e-5); float w = clamp(wt, px * 0.5 * f, max(px, 8.0) * f);',
+    '  float f = max(fwidth(d), 1e-5); float w = clamp(wt, opx(px) * 0.5 * f, opx(max(px, 8.0)) * f);',
     '  return 1.0 - smoothstep(w, w + 1.5 * f, abs(d));',
     '}',
     // A rounded box's distance (negative inside): b its half size, k its corner radius.
@@ -47,12 +53,18 @@
    *  is a steady 120 bpm clock that neither the tempo nor the music moves, and between the two by
    *  the react control. */
   function barClock() {
-    var B = 0, last = -1;
+    var B = 0, Bm = 0;
     return function (an, s) {
-      var b = an.bar || 0, rr = Math.min(1, s.params.react);
-      var heard = last < 0 ? 0 : b - last + (b < last - 0.5 ? 1 : 0);
-      last = b;
-      B += rr * clamp(heard, -0.1, 0.5) + (1 - rr) * clamp(an.dt, 0, 0.3) / 2;
+      var dt = clamp(an.dt, 0, 0.3), rr = Math.min(1, s.params.react);
+      // Locked to the analysis's bar, never jumping with it: it runs at the tempo's rate and
+      // pulls its phase towards the bar's over about a quarter second. Following the bar frame by
+      // frame, a new tempo's re-anchored bar swept the bars and tiles across the screen in one
+      // frame (half the field changed; the review checklist, item 3).
+      var err = (an.bar || 0) - (Bm - Math.floor(Bm));
+      err -= Math.round(err);
+      var music = dt * (an.bpm || 120) / 240 + err * (1 - Math.exp(-dt / 0.25));
+      Bm += Math.max(0, music);
+      B += rr * Math.max(0, music) + (1 - rr) * dt / 2;
       return B;
     };
   }
@@ -82,6 +94,15 @@
     var was = m.prevVariant < 0.5 ? 1 : -1, now = m.variant < 0.5 ? 1 : -1;
     return was + (now - was) * clamp(m.morph, 0, 1);
   }
+  /** Render pixels per output pixel (uOut): the drawing buffer against the canvas's own pixels. */
+  function outScale(ctx) {
+    var c = ctx.renderer.domElement;
+    return clamp(ctx.w / Math.max(1, c.clientWidth * (window.devicePixelRatio || 1)), 0.1, 1);
+  }
+  /** A mode's own uniforms with uOut, which its frame keeps current (render(p, ctx)). */
+  function own(extra) { return Object.assign({ uOut: { value: 1 } }, extra || {}); }
+  /** Draw a pass to the screen, its output scale current. */
+  function render(p, ctx) { p.u.uOut.value = outScale(ctx); p.render(null); }
   /** How loud the passage is, 0..1, as loud() in the shaders (the exposure, undone). */
   function loudOf(ctx) { return clamp((ctx.U.uExpo.value - 0.36) / 0.6, 0, 1); }
 
@@ -171,10 +192,10 @@
 
   function wormhole(ctx) {
     var ring = { r: [0, 0, 0, 0], a: [0, 0, 0, 0], next: 0 };
-    var p = K.pass(ctx, DEMO + WORMHOLE.join('\n'), {
+    var p = K.pass(ctx, DEMO + WORMHOLE.join('\n'), own({
       uRingR: { value: new THREE.Vector4(0, 0, 0, 0) }, uRingA: { value: new THREE.Vector4(0, 0, 0, 0) },
       uSpin: { value: 0 }, uB: { value: 0 },
-    });
+    }));
     var lastBeat = -1, lastBeats = 0, bars = barClock(), drive = driver(), spin = 0, lastB = 0;
     return {
       frame: function (an, s) {
@@ -206,7 +227,7 @@
         }
         p.u.uRingR.value.set(ring.r[0], ring.r[1], ring.r[2], ring.r[3]);
         p.u.uRingA.value.set(ring.a[0], ring.a[1], ring.a[2], ring.a[3]);
-        p.render(null);
+        render(p, ctx);
       },
       resize: function () {},
       dispose: function () { p.dispose(); },
@@ -265,7 +286,7 @@
   ];
 
   function rotozoom(ctx) {
-    var p = K.pass(ctx, DEMO + ROTOZOOM.join('\n'), { uAng: { value: 0 }, uScale: { value: 4 } });
+    var p = K.pass(ctx, DEMO + ROTOZOOM.join('\n'), own({ uAng: { value: 0 }, uScale: { value: 4 } }));
     var bars = barClock(), drive = driver(), ang = 0, last = 0;
     return {
       frame: function (an, s) {
@@ -281,7 +302,7 @@
         // Two to seven tiles across the short side: a tile is never under 150 output pixels.
         var breathe = 1 + 0.32 * Math.cos(B * Math.PI) * m.motion * w;
         p.u.uScale.value = clamp(4 / s.params.zoom * breathe * (1 - 0.07 * ctx.U.uPunch.value * m.motion), 1.8, 7);
-        p.render(null);
+        render(p, ctx);
       },
       resize: function () {},
       dispose: function () { p.dispose(); },
@@ -342,10 +363,10 @@
     var order = [];
     for (var o = 0; o < MAXBARS; o++) order.push(o);
     var y = new Float32Array(MAXBARS), z = new Float32Array(MAXBARS), t = new Float32Array(MAXBARS);
-    var p = K.pass(ctx, DEMO + RASTERS.join('\n'), {
+    var p = K.pass(ctx, DEMO + RASTERS.join('\n'), own({
       uBY: { value: Y }, uBZ: { value: Z }, uBT: { value: T },
       uN: { value: 6 }, uH: { value: 0.05 }, uSineA: { value: 0.15 }, uSineK: { value: 4 }, uSineP: { value: 0 },
-    });
+    }));
     var bars = barClock(), drive = driver(), jump = 0, punch = 0, ride = 0, wave = 0, last = 0;
     return {
       frame: function (an, s) {
@@ -386,7 +407,7 @@
         p.u.uSineA.value = (0.1 + 0.08 * ld + 0.04 * Math.max(0, m.drive.bass)) * (0.6 + 0.4 * m.motion);
         p.u.uSineK.value = 2.5 + 4 * (1 - v);
         p.u.uSineP.value = wave;
-        p.render(null);
+        render(p, ctx);
       },
       resize: function () {},
       dispose: function () { p.dispose(); },
@@ -406,17 +427,17 @@
     'vec3 column(vec2 p, float xc, float R, float th, float seed, inout float hit) {',
     '  float x = p.x - xc;',
     '  float W = R * 1.4142136;',
-    '  if (abs(x) > W + pxw(3.0)) return vec3(0.0);',
+    '  if (abs(x) > W + pxw(opx(3.0))) return vec3(0.0);',
     '  vec3 c = vec3(0.0);',
     '  for (int i = 0; i < 4; i++) {',
     '    float phi = th + float(i) * PI * 0.5;',
     '    float facing = cos(phi);',
     '    if (facing <= 0.0) continue;',
     '    float xl = W * sin(phi - PI * 0.25), xr = W * sin(phi + PI * 0.25);',
-    '    if (x < xl - pxw(2.0) || x > xr + pxw(2.0)) continue;',
+    '    if (x < xl - pxw(opx(2.0)) || x > xr + pxw(opx(2.0))) continue;',
     // Inside the face, a seam of at least two output pixels at either edge (dark, crisp).
     '    float in0 = min(x - xl, xr - x);',
-    '    float seam = smoothstep(pxw(1.0), pxw(3.0), in0);',
+    '    float seam = smoothstep(pxw(opx(1.0)), pxw(opx(3.0)), in0);',
     '    float s = clamp((x - xl) / max(xr - xl, 1e-4), 0.0, 1.0);',
     '    float fi = mod(float(i) + seed, 4.0);',
     '    vec3 ink = vivid(tone(fi / 3.0 * 2.0 - 1.0));',
@@ -456,9 +477,9 @@
   ];
 
   function twister(ctx) {
-    var p = K.pass(ctx, DEMO + TWISTER.join('\n'), {
+    var p = K.pass(ctx, DEMO + TWISTER.join('\n'), own({
       uSpin: { value: 0 }, uTwist: { value: 1 }, uCols: { value: 1 }, uWob: { value: 0 },
-    });
+    }));
     var bars = barClock(), spin = 0, cols = 1, want = 1, wob = 0;
     return {
       frame: function (an, s) {
@@ -476,7 +497,7 @@
         p.u.uTwist.value = (4.2 + 2.2 * Math.sin(B * Math.PI)) * (0.4 + 0.6 * m.motion) * sense(m);
         p.u.uCols.value = cols;
         p.u.uWob.value = wob;
-        p.render(null);
+        render(p, ctx);
       },
       resize: function () {},
       dispose: function () { p.dispose(); },
@@ -591,7 +612,7 @@
     '  vec3 pf = o + d * tn, pb = o + d * tf;',
     '  float ef = edgeD(pf, R, ni), eb = edgeD(pb, R, fi);',
     '  float wf = tn * pix, wb = tf * pix;',
-    '  float lf = 1.0 - smoothstep(wf * 2.5, wf * 4.0, ef), lb = 1.0 - smoothstep(wb * 2.5, wb * 4.0, eb);',
+    '  float lf = 1.0 - smoothstep(wf * opx(2.5), wf * opx(4.0), ef), lb = 1.0 - smoothstep(wb * opx(2.5), wb * opx(4.0), eb);',
     '  float idf = float(ni) * 2.0 + (ns > 0.0 ? 1.0 : 0.0) + seed, idb = float(fi) * 2.0 + (fs > 0.0 ? 1.0 : 0.0) + seed;',
     '  vec3 nf = transpose(M) * (NRM[ni] * ns);',
     '  float facing = clamp(-dot(nf, rd), 0.0, 1.0);',
@@ -623,11 +644,11 @@
   }
 
   function glenz(ctx) {
-    var p = K.pass(ctx, DEMO + GLENZ.join('\n'), {
+    var p = K.pass(ctx, DEMO + GLENZ.join('\n'), own({
       uR0: { value: new THREE.Vector4() }, uR1: { value: new THREE.Vector4() }, uR2: { value: new THREE.Vector4() },
       uA0: { value: new THREE.Vector3() }, uA1: { value: new THREE.Vector3() }, uA2: { value: new THREE.Vector3() },
       uS0: { value: 0.62 }, uS1: { value: 0.36 }, uS2: { value: 0.2 }, uShells: { value: 3 }, uF: { value: 1.9 },
-    });
+    }));
     var bars = barClock(), spin = 0, tilt = 0, jolt = 0;
     return {
       frame: function (an, s) {
@@ -656,7 +677,7 @@
         p.u.uS1.value = 0.34 * beat;
         p.u.uS2.value = 0.19 * beat;
         p.u.uShells.value = Math.round(clamp(1 + s.params.detail * 1.2, 1, 3));
-        p.render(null);
+        render(p, ctx);
       },
       resize: function () {},
       dispose: function () { p.dispose(); },
