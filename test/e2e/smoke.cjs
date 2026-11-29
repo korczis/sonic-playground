@@ -2371,7 +2371,7 @@ async function shot(page, name) {
     await page.waitForFunction(() => document.documentElement.hasAttribute('data-viz-bare'), null, { timeout: 3000 }).catch(() => {});
     const byKey = await page.evaluate(() => document.documentElement.hasAttribute('data-viz-bare'));
     await page.evaluate(() => document.documentElement.setAttribute('data-player-state', 'playing'));
-    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-viz-bare'), null, { timeout: 3000 }).catch(() => {});
+    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-viz-bare') && !document.fullscreenElement, null, { timeout: 3000 }).catch(() => {});
     const played = await page.evaluate(() => !document.documentElement.hasAttribute('data-viz-bare') && !document.fullscreenElement);
     check(byKey && played, `projector (one screen): P starts it, a playing player ends it (${byKey}, ${played})`);
     // Closing the picture ends it too; a remembered input is the one heard.
@@ -2391,6 +2391,14 @@ async function shot(page, name) {
       bare: document.documentElement.hasAttribute('data-viz-bare'), source: window.SonicAudio.source() }));
     check(denied.said && denied.bare && denied.source === 'clock', `projector (one screen): a refused input is said, the picture still bare (${JSON.stringify(denied)})`);
     await page.evaluate(() => window.SonicProjector.bare(false));
+    // The picture returns to full resolution once frames are calm again: a stall (a shader compiling
+    // at a mode change) once lowered it for good at 60 Hz, as the calm threshold lay under the frame.
+    await page.evaluate(() => { window.SonicVisualizer.open('prism'); });
+    await page.waitForFunction(() => { const m = window.SonicVisualizer.memory(); return m && m.scale === 1; }, null, { timeout: 15000 }).catch(() => {});
+    const res = await page.evaluate(() => ({ mem: window.SonicVisualizer.memory(), fps: 0 }));
+    res.fps = await vizFps(page);
+    if (res.fps >= 55) check(!!res.mem && res.mem.scale === 1, `visualiser: back at full resolution after a mode change's stall (${JSON.stringify(res)})`);
+    else console.log(`note visualiser: full resolution after a stall: not judged below 55 fps (${res.fps} fps)`);
     check(errors.length === 0, `projector (one screen): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
