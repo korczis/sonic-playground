@@ -1,0 +1,442 @@
+// The reader's own video in the visualiser, and the opt-in overlay of the picture over the YouTube
+// player (the owner's decision of 2026-11-29, "Both": .ai/repo/knowledge/curated/
+// owner-answers-2026-11-29.md, player-and-background-playback.md). Everything is declared in
+// data/visualizer.json "video" (embedded as #viz-conf): the inputs, the blends, their live
+// controls, the overlay's blend and opacity, and the keys.
+//
+// Inputs. Nothing starts by itself: each asks only on a click (or a key, a gesture too).
+//   file     clips picked from this computer (VJ loops): one <video>, muted, playing them one
+//            after another, each looped while it is the only one; nothing is uploaded (blob: URLs).
+//   camera   a camera (getUserMedia video), with a choice of cameras once the browser names them.
+//   capture  a screen, window or tab the reader shares (getDisplayMedia video); a shared tab with
+//            YouTube in it is the reader's choice. Ending the share ends the input.
+// The video is never in the page: layer() hands the element to the full screen's picture, whose
+// WebGL blend pass (static/js/viz-gl.js BLEND) composites it by the chosen blend, at the amount,
+// swung by the music, never faster than the declared slew (no blend flashes; the video's own cuts
+// are its content), and finished so that black stays black. A p5 picture is drawn without it (the
+// status says so).
+//
+// A projector's output window (static/js/viz-projector.js) opens its own input: a MediaStream
+// cannot cross a BroadcastChannel, so the controller's state message carries the input's kind,
+// the clips' blob: URLs (same origin, alive while the controller is), the camera's id, the blend
+// and its controls; the output plays the same clips, opens the same camera itself (the origin's
+// permission holds), and asks for a capture at its own first click or key (a browser shares a
+// screen only on a gesture in the window that asks).
+//
+// The overlay. Off by default. Only the reader switches it on: the switch in the settings or its
+// key (O), remembered in localStorage. A link never carries it: setUrl writes no key for it, and
+// a picture opened from a link (?viz) shows no overlay until the reader switches it on in that
+// page. While on and the picture open, #viz-overlay lies over the player's video with the part of
+// the picture under it, blended by CSS (data: "overlay".blend, "overlay".opacity), letting the
+// pointer through; it goes when the picture closes, and html[data-viz-overlay-state="on"] says it
+// is there. This covers the playing YouTube video against YouTube's API terms: the owner's
+// explicit decision, for this opt-in only; by default the playing video is never covered.
+(function () {
+  'use strict';
+  var Sonic = window.Sonic;
+  var V = window.SonicVisualizer;
+  var html = document.documentElement;
+  var CONF = readConf();
+  if (!V || !CONF) return; // untested: every page embeds #viz-conf with its video section and loads the visualiser first
+  var STORE = 'sonic.visualizer.video';
+  var here = new URL(location.href).searchParams;
+  var OUTPUT = here.get('viz.output') === '1';
+  /** @type {Record<string, {id: string, op: string, key?: [number, number]}>} */
+  var BLENDS = {};
+  CONF.blends.forEach(function (b) { BLENDS[b.id] = b; });
+  var BLEND_IDS = CONF.blends.map(function (b) { return b.id; });
+
+  function readConf() {
+    var node = document.getElementById('viz-conf');
+    try {
+      return JSON.parse(node ? node.textContent || '' : '').video || null;
+    } catch (e) {
+      return null; // untested: every built page embeds a valid #viz-conf (test_visualizer.py)
+    }
+  }
+
+  // ---- What the reader chose: the blend, its controls, the overlay (remembered). ----------------
+
+  function clampParam(k, v) {
+    var d = CONF.params[k];
+    return typeof v === 'number' && isFinite(v) ? Math.min(d.max, Math.max(d.min, v)) : d.default;
+  }
+  /** @returns {{blend: string, amount: number, music: number, overlay: boolean}} */
+  function prefs() {
+    var p = {};
+    try { p = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (e) { p = {}; }
+    return { blend: BLENDS[p.blend] ? p.blend : CONF.default, amount: clampParam('amount', p.amount),
+      music: clampParam('music', p.music), overlay: p.overlay === true };
+  }
+  // An output window follows its controller and remembers nothing of its own.
+  var cfg = prefs();
+  function save() {
+    if (OUTPUT) return;
+    try { localStorage.setItem(STORE, JSON.stringify(cfg)); } catch (e) { /* private window */ }
+  }
+
+  // ---- The input: one muted video element, never in the page. ---------------------------------
+
+  var live = { kind: '', files: /** @type {{name: string, url: string, own: boolean}[]} */ ([]), index: 0,
+    stream: /** @type {MediaStream | null} */ (null), device: '', waiting: false };
+  /** @type {HTMLVideoElement | null} */
+  var video = null;
+  function element() {
+    if (video) return video;
+    video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.setAttribute('aria-hidden', 'true');
+    // The next clip when one ends (a lone clip loops instead).
+    video.addEventListener('ended', function () { if (live.kind === 'file') next(); });
+    return video;
+  }
+  function play() {
+    element().play().catch(function () { /* a source replaced before it played */ });
+  }
+  function release() {
+    if (live.stream) live.stream.getTracks().forEach(function (t) { t.stop(); });
+    live.stream = null;
+    live.files.forEach(function (f) { if (f.own) URL.revokeObjectURL(f.url); });
+    live.files = [];
+    live.index = 0;
+    live.waiting = false;
+    if (video) {
+      video.pause();
+      video.srcObject = null;
+      video.removeAttribute('src');
+      video.load();
+    }
+  }
+  function playFile(i) {
+    var el = element();
+    live.index = (i + live.files.length) % live.files.length;
+    el.srcObject = null;
+    el.loop = live.files.length === 1;
+    el.src = live.files[live.index].url;
+    play();
+  }
+  /** The clips, as File objects (picked here) or blob: URLs (a controller's). */
+  function useFiles(list) {
+    release();
+    live.kind = 'file';
+    live.files = list;
+    playFile(0);
+    changed();
+  }
+  /** @param {MediaStream} stream @param {'camera' | 'capture'} kind */
+  function useStream(stream, kind) {
+    release();
+    live.kind = kind;
+    live.stream = stream;
+    var track = stream.getVideoTracks()[0];
+    live.device = kind === 'camera' && track && track.getSettings ? track.getSettings().deviceId || '' : '';
+    // The reader ended the share (the browser's own "Stop sharing"), or the camera went.
+    if (track) track.addEventListener('ended', function () { if (live.stream === stream) stop(); });
+    var el = element();
+    el.removeAttribute('src');
+    el.loop = false;
+    el.srcObject = stream;
+    play();
+    changed();
+  }
+  function denied() {
+    say(Sonic.t('viz.video.denied'));
+    sync();
+  }
+
+  /** The file picker (on the click or key that asked). */
+  function pick() {
+    var input = /** @type {HTMLInputElement | null} */ (document.querySelector('[data-viz-video-files]'));
+    if (!input) return Promise.resolve(); // untested: the settings sheet is on every page
+    input.value = '';
+    input.click();
+    return Promise.resolve();
+  }
+  function camera(device) {
+    var md = navigator.mediaDevices;
+    var want = device ? { deviceId: { exact: device } } : true;
+    if (!md || !md.getUserMedia) return Promise.reject(new Error('no camera')); // untested: every browser the tests run has mediaDevices
+    return md.getUserMedia({ video: want, audio: false }).then(function (s) {
+      useStream(s, 'camera');
+      refreshCameras();
+    });
+  }
+  function capture() {
+    var md = /** @type {any} */ (navigator.mediaDevices);
+    live.waiting = false;
+    if (!md || !md.getDisplayMedia) return Promise.reject(new Error('no capture'));
+    return md.getDisplayMedia({ video: true, audio: false }).then(function (/** @type {MediaStream} */ s) {
+      useStream(s, 'capture');
+    });
+  }
+  /** @param {'file' | 'camera' | 'capture'} kind @param {string=} device */
+  function start(kind, device) {
+    var asked = kind === 'file' ? pick() : kind === 'camera' ? camera(device || '') : capture();
+    return asked.catch(function (e) { denied(); throw e; });
+  }
+  function stop() {
+    release();
+    live.kind = '';
+    live.device = '';
+    changed();
+  }
+  function next() {
+    if (live.kind === 'file' && live.files.length) playFile(live.index + 1);
+    sync();
+  }
+
+  /** The frame's video for the blend pass, or null (nothing chosen, or no frame yet). */
+  function layer() {
+    if (!live.kind || !video || video.readyState < 2) return null;
+    var b = BLENDS[cfg.blend];
+    return { el: video, op: b.op, amount: cfg.amount, music: cfg.music, slew: CONF.slew, calm: CONF.calm,
+      floor: CONF.floor, key: b.key || [0.3, 0.65] };
+  }
+
+  // ---- The cameras (a choice once the browser names them; reading the list asks nothing). ------
+
+  /** @type {{id: string, label: string}[]} */
+  var cameras = [];
+  function refreshCameras() {
+    var md = navigator.mediaDevices;
+    if (!md || !md.enumerateDevices) return Promise.resolve(); // untested: every browser the tests run lists devices
+    return md.enumerateDevices().then(function (list) {
+      cameras = list.filter(function (d) { return d.kind === 'videoinput' && d.label; })
+        .map(function (d) { return { id: d.deviceId, label: d.label }; });
+      renderCameras();
+    });
+  }
+  function renderCameras() {
+    var box = /** @type {HTMLElement | null} */ (document.querySelector('[data-viz-cameras-box]'));
+    var group = document.querySelector('[data-viz-cameras]');
+    var chip = /** @type {HTMLTemplateElement | null} */ (document.querySelector('template[data-viz-camera-chip]'));
+    if (!box || !group || !chip) return; // untested: the settings sheet is on every page
+    box.hidden = cameras.length < 2;
+    group.textContent = '';
+    cameras.forEach(function (d) {
+      var b = /** @type {HTMLElement} */ (/** @type {DocumentFragment} */ (chip.content.cloneNode(true)).firstElementChild);
+      b.setAttribute('data-viz-camera', d.id);
+      b.textContent = d.label;
+      group.appendChild(b);
+    });
+    sync();
+  }
+
+  // ---- The controls reflect the state. ----------------------------------------------------------
+
+  function say(text) { if (V.say) V.say(text, false); }
+  // The names are composed from data/visualizer.json (scripts/i18n.py derives viz.video.blend.<id>).
+  function blendName(id) { var key = 'viz.video.blend.' + id; return Sonic.t(key); }
+  function status() {
+    if (live.waiting) return ['viz.video.status_waiting', {}];
+    if (live.kind === 'file') {
+      var f = live.files[live.index];
+      return ['viz.video.status_file', { name: f ? f.name : '', index: String(live.index + 1), total: String(live.files.length) }];
+    }
+    if (live.kind && CONF.engines.indexOf(V.engine() || 'gl') < 0) return ['viz.video.status_p5', {}];
+    if (live.kind === 'camera') return ['viz.video.status_camera', {}];
+    if (live.kind === 'capture') return ['viz.video.status_capture', {}];
+    return ['viz.video.status_none', {}];
+  }
+  function sync() {
+    document.querySelectorAll('[data-viz-video-input]').forEach(function (b) {
+      b.setAttribute('aria-checked', String(b.getAttribute('data-viz-video-input') === live.kind));
+    });
+    document.querySelectorAll('[data-viz-video-blend]').forEach(function (b) {
+      b.setAttribute('aria-checked', String(b.getAttribute('data-viz-video-blend') === cfg.blend));
+    });
+    document.querySelectorAll('[data-viz-camera]').forEach(function (b) {
+      b.setAttribute('aria-checked', String(live.kind === 'camera' && b.getAttribute('data-viz-camera') === live.device));
+    });
+    // The radio pattern: one tab stop per group (visualizer.js keeps it for the groups it knows;
+    // these change here too).
+    ['[data-viz-video-input]', '[data-viz-video-blend]', '[data-viz-camera]'].forEach(function (sel) {
+      var radios = Array.prototype.slice.call(document.querySelectorAll(sel));
+      var on = radios.filter(function (r) { return r.getAttribute('aria-checked') === 'true'; })[0] || radios[0];
+      radios.forEach(function (r) { r.setAttribute('tabindex', r === on ? '0' : '-1'); });
+    });
+    Object.keys(CONF.params).forEach(function (k) {
+      var input = /** @type {HTMLInputElement | null} */ (document.querySelector('[data-viz-video-param="' + k + '"]'));
+      if (input && document.activeElement !== input) input.value = String(cfg[k]);
+      var out = document.querySelector('[data-viz-video-value="' + k + '"]');
+      if (out) out.textContent = String(+cfg[k].toFixed(2));
+    });
+    var sw = /** @type {HTMLInputElement | null} */ (document.querySelector('[data-viz-overlay-switch]'));
+    if (sw) sw.checked = cfg.overlay && !linked;
+    var st = document.querySelector('[data-viz-video-status]');
+    if (st) {
+      var s = status();
+      var key = /** @type {string} */ (s[0]);
+      st.setAttribute('data-i18n', key);
+      st.setAttribute('data-i18n-vars', JSON.stringify(s[1]));
+      st.textContent = Sonic.t(key, /** @type {Record<string, string>} */ (s[1]));
+    }
+    html.setAttribute('data-viz-video-input-state', live.kind || 'none');
+  }
+
+  /** @type {(() => void)[]} */
+  var listeners = [];
+  function changed() {
+    sync();
+    overlaySync();
+    listeners.forEach(function (fn) { fn(); });
+  }
+
+  function setBlend(id) {
+    if (!BLENDS[id]) return;
+    cfg.blend = id;
+    save();
+    changed();
+  }
+  function setParam(k, v) {
+    cfg[k] = clampParam(k, v);
+    save();
+    changed();
+  }
+
+  // ---- The overlay over the YouTube player (opt-in). -------------------------------------------
+
+  // A picture opened from a link (?viz) shows no overlay until the reader switches it on here.
+  var linked = here.has('viz');
+  var overlayRaf = 0;
+  function overlayWanted() {
+    var panel = document.getElementById('player-panel');
+    return !OUTPUT && cfg.overlay && !linked && !!V.mode() && !html.hasAttribute('data-viz-bare')
+      && !!panel && !panel.hidden;
+  }
+  function overlaySync() {
+    var box = document.getElementById('viz-overlay');
+    if (!box) return; // untested: the overlay's layer is on every page
+    var on = overlayWanted();
+    box.hidden = !on;
+    if (on) html.setAttribute('data-viz-overlay-state', 'on'); else html.removeAttribute('data-viz-overlay-state');
+    cancelAnimationFrame(overlayRaf);
+    overlayRaf = on ? requestAnimationFrame(overlayFrame) : 0;
+  }
+  /** The part of the picture under the player's video, copied over it every frame. */
+  function overlayFrame() {
+    overlayRaf = requestAnimationFrame(overlayFrame);
+    var box = /** @type {HTMLElement} */ (document.getElementById('viz-overlay'));
+    var panel = /** @type {HTMLElement} */ (document.getElementById('player-panel'));
+    var stage = document.querySelector('#visualizer-full [data-visualizer-stage]');
+    var src = /** @type {HTMLCanvasElement | null} */ (stage && stage.querySelector('canvas'));
+    if (!overlayWanted()) { overlaySync(); return; }
+    var r = (panel.firstElementChild || panel).getBoundingClientRect();
+    box.style.transform = 'translate(' + r.left + 'px,' + r.top + 'px)';
+    box.style.width = r.width + 'px';
+    box.style.height = r.height + 'px';
+    var c = /** @type {HTMLCanvasElement} */ (box.firstElementChild);
+    var w = Math.max(1, Math.min(1280, Math.round(r.width))), h = Math.max(1, Math.round(r.height * w / Math.max(1, r.width)));
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    if (!src || !src.width) return;
+    var s = /** @type {HTMLElement} */ (stage).getBoundingClientRect();
+    var kx = src.width / Math.max(1, s.width), ky = src.height / Math.max(1, s.height);
+    var g = c.getContext('2d');
+    g.drawImage(src, (r.left - s.left) * kx, (r.top - s.top) * ky, r.width * kx, r.height * ky, 0, 0, w, h);
+  }
+  /** The reader switches the overlay (the switch or the key). */
+  function setOverlay(on) {
+    linked = false;
+    cfg.overlay = on;
+    save();
+    changed();
+    say(Sonic.t(on ? 'viz.video.overlay_on' : 'viz.video.overlay_off'));
+  }
+  // The picture opened or closed, the player's video shown or hidden: the overlay follows. A
+  // picture closed leaves no overlay, and the next one opened by the reader may show it again.
+  V.onState(function () {
+    if (!V.mode()) linked = false;
+    sync();
+    overlaySync();
+  });
+  new MutationObserver(overlaySync).observe(html, { attributes: true,
+    attributeFilter: ['data-player-panel-state', 'data-viz-bare'] });
+
+  // ---- The controls and the keys. ------------------------------------------------------------
+
+  document.addEventListener('click', function (e) {
+    var t = /** @type {HTMLElement} */ (e.target);
+    var b = t.closest && /** @type {HTMLElement | null} */ (t.closest('[data-viz-video-input], [data-viz-video-blend], [data-viz-camera]'));
+    if (!b) return;
+    if (b.hasAttribute('data-viz-video-blend')) { setBlend(b.getAttribute('data-viz-video-blend')); return; }
+    if (b.hasAttribute('data-viz-camera')) { start('camera', b.getAttribute('data-viz-camera')).catch(function () {}); return; }
+    var kind = b.getAttribute('data-viz-video-input');
+    if (!kind) stop();
+    else start(/** @type {'file' | 'camera' | 'capture'} */ (kind)).catch(function () {});
+  });
+  document.addEventListener('change', function (e) {
+    var t = /** @type {HTMLInputElement} */ (e.target);
+    if (t.hasAttribute('data-viz-video-files')) {
+      var files = Array.prototype.slice.call(t.files || []);
+      if (files.length) useFiles(files.map(function (f) { return { name: f.name, url: URL.createObjectURL(f), own: true }; }));
+    } else if (t.hasAttribute('data-viz-video-param')) setParam(t.getAttribute('data-viz-video-param'), Number(t.value));
+    else if (t.hasAttribute('data-viz-overlay-switch')) setOverlay(t.checked);
+  });
+  document.addEventListener('input', function (e) {
+    var t = /** @type {HTMLInputElement} */ (e.target);
+    if (t.hasAttribute('data-viz-video-param')) setParam(t.getAttribute('data-viz-video-param'), Number(t.value));
+  });
+  // The keys of data/visualizer.json "video".keys, while the picture is open (never in a field,
+  // never with a modifier: Shift+N is the player's next track).
+  document.addEventListener('keydown', function (e) {
+    if (OUTPUT || !V.mode() || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    var t = /** @type {HTMLElement} */ (e.target);
+    if (t && t.closest && t.closest('input:not([type=checkbox]), textarea, select, [contenteditable="true"]')) return;
+    var k = CONF.keys.filter(function (x) { return x.key === e.key.toLowerCase(); })[0];
+    if (!k) return;
+    e.preventDefault();
+    if (k.action === 'overlay') setOverlay(!(cfg.overlay && !linked));
+    else if (k.action === 'blend') {
+      setBlend(BLEND_IDS[(BLEND_IDS.indexOf(cfg.blend) + 1) % BLEND_IDS.length]);
+      say(Sonic.t('viz.video.blend_now', { name: blendName(cfg.blend) }));
+    } else next();
+  });
+  Sonic.on('sonic:locale', sync);
+
+  // ---- A projector's output follows its controller (static/js/viz-projector.js). --------------
+
+  /** @returns {SonicVizVideoState} */
+  function state() {
+    return { kind: /** @type {SonicVizVideoState['kind']} */ (live.kind),
+      files: live.files.map(function (f) { return f.url; }), device: live.device,
+      blend: cfg.blend, amount: cfg.amount, music: cfg.music };
+  }
+  /** @param {SonicVizVideoState} v */
+  function follow(v) {
+    if (BLENDS[v.blend]) cfg.blend = v.blend;
+    cfg.amount = clampParam('amount', v.amount);
+    cfg.music = clampParam('music', v.music);
+    var same = v.kind === live.kind && (v.kind !== 'file' || v.files.join() === live.files.map(function (f) { return f.url; }).join())
+      && (v.kind !== 'camera' || !v.device || v.device === live.device);
+    if (!same || (v.kind === 'capture' && !live.stream && !live.waiting)) {
+      if (!v.kind) stop();
+      else if (v.kind === 'file') useFiles(v.files.map(function (u, i) { return { name: String(i + 1), url: u, own: false }; }));
+      else if (v.kind === 'camera') camera(v.device).catch(function () { stop(); });
+      else { release(); live.kind = 'capture'; live.waiting = true; changed(); }
+    }
+    sync();
+  }
+  /** A click or key in the output window: a capture it follows is asked for now. */
+  function gesture() {
+    if (live.kind === 'capture' && live.waiting) capture().catch(function () { live.waiting = true; sync(); });
+  }
+
+  sync();
+  window.SonicVizVideo = {
+    layer: layer,
+    kind: function () { return live.kind; },
+    start: start,
+    stop: stop,
+    next: next,
+    blend: function (id) { if (id) setBlend(id); return cfg.blend; },
+    amount: function (v) { if (typeof v === 'number') setParam('amount', v); return cfg.amount; },
+    music: function (v) { if (typeof v === 'number') setParam('music', v); return cfg.music; },
+    overlay: function (on) { if (typeof on === 'boolean') setOverlay(on); return cfg.overlay && !linked; },
+    overlaid: function () { var b = document.getElementById('viz-overlay'); return !!b && !b.hidden; },
+    state: state,
+    follow: follow,
+    gesture: gesture,
+    onChange: function (fn) { listeners.push(fn); },
+  };
+})();

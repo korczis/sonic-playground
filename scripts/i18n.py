@@ -78,6 +78,14 @@ DYNAMIC = {
     "viz.mode.": [m["id"] for m in VIZ["modes"]], "viz.hint.": [m["id"] for m in VIZ["modes"]],
     "viz.param.": list(VIZ["params"]),
     "viz.group.": list(VIZ["groups"]),
+    # The reader's own video (data/visualizer.json "video"): its inputs, blends, controls and keys,
+    # each named and documented.
+    "viz.video.input.": [i["id"] for i in VIZ["video"]["inputs"]],
+    "viz.video.input_doc.": [i["id"] for i in VIZ["video"]["inputs"]],
+    "viz.video.blend.": [b["id"] for b in VIZ["video"]["blends"]],
+    "viz.video.blend_doc.": [b["id"] for b in VIZ["video"]["blends"]],
+    "viz.video.param.": list(VIZ["video"]["params"]),
+    "viz.video.key.": [k["action"] for k in VIZ["video"]["keys"]],
     "yearbook.page_": ["title", "description"],  # scripts/catalog.py, the derived yearbook pages
 }
 

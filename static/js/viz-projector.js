@@ -68,7 +68,9 @@
     html.setAttribute('data-viz-output', '');
     SA.remote(true);
     // The first click or key fills the screen; after that only Escape (the browser's) leaves it.
-    var gesture = function () { fill(); };
+    // A capture the controller shares is asked for here too, on the same gesture (a browser shares
+    // a screen only on a gesture in the window that asks; static/js/viz-video.js).
+    var gesture = function () { fill(); if (window.SonicVizVideo) window.SonicVizVideo.gesture(); };
     window.addEventListener('pointerdown', gesture);
     window.addEventListener('keydown', gesture);
     document.addEventListener('fullscreenchange', function () {
@@ -89,7 +91,9 @@
     return;
   }
 
-  /** The controller's state, followed by the output. @param {{mode: string, params: Record<string, number>, cycle: boolean}} d */
+  /** The controller's state, followed by the output: the mode, its controls, the walk and the
+   *  video, which the output opens itself (static/js/viz-video.js follow).
+   *  @param {{mode: string, params: Record<string, number>, cycle: boolean, video?: SonicVizVideoState}} d */
   function apply(d) {
     if (d.mode && d.mode !== V.mode()) V.set(d.mode);
     var now = V.params() || {};
@@ -97,6 +101,7 @@
       if (now[k] !== d.params[k]) V.param(k, d.params[k]);
     });
     V.cycle(!!d.cycle);
+    if (d.video && window.SonicVizVideo) window.SonicVizVideo.follow(d.video);
   }
 
   // ---- The controller: the window that holds the sound and the controls. ----------------------
@@ -109,7 +114,8 @@
     var s = V.state();
     // While this window shows the picture it changes the mode and the output follows; closed, the
     // output walks the modes by itself.
-    return { type: 'state', session: session, mode: s.mode, params: s.params, cycle: open ? false : s.cycle };
+    var video = window.SonicVizVideo ? window.SonicVizVideo.state() : undefined;
+    return { type: 'state', session: session, mode: s.mode, params: s.params, cycle: open ? false : s.cycle, video: video };
   }
   function send() {
     raf = requestAnimationFrame(send);
@@ -130,6 +136,7 @@
     };
   }
   V.onState(function () { if (out && channel) channel.postMessage(state()); });
+  if (window.SonicVizVideo) window.SonicVizVideo.onChange(function () { if (out && channel) channel.postMessage(state()); });
 
   /** The URL of the output: the site's root with the picture's keys. */
   function outputUrl() {

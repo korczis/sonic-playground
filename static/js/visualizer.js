@@ -198,9 +198,10 @@
    * A picture in an element. The returned handle changes the mode and its parameters and removes
    * the sketch. opt.modes: the modes the cycle walks (all by default); opt.slow: time runs at that
    * fraction (reduced motion); opt.onMode: told when the cycle changes the mode by itself;
-   * opt.params: the first mode's parameters (a shared link's), else the reader's.
+   * opt.params: the first mode's parameters (a shared link's), else the reader's; opt.video: the
+   * frame's video to blend (static/js/viz-video.js, read by a WebGL mode's blend pass as s.video).
    * @param {HTMLElement} el
-   * @param {{mode: string, cycle: boolean, fps: number, density: number, modes?: string[], slow?: number, params?: Record<string, number>, onMode?: (m: string) => void}} opt
+   * @param {{mode: string, cycle: boolean, fps: number, density: number, modes?: string[], slow?: number, params?: Record<string, number>, onMode?: (m: string) => void, video?: () => SonicVizVideoLayer | null}} opt
    */
   function sketch(el, opt) {
     var ring = opt.modes && opt.modes.length ? opt.modes : MODES;
@@ -265,6 +266,7 @@
       scratch.t = age * (opt.slow || 1);
       scratch.params = st.params;
       scratch.m = mapper.frame(a, st.params);
+      scratch.video = opt.video ? opt.video() : null;
       st.frames += 1;
       el.setAttribute('data-visualizer-frame', String(st.frames));
       return a;
@@ -555,6 +557,8 @@
         density: Math.min(1.5, window.devicePixelRatio || 1),
         params: shared && shared.params ? paramsFor(m, shared.params, true) : undefined,
         onMode: function (next) { setUrl(); syncControls(); announceMode(next); },
+        // The reader's own video, blended into the full screen's picture only.
+        video: function () { return window.SonicVizVideo ? window.SonicVizVideo.layer() : null; },
       });
     }
     applyCinema();
