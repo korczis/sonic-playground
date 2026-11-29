@@ -96,7 +96,7 @@
     '}',
     // The smoke of the haze at p, drifting slowly by the clock: where it is thick a beam scatters
     // more of its light (0.35 thin .. 1.2 thick).
-    'float smoke(vec2 p) { return 0.15 + 1.1 * smoothstep(0.3, 0.72, fbm(p * 2.3 + vec2(uTime * 0.06, -uTime * 0.09))); }',
+    'float smoke(vec2 p) { return 0.15 + 1.1 * smoothstep(0.3, 0.72, fbm2(p * 2.3 + vec2(uTime * 0.06, -uTime * 0.09))); }',
     '',
   ].join('\n');
 
@@ -143,8 +143,10 @@
     '  float gap = 2.0 * sp / max(n - 1.0, 1.0);',
     '  float k0 = floor((a + sp) / gap + 0.5);',
     '  vec3 c = vec3(0.0);',
-    '  for (int j = -1; j <= 1; j++) {',
-    '    float k = k0 + float(j);',
+    // The nearest beam and its neighbour on this side: two a pixel (a third never lit it).
+    '  float side2 = (a + sp) / gap + 0.5 - k0 < 0.5 ? -1.0 : 1.0;',
+    '  for (int j = 0; j <= 1; j++) {',
+    '    float k = k0 + float(j) * side2;',
     '    if (k < 0.0 || k > n - 1.0) continue;',
     '    float da = a + sp - k * gap;',
     '    c += beam(r * sin(da), r * cos(da), inkOf(n > 1.0 ? k / (n - 1.0) : 0.5)) * lit(k, n, side);',
@@ -223,8 +225,8 @@
     '  gT0 = tone(-1.0); gT1 = tone(0.0); gT2 = tone(1.0); gAc = accentC();',
     '  float kn = kindNow(4.0, 5.0), kp = kindPrev(4.0, 5.0);',
     '  vec3 c = show(kn, uVariant, p);',
-    // The old picture is drawn while it still shows (the morph's last 2% leave it 0.1%).
-    '  if (uMorph < 0.98) c = mix(show(kp, uPrevVariant, p), c, morphS());',
+    // The old picture is drawn while it still shows (past 95% of the morph it is under 1%).
+    '  if (uMorph < 0.95) c = mix(show(kp, uPrevVariant, p), c, morphS());',
     '  gl_FragColor = vec4(club(c * 0.9, vUv), 1.0);',
     '}',
   ];
@@ -304,7 +306,7 @@
   // LEDs whose two faces run with stripes; under each, the mirrored spectrum columns at 30% in
   // the key's own hue; a kick zooms the content; the hats sparkle a few single LEDs. No text.
   var LEDWALL = [
-    'uniform float uRows, uZoomK;',
+    'uniform float uRows, uZoomK, uKickE;',
     // The spectrum as columns from the centre line, mirrored: the base of every content, at 30%.
     'vec3 columns(vec2 q, float pitch) {',
     '  float bx = abs(q.x) / halfW();',
@@ -315,7 +317,7 @@
     'vec3 wall(float kind, float v, vec2 q, vec2 cell, float pitch) {',
     '  float hw = halfW();',
     // A kick's growth is motion, and its light share follows the flash gain.
-    '  float kick = (0.18 * uPunch + 0.1 * uSnap) * uMotion * mix(0.4, 1.0, uFlash);',
+    '  float kick = uKickE * uMotion * mix(0.4, 1.0, uFlash);',
     '  if (kind < 0.5) {',
     '    float bx = abs(q.x) / hw;',
     '    float h = (0.05 + 0.4 * spec(0.03 + 0.85 * bx) * (0.6 + 0.4 * loud())) * (1.0 + kick);',
@@ -533,6 +535,9 @@
     '  float lw = max(1.2, 2.4 * uRes.y / 1080.0);',
     '  float ln = 1.0 - smoothstep(w * lw * 0.45, w * lw, e);',
     '  float halo = exp(-e / max(w * lw * 3.0, 1e-4)) * 0.22;',
+    // Most of a triangle is empty: discarded before its colour is worked out (overdraw of a
+    // large form at zoom 2 dropped the picture to 60% of 1080p).
+    '  if (ln + halo < 0.004) discard;',
     // The far side of the form is dimmer, as a gauze holds back what is behind the image.
     '  float near = clamp(1.7 - vDepth * 0.42, 0.08, 1.0);',
     // A new section's form is scanned in from the bottom up.
@@ -641,14 +646,17 @@
 
   G.define('ledwall', {
     palette: [0.88, K.SPLIT],
-    build: single(LEDWALL, function () { return { uRows: { value: 36 }, uZoomK: { value: 0 } }; },
-      function (u, a, s, dt) {
-        u.uRows.value = Math.round(18 + 18 * s.params.detail);
-        // The kick's zoom of the content: 5% at most, in over 60 ms, out over 250 ms.
-        var to = 0.05 * s.m.punch * Math.min(1, s.params.react);
-        var tau = to > u.uZoomK.value ? 0.06 : 0.25;
-        u.uZoomK.value = to + (u.uZoomK.value - to) * Math.exp(-dt / tau);
-      }),
+    build: single(LEDWALL, function () {
+      return { uRows: { value: 36 }, uZoomK: { value: 0 }, uKickE: { value: 0 } };
+    }, function (u, a, s, dt) {
+      u.uRows.value = Math.round(18 + 18 * s.params.detail);
+      // The kick's zoom of the content (5% at most) and its growth of the shapes, each in over
+      // 60 ms and out over 250 ms: at once, they moved half the wall's LEDs in one frame.
+      var rr = Math.min(1, s.params.react);
+      var z = 0.05 * s.m.punch * rr, k = (0.18 * s.m.punch + 0.1 * s.m.snap) * rr;
+      u.uZoomK.value = z + (u.uZoomK.value - z) * Math.exp(-dt / (z > u.uZoomK.value ? 0.06 : 0.25));
+      u.uKickE.value = k + (u.uKickE.value - k) * Math.exp(-dt / (k > u.uKickE.value ? 0.06 : 0.25));
+    }),
   });
 
   // The bar's composition is chosen here: a new one on every bar line while music is heard,
@@ -718,12 +726,12 @@
           beats = ctx.U.uBeats.value;
           // The form turns at the tempo's pace (as far as react follows the music: at react 0 at
           // a resting pace), faster as the passage is loud; vast, as far as the zoom and the
-          // loudness take it (zoom 2 at 1.25 of the unit form, never filling the frame).
+          // loudness take it (zoom 2 at the unit form, never filling the frame).
           var loud = clamp((m.exposure - 0.4) / 0.6, 0, 1);
           var rate = 1 + (m.rate - 1) * rr;
           spin += dt * ctx.pace * rate * 0.22 * (0.6 + 0.8 * loud * rr + 0.4 * (1 - rr)) * m.motion;
           form.rotation.set(0.35 * Math.sin(t * 0.13), spin, 0.12 * Math.sin(t * 0.07));
-          form.scale.setScalar((0.55 + 0.35 * s.params.zoom) * (0.95 + 0.15 * loud * rr));
+          form.scale.setScalar((0.5 + 0.25 * s.params.zoom) * (0.95 + 0.15 * loud * rr));
           // The bass parts the layers (eased); at rest they sway by the clock.
           var to = (Math.max(0, m.drive.bass) * 0.6 + m.punch * 0.5 * rr) * m.motion;
           par += (to - par) * (1 - Math.exp(-dt / 0.08));

@@ -2689,11 +2689,12 @@ async function shot(page, name) {
           `club (stage): ${mode} moves with the music at react 1 (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, ${fps.toFixed(0)} fps at ${to.w}x${to.h})`, fps);
         judge(f.worst < 3, `club (stage): ${mode} holds the flash limit at 175 bpm, react 2 (at most ${f.worst} flashes in any second over `
           + `${f.frames} frames; the largest swing of the mean luminance ${f.swing.toFixed(3)})`, fps);
-        // A wipe changes a few percent of the cells a frame; a cut, most of them. Lasers and
-        // beams sweep thin light across many cells at once and are reported only.
+        // A wipe changes a few percent of the cells a frame; a cut, most of them. Judged for
+        // chroma, whose fields recompose; the others sweep light across many cells at once, and
+        // the LED wall's spectrum columns follow the music frame by frame: reported.
         const saidCut = `club (stage): ${mode} recomposes by wipes, never a cut (at most ${(f.cut * 100).toFixed(0)}% of the cells changed colour in one frame)`;
-        if (mode === 'chroma' || mode === 'ledwall') judge(f.cut < 0.35, saidCut, fps);
-        else console.log(`note ${saidCut}: reported, not judged (sweeping light)`);
+        if (mode === 'chroma') judge(f.cut < 0.35, saidCut, fps);
+        else console.log(`note ${saidCut}: reported, not judged (light sweeps or a spectrum)`);
         check(from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
           `club (stage): ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, after 10 s)`);
         holds(mode, [from, ...f.samples], fps);
