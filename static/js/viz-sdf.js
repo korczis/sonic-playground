@@ -286,12 +286,19 @@
   // camera flies down one at the travel's pace on this section's path (a weave and a corkscrew
   // round the axis, a gaze into the crossing corridors, a roll), takes a quarter roll on a big
   // event, and every edge of the sponge glows: lines of the harmony by the face they bound, the
-  // faces themselves near black, fog to black. A level whose holes would be under a few pixels at
-  // that distance is left out (no shimmer far down the corridor); the detail control sets how
-  // many levels there are and how many steps the march takes.
+  // faces themselves near black, fog to black. The sponge is band-limited twice. In space: a
+  // level's holes fade in from under three pixels to eight at that distance (no shimmer far down
+  // the corridor). In time: a level shows only while its holes are wider than the flight covers
+  // in a twentieth of a second (uFly, the eased speed), so no line passes more than its own
+  // spacing in a frame at any frame rate down to 20 fps. Flown at full pace through all five
+  // levels, the finest lines swept several of their spacings a frame and a third of the field
+  // changed in every frame (up to 46%, a hidden cut the luminance never showed: swing 0.05). The
+  // detail control (eased, uDet) sets how many levels there may be and how many steps the march
+  // takes.
   var MENGER = frag([
     FLIGHT_GLSL,
-    'float gLv;',
+    'uniform float uFly, uDet;',
+    'float gLv, gMv;',
     'float de(vec3 p) {',
     '  float s = 1.0, d = -1e3;',
     '  for (int i = 0; i < 5; i++) {',
@@ -307,17 +314,20 @@
     '  return d;',
     '}',
   ].concat(probe('de'), [
-    // How many levels show at the distance t, continuously: a level's holes open as they grow
-    // to a few pixels across.
+    // How many levels show at the distance t, continuously (level i, holes 2/3 / 3^i wide, shows
+    // in full from i + 1): at most the detail's and the flight's (gMv) count, and a level's holes
+    // open as they grow from a third of eight pixels to eight.
     'float levels(float t, float fl) {',
-    '  float f = max(pxAt(t, 2.5, fl), 1e-5);',
-    '  return clamp(min(2.0 + floor(uDetail * 1.6), log(1.0 / f) / log(3.0)), 1.0, 5.0);',
+    '  float f = max(pxAt(t, 8.0, fl), 1e-6);',
+    '  return clamp(min(min(2.0 + 1.5 * uDet, gMv), 1.0 + log(0.6667 / f) / log(3.0)), 1.0, 5.0);',
     '}',
     'vec3 path(float z) {',
     '  float r = 0.13 * fvary(4.0), w = 0.7 + 1.2 * fvary(5.0);',
     '  return vec3(r * cos(z * w) + 0.1 * (fvary(1.0) - 0.5), r * sin(z * w) + 0.08 * (fvary(6.0) - 0.5), z);',
     '}',
     'void main() {',
+    // The finest level whose holes are wider than the flight's twentieth of a second.
+    '  gMv = 1.0 + log(0.6667 / max(uFly * 0.8 * 0.05, 1e-4)) / log(3.0);',
     '  float fl = 1.0 + 0.06 * uPunch * uMotion;',
     '  vec2 p = centred(vUv);',
     '  float z = uZ * 0.8;',
@@ -330,7 +340,7 @@
     '    + uPan * 0.4;',
     '  vec3 rd = look(p, ro, ta, roll, fl);',
     '  float far = 7.5, t = 0.01; bool hit = false;',
-    '  int maxSteps = int(min(96.0, 36.0 + 24.0 * uDetail));',
+    '  int maxSteps = int(min(96.0, 36.0 + 24.0 * uDet));',
     '  for (int i = 0; i < 96; i++) {',
     '    if (i >= maxSteps) break;',
     '    gLv = levels(t, fl);',
@@ -356,7 +366,7 @@
     '    float lit = (0.7 + 0.5 * loud()) * (1.0 - 0.2 * uPre) + (0.35 * uPulse + 0.3 * uSnap + 0.25 * max(uHigh, 0.0)) * uFlash;',
     // A white-hot core in a coloured line: a projector shows saturated colour dimmer.
     // More levels draw more lines: each a little dimmer, so the field's light stays the same.
-    '    lit /= 0.4 + 0.6 * uDetail;',
+    '    lit /= 0.4 + 0.6 * uDet;',
     // Drawn below 1080p (a slow GPU's lower scale) every line keeps its pixels and covers more of
     // the screen: dimmer by as much, or the field washed out (a mean luminance of 0.43 at 15 fps).
     '    lit *= sqrt(clamp(min(uRes.x, uRes.y) / 1080.0, 0.25, 1.0));',
@@ -369,7 +379,30 @@
     '}',
   ]));
 
-  G.define('menger', { palette: [0.62, K.ANALOG], heavy: true, build: flight(MENGER) });
+  G.define('menger', {
+    palette: [0.62, K.ANALOG],
+    heavy: true,
+    build: function (ctx) {
+      // The flight's speed (its distance a second) and the detail control, eased over the clock:
+      // a turned control fades a level in or out, never pops it. The speed is followed fast up
+      // (a spurt thins the finest lines before they sweep) and slowly down (the kicks' spurts
+      // hold it near their peak, the lines do not pump with the beat).
+      var last = -1, fly = 0, det = -1;
+      return flight(MENGER, {
+        uniforms: { uFly: { value: 0 }, uDet: { value: 1 } },
+        frame: function (a, s, pass) {
+          var dt = Math.max(0, Math.min(0.3, a.dt)), z = pass.u.uZ.value;
+          var v = last >= 0 && dt > 0 ? (z - last) / dt : fly;
+          fly = ease(fly, v, dt, v > fly ? 0.08 : 0.8);
+          last = z;
+          det = det < 0 ? s.params.detail : ease(det, s.params.detail, dt, 0.5);
+          pass.u.uFly.value = fly;
+          pass.u.uDet.value = det;
+        },
+        dispose: function () {},
+      })(ctx);
+    },
+  });
 
   // ---- lattice: neon struts. ------------------------------------------------------------------
 
