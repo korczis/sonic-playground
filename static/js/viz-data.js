@@ -698,7 +698,7 @@
     '}',
   ];
   // The crystal on black: its edge a line of light in its grain's colour, its inside dark and
-  // lit by relief, brighter where it grew in a loud passage; the latent heat glows in the accent
+  // lit by relief, brighter where it grew in a loud passage; the latent heat glows in the key
   // at the growing tips; the view breathes on the beat and a kick pushes it in.
   var EM_SHOW = [
     VIVID,
@@ -720,7 +720,7 @@
     '  col += mix(ink, vec3(1.0), 0.2) * edge * (0.85 + 0.3 * uPunch * uFlash);',
     // The heat glows only just outside the interface: the melt far from it warms up as the crystal
     // grows (to about K times the solid's share) and, lit, it filled the screen.
-    '  col += accentC() * smoothstep(0.7, 1.2, s.g) * smoothstep(0.02, 0.3, p) * (1.0 - solid) * 0.3 * (0.4 + 0.6 * loud());',
+    '  col += vivid(even(tone(0.6))) * 1.2 * smoothstep(0.7, 1.2, s.g) * smoothstep(0.02, 0.3, p) * (1.0 - solid) * 0.3 * (0.4 + 0.6 * loud());',
     '  gl_FragColor = vec4(club(max(col - 0.003, 0.0), vUv), 1.0);',
     '}',
   ];
