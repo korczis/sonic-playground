@@ -552,7 +552,7 @@
     '  float rs = mod(row, 64.0) * 3.17 + v * 29.0;',
     '  float li = mod(row, 2.0);',
     '  float k = 256.0 / (uRes.y * 0.9 / n * 0.88);',
-    '  float x = uv.x * uRes.x * k + (li < 0.5 ? 1.0 : -1.0) * uTime * (260.0 + 420.0 * h1(rs));',
+    '  float x = uv.x * uRes.x * k + (li < 0.5 ? 1.0 : -1.0) * uTime * (150.0 + 250.0 * h1(rs));',
     '  float ns = 2.0 + floor(h1(rs + 1.1) * 3.0);',
     '  float sl = floor(ly * ns);',
     '  x += (h1(rs + sl * 7.1 + uKicks * 0.37) - 0.5) * 360.0 * min(uReact, 1.0) * uMotion;',
