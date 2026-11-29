@@ -233,7 +233,7 @@ class Video(unittest.TestCase):
 
     def test_every_blend_names_an_op_the_blend_pass_implements(self):
         ops = re.search(r"var OPS = \[([^\]]+)\]", JS_GL)
-        self.assertIsNotNone(ops)
+        assert ops is not None, "viz-gl.js declares the blend pass's OPS"
         known = set(re.findall(r"'([a-z]+)'", ops.group(1)))
         for b in VIDEO["blends"]:
             self.assertIn(b["op"], known, b["id"])

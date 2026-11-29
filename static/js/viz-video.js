@@ -230,11 +230,11 @@
   function blendName(id) { var key = 'viz.video.blend.' + id; return Sonic.t(key); }
   function status() {
     if (live.waiting) return ['viz.video.status_waiting', {}];
+    if (live.kind && CONF.engines.indexOf(V.engine() || 'gl') < 0) return ['viz.video.status_p5', {}];
     if (live.kind === 'file') {
       var f = live.files[live.index];
       return ['viz.video.status_file', { name: f ? f.name : '', index: String(live.index + 1), total: String(live.files.length) }];
     }
-    if (live.kind && CONF.engines.indexOf(V.engine() || 'gl') < 0) return ['viz.video.status_p5', {}];
     if (live.kind === 'camera') return ['viz.video.status_camera', {}];
     if (live.kind === 'capture') return ['viz.video.status_capture', {}];
     return ['viz.video.status_none', {}];

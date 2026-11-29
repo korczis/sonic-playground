@@ -2566,6 +2566,7 @@ async function shot(page, name) {
   const pickClips = async (page, files) => {
     const chooser = page.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null);
     await showViz(page);
+    if (await page.evaluate(() => document.getElementById('visualizer-settings').hidden)) await vizClick(page, '#visualizer-full [data-viz-settings]');
     await vizClick(page, '#visualizer-full [data-viz-video-input="file"]');
     const fc = await chooser;
     if (fc) await fc.setFiles(files);
@@ -2595,6 +2596,15 @@ async function shot(page, name) {
     check(picked && files.s.files.length === 2 && files.s.files.every((u) => u.startsWith('blob:')) && files.muted && !files.inPage
       && files.checked === 'true' && files.status.includes('viz-white.webm'),
       `viz video: two clips picked play as a loop list, muted, from this computer (${JSON.stringify(files)})`);
+    // The next clip (V) and the next blend (B).
+    await page.mouse.move(70, 70);
+    // (The clips are 4 s long: none ends by itself between these lines.)
+    await page.keyboard.press('v');
+    await page.keyboard.press('b');
+    const keyed = await page.evaluate(() => ({ s: window.SonicVizVideo.state(), status: document.querySelector('[data-viz-video-status]').textContent }));
+    check(keyed.s.blend === 'add' && keyed.status.includes('viz-black.webm'), `viz video: V plays the next clip, B the next blend (${JSON.stringify(keyed)})`);
+    // One white clip, looped, for the blends' measures (a loop list's cut to black is content).
+    await pickClips(page, [CLIP.white]);
     // Every blend changes the picture measurably against no video: with the white clip, screen,
     // add, luma, mix and difference; multiply with white is the picture itself.
     await page.evaluate(() => { window.SonicVizVideo.music(0); window.SonicVizVideo.amount(1); });
@@ -2625,12 +2635,6 @@ async function shot(page, name) {
     const low = turn.findIndex((r) => r.a <= 0.001);
     check(low >= 0 && turn.slice(0, low).every((r) => r.op === 'screen') && turn.slice(low + 1).some((r) => r.op === 'multiply'),
       `viz video: a change of blend fades through the picture alone (${turn.filter((r, i) => i % 8 === 0).map((r) => r.op + r.a.toFixed(2)).join(' ')})`);
-    // The next clip (N) and the next blend (B).
-    await page.mouse.move(70, 70);
-    await page.keyboard.press('v');
-    await page.keyboard.press('b');
-    const keyed = await page.evaluate(() => ({ s: window.SonicVizVideo.state(), status: document.querySelector('[data-viz-video-status]').textContent }));
-    check(keyed.s.blend === 'luma' && keyed.status.includes('2'), `viz video: V plays the next clip, B the next blend (${JSON.stringify(keyed)})`);
     // Black stays black: a black clip (its grey black crushed) multiplied, or mixed in full, leaves
     // no light at all anywhere, the dither included.
     await pickClips(page, [CLIP.black]);
