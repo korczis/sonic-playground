@@ -112,9 +112,12 @@
   var LASERS = [
     'uniform float uN;',
     'float gHaze, gV;',
+    // The harmony's three hues, computed once a pixel (tone() three hsv() each; a beam's ink
+    // asked for them a dozen times a pixel, and the mode fell to 60% of 1080p).
+    'vec3 gT0, gT1, gT2, gAc;',
     'vec3 inkOf(float t) {',
-    '  vec3 c = tone(t * 2.0 - 1.0);',
-    '  c = mix(c, accentC() * 0.75, 0.6 * uPunch * uFlash * (1.0 - smoothstep(0.1, 0.3, abs(t - 0.5))));',
+    '  vec3 c = t < 0.5 ? mix(gT0, gT1, t * 2.0) : mix(gT1, gT2, t * 2.0 - 1.0);',
+    '  c = mix(c, gAc * 0.75, 0.6 * uPunch * uFlash * (1.0 - smoothstep(0.1, 0.3, abs(t - 0.5))));',
     '  return vivid(c, 1.6);',
     '}',
     'vec3 beam(float perp, float along, vec3 ink) {',
@@ -160,7 +163,7 @@
     '  vec3 c = beam(r * sin(da), r * cos(da), inkOf(tri(ki / n * 2.0))) * lit(ki, n, 0.0)',
     '    * (0.35 + 0.75 * smoothstep(0.0, R, r));',
     '  float ring = stroke(r - R, 3.0) + 0.45 * pow(max(0.0, 1.0 - abs(r - R) / pxw(60.0)), 3.0) * gHaze;',
-    '  return c + vivid(mix(inkOf(0.5), accentC(), 0.4), 1.4) * ring * (0.5 + 0.3 * uLive + 0.5 * uPunch * uFlash);',
+    '  return c + vivid(mix(inkOf(0.5), gAc, 0.4), 1.4) * ring * (0.5 + 0.3 * uLive + 0.5 * uPunch * uFlash);',
     '}',
     // A figure scanned by the galvos: x = sin(A t + delta), y = sin(B t), its ratio this
     // section's, its phase drifting so it turns. The method is algoglyph's Lissajous plate
@@ -217,6 +220,7 @@
     'void main() {',
     '  vec2 p = centred(vUv) * (1.0 - 0.04 * uPunch * uMotion);',
     '  gHaze = smoke(p);',
+    '  gT0 = tone(-1.0); gT1 = tone(0.0); gT2 = tone(1.0); gAc = accentC();',
     '  float kn = kindNow(4.0, 5.0), kp = kindPrev(4.0, 5.0);',
     '  vec3 c = show(kn, uVariant, p);',
     // The old picture is drawn while it still shows (the morph's last 2% leave it 0.1%).
@@ -297,16 +301,16 @@
   // section, each new section wiping in column by column behind a bright front: the spectrum
   // as columns of LEDs from the centre line (mirrored halves), diagonal chase heads with
   // decaying tails, scanning bars, concentric frames running out on the beat, and a pyramid of
-  // LEDs whose two faces run with stripes; under each, the mirrored spectrum columns at 30%; a
-  // kick zooms the content; the hats sparkle a few single LEDs. No text.
+  // LEDs whose two faces run with stripes; under each, the mirrored spectrum columns at 30% in
+  // the key's own hue; a kick zooms the content; the hats sparkle a few single LEDs. No text.
   var LEDWALL = [
-    'uniform float uRows;',
+    'uniform float uRows, uZoomK;',
     // The spectrum as columns from the centre line, mirrored: the base of every content, at 30%.
     'vec3 columns(vec2 q, float pitch) {',
     '  float bx = abs(q.x) / halfW();',
     '  float h = 0.05 + 0.4 * spec(0.03 + 0.85 * bx) * (0.6 + 0.4 * loud());',
     '  float y = abs(q.y);',
-    '  return vivid(tone(y / 0.5 * 2.0 - 1.0), 2.6) * step(y, h);',
+    '  return vivid(tone(0.0), 2.6) * step(y, h);',
     '}',
     'vec3 wall(float kind, float v, vec2 q, vec2 cell, float pitch) {',
     '  float hw = halfW();',
@@ -377,8 +381,9 @@
     '  float bl = max(0.0, 1.0 - max(dd, 0.0) / 0.08);',
     '  float bleed = bl * bl * 0.1;',
     '  float kn = kindNow(5.0, 5.0), kp = kindPrev(5.0, 5.0);',
-    // A kick zooms the content (not the LEDs) a little.
-    '  vec2 qz = q * (1.0 - 0.08 * uPunch * uMotion);',
+    // A kick zooms the content (not the LEDs) a little, eased in over a few frames (at once, a
+    // zoom moved half the wall's LEDs in one frame, as a cut does).
+    '  vec2 qz = q * (1.0 - uZoomK * uMotion);',
     '  vec3 c = wall(kn, uVariant, qz, cell, pitch);',
     '  if (uMorph < 0.999) {',
     '    float front = mix(-halfW() - pitch, halfW() + pitch, morphS());',
@@ -636,9 +641,14 @@
 
   G.define('ledwall', {
     palette: [0.88, K.SPLIT],
-    build: single(LEDWALL, function () { return { uRows: { value: 36 } }; }, function (u, a, s) {
-      u.uRows.value = Math.round(18 + 18 * s.params.detail);
-    }),
+    build: single(LEDWALL, function () { return { uRows: { value: 36 }, uZoomK: { value: 0 } }; },
+      function (u, a, s, dt) {
+        u.uRows.value = Math.round(18 + 18 * s.params.detail);
+        // The kick's zoom of the content: 5% at most, in over 60 ms, out over 250 ms.
+        var to = 0.05 * s.m.punch * Math.min(1, s.params.react);
+        var tau = to > u.uZoomK.value ? 0.06 : 0.25;
+        u.uZoomK.value = to + (u.uZoomK.value - to) * Math.exp(-dt / tau);
+      }),
   });
 
   // The bar's composition is chosen here: a new one on every bar line while music is heard,
