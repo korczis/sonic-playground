@@ -251,12 +251,17 @@
 {%- for soc in config.extra.social %}
 <link rel="me" href="{{ soc.url }}">
 {%- endfor %}
-{#- One WebSite and one author across the languages, each with an @id every node references; the
+{#- One WebSite and one author across the languages: each node has the same @id, url and language
+    list on every page of every language (the site's root, the default language's author page),
+    and every other node references them by that @id (scripts/catalog.py's Article too). The
     author's sameAs is the author's own profiles, not the site's repository. -#}
-{%- set_global site_id = site_url ~ "#website" -%}
-{%- set_global person_id = get_url(path="@/pages/author.md") ~ "#person" -%}
+{%- set_global site_id = config.base_url ~ "/#website" -%}
+{%- set_global person_url = get_url(path="@/pages/author.md", lang=config.default_language) -%}
+{%- set_global person_id = person_url ~ "#person" -%}
 {%- set_global same = [] %}{% for soc in config.extra.social %}{% if soc.url != config.extra.repo_url %}{% set_global same = [...same, soc.url] %}{% endif %}{% endfor -%}
-{%- set_global person = {"@type": "Person", "@id": person_id, "name": config.extra.author, "url": author_url, "sameAs": same} -%}
+{%- set_global person = {"@type": "Person", "@id": person_id, "name": config.extra.author, "url": person_url, "sameAs": same} -%}
+{%- set_global site_langs = [] %}{% set_global searches = [] -%}
+{%- for code, loc in i18n_bundle.locales %}{% if code == config.default_language %}{% set pre = "" %}{% else %}{% set pre = code ~ "/" %}{% endif %}{% set_global site_langs = [...site_langs, code] %}{% set_global searches = [...searches, {"@type": "SearchAction", "target": {"@type": "EntryPoint", "urlTemplate": config.base_url ~ "/" ~ pre ~ "?q={search_term_string}"}, "query-input": "required name=search_term_string"}] %}{% endfor -%}
 {%- if home %}
 {#- The site itself (schema.org WebSite): name, pitch, languages, author and the explorer's text
     search (?q=), so search engines and link previews know what the playground is. -#}
@@ -266,13 +271,13 @@
   "@id": site_id,
   "name": config.title,
   "alternateName": l["seo.home_title"],
-  "url": config.base_url ~ "/" ~ lp,
+  "url": config.base_url ~ "/",
   "description": description,
   "image": og_image,
-  "inLanguage": lang,
+  "inLanguage": site_langs,
   "author": person,
   "license": config.extra.license_url,
-  "potentialAction": {"@type": "SearchAction", "target": {"@type": "EntryPoint", "urlTemplate": config.base_url ~ "/" ~ lp ~ "?q={search_term_string}"}, "query-input": "required name=search_term_string"},
+  "potentialAction": searches,
 } %}
 <script type="application/ld+json">
 {{ site_ld | json_encode | replace(from="<", to="\\u003c") | safe }}
@@ -323,14 +328,14 @@
 {%- for t in book.tracks -%}
 {%- if t.source and t.source in catalog.lookup -%}
 {%- set tt = catalog.tracks[catalog.lookup[t.source]] -%}{%- if lang != config.default_language and lang in tt.i18n %}{% set tp = tt.i18n[lang].path %}{% else %}{% set tp = tt.path %}{% endif -%}
-{%- set_global songs = [...songs, {"@id": config.base_url ~ "/" ~ tt.path ~ "#recording"}] -%}
+{%- set_global songs = [...songs, {"@type": "MusicRecording", "@id": config.base_url ~ "/" ~ tt.path ~ "#recording", "name": tt.track, "byArtist": {"@type": "MusicGroup", "name": tt.artist}}] -%}
 {%- else %}{% set_global songs = [...songs, {"@type": "MusicRecording", "position": t.n, "name": t.title, "byArtist": {"@type": "MusicGroup", "name": t.artist}}] %}{% endif -%}
 {%- endfor -%}
 {%- set_global main = {"@type": "MusicPlaylist", "name": share_title, "alternateName": book.name, "numTracks": book.items, "creator": {"@id": person_id}, "track": songs} -%}
 {%- elif ptype == "ProfilePage" %}{% set_global main = person %}
 {%- endif -%}
 {%- set_global page_ld = {"@context": "https://schema.org", "@type": ptype, "@id": ctx.permalink ~ "#page", "url": ctx.permalink, "name": share_title, "description": meta_desc, "inLanguage": lang, "isPartOf": {"@id": site_id}, "primaryImageOfPage": {"@type": "ImageObject", "url": og_image, "width": 1200, "height": 630, "caption": image_alt}} -%}
-{%- if home %}{% set_global page_ld = {...page_ld, "isPartOf": {"@type": "WebSite", "@id": site_id, "name": config.title, "url": site_url}} %}{% else %}{% set_global page_ld = {...page_ld, "breadcrumb": {"@type": "BreadcrumbList", "itemListElement": crumbs}} %}{% endif -%}
+{%- if home %}{% set_global page_ld = {...page_ld, "isPartOf": {"@type": "WebSite", "@id": site_id, "name": config.title, "url": config.base_url ~ "/"}} %}{% else %}{% set_global page_ld = {...page_ld, "breadcrumb": {"@type": "BreadcrumbList", "itemListElement": crumbs}} %}{% endif -%}
 {%- if main %}{% set_global page_ld = {...page_ld, "mainEntity": main} %}{% endif %}
 <script type="application/ld+json">
 {{ page_ld | json_encode | replace(from="<", to="\\u003c") | safe }}

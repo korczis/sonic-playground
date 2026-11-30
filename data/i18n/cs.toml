@@ -297,6 +297,7 @@
 "seo.label_tracks" = "Skladby"
 "seo.stopwords" = "a ale i jako k ke na nebo o od po pro při s se u v ve z za ze že"
 "seo.quotes" = "„“"
+"seo.abbreviations" = "tzv tzn např resp atd str čes angl něm franc příp min max cca vol mj tj př sv čs st"
 "action.play" = "Přehrát"
 "action.pause" = "Pozastavit"
 "action.play_next" = "Přehrát jako další"

@@ -835,14 +835,25 @@ src="{{ get_url(path=t.thumbnail) }}"
 {% component seo_cut(text, max, l) %}
 {%- if text | length <= max -%}{{ text | safe }}
 {%- else -%}
-{%- set_global acc = "" -%}{%- set_global full = false -%}
+{#- A sentence ends at ". " before a capital (past an opening quote or bracket), after a word of
+    three or more characters (or a lowercase one of two: "it.", "so.") that starts with no digit,
+    holds no other full stop and is no abbreviation of the language (seo.abbreviations): not
+    "Vol.", "Doug E.", "R.E.A.L.", "15. místa" (scripts/check-built.py sentence_end, the same
+    definition). -#}
+{%- set abbr = l["seo.abbreviations"] | split(pat=" ") -%}
+{%- set_global acc = "" -%}{%- set_global best = "" -%}{%- set_global full = false -%}
 {%- for s in text | split(pat=". ") -%}
-{%- if not full -%}
-{%- if acc %}{% set cand = acc ~ ". " ~ s %}{% else %}{% set cand = s %}{% endif -%}
-{%- if (cand | length) + 1 <= max %}{% set_global acc = cand %}{% else %}{% set_global full = true %}{% endif -%}
+{%- if loop.first -%}{%- set_global acc = s -%}
+{%- elif not full -%}
+{%- set w = acc | split(pat=" ") | last | trim_start(pat="„") | trim_start(pat="“") | trim_start(pat="\"") | trim_start(pat="'") | trim_start(pat="(") -%}
+{%- set c = (s | trim_start(pat="„") | trim_start(pat="“") | trim_start(pat="\"") | trim_start(pat="'") | trim_start(pat="("))[:1] -%}
+{%- set long_enough = (w | length) >= 3 or ((w | length) == 2 and w == (w | lower)) -%}
+{%- if (acc | length) + 1 <= max and c != (c | lower) and long_enough and not (w[:1] in "0123456789") and not (w is containing(pat=".")) and not ((w | lower) in abbr) -%}{%- set_global best = acc ~ "." -%}{%- endif -%}
+{%- set_global acc = acc ~ ". " ~ s -%}
+{%- if (acc | length) > max %}{% set_global full = true %}{% endif -%}
 {%- endif -%}
 {%- endfor -%}
-{%- if (acc | length) * 4 >= max * 3 -%}{%- set_global cut = (acc | trim_end(pat=".")) ~ "." -%}{{ cut | safe }}
+{%- if (best | length) * 4 >= max * 3 -%}{{ best | safe }}
 {%- else -%}
 {%- set_global words = (text | truncate(length=max, end="") | split(pat=" "))[:-1] -%}
 {%- set stops = l["seo.stopwords"] | split(pat=" ") -%}

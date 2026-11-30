@@ -301,6 +301,7 @@
 "seo.label_tracks" = "Tracks"
 "seo.stopwords" = "a an and as at by for from in into of on or the to with"
 "seo.quotes" = "“”"
+"seo.abbreviations" = "vol vols feat approx incl inc ltd bros mrs etc est dept vs ca cf op pp ft"
 "action.play" = "Play"
 "action.pause" = "Pause"
 "action.play_next" = "Play next"
