@@ -84,8 +84,10 @@
     '#define PI 3.14159265',
     '#define TAU 6.2831853',
     // The spectrum and the waveform, scaled by react: at react 0 nothing the music does shows.
-    'float spec(float x) { return texture2D(uSpec, vec2(clamp(x, 0.0, 1.0), 0.25)).r * uReact; }',
-    'float wave(float x) { return (texture2D(uSpec, vec2(clamp(x, 0.0, 1.0), 0.75)).r * 2.0 - 1.0) * min(uReact, 1.5); }',
+    // Above react 1 they light no more: react raises an impulse's drive, not light (at react 3
+    // the spectrum's light took choir past three flashes a second).
+    'float spec(float x) { return texture2D(uSpec, vec2(clamp(x, 0.0, 1.0), 0.25)).r * min(uReact, 1.0); }',
+    'float wave(float x) { return (texture2D(uSpec, vec2(clamp(x, 0.0, 1.0), 0.75)).r * 2.0 - 1.0) * min(uReact, 1.0); }',
     'float lvl() { return clamp(1.0 + uLevel, 0.0, 2.0); }',
     // A kick's or a big event's throw eased in over 50 ms from its onset (uHit: the seconds since
     // it), not jumped in one frame; a frame longer than that (below 20 fps) throws at once.
@@ -934,20 +936,25 @@
     '  return mix(shape(i, u, v), shape(i + 1.0, u, v), smoothstep(0.75, 1.0, fract(dr)));',
     '}',
     'void main() {',
-    '  float u = seed.x; float sp = texture2D(uSpec, vec2(fract(u * 3.0), 0.25)).r * uReact;',
+    '  float u = seed.x; float sp = texture2D(uSpec, vec2(fract(u * 3.0), 0.25)).r * min(uReact, 1.0);',
     '  int pc = int(mod(floor(u * 60.0), 12.0));',
     '  float k = uChroma[pc];',
     '  vec3 pos = mix(drift(uPrevVariant, u, seed.y), drift(uVariant, u, seed.y), smoothstep(0.0, 1.0, uMorph));',
     // A snare breathes the cloud half as far as before, and swells the voices half as much: at
     // the old strength it moved the choir as much as the kick (1.24x the change before it,
-    // against the kick's 1.25x; round 2 pass 2), and the beat lost its first voice.
+    // against the kick's 1.25x; round 2 pass 2), and the beat lost its first voice. The beat's
+    // and the kick's breath are half what they were: the whole cloud of bright voices thrown
+    // out at once on every beat was a flash over every field it crossed, 5 a second at 124 bpm
+    // and 10 at 175 (the meter, 2026-11-30; 0.5 with the motion held still).
     '  pos *= 1.0 + sp * 0.25 + k * 0.06',
-    '    + (0.1 * uPulse + 0.08 * uPunch + 0.03 * uSnap) * uMotion;',
+    '    + (0.05 * uPulse + 0.04 * uPunch + 0.015 * uSnap) * uMotion;',
     '  pos.x *= 1.0 + 0.3 * uSpread;',
     '  vec4 mv = modelViewMatrix * vec4(pos, 1.0);',
     // The hats twinkle a scattered quarter of the voices, another quarter each eighth of a beat.
     '  float tw = step(0.75, fract(sin(u * 9187.3 + floor(uBeats * 8.0) * 17.1) * 43758.5));',
-    '  gl_PointSize = (2.2 + sp * 5.0 + k * 3.0 + (uKick * 2.0 + uSnap * 0.6) * uMotion * uFlash',
+    // A kick swells the voices half as much as it did (with the onset envelopes held, the choir
+    // read 2 flashes a second against 5).
+    '  gl_PointSize = (2.2 + sp * 5.0 + k * 3.0 + (uKick * 1.0 + uSnap * 0.3) * uMotion * uFlash',
     '    + tw * 3.0 * uShimmer * uFlash) * uPixel * (3.0 / -mv.z);',
     '  vU = u; vS = sp; vK = k; vPc = float(pc); vUv = vec2(0.0);',
     '  gl_Position = projectionMatrix * mv;',
@@ -1544,12 +1551,20 @@
       renderer.autoClear = clear;
     }
 
+    // A mode that sizes and lights many voices by the spectrum (choir) sees each band rise at once
+    // and fall over SPEC_FALL seconds: sized by the spectrum as it was read, every hit swelled
+    // every voice, and choir flashed 4 times a second at 175 bpm with the cloud's breath halved
+    // (the meter, 2026-11-30; 0.5 with this fall).
+    var SPEC_FALL = { choir: 0.3 };
+    var held = new Float32Array(256);
     function updateSpectrum(a) {
+      var rel = SPEC_FALL[id] || 0, keep = rel ? Math.exp(-Math.min(0.3, a.dt || 1 / 60) / rel) : 0;
       for (var x = 0; x < 256; x++) {
         var f = x / 255 * 47;
         var i = Math.floor(f);
         var v = a.bands[i] + (a.bands[Math.min(47, i + 1)] - a.bands[i]) * (f - i);
-        specData[x * 4] = Math.min(255, v * 255);
+        held[x] = v > held[x] ? v : held[x] * keep + v * (1 - keep);
+        specData[x * 4] = Math.min(255, held[x] * 255);
         specData[(256 + x) * 4] = Math.max(0, Math.min(255, (a.wave[x] * 0.5 + 0.5) * 255));
       }
       specTex.needsUpdate = true;
