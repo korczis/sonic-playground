@@ -1211,6 +1211,10 @@ def graph(tracks: list[Track], rel: dict[str, list[dict]],
                           "prov": {"class": "derived", "rule": "related_to"},
                           "attrs": {"score": r["score"], "rank": rank, "shared": r["shared"]}}
     ordered = [edges[k] for k in sorted(edges, key=lambda k: (edges[k]["type"], edges[k]["from"], edges[k]["to"]))]
+    touching: dict[str, list[dict]] = defaultdict(list)  # each node's edges, in the edges' order
+    for e in ordered:
+        touching[e["from"]].append(e)
+        touching[e["to"]].append(e)
     return {
         "schema": "sonic-graph/v1",
         "generated_by": "scripts/catalog.py",
@@ -1225,7 +1229,8 @@ def graph(tracks: list[Track], rel: dict[str, list[dict]],
                   for t in sorted(tracks, key=lambda t: stem(t.source))],
         "edges": ordered,
         "reasons": {lang: dict(sorted(r.items())) for lang, r in reasons.items()},
-        "islands": {stem(t.source): island(t, ordered, by_source) for t in sorted(tracks, key=lambda t: t.source)},
+        "islands": {stem(t.source): island(t, touching[stem(t.source)], by_source)
+                    for t in sorted(tracks, key=lambda t: t.source)},
     }
 
 
@@ -1235,7 +1240,7 @@ def island(t: Track, edges: list[dict], by_source: dict[str, Track]) -> dict:
     neighbours they name. A row holds one relation type, so filtering by type or provenance
     shows and draws the same rows: curated (both ways, from here, to here), mentioned in the
     prose (either way), and this review's most alike (derived, from here only: being among
-    another review's most alike is that review's relation)."""
+    another review's most alike is that review's relation). edges: those that touch it."""
     me = stem(t.source)
     peers: dict[str, list[dict]] = defaultdict(list)
     for e in edges:
