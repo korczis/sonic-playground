@@ -184,6 +184,15 @@ html[data-track-menu-state="open"] #player-panel .aspect-video {
 html[data-player-panel-state="shown"] body.has-player #main-content {
   padding-bottom: calc(6.5rem + 1px + var(--player-video-h));
 }
+/* A short screen beside a phone's (a landscape phone, 640 px wide and more, up to 38rem tall)
+   has almost no room above the docked video: the page's right side would pass under it in a
+   strip too thin to hold a button (at 667x375 the queue toggle of a card could not be reached).
+   There the page keeps a column clear of the video instead. */
+@media (min-width: 640px) and (max-height: 38rem) {
+  html[data-player-panel-state="shown"] body.has-player #main-content {
+    padding-right: calc(var(--player-video-w) + 1.5rem);
+  }
+}
 
 /* The toast is always in the accessibility tree (a live region that appears with its text is
    often not announced); it is shown and hidden by opacity. */

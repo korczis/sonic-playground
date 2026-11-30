@@ -951,6 +951,11 @@ async function shot(page, name) {
         return { last: Math.round(last.bottom), video: Math.round(video.top) };
       });
       check(end.last <= end.video + 1, `first listen video (${name}): the page's end clears the video (end ${end.last}, video ${end.video})`);
+      // Never covers content: a card's controls can still be reached while the video plays (at
+      // 667x375 the page's right side used to pass under it in a strip too thin for a button).
+      const reach = await page.locator('#explorer-grid [data-track]:not([hidden]) [data-queue]').nth(1)
+        .click({ trial: true, timeout: 5000 }).then(() => true, () => false);
+      check(reach, `first listen video (${name}): a card's controls are reachable beside the playing video`);
       await page.click('[data-player-queue]');
       await page.evaluate(() => window.SonicPlayer.notify('A toast with the queue open'));
       await measure('queue open');
