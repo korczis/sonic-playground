@@ -550,23 +550,33 @@ function jpegSize(buf) {
   return null;
 }
 const stills = new Map(); // URL -> Promise<{ ok, body }>
-/** A still, fetched once per run: a timeout, one retry for an error or a timeout; a 404,
+// The moment every still must be in by (data/media.toml [social] still_deadline_s): an outage
+// fails the run then, not after every URL has timed out twice.
+let stillDeadline = Infinity;
+const left = () => stillDeadline - Date.now();
+/** A still, fetched once per run: a timeout (never past the deadline), one retry for an error, a
+ *  timeout, a 429 or a 5xx (after the Retry-After it names, else 2 s; 30 s at most); a 404,
  *  YouTube's 120x90 placeholder (what a missing still is) or a body that is no JPEG is final. */
 function fetchStill(url) {
   if (!stills.has(url)) {
     stills.set(url, (async () => {
-      for (let attempt = 0; attempt < 2; attempt += 1) {
+      for (let attempt = 0; attempt < 2 && left() > 0; attempt += 1) {
+        let wait = 300;
         try {
-          const res = await fetch(url, { signal: AbortSignal.timeout(social.still_timeout_ms) });
+          const res = await fetch(url, { signal: AbortSignal.timeout(Math.min(social.still_timeout_ms, left())) });
           const body = Buffer.from(await res.arrayBuffer());
           const size = jpegSize(body);
           const placeholder = !!size && size.width === 120 && size.height === 90;
           if (res.ok && size && !placeholder) return { ok: true, body };
           if (res.status === 404 || placeholder || res.ok) return { ok: false, body };
+          if (res.status === 429 || res.status >= 500) {
+            const after = Number(res.headers.get('retry-after'));
+            wait = Math.min(30000, after > 0 ? after * 1000 : 2000);
+          }
         } catch (e) {
           // a timeout or a network error: the retry below
         }
-        await new Promise((r) => setTimeout(r, 300));
+        if (attempt === 0) await new Promise((r) => setTimeout(r, Math.max(0, Math.min(wait, left()))));
       }
       return { ok: false, body: Buffer.alloc(0) };
     })());
@@ -576,12 +586,23 @@ function fetchStill(url) {
 /** Fetch every still the plans name (sixteen at a time); a video whose still failed is shown
  *  without one, and the plans that showed it are drawn again (which may name new stills). */
 async function settleStills(plans, cardOf) {
+  stillDeadline = Date.now() + social.still_deadline_s * 1000;
   const pattern = new RegExp(`${STILL_HOST.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/vi/([^/]+)/[a-z]+\\.jpg`, 'g');
   for (let round = 0; round < 4; round += 1) {
     const wanted = new Set(plans.flatMap((p) => [...p.body.matchAll(pattern)].map((m) => m[0])));
     const queue = [...wanted];
     await Promise.all(Array.from({ length: 16 }, async () => {
       while (queue.length) {
+        // An outage stops the run at the deadline or at the first failure over the cap, not
+        // after every still has timed out twice.
+        if (left() <= 0) {
+          throw new Error(`the stills are past their deadline of ${social.still_deadline_s} s ` +
+            `(data/media.toml [social] still_deadline_s), ${stills.size} fetched, ${failedStills.size} failed`);
+        }
+        if (failedStills.size > social.still_failures_max) {
+          throw new Error(`${failedStills.size} still(s) failed to load, over still_failures_max ` +
+            `${social.still_failures_max} (data/media.toml [social]): ${[...failedStills].slice(0, 10).join(' ')}`);
+        }
         const url = queue.shift();
         const r = await fetchStill(url);
         if (!r.ok) failedStills.add(url.match(/\/vi\/([^/]+)\//)[1]);

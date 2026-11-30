@@ -221,10 +221,12 @@ def card_file_problems(card: Path, entry: dict | None) -> list[str]:
     return []
 
 
-def card_problems(page: str, lang: str, listed: list[str], entry: dict | None, track: dict | None) -> list[str]:
+def card_problems(page: str, lang: str, listed: list[str], entry: dict | None, track: dict | None,
+                  failed: set[str] | frozenset[str] = frozenset()) -> list[str]:
     """Why a page's card is not its own: `page` is its path ("cs/x/", "" for the root, "404"),
     `listed` the track sources its <main> links to, in order, `entry` its card in
-    og/manifest.json, `track` the track the page is (None for any other page)."""
+    og/manifest.json, `track` the track the page is (None for any other page), `failed` the
+    videos whose still the manifest records as failed (still_failures)."""
     if entry is None:
         return ["its social card is not in og/manifest.json (scripts/og.cjs)"]
     out = []
@@ -239,7 +241,11 @@ def card_problems(page: str, lang: str, listed: list[str], entry: dict | None, t
         if kind != "track" or entry.get("track") != track["source"]:
             out.append(f"its social card is a {kind!r} card of {entry.get('track')!r}, not the track card of "
                        f"{track['source']}")
-        elif track.get("youtube") and not track.get("video_gone") and entry.get("still_ok") is not False:
+        elif track.get("youtube") and not track.get("video_gone") and entry.get("still_ok") is False:
+            if track["youtube"] not in failed:
+                out.append(f"its social card claims {track['youtube']}'s still failed, which is not in "
+                           f"og/manifest.json still_failures")
+        elif track.get("youtube") and not track.get("video_gone"):
             if not entry.get("still"):
                 out.append(f"its social card has no still, though {track['source']} has a video")
             elif f"/vi/{track['youtube']}/" not in entry["still"]:
@@ -331,7 +337,7 @@ def main() -> int:
                               if p in sources]
                     listed = list(dict.fromkeys(listed))
                     entry = cards.get(card.stem)
-                    for why in card_problems(page, parser.lang, listed, entry, tracks.get(page)) \
+                    for why in card_problems(page, parser.lang, listed, entry, tracks.get(page), set(failed)) \
                             + card_file_problems(card, entry):
                         problems.append(f"{rel}: {why}")
         here = page_url(base, rel)

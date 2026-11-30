@@ -36,6 +36,9 @@ version = 2
 # More failures than this fail the run (a network outage is not a deploy).
 still_timeout_ms = 15000
 still_failures_max = 25
+# Every still must be in by then: an outage fails the run here, not after ~80 minutes of every
+# URL timing out twice (2613 stills, 16 at a time, two attempts of 15 s).
+still_deadline_s = 900
 
 [youtube]
 # The stills YouTube serves for every video (i.ytimg.com/vi/<id>/<file>.jpg), smallest first. A page

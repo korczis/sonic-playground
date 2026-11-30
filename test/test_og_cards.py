@@ -78,17 +78,29 @@ class Stills:
     def __init__(self, missing=(), placeholder=(), slow=(), garbled=()):
         self.missing, self.placeholder, self.slow = set(missing), set(placeholder), set(slow)
         self.garbled = set(garbled)
+        self.all_missing = False
+        # An id here answers 429 with Retry-After: <seconds> on its first request.
+        self.throttled: dict[str, int] = {}
         self.hits: Counter = Counter()
+        self.times: dict[str, list[float]] = {}
         owner = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):  # noqa: N802
                 vid = self.path.split("/")[2] if self.path.startswith("/vi/") else ""
                 owner.hits[self.path] += 1
+                owner.times.setdefault(self.path, []).append(time.monotonic())
+                if vid in owner.throttled and owner.hits[self.path] == 1:
+                    self.send_response(429)
+                    self.send_header("Retry-After", str(owner.throttled[vid]))
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 if vid in owner.slow:
                     time.sleep(1.5)
-                status = 404 if vid in owner.missing else 200
-                body = jpeg(120, 90) if vid in owner.missing | owner.placeholder else jpeg(480, 360, 64)
+                status = 404 if vid in owner.missing or owner.all_missing else 200
+                body = (jpeg(120, 90) if vid in owner.missing | owner.placeholder or owner.all_missing
+                        else jpeg(480, 360, 64))
                 if vid in owner.garbled:
                     body = b"<html>not a still</html>"
                 try:
@@ -275,6 +287,37 @@ class Plan(unittest.TestCase):
         self.assertEqual(run.returncode, 1)
         self.assertIn("still(s) failed", run.stderr)
 
+    def test_an_outage_aborts_as_soon_as_too_many_stills_failed(self):
+        site(self.dir)
+        social(self.dir, still_failures_max=1)
+        self.stills.all_missing = True
+        run = self.plan("--plan")
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("still(s) failed", run.stderr)
+        wanted = len(re.findall(r"/vi/[^/]+/[a-z]+\.jpg", "".join(self.stills.hits)))
+        self.assertLessEqual(sum(self.stills.hits.values()), 2 + 16, f"stopped after the cap, not after all {wanted}")
+
+    def test_the_stills_have_a_deadline_for_the_whole_run(self):
+        site(self.dir)
+        social(self.dir, still_deadline_s=1, still_timeout_ms=5000)
+        self.stills.slow = {t["youtube"] for t in CATALOG["tracks"] if t.get("youtube")}
+        started = time.monotonic()
+        run = self.plan("--plan")
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("deadline", run.stderr)
+        self.assertLess(time.monotonic() - started, 6, "the run stops at its deadline")
+
+    def test_a_throttled_still_waits_as_long_as_retry_after_says(self):
+        site(self.dir)
+        self.stills.throttled = {TRACK["youtube"]: 2}
+        run = self.plan("--plan")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        cs = self.cards()["cards"][CS.strip("/").replace("/", "-")]
+        self.assertTrue(cs["still_ok"])
+        times = next(v for k, v in self.stills.times.items() if f"/vi/{TRACK['youtube']}/hqdefault" in k)
+        self.assertEqual(len(times), 2)
+        self.assertGreaterEqual(times[1] - times[0], 1.9, "the retry honours Retry-After")
+
     def test_without_playwright_a_render_is_a_skip(self):
         site(self.dir)
         shim = self.dir / "no-playwright.cjs"
@@ -332,8 +375,12 @@ class CardProblems(unittest.TestCase):
         self.assertIn("has no still", found[0])
         found = check_built.card_problems(CS, "cs", [], entry(still="https://i.ytimg.com/vi/other/hqdefault.jpg"), TRACK)
         self.assertIn(f"not the still of {TRACK['youtube']}", found[0])
-        # A still that failed to load is recorded, the record art shown: counted, not refused here.
-        self.assertEqual(check_built.card_problems(CS, "cs", [], entry(still="", still_ok=False), TRACK), [])
+        # A still that failed to load is recorded, the record art shown: counted, not refused, but
+        # only when the manifest's still_failures names that very video.
+        self.assertEqual(check_built.card_problems(CS, "cs", [], entry(still="", still_ok=False), TRACK,
+                                                   failed={TRACK["youtube"]}), [])
+        found = check_built.card_problems(CS, "cs", [], entry(still="", still_ok=False), TRACK, failed={"other"})
+        self.assertIn("not in og/manifest.json still_failures", found[0])
 
     def test_a_track_card_on_another_page_is_refused(self):
         found = check_built.card_problems("archive/", "cs", [], entry(path="archive/"), None)
