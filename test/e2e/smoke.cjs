@@ -956,7 +956,24 @@ async function shot(page, name) {
       const reach = await page.locator('#explorer-grid [data-track]:not([hidden]) [data-queue]').nth(1)
         .click({ trial: true, timeout: 5000 }).then(() => true, () => false);
       check(reach, `first listen video (${name}): a card's controls are reachable beside the playing video`);
+      // The card lays out by its own width: beside the video on a short landscape screen nothing
+      // of it overflows its box (its words used to run out of a squeezed column).
+      const spill = await page.evaluate(() => {
+        const card = document.querySelector('[data-first-listen]');
+        const edge = card.getBoundingClientRect().right + 1;
+        return [...card.querySelectorAll('p, h2, a, button, img')].filter((e) => e.getBoundingClientRect().right > edge
+          || e.scrollWidth > e.clientWidth + 1).map((e) => e.tagName.toLowerCase());
+      });
+      check(spill.length === 0, `first listen video (${name}): the first listen fits its box while the video plays${spill.length ? ' — ' + spill.join(', ') : ''}`);
       await page.click('[data-player-queue]');
+      // Below the 200 px video a phone's queue can be shorter than its header: every control and
+      // the tracks stay in reach (the header and the list scroll as one there).
+      const queueReach = [];
+      for (const sel of ['[data-player-export]', '[data-player-jump]']) {
+        const ok = await page.locator(`#player-queue ${sel}`).first().click({ trial: true, timeout: 5000 }).then(() => true, () => false);
+        if (!ok) queueReach.push(sel);
+      }
+      check(queueReach.length === 0, `first listen video (${name}): the open queue's controls and tracks are in reach${queueReach.length ? ' — not ' + queueReach.join(', ') : ''}`);
       await page.evaluate(() => window.SonicPlayer.notify('A toast with the queue open'));
       await measure('queue open');
       await page.keyboard.press('Escape');
