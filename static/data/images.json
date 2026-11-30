@@ -1382,8 +1382,13 @@
  "schema": "sonic-images/v1",
  "social": {
   "card_kb": 180,
+  "card_min_kb": 10,
   "format": "jpeg",
-  "quality": 85
+  "quality": 85,
+  "still_deadline_s": 900,
+  "still_failures_max": 25,
+  "still_timeout_ms": 15000,
+  "version": 2
  },
  "youtube": {
   "stills": [

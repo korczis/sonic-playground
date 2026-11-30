@@ -7,7 +7,7 @@ description: A built page's canonical link is its own URL (page 2 of a listing i
 statement: Derive a page's canonical from the URL it is served at, never from the term or section it belongs to; name as a counterpart the same page under the other language's prefix; keep scripts/check-built.py green.
 status: active
 class: blocking
-depends_on: [project.ui-localised@1, project.social-preview@1]
+depends_on: [project.ui-localised@1, project.social-preview@2]
 tags: [seo, i18n, quality]
 x-majordomus:
   tests: [scripts/check-built.py]

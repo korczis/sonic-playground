@@ -4682,31 +4682,179 @@ async function shot(page, name) {
   const social = (root ? JSON.parse(fs.readFileSync(path.join(root, 'data/images.json'), 'utf8'))
     : await (await get(at('data/images.json'))).json()).social;
   // Every page's social card is served as an image (Open Graph / X); checked on the home page and
-  // a track, here and against production (rule project.social-preview).
+  // a track in each of its languages, here and against production (rule project.social-preview):
+  // og/manifest.json (scripts/og.cjs) says the track's card in every language is the track card
+  // of that very track, in that language, with its still.
   if (part('site')) {
     const { context, page } = await open(browser, at(''), desktop);
-    for (const rel of ['', sample.path]) {
+    const cards = (root ? JSON.parse(fs.readFileSync(path.join(root, 'og/manifest.json'), 'utf8'))
+      : await (await get(at('og/manifest.json'))).json()).cards;
+    const langPaths = Object.entries(sample.i18n || {}).map(([lang, tr]) => [lang, tr.path]);
+    for (const [lang, rel] of [['en', ''], ['en', sample.path], ...langPaths]) {
       await page.goto(at(rel), { waitUntil: 'domcontentloaded' });
       const og = await page.getAttribute('meta[property="og:image"]', 'content');
       const tw = await page.getAttribute('meta[name="twitter:image"]', 'content');
+      const url = new URL(og);
+      const name = url.pathname.split('/').pop();
       // The artefact is checked on disk (API requests bypass the route to it); production by HTTP.
       let body = null;
       let how = '';
       if (root) {
-        const file = path.join(root, new URL(og).pathname.slice(new URL(base).pathname.length));
+        const file = path.join(root, url.pathname.slice(new URL(base).pathname.length));
         body = fs.existsSync(file) ? fs.readFileSync(file) : null;
         how = body ? 'in the artefact' : 'missing from the artefact';
       } else {
-        const res = await page.request.get(og + (revision ? '?v=' + revision : ''));
+        if (revision) url.searchParams.set('r', revision);
+        const res = await page.request.get(url.href);
         body = res.status() === 200 && (res.headers()['content-type'] || '').startsWith('image/' + social.format) ? await res.body() : null;
         how = `HTTP ${res.status()}`;
       }
       // The bytes are the format data/media.toml [social] names: JPEG FF D8 FF, PNG 89 'PNG', WebP 'RIFF'.
       const magic = { jpeg: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff, png: (b) => b.slice(1, 4).toString() === 'PNG',
         webp: (b) => b.slice(0, 4).toString() === 'RIFF' }[social.format];
-      const ok = !!body && body.length > 10000 && !!magic && magic(body);
-      check(ok && og === tw, `social card of /${rel}: ${og.split('/').pop()} is a ${social.format.toUpperCase()} (${how})`);
+      const ok = !!body && body.length >= social.card_min_kb * 1024 && !!magic && magic(body);
+      check(ok && og === tw, `social card of /${rel}: ${name} is a ${social.format.toUpperCase()} (${how})`);
+      // The URL carries the cards' version (a network caches a card by its URL), and the bytes are
+      // the card the manifest records: its kind, its language, its track and still, its digest.
+      const card = cards[name.replace(/\.[a-z]+$/, '')] || {};
+      const digest = body ? require('node:crypto').createHash('sha256').update(body).digest('hex') : '';
+      const stillOk = !sample.youtube || sample.video_gone || card.still_ok === false
+        || String(card.still).includes(`/vi/${sample.youtube}/`);
+      const own = rel ? card.kind === 'track' && card.track === sample.source && stillOk : card.kind === 'home';
+      check(own && card.lang === lang && card.path === rel && card.sha256 === digest && url.searchParams.get('v') === String(social.version),
+        `social card of /${rel}: the manifest's ${card.kind || 'no'} card (${card.lang}) of ${card.track || card.path}, ` +
+        `these bytes, ?v=${url.searchParams.get('v')}`);
     }
+    // The titles are fitted to their lines: the longest track title's card shrank its title in
+    // every language (scripts/og.cjs records the size it settled on; the card's default is 64 px).
+    const longest = catalog.tracks.slice().sort((a, b) => b.track.length - a.track.length)[0];
+    const fitted = [longest.path, ...Object.values(longest.i18n || {}).map((tr) => tr.path)]
+      .map((p) => (cards[p.replace(/\/$/, '').replace(/[^a-z0-9]+/gi, '-').toLowerCase()] || {}).fit || {});
+    check(fitted.every((f) => f.h1 > 0 && f.h1 < 64),
+      `social card of the longest title (${longest.source}): its title shrank to fit (${fitted.map((f) => f.h1).join(', ')} px)`);
+    await context.close();
+  }
+
+  // The share and search metadata of every page class, in every language (rule
+  // project.social-preview): one page of each class - the catalogue's own pages and those the
+  // sidebar links, one per path shape, grouped by <meta name="page-class"> - is read in a real
+  // browser in each language. Its og:type is its class's, og:locale its language's with every
+  // other one as an alternate, its description fits a search result, its card's alt text is its
+  // own and in its language, its structured data parses and names the page in that language,
+  // and the trail ends at its canonical URL. scripts/check-built.py holds every page of the build
+  // to the full per-class table.
+  if (part('social meta')) {
+    const bundle = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/i18n.json'), 'utf8'))
+      : await (await get(at('data/i18n.json'))).json();
+    const langs = Object.keys(bundle.locales);
+    const { context, page } = await open(browser, at(''), desktop);
+    const head = () => page.evaluate(() => {
+      const all = (s) => [...document.querySelectorAll(`meta[property="${s}"], meta[name="${s}"]`)].map((m) => m.content);
+      const ld = [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => {
+        try { return JSON.parse(s.textContent); } catch (e) { return null; }
+      });
+      return {
+        lang: document.documentElement.lang, cls: all('page-class')[0] || '', ogType: all('og:type')[0] || '',
+        locale: all('og:locale')[0] || '', alternates: all('og:locale:alternate'), desc: all('description')[0] || '',
+        alt: all('og:image:alt')[0] || '', title: all('og:title')[0] || '', robots: all('robots')[0] || '',
+        canonical: (document.querySelector('link[rel="canonical"]') || {}).href || '', ld,
+        xdefault: !!document.querySelector('link[rel="alternate"][hreflang="x-default"]'),
+        links: [...document.querySelectorAll('#sidebar a[href]')].map((a) => a.href),
+        values: [...document.querySelectorAll('meta[content]')].map((m) => m.content),
+        siteName: all('og:site_name')[0] || '', docTitle: document.title,
+      };
+    });
+    // A value escaped twice reads "&amp;" after the browser has decoded it once; JSON-LD is not
+    // HTML, so any entity in it is one. A cut text never ends on a stopword of its language.
+    const strings = (node) => (typeof node === 'string' ? [node] : node && typeof node === 'object'
+      ? Object.values(node).flatMap(strings) : []);
+    const entity = /&(?:amp|quot|apos|lt|gt|nbsp|#\d+|#x[0-9a-f]+);/i;
+    const endsOnStopword = (text, lang) => /…$/.test(text) && (bundle.locales[lang].strings['seo.stopwords'] || '')
+      .split(' ').includes((text.slice(0, -1).split(/\s+/).pop() || '').toLowerCase());
+    const site = new URL(at('')).href;
+    const concept = (catalog.concepts || [])[0];
+    const year = (catalog.yearbooks || [])[0];
+    const derived = ['', sample.path, ...(concept ? [`concept/${concept.slug}/`] : []),
+      ...(year ? [`yearbook/${year.year}/`] : [])];
+    await page.goto(at(''), { waitUntil: 'domcontentloaded' });
+    const linked = (await head()).links.filter((h) => h.startsWith(site) && !/[#?]/.test(h) && h.endsWith('/'))
+      .map((h) => h.slice(site.length)).filter((r) => !langs.some((c) => r.startsWith(c + '/')));
+    // One candidate per path shape (first segment, depth): a facet list, a term, a fixed page.
+    const shapes = new Map();
+    for (const rel of [...derived, ...linked]) {
+      const seg = rel.split('/').filter(Boolean);
+      const shape = seg.length ? `${seg.length === 1 && rel === sample.path ? 'track' : seg[0]}/${seg.length}` : '';
+      if (!shapes.has(shape)) shapes.set(shape, rel);
+    }
+    const byClass = new Map();
+    for (const rel of shapes.values()) {
+      await page.goto(at(rel), { waitUntil: 'domcontentloaded' });
+      const h = await head();
+      if (h.cls && !byClass.has(h.cls)) byClass.set(h.cls, rel);
+    }
+    // The type a class shares as (ogp.me); a website otherwise.
+    const ogTypes = { track: 'music.song', 'term concept': 'article', 'page author': 'profile', 'page yearbook': 'music.playlist' };
+    const alts = {};
+    for (const [cls, rel] of byClass) {
+      for (const lang of langs) {
+        await page.goto(at(lang === bundle.default ? rel : `${lang}/${rel}`), { waitUntil: 'domcontentloaded' });
+        const h = await head();
+        const s = bundle.locales[lang].strings;
+        const others = langs.filter((c) => c !== lang).map((c) => bundle.locales[c].strings['seo.locale']).sort();
+        const nodes = h.ld.flatMap((b) => (b && b['@graph']) || (b ? [b] : []));
+        const pageNode = nodes.find((n) => n['@id'] === h.canonical + '#page');
+        const trail = pageNode && pageNode.breadcrumb ? pageNode.breadcrumb.itemListElement : [];
+        alts[cls] = { ...(alts[cls] || {}), [lang]: h.alt };
+        check(h.cls === cls && h.lang === lang && h.ogType === (ogTypes[cls] || 'website') && h.locale === s['seo.locale']
+          && JSON.stringify([...h.alternates].sort()) === JSON.stringify(others),
+          `social meta (${cls}, ${lang}): og:type ${h.ogType}, og:locale ${h.locale} + ${h.alternates.join(',')}`);
+        check(h.desc.length >= 50 && h.desc.length <= 160 && !/\s…$/.test(h.desc) && !!h.alt && h.alt !== h.title
+          && /max-image-preview:large/.test(h.robots) && h.xdefault,
+          `social meta (${cls}, ${lang}): description of ${h.desc.length} chars, a card alt of its own, robots, x-default`);
+        const escaped = [...h.values, ...strings(h.ld)].filter((v) => entity.test(v));
+        check(!escaped.length && !endsOnStopword(h.desc, lang),
+          `social meta (${cls}, ${lang}): no value escaped twice, no cut on a stopword${escaped.length ? ' — ' + escaped[0].slice(0, 60) : ''}`);
+        check(h.ld.every(Boolean) && !!pageNode && pageNode.inLanguage === lang
+          && (cls === 'home' || (trail.length >= 2 && trail[trail.length - 1].item === h.canonical)),
+          `social meta (${cls}, ${lang}): JSON-LD ${pageNode ? pageNode['@type'] : 'without the page'}, a trail of ${trail.length}`);
+      }
+    }
+    check(byClass.size >= 8, `social meta: ${byClass.size} page classes (${[...byClass.keys()].join(', ')})`);
+    check(Object.values(alts).every((a) => new Set(Object.values(a)).size === langs.length),
+      'social meta: every class\'s card alt text is in its page\'s language (they differ)');
+    // A later page of a listing is a page of its own: its title and description name the page,
+    // its canonical is itself (the concept with the most tracks has more than one page).
+    const long = [...(catalog.concepts || [])].sort((a, b) => b.tracks.length - a.tracks.length)[0];
+    if (long && long.tracks.length > 24) {
+      for (const lang of langs) {
+        const pre = lang === bundle.default ? '' : `${lang}/`;
+        await page.goto(at(`${pre}concept/${long.slug}/`), { waitUntil: 'domcontentloaded' });
+        const first = await head();
+        await page.goto(at(`${pre}concept/${long.slug}/page/2/`), { waitUntil: 'domcontentloaded' });
+        const second = await head();
+        const n = bundle.locales[lang].strings['seo.page_n'].replace('{page}', '2');
+        check(second.desc !== first.desc && second.desc.endsWith(n) && second.docTitle.includes(n)
+          && second.canonical.endsWith(`concept/${long.slug}/page/2/`) && second.desc.length <= 160,
+          `social meta (page 2, ${lang}): "${second.desc.slice(-40)}", its own canonical`);
+      }
+    }
+    // The player names the site as the album of what plays (Media Session), on the home page too,
+    // whose title leads with the pitch: static/js/player.js reads the last " · " segment.
+    for (const lang of langs) {
+      const pre = lang === bundle.default ? '' : `${lang}/`;
+      const fake = await open(browser, at(pre), desktop, 'light', {}, true);
+      const track = catalog.tracks.find((x) => x.youtube && !x.video_gone);
+      await fake.page.evaluate((src) => Sonic.playIndex().then((c) => window.SonicPlayer.playNow(c.tracks.find((t) => t.source === src))), track.source);
+      const album = await fake.page.waitForFunction(() => navigator.mediaSession && navigator.mediaSession.metadata
+        && navigator.mediaSession.metadata.album, null, { timeout: 15000 }).then((v) => v.jsonValue(), () => '');
+      const name = await fake.page.getAttribute('meta[property="og:site_name"]', 'content');
+      check(!!album && album === name, `social meta (home, ${lang}): the Media Session album is the site, ${album}`);
+      await fake.context.close();
+    }
+    // The 404 is never indexed and names no counterparts.
+    await page.goto(at('404.html'), { waitUntil: 'domcontentloaded' });
+    const nf = await head();
+    check(nf.cls === '404' && /noindex/.test(nf.robots) && !nf.xdefault, `social meta (404): robots ${nf.robots}`);
     await context.close();
   }
 
