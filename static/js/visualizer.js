@@ -9,8 +9,9 @@
 //
 // The sound, where it comes from and what is heard in it, is static/js/viz-audio.js
 // (window.SonicAudio); the controls always say which source is active. Nothing asks for a
-// permission by itself: the reader presses "Follow the music" (the tab on a computer that can
-// share one, the microphone elsewhere) or chooses a source in the settings.
+// permission by itself: the reader presses "Follow the music" (a loopback input the browser
+// already lists, else the microphone) or chooses a source in the settings. This tab or the screen
+// is shared only when the reader picks it there, and it is said as analysis (ADR 0009).
 //
 // Fullscreen: SonicVisualizer.open() lays the picture over the page below the player (z 35,
 // under the queue and panels at 40 and the bar at 50), with no chrome; it closes the queue and
@@ -811,14 +812,15 @@
       else if (source === 'clock') SA.stop();
       else if (device) {
         SA.listen('device', device).then(function () { rememberDevice(device); }, function () { refused(false); });
-      } else if (source === 'tab' || source === 'system' || source === 'mic' || source === 'connect') {
-        var kind = source === 'connect' ? SA.bestSource() : source;
+      } else if (source === 'connect') {
+        // The line-in or the microphone, never a shared tab (ADR 0009); a refusal is a toast.
+        SA.devices().then(function (list) {
+          var best = SA.bestSource(list);
+          return SA.listen(best.kind, best.id);
+        }).catch(function () { refused(true); });
+      } else if (source === 'tab' || source === 'system' || source === 'mic') {
         // A refusal is said beside the buttons that asked, not in a toast over them.
-        SA.listen(/** @type {'tab' | 'system' | 'mic'} */ (kind)).catch(function (err) {
-          // A shared tab without its audio is not a refusal: follow the room instead.
-          if (source === 'connect' && kind === 'tab' && err && err.message === 'no-audio') return SA.listen('mic');
-          throw err;
-        }).catch(function () { refused(source === 'connect'); });
+        SA.listen(source).catch(function () { refused(false); });
       } else if (btn.hasAttribute('data-viz-settings')) { toggleSettings(); return; }
       else if (btn.hasAttribute('data-viz-cinema')) setCinema(!cinema, false);
       else if (btn.hasAttribute('data-viz-share')) share();
