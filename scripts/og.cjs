@@ -583,6 +583,18 @@ function fetchStill(url) {
   }
   return stills.get(url);
 }
+/** An outage stops the run at the deadline or at the first failure over the cap, not after
+ *  every still has timed out twice. */
+function guard() {
+  if (left() <= 0) {
+    throw new Error(`the stills are past their deadline of ${social.still_deadline_s} s ` +
+      `(data/media.toml [social] still_deadline_s), ${stills.size} fetched, ${failedStills.size} failed`);
+  }
+  if (failedStills.size > social.still_failures_max) {
+    throw new Error(`${failedStills.size} still(s) failed to load, over still_failures_max ` +
+      `${social.still_failures_max} (data/media.toml [social]): ${[...failedStills].slice(0, 10).join(' ')}`);
+  }
+}
 /** Fetch every still the plans name (sixteen at a time); a video whose still failed is shown
  *  without one, and the plans that showed it are drawn again (which may name new stills). */
 async function settleStills(plans, cardOf) {
@@ -593,21 +605,13 @@ async function settleStills(plans, cardOf) {
     const queue = [...wanted];
     await Promise.all(Array.from({ length: 16 }, async () => {
       while (queue.length) {
-        // An outage stops the run at the deadline or at the first failure over the cap, not
-        // after every still has timed out twice.
-        if (left() <= 0) {
-          throw new Error(`the stills are past their deadline of ${social.still_deadline_s} s ` +
-            `(data/media.toml [social] still_deadline_s), ${stills.size} fetched, ${failedStills.size} failed`);
-        }
-        if (failedStills.size > social.still_failures_max) {
-          throw new Error(`${failedStills.size} still(s) failed to load, over still_failures_max ` +
-            `${social.still_failures_max} (data/media.toml [social]): ${[...failedStills].slice(0, 10).join(' ')}`);
-        }
+        guard();
         const url = queue.shift();
         const r = await fetchStill(url);
         if (!r.ok) failedStills.add(url.match(/\/vi\/([^/]+)\//)[1]);
       }
     }));
+    guard();
     const stale = plans.filter((p) => [...p.body.matchAll(pattern)].some((m) => failedStills.has(m[1])));
     if (!stale.length) return;
     stale.forEach(cardOf);
@@ -665,11 +669,6 @@ async function settleStills(plans, cardOf) {
       ext, version: social.version, kinds: Object.keys(CARDS), still_failures: failed, cards: sorted, ...extra }) + '\n');
     return Object.keys(sorted).length;
   };
-  if (failed.length > social.still_failures_max) {
-    console.error(`og: ${failed.length} still(s) failed to load, over still_failures_max ${social.still_failures_max} ` +
-      `(data/media.toml [social]): ${failed.slice(0, 10).join(' ')}`);
-    process.exit(1);
-  }
   if (planOnly) {
     write('plan.json', {});
     return;
