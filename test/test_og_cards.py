@@ -72,10 +72,12 @@ def jpeg(width: int, height: int, pad: int = 0) -> bytes:
 
 class Stills:
     """A still host: a missing id answers 404 with YouTube's 120x90 placeholder, a placeholder id
-    200 with it, a slow id never in time; any other id a 480x360 still. Counts each request."""
+    200 with it, a slow id never in time, a garbled id 200 with a body that is no JPEG; any other
+    id a 480x360 still. Counts each request."""
 
-    def __init__(self, missing=(), placeholder=(), slow=()):
+    def __init__(self, missing=(), placeholder=(), slow=(), garbled=()):
         self.missing, self.placeholder, self.slow = set(missing), set(placeholder), set(slow)
+        self.garbled = set(garbled)
         self.hits: Counter = Counter()
         owner = self
 
@@ -87,6 +89,8 @@ class Stills:
                     time.sleep(1.5)
                 status = 404 if vid in owner.missing else 200
                 body = jpeg(120, 90) if vid in owner.missing | owner.placeholder else jpeg(480, 360, 64)
+                if vid in owner.garbled:
+                    body = b"<html>not a still</html>"
                 try:
                     self.send_response(status)
                     self.send_header("Content-Type", "image/jpeg")
@@ -244,6 +248,10 @@ class Plan(unittest.TestCase):
         self.stills.missing = {TRACK["youtube"]}
         self.stills.placeholder = {BY_SOURCE[YEAR_TRACK]["youtube"]}
         self.stills.slow = {welcome["youtube"]}
+        # The home card's newest stills: one of them answers with a body that is no JPEG.
+        newest = next(t for t in CATALOG["tracks"] if t.get("youtube") and not t.get("video_gone")
+                      and t["youtube"] not in {TRACK["youtube"], welcome["youtube"], BY_SOURCE[YEAR_TRACK]["youtube"]})
+        self.stills.garbled = {newest["youtube"]}
         run = self.plan("--plan")
         self.assertEqual(run.returncode, 0, run.stderr)
         plan = self.cards()
@@ -253,8 +261,9 @@ class Plan(unittest.TestCase):
         self.assertNotIn(TRACK["source"], cards["archive"]["tracks"])
         self.assertEqual(cards[f"yearbook-{YEAR['year']}"]["tracks"], [])
         self.assertNotIn(welcome["source"], cards["welcome"]["tracks"])
-        self.assertEqual(sorted(plan["still_failures"]),
-                         sorted([TRACK["youtube"], BY_SOURCE[YEAR_TRACK]["youtube"], welcome["youtube"]]))
+        self.assertEqual(sorted(plan["still_failures"]), sorted([TRACK["youtube"], BY_SOURCE[YEAR_TRACK]["youtube"],
+                                                                welcome["youtube"], newest["youtube"]]))
+        self.assertNotIn(newest["source"], cards["home"]["tracks"])
         slow = [n for p, n in self.stills.hits.items() if f"/vi/{welcome['youtube']}/" in p]
         self.assertTrue(slow and max(slow) == 2, "a timed-out still is retried once")
 
@@ -413,6 +422,12 @@ class Built(unittest.TestCase):
     def test_an_image_url_without_the_cache_buster_is_refused(self):
         self.page(version="")
         self.assertIn(f"without {self.version}", self.problems(self.cards()))
+
+    def test_more_failed_stills_than_allowed_are_refused(self):
+        cards = self.cards()
+        (self.dir / "og" / "manifest.json").write_text(json.dumps(
+            {"cards": cards, "still_failures": [f"v{i}" for i in range(SOCIAL["still_failures_max"] + 1)]}))
+        self.assertIn("stills failed to load, over still_failures_max", self.problems(None))
 
     def test_a_missing_manifest_is_refused(self):
         self.assertIn("og/manifest.json: missing", self.problems(None))

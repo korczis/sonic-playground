@@ -202,9 +202,11 @@ p{margin-top:20px;font-size:26px;line-height:1.35;color:#d1d5db;display:-webkit-
   background:rgba(3,7,18,.78);border:1px solid rgba(255,255,255,.25)}
 .fade{position:absolute;inset:0;background:linear-gradient(90deg,#030712 38%,rgba(3,7,18,.55) 62%,rgba(3,7,18,0) 82%)}
 .home .host,.coll .host{color:#d1d5db}
-.coll .text{width:640px}
-.coll .wall{top:-24px;right:-96px}
-.coll .kicker{max-width:600px}
+.coll .text{width:620px}
+.coll .wall{top:16px;right:-60px;width:540px;grid-template-columns:repeat(3,170px);gap:14px}
+.coll .wall div{height:170px}
+.coll .wall div:nth-child(3n+2){transform:translateY(52px)}
+.coll .kicker{max-width:660px}
 .coll p.def{font-size:24px;line-height:1.4;-webkit-line-clamp:2}
 .coll .brand .site{color:#9ca3af;font-size:20px;font-weight:500}
 .coll .kicker{display:flex;align-items:center;gap:12px;white-space:nowrap;margin:0;color:#e5e7eb;font-size:24px}
@@ -548,8 +550,8 @@ function jpegSize(buf) {
   return null;
 }
 const stills = new Map(); // URL -> Promise<{ ok, body }>
-/** A still, fetched once per run: a timeout, one retry for an error or a timeout; a 404 or
- *  YouTube's 120x90 placeholder (what a missing still is) is final. */
+/** A still, fetched once per run: a timeout, one retry for an error or a timeout; a 404,
+ *  YouTube's 120x90 placeholder (what a missing still is) or a body that is no JPEG is final. */
 function fetchStill(url) {
   if (!stills.has(url)) {
     stills.set(url, (async () => {
@@ -559,8 +561,8 @@ function fetchStill(url) {
           const body = Buffer.from(await res.arrayBuffer());
           const size = jpegSize(body);
           const placeholder = !!size && size.width === 120 && size.height === 90;
-          if (res.ok && !placeholder) return { ok: true, body };
-          if (res.status === 404 || placeholder) return { ok: false, body };
+          if (res.ok && size && !placeholder) return { ok: true, body };
+          if (res.status === 404 || placeholder || res.ok) return { ok: false, body };
         } catch (e) {
           // a timeout or a network error: the retry below
         }
@@ -677,8 +679,8 @@ async function settleStills(plans, cardOf) {
     // Every text keeps to its lines whatever font the machine has: shrink it until it does. The
     // sizes it settles on are recorded (the smoke test checks a long title was shrunk).
     const fit = await page.evaluate(() => {
-      const sizes = {};
       // untested-begin: runs inside the card's page (page.evaluate), out of Node's coverage; the smoke test checks its effect
+      const sizes = {};
       document.querySelectorAll('[data-fit]').forEach((el) => {
         const e = /** @type {HTMLElement} */ (el);
         const lines = Number(e.dataset.fit);
@@ -691,8 +693,8 @@ async function settleStills(plans, cardOf) {
         }
         sizes[e.tagName.toLowerCase()] = size;
       });
-      // untested-end
       return sizes;
+      // untested-end
     });
     const buf = await page.screenshot({ type: social.format, ...(social.format === 'jpeg' ? { quality: social.quality } : {}) });
     fs.writeFileSync(path.join(out, p.k + '.' + ext), buf);
