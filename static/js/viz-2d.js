@@ -357,12 +357,14 @@
       var gap = Math.max(1, (w - pad * 2) / n * 0.24);
       var bw = (w - pad * 2 - gap * (n - 1)) / n;
       var calm = 1 - k;
-      var dt = G.dt, rel = Math.exp(-dt / 0.12);
+      var dt = G.dt;
+      var kicked = a.kick > (s.kickWas || 0) + 0.3;
+      s.kickWas = a.kick;
       var lay = vary(m, 3), was = varied(m, 3);
       // Each bar against the bank's headroom, through the soft knee, pumped by the kick and the
       // beat as hard as the passage is loud: the bars show the spectrum against its own loudest
       // band, so a steady drop drew a still bank and a filtered break a busy one.
-      var head = s.head || 1, tall = 0, pump = pumpOf(G, a);
+      var head = s.head || 1, tall = 0, pump = pumpKick(G, a);
       for (var i = 0; i < n; i++) {
         var f = i / (n - 1);
         var fb = lerp(layout(was, f), layout(lay, f), G.mix);
@@ -371,7 +373,7 @@
         var raw = calm * idle + k * Math.pow(bandAt(a, fb), 1.2) * (1 + 0.5 * drv[bi]) * (0.85 + 0.35 * fb);
         tall = Math.max(tall, raw);
         var v = knee(raw / head * pump);
-        s.vals[i] = v > s.vals[i] ? v : s.vals[i] * rel + v * (1 - rel);
+        s.vals[i] = barLevel(s.vals[i], v, kicked, dt);
         s.tone[i] = tonal(a, bi) * k;
         if (s.vals[i] >= s.peaks[i]) { s.peaks[i] = s.vals[i]; s.hold[i] = 0.35; }
         else if (s.hold[i] > 0) s.hold[i] -= dt;
@@ -384,7 +386,8 @@
       // after a snare as before it (round 2 pass 2). Motion only: the bars lean, no light.
       if (G.snap > (s.snapWas || 0) + 0.2) s.side = -(s.side || 1);
       s.snapWas = G.snap;
-      var lean = (s.side || 1) * G.snap * 0.3 * G.mo;
+      // Half pass 2's lean: the bank shears over a field at once.
+      var lean = (s.side || 1) * G.snap * 0.15 * G.mo;
       g.save();
       g.transform(1, 0, -lean, 1, lean * floor, 0);
       // The bars, two paths: the glow is computed once for each. Where a sounding note lies,
@@ -430,7 +433,7 @@
       }
       g.fillStyle = hsla(G.A, 30, 92, 0.95);
       g.shadowColor = hsla(G.A, 60, 85, 0.8);
-      g.shadowBlur = (6 + 10 * G.pre + 12 * G.shim * G.flash) * glow * unit;
+      g.shadowBlur = (6 + (10 * G.pre + 12 * G.shim) * G.flash) * glow * unit;
       g.fill();
       g.restore();
       // The floor, glowing on the downbeat.
