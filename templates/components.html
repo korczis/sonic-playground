@@ -455,7 +455,7 @@ src="{{ get_url(path=t.thumbnail) }}"
     <h3 class="mb-2 text-lg font-bold leading-tight text-gray-900 dark:text-white"><a href="{{ href }}" class="hover:underline">{{ t.track }}</a></h3>
     <p class="text-sm text-gray-500 dark:text-gray-400">{{ <tx key="track.shares" l={l} vars={ {"terms": shared, "pct": (score * 100) | round | int} } /> }}</p>
     {%- if peer %}
-    <button type="button" hidden data-constellation-show="{{ peer }}" class="mt-2 inline-flex w-fit items-center rounded-lg px-2 py-1 text-sm font-medium text-primary-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-gray-200 dark:text-primary-400 dark:hover:bg-gray-700 dark:focus:ring-gray-700" aria-label="{{ <tr key="conn.show_on_map" l={l} vars={ {"label": label} } /> }}" data-i18n-aria-label="conn.show_on_map" data-i18n-vars="{{ {"label": label} | json_encode }}">{{ <icon name="constellation" cls="mr-1.5 h-4 w-4" /> }}{{ <tx key="conn.on_map" l={l} /> }}</button>
+    <button type="button" hidden data-constellation-show="{{ peer }}" class="mt-2 inline-flex w-fit items-center rounded-lg px-2 py-1 text-sm font-medium text-primary-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-gray-200 dark:text-primary-400 dark:hover:bg-gray-700 dark:focus:ring-gray-700">{{ <icon name="constellation" cls="mr-1.5 h-4 w-4" /> }}{{ <tx key="conn.on_map" l={l} /> }}<span class="sr-only">: {{ label }}</span></button>
     {%- endif %}
   </div>
 </article>
@@ -789,11 +789,11 @@ src="{{ get_url(path=t.thumbnail) }}"
     {%- set_global present = " " %}
     {%- for id, e in island.edges %}{% set_global present = present ~ e.type ~ " " ~ e.class ~ " " %}{% endfor %}
     {%- for kind in ["connection", "mention", "related"] %}{% if " " ~ kind ~ " " in present %}
-    <label class="inline-flex min-h-6 items-center gap-2 text-gray-900 dark:text-gray-300"><input type="checkbox" checked data-filter-type="{{ kind }}" class="h-4 w-4 rounded border-gray-300 bg-gray-100 text-primary-600 focus:ring-2 focus:ring-primary-500 dark:border-gray-600 dark:bg-gray-700 dark:ring-offset-gray-800 dark:focus:ring-primary-600">{{ <tx key={"conn.type." ~ kind} l={l} /> }}</label>
+    <label class="inline-flex min-h-6 items-center gap-2 text-gray-900 dark:text-gray-300"><input type="checkbox" checked data-filter-type="{{ kind }}" class="h-6 w-6 rounded border-gray-300 bg-gray-100 text-primary-600 focus:ring-2 focus:ring-primary-500 dark:border-gray-600 dark:bg-gray-700 dark:ring-offset-gray-800 dark:focus:ring-primary-600">{{ <tx key={"conn.type." ~ kind} l={l} /> }}</label>
     {%- endif %}{% endfor %}
     <span class="hidden h-5 w-px bg-gray-300 sm:inline-block dark:bg-gray-600" aria-hidden="true"></span>
     {%- for c in ["explicit", "derived"] %}{% if " " ~ c ~ " " in present %}
-    <label class="inline-flex min-h-6 items-center gap-2 text-gray-900 dark:text-gray-300"><input type="checkbox" checked data-filter-class="{{ c }}" class="h-4 w-4 rounded border-gray-300 bg-gray-100 text-primary-600 focus:ring-2 focus:ring-primary-500 dark:border-gray-600 dark:bg-gray-700 dark:ring-offset-gray-800 dark:focus:ring-primary-600">{{ <tx key={"conn.class." ~ c} l={l} /> }}</label>
+    <label class="inline-flex min-h-6 items-center gap-2 text-gray-900 dark:text-gray-300"><input type="checkbox" checked data-filter-class="{{ c }}" class="h-6 w-6 rounded border-gray-300 bg-gray-100 text-primary-600 focus:ring-2 focus:ring-primary-500 dark:border-gray-600 dark:bg-gray-700 dark:ring-offset-gray-800 dark:focus:ring-primary-600">{{ <tx key={"conn.class." ~ c} l={l} /> }}</label>
     {%- endif %}{% endfor %}
   </fieldset>
   <div id="constellation-pane" hidden data-constellation-pane class="mb-6">
