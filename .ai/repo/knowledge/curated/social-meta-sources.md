@@ -32,6 +32,23 @@ provenance:
   " feat. ", the names are deduplicated, and the list is shortened until the whole description fits
   160 characters. A page's own description gets the site's line (`seo.site_tail`) only when the
   whole still fits.
+- A review's JSON-LD (`scripts/catalog.py` `jsonld()`, `data/derived/jsonld.json`) has these
+  fields:
+  - `MusicRecording.duration` is that same video length, in ISO 8601.
+  - `Article.image` is the page's own social card, `og/<path slugified>.jpg`, plus
+    `?v=<[social] version>` once `data/media.toml` has one.
+  - `dateModified` is the author date of the last commit that changed the review file (each
+    language its own file), or today for a file changed in the work tree. It is left out
+    outside a git work tree. CI checks it out with `fetch-depth: 0`, so the dates match.
+  - `author` and `publisher` are the Person `<default-language author page>#person`, and
+    `isPartOf` is the WebSite `<root>/#website`, the same @ids `templates/base.html` gives.
+- A description is cut at a sentence only where one really ends: at a full stop before a
+  capital, after a word of three or more characters (or a lowercase one of two) that starts
+  with no digit, contains no other full stop and is not in `seo.abbreviations`. "Kumharas Vol.
+  2", "Dreadzone vs. Mafia", "15. místa", "Doug E. Fresh" and "R.E.A.L." do not end a
+  sentence.
+  The rule cannot recognise a title that itself contains a full stop before a capital, such as
+  the album "Out Here. In There.".
 - **Left out, with the documentation read on 2026-11-29:**
   - `og:video`: Facebook's sharing guide lists only `video/mp4` and
     `application/x-shockwave-flash`, so a YouTube embed (`text/html`) is not among them.
