@@ -66,6 +66,7 @@ TRACK_META = {
 }
 NAMED = ("page-class", "robots", "description")
 ENV = {"locales": {"en": "en_US", "cs": "cs_CZ"}, "stopwords": {"cs": {"a", "na"}, "en": {"the"}},
+       "abbreviations": {"cs": {"tzv", "vol"}, "en": {"vol"}},
        "quotes": {"cs": "„“", "en": "“”"}, "artists": {"cs": "Mezi interprety: {artists}."},
        "taxonomies": {"genre", "concept"}, "exists": lambda url: url.startswith(SITE) and "/gone/" not in url}
 
@@ -170,6 +171,34 @@ class MetaValues(unittest.TestCase):
         self.assertIn("inside a quote", cut("d", "hit Sonnentanz (Sun…", stop, quotes))
         self.assertIn("inside a quote", cut("d", 'the line "Ich will…', stop, quotes))
 
+    def test_a_sentence_ends_after_a_word_before_a_capital(self):
+        end = check_built.sentence_end
+        abbr = {"vol", "vs", "mr"}
+        self.assertTrue(end("It sold well.", "Then it", abbr))
+        self.assertTrue(end("he would say so.", "A credited", abbr))
+        self.assertTrue(end("a reworking.", "„Remix“ is", abbr))
+        for before, after in (("Kumharas Vol.", "Two"), ("Dreadzone vs.", "Bad"), ("Doug E.", "Fresh"),
+                              ("on R.E.A.L.", "Records"), ("dosáhl 15.", "Místa"), ("Please Mr.", "Postman"),
+                              ("a song.", "and then"), ("na CD.", "Skryté"), ("no stop", "Here")):
+            self.assertFalse(end(before, after, abbr), before)
+
+    def test_a_shortened_text_ends_with_an_ellipsis_or_a_sentence(self):
+        stop = check_built.stop_problem
+        source = "First sentence here. Second one by Dreadzone vs. Bad Company follows. Third."
+        self.assertEqual(stop("d", "First sentence here.", source, {"vs"}), "")
+        self.assertEqual(stop("d", "First sentence here. Second one…", source, {"vs"}), "")
+        self.assertEqual(stop("d", source, source, {"vs"}), "")
+        self.assertEqual(stop("d", "First sentence here. · page 2", source, {"vs"}), "")
+        self.assertEqual(stop("d", "Something else entirely.", source, {"vs"}), "")
+        self.assertEqual(stop("d", "anything", "", {"vs"}), "")
+        self.assertIn("stops inside a sentence", stop("d", "First sentence here. Second one by Dreadzone vs.", source, {"vs"}))
+
+    def test_the_sources_of_reviews_and_concepts(self):
+        sources = check_built.page_sources({"languages": ["en", "cs"], "tracks": [
+            {"path": "a/", "description": "A.", "i18n": {"cs": {"path": "cs/a/", "description": "Á."}}}],
+            "concepts": [{"slug": "remix", "definition": {"en": "R.", "cs": "Ř."}}]})
+        self.assertEqual(sources, {"a/": "A.", "cs/a/": "Á.", "concept/remix/": "R.", "cs/concept/remix/": "Ř."})
+
     def test_a_term_lists_at_most_three_distinct_names(self):
         names = check_built.names_problem
         tpl = "Artists include {artists}."
@@ -242,6 +271,16 @@ class MetaPerClass(unittest.TestCase):
         wrong = (LD_TRACK[0], LD_TRACK[1].replace('"inLanguage": "cs"', '"inLanguage": "en"'))
         got = meta_problems(head(TRACK_META, ld=wrong))
         self.assertTrue(any("the JSON-LD page node names" in p for p in got), got)
+
+    def test_a_description_cut_inside_a_sentence_is_refused(self):
+        parser = check_built.Refs()
+        parser.feed(head({**TRACK_META, "description": "d" * 60 + " Kumharas Vol."}))
+        parser.close()
+        source = "d" * 60 + " Kumharas Vol. Two, a compilation."
+        got = check_built.social_meta_problems("cs/a-b/index.html", parser, {"cs/a-b/": {"duration", "dated"}},
+                                               SITE, ENV, source)
+        self.assertEqual(got, ["cs/a-b/index.html (track): description stops inside a sentence without an "
+                               "ellipsis: …" + ("d" * 60 + " Kumharas Vol.")[-40:]])
 
     def test_the_track_graph_comes_first(self):
         got = meta_problems(head(TRACK_META, ld=(LD_TRACK[1], LD_TRACK[0])))

@@ -228,6 +228,7 @@ LD_SUPERTYPES = {"ItemPage": "WebPage", "CollectionPage": "WebPage", "ProfilePag
 ENTITY = re.compile(r"&(?:amp|quot|apos|lt|gt|nbsp|#\d+|#x[0-9a-fA-F]+);")
 # What a cut text must not end on before its ellipsis (an opening mark, a joiner, a full stop).
 CUT_TAIL = set(",;:–—-'\"„“”‘’([/.!? ")
+OPENERS = "„“\"'‘(["
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".svg", ".gif")
 
 
@@ -320,6 +321,50 @@ def cut_problem(name: str, text: str, stopwords: set[str], quotes: str) -> str:
     return ""
 
 
+def sentence_end(before: str, after: str, abbreviations: set[str]) -> bool:
+    """Whether `before` + " " + `after` breaks at a sentence: `before` ends with a full stop after
+    a word of three or more characters (or a lowercase one of two: "it.", "so.") that starts with
+    no digit, holds no other full stop and is no abbreviation of the language
+    (seo.abbreviations), and `after` starts with a capital, past an opening quote or bracket.
+    Not: "Vol.", "Doug E.", "R.E.A.L.", "15. místa", "Dreadzone vs." (templates/components.html
+    seo_cut uses the same definition)."""
+    after = after.lstrip(OPENERS)
+    if not before.endswith(".") or not after[:1].isupper():
+        return False
+    word = (before[:-1].split() or [""])[-1].lstrip(OPENERS)
+    long_enough = len(word) >= 3 or (len(word) == 2 and word.islower())
+    return long_enough and not word[:1].isdigit() and "." not in word and word.lower() not in abbreviations
+
+
+def stop_problem(name: str, text: str, source: str, abbreviations: set[str]) -> str:
+    """Why a text shortened from its source ends neither with an ellipsis nor at a sentence end, or
+    "". A later page's " · page N" is set aside; a text that is its source is never judged."""
+    core = text
+    if not source.startswith(core) and " · " in core:
+        core = core.rsplit(" · ", 1)[0]
+    if not source or core == source or core.endswith("…") or not source.startswith(core):
+        return ""
+    if sentence_end(core, source[len(core):].lstrip(), abbreviations):
+        return ""
+    return f"{name} stops inside a sentence without an ellipsis: …{core[-40:]}"
+
+
+def page_sources(catalog: dict) -> dict[str, str]:
+    """The text each page's description is cut from, by path: a review's description in its
+    language, a concept's definition (every page of its listing)."""
+    out: dict[str, str] = {}
+    for t in catalog.get("tracks", []):
+        out[t["path"]] = t.get("description", "")
+        for v in (t.get("i18n") or {}).values():
+            out[v["path"]] = v.get("description", "")
+    langs = catalog.get("languages") or []
+    for c in catalog.get("concepts", []):
+        for lang, text in (c.get("definition") or {}).items():
+            prefix = "" if not langs or lang == langs[0] else f"{lang}/"
+            out[f"{prefix}concept/{c['slug']}/"] = text
+    return out
+
+
 def names_problem(text: str, template: str, cap: int = 3) -> str:
     """Why the names a term's description lists (data/i18n seo.term_artists, "{artists}") are not
     at most `cap` distinct people, or ""."""
@@ -349,7 +394,8 @@ def track_facts(catalog: dict) -> dict[str, set[str]]:
     return out
 
 
-def social_meta_problems(rel: str, parser: Refs, facts: dict[str, set[str]], site: str, env: dict) -> list[str]:
+def social_meta_problems(rel: str, parser: Refs, facts: dict[str, set[str]], site: str, env: dict,
+                         source: str = "") -> list[str]:
     """Everything a page's class requires of its head (META_CLASSES): its tags and their values,
     its description lengths and cuts, an alt text that describes the card, og:locale in the
     page's language and every other one as an alternate, no value escaped twice, every URL it
@@ -377,6 +423,9 @@ def social_meta_problems(rel: str, parser: Refs, facts: dict[str, set[str]], sit
         if text and not low <= len(text) <= high:
             out.append(f"{where}: {name} is {len(text)} characters, its budget is {low}-{high}")
         if p := cut_problem(name, text, stop, env["quotes"].get(parser.lang, "")):
+            out.append(f"{where}: {p}")
+        if name != "twitter:description" and (
+                p := stop_problem(name, text, source, env["abbreviations"].get(parser.lang, set()))):
             out.append(f"{where}: {p}")
     if page_class.startswith("term ") and (
             p := names_problem(parser.meta.get("og:description", ""), env["artists"].get(parser.lang, ""))):
@@ -412,7 +461,7 @@ def social_meta_problems(rel: str, parser: Refs, facts: dict[str, set[str]], sit
                        f"not {parser.canonical} in {parser.lang!r}")
     named = {u for u in ld["urls"]} | {v for k, vs in values.items() if due.get(k) == "url" for v in vs}
     for url in sorted(named):
-        bare = url.split("#")[0]
+        bare = url.split("#")[0].split("?")[0]
         if bare.startswith(site) and not bare.lower().endswith(IMAGE_EXT) and not env["exists"](bare):
             out.append(f"{where}: names {url}, which is not a page of the build")
     return out
@@ -433,7 +482,7 @@ def locale_env() -> dict:
     """Each language's og:locale, stopwords, quotation marks and the sentence a term's artists
     are listed in (data/i18n/<lang>.toml seo.locale, seo.stopwords, seo.quotes, seo.term_artists),
     and the taxonomies of config.toml."""
-    out: dict = {"locales": {}, "stopwords": {}, "quotes": {}, "artists": {}}
+    out: dict = {"locales": {}, "stopwords": {}, "quotes": {}, "artists": {}, "abbreviations": {}}
     for f in sorted((ROOT / "data" / "i18n").glob("*.toml")):
         strings = tomllib.loads(f.read_text(encoding="utf-8"))
         if "seo.locale" in strings:
@@ -441,6 +490,7 @@ def locale_env() -> dict:
             out["stopwords"][f.stem] = set(strings.get("seo.stopwords", "").split())
             out["quotes"][f.stem] = strings.get("seo.quotes", "")
             out["artists"][f.stem] = strings.get("seo.term_artists", "")
+            out["abbreviations"][f.stem] = set(strings.get("seo.abbreviations", "").split())
     config = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
     out["taxonomies"] = {t["name"] for t in config.get("taxonomies", [])}
     return out
@@ -473,7 +523,9 @@ def main() -> int:
     alternates: dict[str, dict[str, str]] = {}
     # What each page's class requires of its head (social_meta_problems).
     catalog = public / "data" / "catalog.json"
-    facts = track_facts(json.loads(catalog.read_text(encoding="utf-8"))) if catalog.is_file() else {}
+    catalogue = json.loads(catalog.read_text(encoding="utf-8")) if catalog.is_file() else {}
+    facts = track_facts(catalogue)
+    sources = page_sources(catalogue)
     env = {**locale_env(), "exists": lambda url: (public / unquote(urlsplit(url).path[len(prefix):])
                                                   / ("index.html" if url.endswith("/") else "")).is_file()}
     descriptions: dict[str, str] = {}
@@ -487,7 +539,8 @@ def main() -> int:
         if parser.iframes and file.suffix == ".html":
             problems.append(f"{rel}: raw <iframe> (use the video component or a link)")
         if file.suffix == ".html" and "<html" in text[:300]:
-            problems += social_meta_problems(rel, parser, facts, origin + prefix, env)
+            path = re.sub(r"page/\d+/$", "", rel[: -len("index.html")] if rel.endswith("index.html") else rel)
+            problems += social_meta_problems(rel, parser, facts, origin + prefix, env, sources.get(path, ""))
             descriptions[page_url(base, rel)] = parser.meta.get("description", "")
             missing = [k for k in SOCIAL if not (parser.meta.get(k) or "").strip()]
             if missing:
