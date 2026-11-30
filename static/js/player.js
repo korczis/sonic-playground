@@ -20,7 +20,7 @@
 // a smaller video, minimise to a pill, close. Every change is announced in a toast. The queue,
 // the position and the view are kept in localStorage, so a reload offers to resume, paused. The
 // YouTube IFrame API (youtube-nocookie host) is loaded only when something plays; the video stays
-// visible while it plays (small at the least), as YouTube's terms require.
+// visible while it plays and never under 200x200 px (styles/app.css), as YouTube's terms require.
 //
 // The URL names what is playing: ?play=<track>&t=<seconds> (a catalogue track by its file name,
 // a loose video as yt:<id>), so the address bar is always a link to this song at this moment,
@@ -1009,4 +1009,12 @@
     link: function () { if (yt && ready && yt.getCurrentTime) urlTime = yt.getCurrentTime() || 0; syncUrl(); return location.href; },
     queue: function (open) { setQueueOpen(!!open); },
     state: function () { return JSON.parse(JSON.stringify(state)); } };
+  // A tap made before this script ran (templates/base.html keeps the last one, marked busy) is
+  // honoured now, as if it came this moment: Play plays, a queue toggle queues.
+  var early = window.SonicEarlyTap;
+  window.SonicEarlyTap = null;
+  if (early) {
+    early.removeAttribute('aria-busy');
+    if (early.isConnected) early.click();
+  }
 })();
