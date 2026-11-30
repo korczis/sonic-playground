@@ -3913,7 +3913,14 @@ async function shot(page, name) {
     const top = catalog.artists[0].term;
     const own = catalog.tracks.filter((t) => t.artist.toLowerCase() === top.toLowerCase())
       .map((t) => t.source);
-    for (const q of [top, top.slice(0, -1)]) {
+    // Unfinished as it is while being typed: cut until the last word is no whole word anywhere
+    // (the explorer reads a word some track has whole as finished: "art" is not "artist"; with
+    // the names counted, the top artist became Gorillaz, and "gorilla" is a word in a review).
+    const corpus = ' ' + Object.values(en).join(' ').toLowerCase() + ' '
+      + catalog.tracks.map((t) => `${t.artist} ${t.title} ${t.description || ''}`).join(' ').toLowerCase() + ' ';
+    let typing = top.slice(0, -1);
+    while (typing.length > 3 && corpus.includes(' ' + typing.toLowerCase().split(' ').pop() + ' ')) typing = typing.slice(0, -1);
+    for (const q of [top, typing]) {
       const shown = await search(q);
       check(own.length > 0 && shown.slice(0, own.length).every((c) => own.includes(c.source)),
         `search "${q}": the artist's own ${own.length} tracks come first (of ${shown.length})`);
