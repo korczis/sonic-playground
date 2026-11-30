@@ -258,7 +258,7 @@ const SHARD = (() => {
 const SWEEP_ONLY = process.env.SMOKE_SWEEP === 'only';
 
 // SMOKE_ONLY=<regex>: only the feature checks whose part's label it matches run (each top-level
-// block is labelled: 'site', 'viz', 'viz projector', 'viz gl-music', 'viz flashes', 'player viz-reset',
+// block is labelled: 'site', 'first listen', 'viz', 'viz projector', 'viz gl-music', 'viz flashes', 'player viz-reset',
 // 'pages welcome-author', 'facets', 'wcag',
 // 'sweep'), to iterate on one block in minutes instead of the whole run's half hour. A run that
 // skipped parts says how many and never reads as a full pass.
@@ -792,6 +792,191 @@ async function shot(page, name) {
     const { context, response, page } = await open(browser, at(`nope-${Date.now()}/`), desktop);
     check(response.status() === 404 && (await page.locator('h1').textContent()).includes('skipped'), '404 page served for an unknown path');
     await context.close();
+  }
+
+  // The first listen (the owner's orders of 2026-11-30; scripts/catalog.py first_listen): one
+  // track in the first screen on desktop and phone, in both languages, chosen by the catalogue's
+  // declared rule; one Play plays exactly that track; a tap made before the player's script runs
+  // still plays (it never did on a throttled phone, the Product Evolution audit); and the docked
+  // video is never under YouTube's 200x200 minimum at any width the layout supports, in any
+  // state, and never covered.
+  const pick = catalog.first_listen;
+  const pickTrack = pick ? catalog.tracks[catalog.lookup[pick.source]] : null;
+  /** The player's embedded frame: its box on screen. */
+  const frameBox = (page) => page.evaluate(() => {
+    const f = document.querySelector('#player-panel iframe') || document.querySelector('#player-panel > div');
+    const r = f.getBoundingClientRect();
+    return { w: Math.round(r.width), h: Math.round(r.height), t: Math.round(r.top), b: Math.round(r.bottom) };
+  });
+  const atLeast200 = (b) => b.w >= 200 && b.h >= 200;
+  async function landing(vp, lang, scheme = 'light', extra = {}) {
+    const context = await browser.newContext({ viewport: vp, colorScheme: scheme, ...extra });
+    if (root) await context.route(`${base}**`, fromArtifact);
+    await fakeYouTube(context);
+    await context.addInitScript(() => {
+      window.__cls = 0;
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) if (!e.hadRecentInput) window.__cls += e.value;
+      }).observe({ type: 'layout-shift', buffered: true });
+    });
+    return context;
+  }
+  if (part('first listen')) {
+    check(!!pickTrack && ['on-repeat', 'newest'].includes(pick.rule) && pick.inputs && pick.ready.length > 0
+      && pickTrack.youtube && pickTrack.thumbnail,
+      `first listen: the catalogue names its track by a declared rule (${pick && pick.source}, ${pick && pick.rule})`);
+    const axe = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+    for (const [vp, lang, scheme] of [[desktop, '', 'light'], [desktop, 'cs/', 'dark'], [phone, '', 'dark'], [phone, 'cs/', 'light']]) {
+      const name = `${vp.width}x${vp.height} ${lang ? 'cs' : 'en'}`;
+      const context = await landing(vp, lang, scheme);
+      const page = await context.newPage();
+      const errors = watch(page);
+      await page.goto(at(lang), { waitUntil: 'load' });
+      await page.waitForFunction(() => !!window.SonicPlayer);
+      const desc = lang && pickTrack.i18n.cs ? pickTrack.i18n.cs.description : pickTrack.description;
+      const href = at(lang && pickTrack.i18n.cs ? pickTrack.i18n.cs.path : pickTrack.path);
+      const seen = await page.evaluate(() => {
+        const s = document.querySelector('[data-first-listen]');
+        const box = (el) => { const r = el.getBoundingClientRect(); return { t: r.top, b: r.bottom, l: r.left, r: r.right }; };
+        const whole = (el) => { const b = box(el); return b.t >= 0 && b.b <= innerHeight && b.l >= 0 && b.r <= innerWidth && b.b > b.t; };
+        const play = s.querySelector('[data-play]');
+        const parts = [s.querySelector('img'), s.querySelector('h2'), s.querySelector('[data-first-listen-text]'), play,
+          s.querySelector('h2 a')];
+        const newest = document.querySelector('[data-play-all="hero-newest"]');
+        const mosaic = document.getElementById('hero-mosaic');
+        return { scroll: scrollY + (document.getElementById('main-content').scrollTop || 0),
+          whole: parts.every(whole), source: play.dataset.play, text: s.querySelector('[data-first-listen-text]').textContent.trim(),
+          title: s.querySelector('h2').textContent.trim(), artist: s.textContent, name: play.getAttribute('aria-label'),
+          href: s.querySelector('h2 a').href, plays: s.querySelectorAll('[data-play],[data-play-all],[data-play-radio],[data-play-next]').length,
+          first: !!newest && !!mosaic && !!(s.compareDocumentPosition(newest) & Node.DOCUMENT_POSITION_FOLLOWING)
+            && !!(s.compareDocumentPosition(mosaic) & Node.DOCUMENT_POSITION_FOLLOWING) };
+      });
+      check(seen.scroll === 0 && seen.whole && seen.source === pick.source && seen.text === desc
+        && seen.title === pickTrack.track && seen.artist.includes(pickTrack.artist),
+        `first listen (${name}): the still, artist, title, description and Play are on the first screen, unscrolled`);
+      check(seen.name.includes(pickTrack.artist) && seen.name.includes(pickTrack.track) && seen.href === href && seen.plays === 1,
+        `first listen (${name}): one Play, named with artist and title; the title links to the review (${seen.href})`);
+      check(seen.first, `first listen (${name}): Play the newest and the mosaic come after it`);
+      await page.waitForTimeout(1200);
+      const cls = await page.evaluate(() => window.__cls);
+      check(cls < 0.05, `first listen (${name}): no layout shift (CLS ${cls.toFixed(4)})`);
+      await page.addScriptTag({ content: axe });
+      const violations = await page.evaluate(async (tags) => {
+        const r = await window.axe.run({ include: [['#first-listen']] }, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations'] });
+        return r.violations.map((v) => `${v.id}: ${v.nodes[0].target.join(' ')}`);
+      }, WCAG_TAGS);
+      check(violations.length === 0, `first listen (${name}, ${scheme}): axe finds nothing${violations.length ? ' — ' + violations.join(' | ') : ''}`);
+      const before = await page.evaluate(() => window.SonicPlayer.state().queue.length);
+      const t0 = Date.now();
+      await page.click('[data-first-listen] [data-play]');
+      const played = await page.waitForFunction(() => document.documentElement.dataset.playerState === 'playing', null, { timeout: 5000 })
+        .then(() => Date.now() - t0, () => -1);
+      const after = await page.evaluate(() => ({ q: window.SonicPlayer.state().queue.map((t) => t.source), url: location.search }));
+      check(played >= 0 && played <= 2000, `first listen (${name}): one click plays within 2.0 s (${played} ms)`);
+      check(after.q.length === before + 1 && after.q[0] === pick.source
+        && new URLSearchParams(after.url).get('play') === pick.source.replace(/\.md$/, ''),
+        `first listen (${name}): it queues exactly that one track and the URL names it (${after.q.length} queued)`);
+      await page.waitForSelector('#player-panel iframe', { timeout: 10000 }).catch(() => {});
+      const frame = await frameBox(page);
+      check(atLeast200(frame), `first listen (${name}): the video is at least 200x200 (${frame.w}x${frame.h})`);
+      await videoSeen(page, `first listen (${name}, playing)`);
+      check(await page.evaluate(() => getComputedStyle(document.querySelector('[data-first-listen] [data-icon-pause]')).display !== 'none'
+        && getComputedStyle(document.querySelector('[data-first-listen] [data-icon-play]')).display === 'none'),
+      `first listen (${name}): its Play shows pause while its track plays`);
+      await shot(page, `first-listen-${lang ? 'cs' : 'en'}-${vp.width}`);
+      check(errors.length === 0, `first listen (${name}): no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // An early tap on a throttled phone (4x CPU, a 4G network): the player's script is held back
+    // until the tap is made, as a slow phone parsing the landing does; the tap waits, marked busy,
+    // and plays once the script runs. It used to be lost.
+    {
+      const context = await landing(phone, '', 'light', { isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+      let release;
+      const held = new Promise((ok) => { release = ok; });
+      await context.route((u) => /\/js\/player\.js$/.test(u.pathname), async (r) => { await held; return r.fallback(); });
+      const page = await context.newPage();
+      const errors = watch(page);
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+      await cdp.send('Network.enable');
+      await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 60, downloadThroughput: 9e6 / 8, uploadThroughput: 1.5e6 / 8 });
+      await page.goto(at(''), { waitUntil: 'commit' });
+      const play = page.locator('[data-first-listen] [data-play]');
+      await play.waitFor({ state: 'visible', timeout: 30000 });
+      const early = await page.evaluate(() => !window.SonicPlayer);
+      await play.tap();
+      const busy = await play.getAttribute('aria-busy');
+      const t0 = Date.now();
+      release();
+      const played = await page.waitForFunction(() => document.documentElement.dataset.playerState === 'playing', null, { timeout: 30000 })
+        .then(() => Date.now() - t0, () => -1);
+      const q = await page.evaluate(() => window.SonicPlayer.state().queue.map((t) => t.source));
+      check(early && busy === 'true' && played >= 0 && q.length === 1 && q[0] === pick.source
+        && await play.getAttribute('aria-busy') === null,
+        `first listen (throttled phone): a tap before the player's script ran plays that track once it runs (${played} ms after it ran; ${q.length} queued)`);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+      check(errors.length === 0, `first listen (throttled phone): no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // YouTube's minimum (200x200) at every width the layout supports, portrait and landscape, in
+    // every state the video can be in: playing, the queue open, the track menu open, large (where
+    // the bar offers it), minimised. Never covered, and the page's end clears it.
+    for (const vp of [{ width: 320, height: 568 }, { width: 375, height: 667 }, phone, { width: 667, height: 375 },
+      { width: 700, height: 800 }, { width: 844, height: 390 }, { width: 1024, height: 768 }, desktop,
+      { width: 1920, height: 1080 }, { width: 2560, height: 1440 }]) {
+      const name = `${vp.width}x${vp.height}`;
+      const context = await landing(vp, '');
+      const page = await context.newPage();
+      const errors = watch(page);
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.waitForFunction(() => !!window.SonicPlayer);
+      await page.click('[data-first-listen] [data-play]');
+      await page.waitForSelector('#player-panel iframe', { timeout: 10000 }).catch(() => {});
+      const sizes = {};
+      const measure = async (state) => {
+        sizes[state] = await frameBox(page);
+        await videoSeen(page, `first listen video (${name}, ${state})`);
+        await shot(page, `first-listen-video-${name}-${state.replace(/[ ,]+/g, '-')}`);
+      };
+      await measure('playing');
+      const end = await page.evaluate(() => {
+        const main = document.getElementById('main-content');
+        main.scrollTop = main.scrollHeight;
+        window.scrollTo(0, document.documentElement.scrollHeight);
+        const last = main.lastElementChild.getBoundingClientRect();
+        const video = document.querySelector('#player-panel > div').getBoundingClientRect();
+        return { last: Math.round(last.bottom), video: Math.round(video.top) };
+      });
+      check(end.last <= end.video + 1, `first listen video (${name}): the page's end clears the video (end ${end.last}, video ${end.video})`);
+      await page.click('[data-player-queue]');
+      await page.evaluate(() => window.SonicPlayer.notify('A toast with the queue open'));
+      await measure('queue open');
+      await page.keyboard.press('Escape');
+      await page.locator('#explorer-grid [data-track] [data-track-menu]').first().click();
+      await page.waitForSelector('#track-menu:not([hidden])', { timeout: 5000 });
+      await measure('menu open');
+      await page.keyboard.press('Escape');
+      if (await page.isVisible('[data-player-size]')) {
+        await page.click('[data-player-size]');
+        await measure('large');
+        check(sizes.large.w > sizes.playing.w || vp.height < 500, `first listen video (${name}): large is larger (${sizes.large.w} > ${sizes.playing.w})`);
+        await page.click('[data-player-queue]');
+        await measure('large, queue open');
+        await page.keyboard.press('Escape');
+        await page.click('[data-player-size]');
+      }
+      await page.click('[data-player-minimise]');
+      await measure('minimised');
+      await page.click('[data-player-expand]');
+      const small = Object.entries(sizes).filter(([, b]) => !atLeast200(b)).map(([s, b]) => `${s} ${b.w}x${b.h}`);
+      check(small.length === 0, `first listen video (${name}): at least 200x200 in every state${small.length ? ' — ' + small.join(', ') : ''}`);
+      check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `first listen video (${name}): no horizontal overflow`);
+      check(errors.length === 0, `first listen video (${name}): no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
   }
 
   // The landing hero: the visualiser draws behind it, the mosaic turns a tile within a few
@@ -4483,8 +4668,9 @@ async function shot(page, name) {
     await page.click('[data-player-size]');
     const after = await width();
     const [small, large] = [Math.min(before, after), Math.max(before, after)];
-    check(before < 250 && small >= 200 && large > 300,
-      `player: the video starts small and toggles larger (${Math.round(small)} ↔ ${Math.round(large)} px), never hidden`);
+    // YouTube's minimum (200x200; the owner's answer of 2026-11-30): the default is 356x200.
+    check(before === small && small >= 355 && large >= 470,
+      `player: the video starts at YouTube's minimum and toggles larger (${Math.round(small)} ↔ ${Math.round(large)} px), never hidden`);
     await page.click('[data-player-queue]');
     await page.evaluate(() => window.SonicPlayer.notify('A toast while the large video and the queue are open'));
     await videoSeen(page, 'player (desktop, large video, queue open, toast shown)');
