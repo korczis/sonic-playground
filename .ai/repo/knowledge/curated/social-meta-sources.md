@@ -37,9 +37,12 @@ provenance:
   - `MusicRecording.duration` is that same video length, in ISO 8601.
   - `Article.image` is the page's own social card, `og/<path slugified>.jpg`, plus
     `?v=<[social] version>` once `data/media.toml` has one.
-  - `dateModified` is the author date of the last commit that changed the review file (each
-    language its own file), or today for a file changed in the work tree. It is left out
-    outside a git work tree. CI checks it out with `fetch-depth: 0`, so the dates match.
+  - There is no `dateModified`. A date taken from git history differs in a tree without that
+    history: the commit gate's export (case 65) and a shallow clone each saw every file changed
+    today, so `catalog.py --check` called the derived file stale on a sound tree (found when
+    the social branches were integrated, 2026-11-30). datePublished is not a modification date,
+    so nothing is written rather than a guess. Bring it back only from a field the content
+    itself records (an `updated` date in the front matter).
   - `author` and `publisher` are the Person `<default-language author page>#person`, and
     `isPartOf` is the WebSite `<root>/#website`, the same @ids `templates/base.html` gives.
 - A description is cut at a sentence only where one really ends: at a full stop before a

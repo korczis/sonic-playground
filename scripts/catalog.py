@@ -593,38 +593,6 @@ def first_added(log: str) -> dict[str, int]:
     return added
 
 
-def last_changed(log: str, dirty: str, today: str) -> dict[str, str]:
-    """When each file under content/ last changed (YYYY-MM-DD), from `git log --format=%x00%as
-    --name-only -- content` (newest first: a file's first mention is its last commit, the author
-    date, which a rebase keeps) and `git status --porcelain -- content`: a file changed in the work
-    tree or not yet committed changes today, the day its commit will carry."""
-    changed: dict[str, str] = {}
-    when = ""
-    for line in log.splitlines():
-        if line.startswith("\x00"):
-            when = line[1:]
-        elif line.startswith("content/") and line not in changed:
-            changed[line] = when
-    for line in dirty.splitlines():
-        name = line[3:].strip().split(" -> ")[-1].strip('"')
-        if name.startswith("content/"):
-            changed[name] = today
-    return changed
-
-
-def git_changed() -> dict[str, str]:
-    """last_changed() of this checkout; empty outside a git work tree (dateModified is then left
-    out, never guessed)."""
-    try:
-        log = subprocess.run(["git", "log", "--format=%x00%as", "--name-only", "--", "content"],
-                             cwd=ROOT, capture_output=True, text=True, check=True).stdout
-        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all", "--", "content"],
-                               cwd=ROOT, capture_output=True, text=True, check=True).stdout
-    except (OSError, subprocess.CalledProcessError):
-        return {}
-    return last_changed(log, dirty, date.today().isoformat())
-
-
 def card_url(base: str, path: str) -> str:
     """The page's own social card, as templates/base.html names it: og/<the page path slugified>
     in data/media.toml [social] format, with ?v=<its version> when the section has one."""
@@ -1251,7 +1219,7 @@ def build(errors: list[str]) -> dict:
         "search": {"fold": SEARCH_FOLD, "forms": SEARCH_FORMS},
         "_search": {t.source: t.index for t in tracks},
         "_search_i18n": {lang: {s: x["index"] for s, x in translated[lang].items()} for lang in LANGUAGES},
-        "_jsonld": jsonld(tracks, translated, git_changed()),
+        "_jsonld": jsonld(tracks, translated),
         "tracks": [
             {
                 "source": t.source, "path": t.path, "title": t.title, "artist": t.artist,
@@ -1336,18 +1304,17 @@ def author_id(base: str) -> str:
     return f"{base}/{path}/#person"
 
 
-def jsonld(tracks: list[Track], translated: dict[str, dict[str, dict]] | None = None,
-           changed: dict[str, str] | None = None) -> dict:
+def jsonld(tracks: list[Track], translated: dict[str, dict[str, dict]] | None = None) -> dict:
     """schema.org structured data per review: the recording (with its identifiers as sameAs and,
     where the front matter knows it, the length of its video as duration) and the review as an
     Article that is also a LearningResource (what it teaches, its level, the sources it cites, its
     image: the page's own social card; its author and publisher: the site's author, by the @id
-    every page gives that Person; dateModified: the day its file last changed, `changed`
-    (git_changed), left out where unknown). Keyed by source; templates/base.html prints the entry
-    of its page."""
+    every page gives that Person). No dateModified: a day derived from git history differs in a tree
+    without that history (the commit gate's export, a shallow clone), so the derived file would not
+    reproduce, and datePublished is not a modification date. Keyed by source; templates/base.html
+    prints the entry of its page."""
     base = CONFIG["base_url"].rstrip("/")
     site = {"@type": "WebSite", "@id": base + "/#website", "name": CONFIG["title"], "url": base + "/"}
-    changed = changed or {}
     person = {"@type": "Person", "@id": author_id(base), "name": CONFIG.get("extra", {}).get("author", CONFIG["title"])}
     out = {}
     for t in tracks:
@@ -1378,8 +1345,6 @@ def jsonld(tracks: list[Track], translated: dict[str, dict[str, dict]] | None = 
                    "datePublished": t.date, "inLanguage": "en", "image": card_url(base, t.path),
                    "about": {"@id": url + "#recording"}, "author": person, "publisher": person,
                    "isPartOf": site, "wordCount": t.words}
-        if changed.get("content/" + t.source):
-            article["dateModified"] = changed["content/" + t.source]
         if t.facets.get("concept"):
             article["teaches"] = [{"@type": "DefinedTerm", "name": c,
                                    "url": f"{base}/concept/{slugify(c)}/"} for c in t.facets["concept"]]
@@ -1400,10 +1365,6 @@ def jsonld(tracks: list[Track], translated: dict[str, dict[str, dict]] | None = 
                          "description": x["description"], "url": f"{base}/{x['path']}", "inLanguage": lang,
                          "image": card_url(base, x["path"]),
                          "wordCount": x["words"], "translationOfWork": {"@id": url + "#review"}}
-                local.pop("dateModified", None)
-                own = "content/" + t.source.removesuffix(".md") + f".{lang}.md"
-                if changed.get(own):
-                    local["dateModified"] = changed[own]
                 if t.facets.get("concept"):
                     local["teaches"] = [{**d, "url": f"{base}/{lang}/concept/{slugify(d['name'])}/"} for d in article["teaches"]]
                 out.setdefault(lang, {})[t.source] = {"@context": "https://schema.org", "@graph": [recording, local]}

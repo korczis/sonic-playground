@@ -672,8 +672,7 @@ class Repository(unittest.TestCase):
 
 class TrackStructuredData(unittest.TestCase):
     """The review's JSON-LD (data/derived/jsonld.json): the recording's duration where the front
-    matter knows the video's length; the Article's image (its page's card), dateModified (its
-    file's last change, from git), author and publisher (the site's author), and its site by @id."""
+    matter knows the video's length; the Article's image (its page's card), author and publisher (the site's author), and its site by @id."""
 
     @staticmethod
     def t(source, extra=None):
@@ -694,38 +693,20 @@ class TrackStructuredData(unittest.TestCase):
         self.assertTrue(catalog.card_url("https://x.org", "cs/a-b/").startswith("https://x.org/og/cs-a-b.jpg"))
         self.assertTrue(catalog.card_url("https://x.org", "").startswith("https://x.org/og/home.jpg"))
 
-    def test_the_last_change_of_each_file(self):
-        log = "\x002026-11-29\n\ncontent/a.md\ncontent/a.cs.md\n\x002026-11-01\n\ncontent/a.md\ncontent/b.md\n"
-        dirty = " M content/b.md\n?? content/c.md\nR  content/old.md -> content/d.md\n M static/x\n"
-        self.assertEqual(catalog.last_changed(log, dirty, "2026-11-30"),
-                         {"content/a.md": "2026-11-29", "content/a.cs.md": "2026-11-29",
-                          "content/b.md": "2026-11-30", "content/c.md": "2026-11-30", "content/d.md": "2026-11-30"})
-
-    def test_git_changed_reads_this_checkout_and_nothing_outside_one(self):
-        self.assertTrue(all(k.startswith("content/") for k in catalog.git_changed()))
-        real = catalog.subprocess.run
-        def fail(*args, **kwargs):
-            raise OSError("no git")
-        catalog.subprocess.run = fail
-        try:
-            self.assertEqual(catalog.git_changed(), {})
-        finally:
-            catalog.subprocess.run = real
-
     def test_the_recording_and_the_article(self):
-        changed = {"content/a-b.md": "2026-11-29", "content/a-b.cs.md": "2026-11-30"}
         tracks = [self.t("a-b.md", {"video_duration": "2:45"}), self.t("c-d.md")]
         translated = {"cs": {"a-b.md": {"path": "cs/a-b/", "title": "A - B", "description": "d", "words": 600}}}
-        ld = catalog.jsonld(tracks, translated, changed)
+        ld = catalog.jsonld(tracks, translated)
         recording, article = ld["en"]["a-b.md"]["@graph"]
         self.assertEqual(recording["duration"], "PT2M45S")
         self.assertTrue(article["image"].split("?")[0].endswith("/og/a-b.jpg"))
-        self.assertEqual((article["datePublished"], article["dateModified"]), ("2026-11-28", "2026-11-29"))
+        self.assertEqual(article["datePublished"], "2026-11-28")
+        self.assertNotIn("dateModified", article)
         self.assertEqual(article["publisher"], article["author"])
         self.assertTrue(article["author"]["@id"].endswith("/author/#person"))
         self.assertTrue(article["isPartOf"]["@id"].endswith("/#website"))
         local = ld["cs"]["a-b.md"]["@graph"][1]
-        self.assertEqual(local["dateModified"], "2026-11-30")
+        self.assertNotIn("dateModified", local)
         self.assertTrue(local["image"].split("?")[0].endswith("/og/cs-a-b.jpg"))
         other_recording, other = ld["en"]["c-d.md"]["@graph"]
         self.assertNotIn("duration", other_recording)
