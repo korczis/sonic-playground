@@ -4682,31 +4682,56 @@ async function shot(page, name) {
   const social = (root ? JSON.parse(fs.readFileSync(path.join(root, 'data/images.json'), 'utf8'))
     : await (await get(at('data/images.json'))).json()).social;
   // Every page's social card is served as an image (Open Graph / X); checked on the home page and
-  // a track, here and against production (rule project.social-preview).
+  // a track in each of its languages, here and against production (rule project.social-preview):
+  // og/manifest.json (scripts/og.cjs) says the track's card in every language is the track card
+  // of that very track, in that language, with its still.
   if (part('site')) {
     const { context, page } = await open(browser, at(''), desktop);
-    for (const rel of ['', sample.path]) {
+    const cards = (root ? JSON.parse(fs.readFileSync(path.join(root, 'og/manifest.json'), 'utf8'))
+      : await (await get(at('og/manifest.json'))).json()).cards;
+    const langPaths = Object.entries(sample.i18n || {}).map(([lang, tr]) => [lang, tr.path]);
+    for (const [lang, rel] of [['en', ''], ['en', sample.path], ...langPaths]) {
       await page.goto(at(rel), { waitUntil: 'domcontentloaded' });
       const og = await page.getAttribute('meta[property="og:image"]', 'content');
       const tw = await page.getAttribute('meta[name="twitter:image"]', 'content');
+      const url = new URL(og);
+      const name = url.pathname.split('/').pop();
       // The artefact is checked on disk (API requests bypass the route to it); production by HTTP.
       let body = null;
       let how = '';
       if (root) {
-        const file = path.join(root, new URL(og).pathname.slice(new URL(base).pathname.length));
+        const file = path.join(root, url.pathname.slice(new URL(base).pathname.length));
         body = fs.existsSync(file) ? fs.readFileSync(file) : null;
         how = body ? 'in the artefact' : 'missing from the artefact';
       } else {
-        const res = await page.request.get(og + (revision ? '?v=' + revision : ''));
+        if (revision) url.searchParams.set('r', revision);
+        const res = await page.request.get(url.href);
         body = res.status() === 200 && (res.headers()['content-type'] || '').startsWith('image/' + social.format) ? await res.body() : null;
         how = `HTTP ${res.status()}`;
       }
       // The bytes are the format data/media.toml [social] names: JPEG FF D8 FF, PNG 89 'PNG', WebP 'RIFF'.
       const magic = { jpeg: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff, png: (b) => b.slice(1, 4).toString() === 'PNG',
         webp: (b) => b.slice(0, 4).toString() === 'RIFF' }[social.format];
-      const ok = !!body && body.length > 10000 && !!magic && magic(body);
-      check(ok && og === tw, `social card of /${rel}: ${og.split('/').pop()} is a ${social.format.toUpperCase()} (${how})`);
+      const ok = !!body && body.length >= social.card_min_kb * 1024 && !!magic && magic(body);
+      check(ok && og === tw, `social card of /${rel}: ${name} is a ${social.format.toUpperCase()} (${how})`);
+      // The URL carries the cards' version (a network caches a card by its URL), and the bytes are
+      // the card the manifest records: its kind, its language, its track and still, its digest.
+      const card = cards[name.replace(/\.[a-z]+$/, '')] || {};
+      const digest = body ? require('node:crypto').createHash('sha256').update(body).digest('hex') : '';
+      const stillOk = !sample.youtube || sample.video_gone || card.still_ok === false
+        || String(card.still).includes(`/vi/${sample.youtube}/`);
+      const own = rel ? card.kind === 'track' && card.track === sample.source && stillOk : card.kind === 'home';
+      check(own && card.lang === lang && card.path === rel && card.sha256 === digest && url.searchParams.get('v') === String(social.version),
+        `social card of /${rel}: the manifest's ${card.kind || 'no'} card (${card.lang}) of ${card.track || card.path}, ` +
+        `these bytes, ?v=${url.searchParams.get('v')}`);
     }
+    // The titles are fitted to their lines: the longest track title's card shrank its title in
+    // every language (scripts/og.cjs records the size it settled on; the card's default is 64 px).
+    const longest = catalog.tracks.slice().sort((a, b) => b.track.length - a.track.length)[0];
+    const fitted = [longest.path, ...Object.values(longest.i18n || {}).map((tr) => tr.path)]
+      .map((p) => (cards[p.replace(/\/$/, '').replace(/[^a-z0-9]+/gi, '-').toLowerCase()] || {}).fit || {});
+    check(fitted.every((f) => f.h1 > 0 && f.h1 < 64),
+      `social card of the longest title (${longest.source}): its title shrank to fit (${fitted.map((f) => f.h1).join(', ')} px)`);
     await context.close();
   }
 

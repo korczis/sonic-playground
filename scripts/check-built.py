@@ -7,7 +7,14 @@ and no image a page references weighs more than data/media.toml budget.image_kb 
 project.media-budget: a page shows derived variants, never a source). Every page has exactly one
 <h1>, its title: content headings start at ## (a redirect stub has no <html> and is skipped).
 Every page's social card is a .jpg (or the format data/media.toml [social] names) within its
-card_kb budget.
+card_kb budget, named with the cache-buster ?v=<[social] version>, and it is that page's own (rule
+project.social-preview): og/manifest.json, written by scripts/og.cjs after it rendered the cards,
+names it as a card of the page's path, in the page's language, of a kind that has its own design,
+with the digest of the very file in the build (a stub under card_min_kb is never a card); a track
+page's card in every language is the track card of that very track, with that track's still when
+it has a video (or the record art when the still failed to load, recorded and counted against
+still_failures_max); a term, concept or yearbook card shows only tracks the page's <main> lists,
+in its order.
 Every link and button has an accessible name (its text, an aria-label, aria-labelledby, a title or
 an image's alt) or is out of reach entirely (aria-hidden="true" and tabindex="-1": a redundant
 link beside the one that carries the name), or sits in a subtree not exposed yet (an ancestor or
@@ -21,7 +28,9 @@ reviews or attributes the templates compute. This reads what a browser would req
 """
 from __future__ import annotations
 
+import hashlib
 import html
+import json
 import os
 import sys
 import tomllib
@@ -38,6 +47,13 @@ IMAGE_BYTES = MEDIA["budget"]["image_kb"] * 1024
 CARD = MEDIA["social"]
 CARD_EXT = "jpg" if CARD["format"] == "jpeg" else CARD["format"]
 CARD_BYTES = CARD["card_kb"] * 1024
+CARD_MIN_BYTES = CARD["card_min_kb"] * 1024
+CARD_QUERY = f"?v={CARD['version']}"
+# The kinds scripts/og.cjs designs a card for; anything else (a generic card) is refused.
+CARD_KINDS = frozenset({"home", "track", "taxonomy", "term", "concept", "yearbook", "yearbooks", "archive",
+                        "insights", "welcome", "author", "404"})
+# The cards that show the stills of the tracks their page lists, never another page's.
+LISTING_KINDS = frozenset({"term", "concept", "yearbook"})
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 
 
@@ -52,8 +68,11 @@ class Refs(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.urls: list[str] = []
         self.links: list[str] = []  # every <a href>: what a reader can follow
+        self.main_links: list[str] = []  # the <a href> inside <main>, in order: what the page lists
+        self.in_main = 0
         self.alternates: dict[str, str] = {}  # hreflang -> the page in that language
         self.redirect = False
+        self.lang = ""
         self.iframes = 0
         self.meta: dict[str, str] = {}
         self.canonical = ""
@@ -75,6 +94,8 @@ class Refs(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "title":
             self.in_title = False
+        if tag == "main":
+            self.in_main -= 1
         if self.hidden and self.hidden[-1] == tag:
             self.hidden.pop()
         if tag in ("a", "button") and self.controls and self.controls[-1]["tag"] == tag:
@@ -107,6 +128,10 @@ class Refs(HTMLParser):
             self.open_ids.append((tag, a.get("id") or ""))
         if tag == "title":
             self.in_title = True
+        if tag == "html":
+            self.lang = a.get("lang") or ""
+        if tag == "main":
+            self.in_main += 1
         name = a.get("property") or a.get("name")
         if tag == "meta" and name:
             self.meta[name] = a.get("content") or ""
@@ -140,6 +165,8 @@ class Refs(HTMLParser):
         href = a.get("href")
         if tag == "a" and href:
             self.links.append(href)
+            if self.in_main > 0:
+                self.main_links.append(href)
         if tag == "meta" and (a.get("http-equiv") or "").lower() == "refresh":
             self.redirect = True
         if tag in ("img", "source"):
@@ -163,6 +190,78 @@ def page_url(base: str, rel: str) -> str:
     return urljoin(base, rel)
 
 
+def track_pages(catalog: dict) -> dict[str, dict]:
+    """Every track page, by its path in each language ("x/", "cs/x/"): the track it is."""
+    pages: dict[str, dict] = {}
+    for track in catalog.get("tracks", []):
+        pages[track["path"]] = track
+        for tr in (track.get("i18n") or {}).values():
+            if tr.get("path"):
+                pages[tr["path"]] = track
+    return pages
+
+
+def load_manifest(public: Path) -> dict | None:
+    """og/manifest.json (cards: key -> what the card shows), None when there is no manifest."""
+    file = public / "og" / "manifest.json"
+    return json.loads(file.read_text(encoding="utf-8")) if file.is_file() else None
+
+
+def card_file_problems(card: Path, entry: dict | None) -> list[str]:
+    """Why the card file is not the one og.cjs rendered and recorded: a stub, or other bytes."""
+    size = card.stat().st_size
+    if size < CARD_MIN_BYTES:
+        return [f"its social card is a stub ({size} B, under card_min_kb {CARD['card_min_kb']} kB)"]
+    if entry is None:
+        return []
+    if not entry.get("sha256"):
+        return ["its social card has no digest in og/manifest.json (written after rendering)"]
+    if hashlib.sha256(card.read_bytes()).hexdigest() != entry["sha256"] or size != entry.get("bytes"):
+        return ["its social card is not the card og.cjs rendered (its digest differs from og/manifest.json)"]
+    return []
+
+
+def card_problems(page: str, lang: str, listed: list[str], entry: dict | None, track: dict | None,
+                  failed: set[str] | frozenset[str] = frozenset()) -> list[str]:
+    """Why a page's card is not its own: `page` is its path ("cs/x/", "" for the root, "404"),
+    `listed` the track sources its <main> links to, in order, `entry` its card in
+    og/manifest.json, `track` the track the page is (None for any other page), `failed` the
+    videos whose still the manifest records as failed (still_failures)."""
+    if entry is None:
+        return ["its social card is not in og/manifest.json (scripts/og.cjs)"]
+    out = []
+    if entry.get("path") != page:
+        out.append(f"its social card is the card of /{entry.get('path')}, not of this page")
+    if entry.get("lang") != lang:
+        out.append(f"its social card is in {entry.get('lang')!r}, the page in {lang!r}")
+    kind = entry.get("kind")
+    if kind not in CARD_KINDS:
+        out.append(f"its social card is a {kind!r} card, not one of the designed kinds ({', '.join(sorted(CARD_KINDS))})")
+    if track is not None:
+        if kind != "track" or entry.get("track") != track["source"]:
+            out.append(f"its social card is a {kind!r} card of {entry.get('track')!r}, not the track card of "
+                       f"{track['source']}")
+        elif track.get("youtube") and not track.get("video_gone") and entry.get("still_ok") is False:
+            if track["youtube"] not in failed:
+                out.append(f"its social card claims {track['youtube']}'s still failed, which is not in "
+                           f"og/manifest.json still_failures")
+        elif track.get("youtube") and not track.get("video_gone"):
+            if not entry.get("still"):
+                out.append(f"its social card has no still, though {track['source']} has a video")
+            elif f"/vi/{track['youtube']}/" not in entry["still"]:
+                out.append(f"its social card shows {entry['still']}, not the still of {track['youtube']}")
+    elif kind == "track":
+        out.append(f"its social card is the track card of {entry.get('track')!r}, but the page is no track")
+    if kind in LISTING_KINDS:
+        shown = entry.get("tracks", [])
+        foreign = [x for x in shown if x not in listed]
+        if foreign:
+            out.append(f"its social card shows {len(foreign)} track(s) the page does not list: {', '.join(foreign[:3])}")
+        elif [listed.index(x) for x in shown] != sorted(listed.index(x) for x in shown):
+            out.append("its social card shows the page's tracks not in the order the page lists them")
+    return out
+
+
 def main() -> int:
     if len(sys.argv) != 3:
         print((__doc__ or "").strip().splitlines()[-1], file=sys.stderr)
@@ -181,6 +280,19 @@ def main() -> int:
     # Identity: a page is its own canonical URL (page 2 of a listing used to name page 1, which
     # tells a search engine to drop it), and its language counterparts name it back.
     alternates: dict[str, dict[str, str]] = {}
+    # What every card shows (scripts/og.cjs): each page's must be its own.
+    manifest = load_manifest(public) if OG_FILES else {}
+    if manifest is None:
+        problems.append("og/manifest.json: missing (scripts/og.cjs writes it with the cards)")
+        manifest = {}
+    cards = manifest.get("cards", {})
+    failed = manifest.get("still_failures", [])
+    if len(failed) > CARD["still_failures_max"]:
+        problems.append(f"og/manifest.json: {len(failed)} stills failed to load, over still_failures_max "
+                        f"{CARD['still_failures_max']} (data/media.toml [social]): {', '.join(failed[:5])}")
+    catalog_file = public / "data" / "catalog.json"
+    tracks = track_pages(json.loads(catalog_file.read_text(encoding="utf-8"))) if catalog_file.is_file() else {}
+    sources = {urlsplit(urljoin(base, path)).path: t["source"] for path, t in tracks.items()}
     for file in files:
         rel = file.relative_to(public).as_posix()
         text = file.read_text(encoding="utf-8", errors="replace")
@@ -207,7 +319,10 @@ def main() -> int:
                 problems.append(f"{rel}: og:image and twitter:image differ")
             if image and not image.startswith(origin + prefix):
                 problems.append(f"{rel}: og:image {image} is not an absolute URL of this site")
-            elif image and not image.endswith("." + CARD_EXT):
+            elif image and not image.endswith(CARD_QUERY):
+                problems.append(f"{rel}: og:image {image} without {CARD_QUERY} (data/media.toml [social] version: "
+                                f"a network caches a card by its URL)")
+            elif image and not urlsplit(image).path.endswith("." + CARD_EXT):
                 problems.append(f"{rel}: og:image {image} is not a .{CARD_EXT} card (data/media.toml [social])")
             elif image and OG_FILES:
                 card = public / unquote(urlsplit(image).path[len(prefix):])
@@ -216,6 +331,15 @@ def main() -> int:
                 elif card.stat().st_size > CARD_BYTES:
                     problems.append(f"{rel}: its social card weighs {card.stat().st_size // 1024} kB, over the "
                                     f"budget of {CARD['card_kb']} kB (data/media.toml [social])")
+                if card.is_file():
+                    page = "404" if rel == "404.html" else rel[: -len("index.html")]
+                    listed = [sources[p] for p in (urlsplit(urljoin(page_url(base, rel), h)).path for h in parser.main_links)
+                              if p in sources]
+                    listed = list(dict.fromkeys(listed))
+                    entry = cards.get(card.stem)
+                    for why in card_problems(page, parser.lang, listed, entry, tracks.get(page), set(failed)) \
+                            + card_file_problems(card, entry):
+                        problems.append(f"{rel}: {why}")
         here = page_url(base, rel)
         if file.suffix == ".html":
             for src in sorted(set(parser.unsized)):
