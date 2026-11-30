@@ -960,9 +960,13 @@ async function shot(page, name) {
       // of it overflows its box (its words used to run out of a squeezed column).
       const spill = await page.evaluate(() => {
         const card = document.querySelector('[data-first-listen]');
-        const edge = card.getBoundingClientRect().right + 1;
+        const main = document.getElementById('main-content');
+        // The page's own column: a card wider than it ran under the video, clipped by the hero.
+        const column = main.getBoundingClientRect().left + main.clientWidth - parseFloat(getComputedStyle(main).paddingRight);
+        const edge = Math.min(card.getBoundingClientRect().right, column) + 1;
         return [...card.querySelectorAll('p, h2, a, button, img')].filter((e) => e.getBoundingClientRect().right > edge
-          || e.scrollWidth > e.clientWidth + 1).map((e) => e.tagName.toLowerCase());
+          || (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).textOverflow !== 'ellipsis'))
+          .map((e) => e.tagName.toLowerCase());
       });
       check(spill.length === 0, `first listen video (${name}): the first listen fits its box while the video plays${spill.length ? ' — ' + spill.join(', ') : ''}`);
       await page.click('[data-player-queue]');
