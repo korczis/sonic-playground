@@ -30,6 +30,10 @@
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
   function smooth(x) { return x * x * (3 - 2 * x); }
   function lerp(a, b, k) { return a + (b - a) * k; }
+  /** One pole towards target, rising over up seconds and falling over down seconds. */
+  function ease(y, target, dt, up, down) {
+    return target + (y - target) * Math.exp(-dt / (target > y ? up : down));
+  }
   /** A CSS colour from hue (degrees, any range), saturation and lightness (%), alpha. */
   function hsla(h, sat, light, alpha) {
     return 'hsla(' + ((h % 360 + 360) % 360).toFixed(1) + ',' + clamp(sat, 0, 100).toFixed(1) + '%,'
@@ -275,10 +279,17 @@
       var G = look(s, q, a, 0), m = G.m, w = p.width, h = p.height, M = Math.min(w, h), t = s.t;
       if (onset(s, 'sn', a.snare, 0.8, a)) s.jolt = (m.pan >= 0 ? 1 : -1) * G.k;
       s.jolt = (s.jolt || 0) * Math.exp(-G.dt / 0.3);
-      var zoom = 1 + (q.warp * 0.008 + q.zoom * 0.004 + 0.05 * Math.max(0, m.drive.bass) * G.pulse * G.mo
-        + 0.025 * G.punch * G.mo) * G.cap;
+      // The beat's push of the zoom and the ribbons' swell ease in over 80 ms and out over 0.25 s,
+      // at half what they were: pushed in one frame on every beat and kick, the whole feedback
+      // trail moved outwards at once, a flash over every field (flux 10 a second at 124 bpm,
+      // 4.5 with its motion held; the meter, 2026-11-30).
+      var beatPush = (0.025 * Math.max(0, m.drive.bass) * G.pulse + 0.0125 * G.punch) * G.mo;
+      s.push = ease(s.push || 0, beatPush, G.dt, 0.08, 0.25);
+      var swell = (0.06 * G.punch + 0.035 * G.snap) * G.mo;
+      s.swell = ease(s.swell || 0, swell, G.dt, 0.08, 0.25);
+      var zoom = 1 + (q.warp * 0.008 + q.zoom * 0.004 + s.push) * G.cap;
       var turn = (q.warp * (0.003 + 0.006 * Math.sin((G.bars + (a.bar || 0)) * TAU / 2) * G.k)
-        + 0.03 * s.jolt * G.mo) * G.cap;
+        + 0.015 * s.jolt * G.mo) * G.cap;
       var base = 0.62 + 0.33 * q.trails, keep = Math.pow(base, G.dt * 60);
       // The trail fades by the clock, so a slow frame fades more: it lays down as much more light,
       // and the picture is as bright at 6 fps as at 60 (a slow device read it at a third, CI).
@@ -290,11 +301,15 @@
       g.translate(w / 2 + G.pan * w, h / 2);
       var N = 160, wl = a.wave.length;
       var wg = G.wg * 0.3 * G.k * (0.5 + 0.5 * Math.min(1.5, m.level));
+      // The waveform bends the ribbons smoothed over 50 ms: read raw, it jittered every ribbon
+      // at the frame rate.
+      if (!s.wv || s.wv.length !== wl) s.wv = new Float32Array(wl);
+      var wk = 1 - Math.exp(-G.dt / 0.05);
+      for (var wv = 0; wv < wl; wv++) s.wv[wv] += (a.wave[wv] - s.wv[wv]) * wk;
       for (var r = 0; r < 3; r++) {
         // A snare kicks the ribbons out a little and thickens them at once (its jolt of the turn
         // shows only as the feedback carries it: 92 ms, round 2 pass 1); the hats fray them.
-        var size = M * (0.19 + r * 0.065)
-          * (1 + (0.22 * m.drive.level + 0.12 * G.punch + 0.07 * G.snap) * G.mo);
+        var size = M * (0.19 + r * 0.065) * (1 + 0.22 * m.drive.level * G.mo + s.swell);
         var spin = G.beats * 0.11 * (r % 2 ? -1 : 1) + r;
         var ct = Math.cos(spin), st = Math.sin(spin);
         var off = (r - 1) * G.spread * M * 0.09;
@@ -308,7 +323,7 @@
           // A symmetric index into the waveform closes the loop without a seam.
           var wi = Math.floor((0.5 - 0.5 * Math.cos(u * TAU * 2 + r)) * (wl - 5)) + 2;
           var d = 1
-            + (a.wave[wi - 2] + a.wave[wi - 1] + a.wave[wi] + a.wave[wi + 1] + a.wave[wi + 2])
+            + (s.wv[wi - 2] + s.wv[wi - 1] + s.wv[wi] + s.wv[wi + 1] + s.wv[wi + 2])
             * 0.2 * wg
             + (Math.random() - 0.5) * (m.rough * 0.05 * G.k + 0.035 * G.shim * G.mo);
           var px = x * size * d, py = y * size * d;
@@ -325,8 +340,8 @@
         g.strokeStyle = col;
         g.shadowColor = col;
         g.shadowBlur = (5 + 9 * m.halo) * unit * (0.7 + 0.5 * G.ek);
-        g.lineWidth = (1.1 + 1.6 * Math.max(0, m.drive.level) + 1.4 * G.pulse
-          + 1.4 * G.snap * G.mo * G.flash)
+        g.lineWidth = (1.1 + 1.6 * Math.max(0, m.drive.level) + (1.4 * G.pulse
+          + 1.4 * G.snap * G.mo) * G.flash)
           * unit * (0.8 + 0.8 * G.ek);
         g.stroke();
       }

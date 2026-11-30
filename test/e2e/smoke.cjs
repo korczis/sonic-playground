@@ -3011,7 +3011,10 @@ async function shot(page, name) {
       return l.sort((p, q) => p - q)[4];
     };
     const lit = {};
-    for (const [mode, least] of [['flux', 0.14], ['pocket', 0.1], ['starlane', 0.09], ['ripple', 0.22], ['moire', 0.182]]) {
+    // flux's floor is its safe design's (owner-answers-2026-11-30-safe-modes): the beat's zoom push
+    // and swell eased and halved, the pulse's line under the flash share, it reads 0.137 and 0.123
+    // in two runs against 0.191 before (2026-11-30), so 0.11; a picture near black still fails it.
+    for (const [mode, least] of [['flux', 0.11], ['pocket', 0.1], ['starlane', 0.09], ['ripple', 0.22], ['moire', 0.182]]) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForTimeout(2000);
       lit[mode] = await lumaOf();
