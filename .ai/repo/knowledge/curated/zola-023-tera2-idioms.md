@@ -44,6 +44,23 @@ Building this site on Zola 0.23.4 (measured in a scratch site, 2026-11-12):
   (`/sonic-playground/`) they 404. `templates/page.html` rewrites them with
   `replace(from='src="/images/', to=…get_url(path="images", trailing_slash=true))`.
 
+Observed in builds on 2026-11-29 (the social meta of every page class):
+
+- **A capture is escaped and marked safe.** `{% set x %}{{ <tr …/> }}{% endset %}` holds the text
+  already HTML-escaped. `~` joins strings and drops the safe mark, so `{{ x ~ " " ~ y }}` escapes
+  it a second time (`R&amp;amp;B` in 42 descriptions), and `json_encode` carries the entities
+  into JSON-LD (`Rag&#39;n&#39;Bone` in 394 captions). Build texts raw:
+  `tr` with `raw={true}` returns the string with `| safe` on its unescaped value.
+  Then `"" ~ capture` gives a plain string, which is escaped exactly once where it is printed.
+  `scripts/check-built.py` refuses any entity left in a decoded tag value or a JSON-LD string.
+- Zola loads a component defined in any template file, and every component is global. The
+  repository still keeps them all in `components.html`, because `scripts/check-components.py`
+  (rule project.ui-components) reports a call to one defined anywhere else.
+- Arrays and maps grow by spread inside an expression: `[...xs, x]`, `{...m, "k": v}`.
+  `concat`, `merge`, `push`, `slice`, `trim_end_matches` are unknown filters.
+  `trim_end(pat=s)` strips repeated trailing copies of `s`. Strings slice like arrays (`s[:1]`,
+  `s[-1:]`), and `range(end=n)` and `{% break %}` work.
+
 ## How to apply
 
 Read this before touching `templates/`. A new idiom confirmed in a build belongs here.
