@@ -312,8 +312,11 @@
       .slice(state.index, state.index + 50).map(function (q) { return q.youtube; }).join(',');
     var playing = isPlaying();
     el.toggle.setAttribute('aria-label', playing ? Sonic.t('player.pause') : Sonic.t('player.play'));
-    /** @type {HTMLElement} */ (el.toggle.querySelector('[data-icon-play]')).hidden = playing;
-    /** @type {HTMLElement} */ (el.toggle.querySelector('[data-icon-pause]')).hidden = !playing;
+    // The icons are <svg> elements, which have no `hidden` property: the attribute is what the
+    // stylesheet hides (setting .hidden made a plain JS property and the bar showed play while
+    // music played; the evolution audit, 2026-11-30).
+    el.toggle.querySelector('[data-icon-play]').toggleAttribute('hidden', playing);
+    el.toggle.querySelector('[data-icon-pause]').toggleAttribute('hidden', !playing);
     html.dataset.playerState = playing ? 'playing' : 'paused';
     markCards();
     paintQueue();
