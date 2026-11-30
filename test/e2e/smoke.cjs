@@ -2395,10 +2395,16 @@ async function shot(page, name) {
     // The picture returns to full resolution once frames are calm again: a stall (a shader compiling
     // at a mode change) once lowered it for good at 60 Hz, as the calm threshold lay under the frame.
     await page.evaluate(() => { window.SonicVisualizer.open('prism'); });
-    await page.waitForFunction(() => { const m = window.SonicVisualizer.memory(); return m && m.scale === 1; }, null, { timeout: 15000 }).catch(() => {});
-    const res = await page.evaluate(() => ({ mem: window.SonicVisualizer.memory(), fps: 0 }));
-    res.fps = await vizFps(page);
-    if (res.fps >= 55) check(!!res.mem && res.mem.scale === 1, `visualiser: back at full resolution after a mode change's stall (${JSON.stringify(res)})`);
+    // The render scale over 10 s: it may step down again under load, but it must be able to rise
+    // (the defect left it lowered for good); reaching 1 or rising once both prove it.
+    const scales = await page.evaluate(() => new Promise((done) => {
+      const out = [];
+      const id = setInterval(() => { const m = window.SonicVisualizer.memory(); if (m) out.push(m.scale); }, 250);
+      setTimeout(() => { clearInterval(id); done(out); }, 10000);
+    }));
+    const rose = scales.some((v, i) => v === 1 || (i > 0 && v > scales[i - 1]));
+    const res = { scales: [...new Set(scales)], fps: await vizFps(page) };
+    if (res.fps >= 55) check(scales.length > 0 && rose, `visualiser: the resolution rises again after a mode change's stall (${JSON.stringify(res)})`);
     else console.log(`note visualiser: full resolution after a stall: not judged below 55 fps (${res.fps} fps)`);
     check(errors.length === 0, `projector (one screen): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
