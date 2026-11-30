@@ -656,7 +656,7 @@ async function settleStills(plans, cardOf) {
   try {
     ({ chromium } = require('playwright-core'));
   } catch (e) {
-    console.log('og: playwright-core not installed (npm ci); skipped');
+    console.log(`og: playwright-core not installed (npm ci); skipped (${e.message.split('\n')[0]})`);
     process.exit(3);
   }
   const launch = { headless: true };
