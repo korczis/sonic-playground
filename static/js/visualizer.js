@@ -32,11 +32,19 @@
   var body = document.body;
   var html = document.documentElement;
   var CONF = readConf();
-  var MODES = CONF.modes.map(function (m) { return m.id; });
+  // Photosensitivity (data/visualizer.json "safety"): the modes over WCAG 2.3.1's three flashes a
+  // second are withheld - offered nowhere, and a link or saved choice naming one opens its safe
+  // mode - and react is capped. The smoke test lifts both (window.__vizSafetyOff, set before the
+  // page loads) to keep measuring the withheld modes; nothing a reader can do sets it.
+  var SAFETY = /** @type {any} */ (window).__vizSafetyOff ? {} : CONF.safety || {};
+  /** @type {Record<string, string>} */
+  var WITHHELD = SAFETY.withheld || {};
+  var MODES = CONF.modes.map(function (m) { return m.id; }).filter(function (id) { return !WITHHELD[id]; });
   /** @type {Record<string, {id: string, engine: string, group: string, params: string[], fallback?: string, pack?: string, needs?: string[], defaults?: Record<string, number>}>} */
   var BY = {};
-  CONF.modes.forEach(function (m) { BY[m.id] = m; });
+  CONF.modes.forEach(function (m) { if (!WITHHELD[m.id]) BY[m.id] = m; });
   var PARAMS = CONF.params;
+  if (SAFETY.react_max != null && PARAMS.react) PARAMS.react.max = Math.min(PARAMS.react.max, SAFETY.react_max);
   var CALM = CONF.calm;
   var STORE = 'sonic.visualizer';
   // A projector's output window (static/js/viz-projector.js): the picture alone.
@@ -55,7 +63,7 @@
   /** A mode's id, an old id (?viz=tunnel) mapped to its successor, or null. */
   function resolve(id) {
     if (!id) return null;
-    var m = CONF.aliases[id] || id;
+    var m = CONF.aliases[id] || WITHHELD[id] || id;
     return BY[m] ? m : null;
   }
 
@@ -189,9 +197,10 @@
    */
   function effective(mode) {
     var m = BY[mode];
+    // A fallback that is withheld (data/visualizer.json "safety") draws its safe mode instead.
     var lacks = (m.needs || []).some(function (n) { return n === 'float' && !floatState; });
     var broken = !glOk() || lacks || (!!m.pack && packFailed[m.pack]);
-    return m.engine === 'gl' && broken && m.fallback ? m.fallback : mode;
+    return m.engine === 'gl' && broken && m.fallback ? WITHHELD[m.fallback] || m.fallback : mode;
   }
 
   /**

@@ -258,7 +258,7 @@ const SHARD = (() => {
 const SWEEP_ONLY = process.env.SMOKE_SWEEP === 'only';
 
 // SMOKE_ONLY=<regex>: only the feature checks whose part's label it matches run (each top-level
-// block is labelled: 'site', 'viz', 'viz projector', 'viz gl-music', 'viz flashes', 'player viz-reset',
+// block is labelled: 'site', 'viz', 'viz projector', 'viz gl-music', 'viz flashes', 'viz safety', 'player viz-reset',
 // 'pages welcome-author', 'facets', 'wcag',
 // 'sweep'), to iterate on one block in minutes instead of the whole run's half hour. A run that
 // skipped parts says how many and never reads as a full pass.
@@ -765,6 +765,19 @@ async function shot(page, name) {
       return context;
     };
   }
+  // Photosensitivity (data/visualizer.json "safety"): a reader is never offered a withheld mode and
+  // react is capped. Every context lifts that (window.__vizSafetyOff before the page loads) so the
+  // visualiser checks keep measuring the withheld modes at every setting; the 'viz safety' part
+  // turns it off to judge what a reader gets.
+  let safetyOn = false;
+  {
+    const newContext = browser.newContext.bind(browser);
+    browser.newContext = async (...a) => {
+      const context = await newContext(...a);
+      if (!safetyOn) await context.addInitScript(() => { window.__vizSafetyOff = true; });
+      return context;
+    };
+  }
   const desktop = { width: 1440, height: 900 };
   const phone = { width: 390, height: 844 };
   // A sweep-only shard that holds feature parts (PART_SHARD) runs them first, then its sweep.
@@ -864,6 +877,38 @@ async function shot(page, name) {
     await page.evaluate(() => window.SonicVisualizer.set('tunnel'));
     check(await page.evaluate(() => window.SonicVisualizer.mode() === 'liquid'), 'visualiser: an old mode name (?viz=tunnel) opens its successor');
     check(errors.length === 0, `shared link: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
+  // What a reader gets (owner, 2026-11-30): the modes over WCAG 2.3.1 at the default setting are
+  // offered nowhere, a link or a saved choice naming one opens its safe mode, react stops at the cap.
+  if (part('viz safety')) {
+    safetyOn = true;
+    const { context, page, errors } = await open(browser, at('?viz=hyperloop'), desktop, 'dark');
+    safetyOn = false;
+    const conf = await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent));
+    const withheld = Object.keys(conf.safety.withheld);
+    const offered = await page.evaluate(() => window.SonicVisualizer.modes());
+    check(withheld.length >= 1 && offered.length === conf.modes.length - withheld.length && withheld.every((m) => !offered.includes(m)),
+      `visualiser safety: no withheld mode is offered (${offered.length} offered, withheld ${withheld.join(', ')})`);
+    const chips = await page.evaluate(() => [...document.querySelectorAll('[data-viz-mode]')].map((b) => b.getAttribute('data-viz-mode')));
+    check(chips.length === offered.length && withheld.every((m) => !chips.includes(m)),
+      `visualiser safety: the settings list ${chips.length} modes and none withheld`);
+    await page.waitForFunction(() => !!window.SonicVisualizer.mode(), null, { timeout: 10000 }).catch(() => {});
+    check(await page.evaluate(() => window.SonicVisualizer.mode()) === conf.safety.withheld.hyperloop,
+      `visualiser safety: a link to a withheld mode (?viz=hyperloop) opens its safe mode (${await page.evaluate(() => window.SonicVisualizer.mode())})`);
+    const safeOf = [];
+    for (const m of withheld) {
+      await page.evaluate((x) => window.SonicVisualizer.set(x), m);
+      safeOf.push([m, await page.evaluate(() => window.SonicVisualizer.mode())]);
+    }
+    check(safeOf.every(([m, got]) => got === conf.safety.withheld[m] && !withheld.includes(got)),
+      `visualiser safety: every withheld mode chosen opens its safe mode (${safeOf.map((x) => x.join('->')).join(', ')})`);
+    const max = await page.evaluate(() => document.getElementById('viz-param-react').max);
+    await page.evaluate(() => window.SonicVisualizer.param('react', 3));
+    const react = await page.evaluate(() => (window.SonicVisualizer.params() || {}).react);
+    check(Number(max) === conf.safety.react_max && react <= conf.safety.react_max,
+      `visualiser safety: react stops at ${conf.safety.react_max} (slider max ${max}, set 3 reads ${react})`);
+    check(errors.length === 0, `visualiser safety: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
   // The rest of an independent review's findings (2026-11-22), each checked end to end on a phone.
