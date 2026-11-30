@@ -2879,7 +2879,7 @@ async function shot(page, name) {
       return { moved, luma: lumas.sort((x, y) => x - y)[7] };
     };
     // How much more a cell changes from frame to frame just after a kick than between kicks.
-    const onKick = () => page.evaluate(({ src, sel }) => new Promise((done) => {
+    const onKick = (from = stage) => page.evaluate(({ src, sel }) => new Promise((done) => {
       const stats = (0, eval)('(' + src + ')');
       const rows = [];
       let prev = null;
@@ -2899,7 +2899,7 @@ async function shot(page, name) {
         done(no && nf && off > 0 ? (on / no) / (off / nf) : 0);
       };
       requestAnimationFrame(tick);
-    }), { src: pictureStats.toString(), sel: stage });
+    }), { src: pictureStats.toString(), sel: from });
     for (const [mode, jump] of [['tower', 1.18], ['pocket', 1.05], ['moire', 0]]) {
       await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); }, mode);
       await page.waitForTimeout(2500);
@@ -2915,6 +2915,18 @@ async function shot(page, name) {
         const kick = await onKick();
         const said = `visualiser (${mode}): with loud music the bars move no less and jump on the kick (cell change ${loud.moved.toFixed(4)} at gain 1.6, ${usual.moved.toFixed(4)} at gain 1; ${kick.toFixed(2)}x just after a kick)`;
         await judgeAtRate(page, { fps, ok: loud.moved >= usual.moved * 0.85 && kick > jump, said });
+        // The negative control: the same reading of a frozen copy of the picture finds no jump,
+        // so a threshold above 1 fails a picture that does not move.
+        await page.evaluate((sel) => {
+          const src = document.querySelector(sel), c = document.createElement('canvas');
+          c.width = src.width; c.height = src.height; c.id = 'frozen-copy';
+          c.getContext('2d').drawImage(src, 0, 0);
+          c.style.display = 'none';
+          document.getElementById('frozen-copy')?.remove();
+          document.body.appendChild(c);
+        }, stage);
+        const still = await onKick('#frozen-copy');
+        check(still <= 1, `visualiser (${mode}): a frozen copy of the picture reads no jump on the kick (${still.toFixed(2)}x)`);
       }
     }
     await page.evaluate(() => window.__music.gain(1));
@@ -3380,7 +3392,9 @@ async function shot(page, name) {
     // reads every mode at both, under reduced motion too (a measurement, about 8 minutes).
     const extreme = { mic: { bpm: 175, chord: [2, 6, 9], hats: 16 }, react: 3, density: 2 };
     const ordinary = { mic: { bpm: 124, chord: [0, 4, 7] }, react: 1, density: 1 };
-    const every = process.env.SMOKE_FLASH_ALL ? 'all' : null;
+    // SMOKE_FLASH_MODES=<a,b>: those modes only, at the three settings.
+    const every = process.env.SMOKE_FLASH_ALL
+      ? (process.env.SMOKE_FLASH_MODES ? process.env.SMOKE_FLASH_MODES.split(',') : 'all') : null;
     const plan = [
       ['normal', every || ['flux', 'tidal', 'choir', 'starlane', 'hyperloop', 'ripple', 'swarm', 'tower'], extreme],
       ['reduced', every || ['chrome', 'tidal', 'tower', 'pocket'], extreme],

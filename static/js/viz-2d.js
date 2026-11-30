@@ -200,6 +200,19 @@
   // How hard the kick, the snare and the beat pump a bank of bars this frame: 1 at rest, more on
   // a kick (a snare about a third as hard, and as its taller bars are light, by the flash gain)
   // as the passage is loud (the level against its last seconds), never under reduced motion.
+  /** A bank's pump by the kick alone (tower, pocket): the snare's and the beat's share pumped the
+   *  whole bank between kicks, a flash over every field it covers. */
+  function pumpKick(G, a) {
+    return 1 + 0.5 * a.kick * G.k * Math.min(1.5, G.m.level) * G.mo;
+  }
+  /** A bar's level: up at once on a kick, otherwise up over 0.25 s, and down over 0.35 s. Down over
+   *  0.12 s and up at every hit, tower's and pocket's banks rose and fell with every kick, snare
+   *  and hat: 4 flashes a second over a field at 124 bpm (the meter, 2026-11-30). */
+  function barLevel(was, v, kicked, dt) {
+    if (v > was) return kicked ? v : v + (was - v) * Math.exp(-dt / 0.25);
+    var fall = Math.exp(-dt / 0.35);
+    return was * fall + v * (1 - fall);
+  }
   function pumpOf(G, a) {
     var lv = Math.min(1.5, G.m.level);
     return 1 + (0.5 * a.kick * G.k + 0.25 * G.snap * G.flash + 0.3 * G.pulse) * lv * G.mo;
@@ -464,20 +477,17 @@
       // Unlit LEDs stay small; lit ones grow with the exposure (a mostly black ground: 73 % of
       // the frames near black on techno, analysis pass 3).
       var r = pitch * 0.3, rl = pitch * (0.3 + 0.15 * G.ek);
-      // A snare makes the matrix hop: it jumps up by about a dot and drops back with the snare's
-      // envelope, and its peak dots are tossed higher (below); the kick pumps the columns. Its
-      // light alone (the lit dots a little lighter, by the flash gain) changed the picture
-      // 0.86-0.98x as much after a snare as before it (round 2 pass 2). Motion only.
-      var hop = G.snap * pitch * 1.6 * G.mo;
-      var x0 = (w - pitch * (cols - 1)) / 2, y0 = (h + pitch * (rows - 1)) / 2 - h * 0.06 - hop;
-      var calm = 1 - k, rel = Math.exp(-G.dt / 0.1);
+      // The kick pumps the columns and nothing else moves the matrix: pass 2's hop of the whole
+      // matrix and toss of its peak dots on every snare moved every lit dot at once, a flash over
+      // every field (pocket 4 a second at 124 bpm, 2026-11-30).
+      var x0 = (w - pitch * (cols - 1)) / 2, y0 = (h + pitch * (rows - 1)) / 2 - h * 0.06;
+      var calm = 1 - k;
+      var kicked = a.kick > (s.kickWas || 0) + 0.3;
+      s.kickWas = a.kick;
       var lay = vary(m, 3), was = varied(m, 3);
       // As the tower's: each column against the bank's headroom, through the soft knee, pumped.
-      var head = s.head || 1, tall = 0, pump = pumpOf(G, a);
-      var toss = G.snap > (s.snapWas || 0) + 0.2 ? 0.3 * G.snap * G.mo : 0;
-      s.snapWas = G.snap;
+      var head = s.head || 1, tall = 0, pump = pumpKick(G, a);
       for (var c = 0; c < cols; c++) {
-        if (toss) s.peaks[c] = Math.min(1, s.peaks[c] + toss);
         var fb = lerp(layout(was, c / (cols - 1)), layout(lay, c / (cols - 1)), G.mix);
         var raw = k * Math.pow(bandAt(a, fb), 1.1) * (1.05 + 0.5 * drv[Math.round(fb * (B - 1))])
           + calm * (0.2 + 0.12 * Math.sin(G.beats * 0.55 + c * 0.5));
@@ -485,7 +495,7 @@
         // As tall as the passage is loud: the auto-gained bands filled the matrix as much in a
         // quiet break as in the drop, and the bars moved against the music (r -0.45 on techno).
         var v = knee(raw / head * pump) * (calm + k * (0.45 + 0.55 * G.lk));
-        s.vals[c] = v > s.vals[c] ? v : s.vals[c] * rel + v * (1 - rel);
+        s.vals[c] = barLevel(s.vals[c], v, kicked, G.dt);
         s.peaks[c] = Math.max(s.vals[c], s.peaks[c] - G.dt / 0.9);
         // How many dots are lit, with a hysteresis of 0.6 of a dot: rounded afresh every frame, a
         // column whose top hovered at a dot's edge lit and unlit it frame after frame, and the
