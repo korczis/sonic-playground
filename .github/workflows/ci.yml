@@ -157,6 +157,7 @@ jobs:
     name: New code ran in tests
     needs: [site, sweep]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       COVERAGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
