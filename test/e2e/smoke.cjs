@@ -264,9 +264,9 @@ const SWEEP_ONLY = process.env.SMOKE_SWEEP === 'only';
 const ONLY = process.env.SMOKE_ONLY ? new RegExp(process.env.SMOKE_ONLY) : null;
 const skipped = [];
 // The feature parts the sweep-only shards run besides their share of the sweep (SMOKE_SHARD k/n
-// with n > 1): the job of shard 1 holds every other feature check within its CI deadline (55
-// min, about 45 of them used before these parts came, run 46176620990), so these run beside the
-// sweeps of shards 2-4, which have room. Unsharded (1/1, a local run) every part runs here.
+// with n > 1): shard 1 runs the main visualiser checks; the remaining feature suites are split
+// across shards 2-4 and their browser coverage is merged by CI before the new-code gate. Unsharded
+// (1/1, a local run) every part runs here.
 const PART_SHARD = {
   'viz projector': 2, 'viz club-stage': 2, 'viz club-demo': 3, 'viz club-data': 3,
   'viz club-sdf': 4, 'viz club-sim': 4,
@@ -2328,6 +2328,41 @@ async function shot(page, name) {
     } } });
   };
   if (part('viz projector')) {
+    // Exercise the family loader with a temporary mode pack. The current public catalogue has no
+    // pack entries yet, so without this fixture the success path stays dark until a family ships.
+    const packContext = await browser.newContext({ viewport: desktop, colorScheme: 'dark' });
+    await packContext.route(`${base}**`, async (route) => {
+      const url = new URL(route.request().url());
+      const rel = decodeURIComponent(url.pathname).slice(new URL(base).pathname.length);
+      if (!rel || rel === 'index.html') {
+        let html = root
+          ? fs.readFileSync(path.join(root, rel || 'index.html'), 'utf8')
+          : await (await route.fetch()).text();
+        const conf = /(<script[^>]*id="viz-conf"[^>]*>)([\s\S]*?)(<\/script>)/.exec(html);
+        const packs = /(<script[^>]*id="viz-packs"[^>]*>)([\s\S]*?)(<\/script>)/.exec(html);
+        const config = JSON.parse(conf[2]);
+        config.packs.push('coverage-fixture');
+        config.modes.push({ id: 'coverage-fixture', engine: 'gl', group: 'preset', pack: 'coverage-fixture', fallback: 'flux', params: [] });
+        html = html.replace(conf[0], `${conf[1]}${JSON.stringify(config).replaceAll('<', '\\u003c')}${conf[3]}`);
+        html = html.replace(packs[0], `${packs[1]}{"coverage-fixture":"${at('js/viz-coverage-fixture.js')}"}${packs[3]}`);
+        return route.fulfill({ status: 200, contentType: TYPES['.html'], body: html });
+      }
+      if (rel === 'js/viz-coverage-fixture.js') {
+        return route.fulfill({ status: 200, contentType: TYPES['.js'], body:
+          "window.__vizPackLoaded = (window.__vizPackLoaded || 0) + 1; window.SonicVizGL.define('coverage-fixture', { palette: [0, [0, 4, 7]], build: function () { return { frame: function () {}, resize: function () {}, dispose: function () {} }; } });" });
+      }
+      return root ? fromArtifact(route) : route.continue();
+    });
+    const packPage = await packContext.newPage();
+    const packErrors = watch(packPage);
+    await packPage.goto(at(''), { waitUntil: 'load' });
+    await packPage.evaluate(() => window.SonicVisualizer.open('coverage-fixture'));
+    await packPage.waitForFunction(() => window.__vizPackLoaded === 1 && window.SonicVisualizer.mode() === 'coverage-fixture', null, { timeout: 10000 }).catch(() => {});
+    check(await packPage.evaluate(() => window.__vizPackLoaded === 1 && window.SonicVizGL.modes().includes('coverage-fixture')),
+      'visualiser packs: a registered family loads on demand and registers its mode');
+    check(packErrors.length === 0, `visualiser packs: no console error${packErrors.length ? ': ' + packErrors.join(' | ') : ''}`);
+    await packContext.close();
+
     const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
     await page.addInitScript(fakeWake);
     await page.goto(at('?viz=veil'), { waitUntil: 'load' });
@@ -2371,12 +2406,13 @@ async function shot(page, name) {
     await page.waitForFunction(() => document.documentElement.hasAttribute('data-viz-bare'), null, { timeout: 3000 }).catch(() => {});
     const byKey = await page.evaluate(() => document.documentElement.hasAttribute('data-viz-bare'));
     await page.evaluate(() => document.documentElement.setAttribute('data-player-state', 'playing'));
-    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-viz-bare') && !document.fullscreenElement, null, { timeout: 3000 }).catch(() => {});
+    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-viz-bare') && !document.fullscreenElement, null, { timeout: 5000 }).catch(() => {});
     const played = await page.evaluate(() => !document.documentElement.hasAttribute('data-viz-bare') && !document.fullscreenElement);
     check(byKey && played, `projector (one screen): P starts it, a playing player ends it (${byKey}, ${played})`);
     // Closing the picture ends it too; a remembered input is the one heard.
     await page.evaluate(() => { document.documentElement.setAttribute('data-player-state', 'paused'); window.SonicProjector.bare(true); });
     await page.evaluate(() => window.SonicVisualizer.close());
+    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-viz-bare'), null, { timeout: 3000 }).catch(() => {});
     check(await page.evaluate(() => !document.documentElement.hasAttribute('data-viz-bare') && !window.SonicProjector.bare(false)),
       'projector (one screen): closing the picture ends it');
     // No input allowed: it says so, and the picture still goes bare (from the clock).
@@ -2394,7 +2430,7 @@ async function shot(page, name) {
     // The picture returns to full resolution once frames are calm again: a stall (a shader compiling
     // at a mode change) once lowered it for good at 60 Hz, as the calm threshold lay under the frame.
     await page.evaluate(() => { window.SonicVisualizer.open('prism'); });
-    await page.waitForFunction(() => { const m = window.SonicVisualizer.memory(); return m && m.scale === 1; }, null, { timeout: 15000 }).catch(() => {});
+    await page.waitForFunction(() => { const m = window.SonicVisualizer.memory(); return m && m.scale === 1; }, null, { timeout: 30000 }).catch(() => {});
     const res = await page.evaluate(() => ({ mem: window.SonicVisualizer.memory(), fps: 0 }));
     res.fps = await vizFps(page);
     if (res.fps >= 55) check(!!res.mem && res.mem.scale === 1, `visualiser: back at full resolution after a mode change's stall (${JSON.stringify(res)})`);

@@ -43,6 +43,15 @@ printf '{"static/js/app.js": {"covered": [1, 2, 4, 5], "uncovered": []}}' > "$wo
 run > /dev/null 2>&1 || fail "fully covered change refused"
 echo "ok   new-code-tested: a change whose every line ran passes"
 
+# Browser readings from different smoke shards are a union: a line run by one shard is covered.
+printf '{"static/js/app.js": {"covered": [1, 2], "uncovered": [4, 5]}}' > "$work/browser.json"
+printf '{"static/js/app.js": {"covered": [4], "uncovered": [5]}}' > "$work/browser-2.json"
+out=$(run --browser "$work/browser-2.json" 2>&1) && fail "an uncovered line in the second shard was ignored"
+grep -q 'static/js/app.js:5: never ran' <<<"$out" || fail "the merged refusal names the uncovered line: $out"
+printf '{"static/js/app.js": {"covered": [4, 5], "uncovered": []}}' > "$work/browser-2.json"
+run --browser "$work/browser-2.json" > /dev/null 2>&1 || fail "a line covered by a later shard stayed uncovered"
+echo "ok   new-code-tested: browser coverage from all smoke shards is combined"
+
 # Exempt with a reason: accepted and listed; a marker without a reason: refused.
 printf 'function old() {\n  return 1;\n}\nfunction added() { return 2; } // untested: only a printer reaches it\nadded();\n' > static/js/app.js
 printf '{"static/js/app.js": {"covered": [1, 2, 5], "uncovered": [4]}}' > "$work/browser.json"

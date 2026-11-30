@@ -189,8 +189,13 @@ python3 scripts/images.py --check
 
 # Coverage for step 7: Node writes its own (NODE_V8_COVERAGE, every node process from here on),
 # the unit suite runs under test/pycov.py, the smoke test writes the browser's.
-cov_dir=$(mktemp -d "${TMPDIR:-/tmp}/verify-coverage.XXXXXX")
-cleanup_later "$cov_dir"
+if [ -n "${COVERAGE_DIR:-}" ]; then
+  cov_dir="$COVERAGE_DIR"
+  mkdir -p "$cov_dir"
+else
+  cov_dir=$(mktemp -d "${TMPDIR:-/tmp}/verify-coverage.XXXXXX")
+  cleanup_later "$cov_dir"
+fi
 export NODE_V8_COVERAGE="$cov_dir/node"
 
 step "unit tests (with the coverage of scripts/*.py)"
@@ -278,12 +283,13 @@ if [ "$browser" = 1 ]; then
 fi
 
 step "new code is tested: every changed line ran under the tests (rule project.new-code-tested)"
-if [ "$browser" = 1 ]; then
+if [ "$browser" = 1 ] && [ "${COVERAGE_DEFER_BROWSER:-0}" != 1 ]; then
   # A full run without a browser reading (the smoke test skipped) is refused, never passed.
   node scripts/coverage.mjs --browser "$cov_dir/browser.json" --node "$cov_dir/node" --python "$cov_dir/python.json"
 else
-  # Without a browser reading (--no-browser, the pre-push hook) the browser scripts are judged by
-  # the full gate; the Node and Python scripts are judged here.
+  # The pre-push hook has no browser. CI also defers this one gate until its shard readings have
+  # been combined; Node and Python coverage are still judged here, and browser coverage is not
+  # waived but checked by the downstream aggregate job.
   node scripts/coverage.mjs --no-browser --node "$cov_dir/node" --python "$cov_dir/python.json"
 fi
 

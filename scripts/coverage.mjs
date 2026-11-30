@@ -145,13 +145,40 @@ function arg(name) {
   return i > 0 ? process.argv[i + 1] : '';
 }
 
+/** Values following a repeatable option, up to the next option. */
+function args(name) {
+  const out = [];
+  for (let i = 1; i < process.argv.length; i++) {
+    if (process.argv[i] !== name) continue;
+    if (process.argv[i + 1] && !process.argv[i + 1].startsWith('--')) out.push(process.argv[++i]);
+  }
+  return out;
+}
+
+/** Combine browser readings from smoke shards: a changed line ran if any shard ran it. */
+export function mergeBrowser(readings) {
+  const merged = {};
+  for (const file of readings) {
+    const reading = JSON.parse(readFileSync(file, 'utf8'));
+    for (const [script, state] of Object.entries(reading)) {
+      const current = merged[script] || { covered: [], uncovered: [] };
+      const covered = new Set([...current.covered, ...(state.covered || [])]);
+      const uncovered = new Set([...current.uncovered, ...(state.uncovered || [])]);
+      merged[script] = { covered: [...covered].sort((a, b) => a - b),
+        uncovered: [...uncovered].filter((n) => !covered.has(n)).sort((a, b) => a - b) };
+    }
+  }
+  return merged;
+}
+
 function main() {
   const from = base();
   if (!from) {
     console.error('coverage: no base to measure the change from (no origin/main, no parent)');
     process.exit(1);
   }
-  const browser = arg('--browser') && existsSync(arg('--browser')) ? JSON.parse(readFileSync(arg('--browser'), 'utf8')) : null;
+  const browserFiles = args('--browser');
+  const browser = browserFiles.length && browserFiles.every((f) => existsSync(f)) ? mergeBrowser(browserFiles) : null;
   const node = nodeCoverage(arg('--node'));
   const python = arg('--python') && existsSync(arg('--python')) ? JSON.parse(readFileSync(arg('--python'), 'utf8')) : null;
   const changed = changedLines(from);
