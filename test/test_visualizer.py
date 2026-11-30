@@ -78,6 +78,27 @@ class Visualizer(unittest.TestCase):
             self.assertNotIn(old, MODES)
             self.assertIn(new, MODES)
 
+    def test_withheld_modes_open_a_safe_mode_under_the_cap(self):
+        """Photosensitivity (owner, 2026-11-30): every withheld mode maps to an offered p5 mode, so a
+        link, a saved choice or a WebGL fallback naming it lands on a mode under the limit, and
+        react's cap lies inside its range."""
+        safety = CONF["safety"]
+        withheld = safety["withheld"]
+        self.assertTrue(withheld)
+        for mode, safe in withheld.items():
+            self.assertIn(mode, MODES)
+            self.assertIn(safe, engine("p5"), mode)
+            self.assertNotIn(safe, withheld, mode)
+        for m in CONF["modes"]:
+            if "fallback" in m and m["id"] not in withheld:
+                self.assertNotIn(withheld.get(m["fallback"], m["fallback"]), withheld, m["id"])
+        self.assertNotIn(CONF["calm"], withheld)
+        self.assertFalse(set(CONF["background"]) & set(withheld))
+        react = CONF["params"]["react"]
+        self.assertTrue(react["min"] < safety["react_max"] <= react["max"])
+        self.assertLessEqual(react["default"], safety["react_max"])
+        self.assertIn("m.id not in vz.safety.withheld", SHELL)
+
     def test_the_settings_render_the_one_list(self):
         self.assertIn('load_data(path="data/visualizer.json")', SHELL)
         self.assertIn('data-viz-mode="{{ m.id }}"', SHELL)
