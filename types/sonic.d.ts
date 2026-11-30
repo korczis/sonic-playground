@@ -78,6 +78,15 @@ interface SonicCatalog {
   languages: string[];
   /** Per language besides the default, per facet: the terms it has a page for. */
   lang_terms: Record<string, Record<string, string[]>>;
+  /** The landing's first listen (scripts/catalog.py first_listen): the track, the rule that
+   *  chose it ('on-repeat', else 'newest'), what made it ready and the inputs the rule read. */
+  first_listen: {
+    source: string;
+    rule: 'on-repeat' | 'newest';
+    ready: string[];
+    languages: string[];
+    inputs: Record<string, unknown>;
+  } | null;
 }
 
 interface SonicApi {

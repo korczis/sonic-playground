@@ -44,6 +44,8 @@
 "home.latest" = "Latest track"
 "home.words" = { one = "{n} word", other = "{n} words" }
 "home.read" = "Read the review"
+"home.first_listen_on_repeat" = "Start here: my most played song this month"
+"home.first_listen_newest" = "Start here: the newest review"
 "home.all_yearbooks" = { one = "{n} yearbook →", other = "All {n} yearbooks →" }
 "home.learn_title" = "Learn while you listen"
 "home.learn_text" = { one = "{n} concept of rhythm, harmony, sound or production, explained and heard in the tracks; reviews with a listening guide: {t}.", other = "{n} concepts of rhythm, harmony, sound and production, explained and heard in the tracks; reviews with a listening guide: {t}." }
