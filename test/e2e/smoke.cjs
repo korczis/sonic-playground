@@ -2562,11 +2562,12 @@ async function shot(page, name) {
         remembered: JSON.parse(localStorage.getItem('sonic.visualizer') || '{}').hud };
     });
     const r1 = await read();
-    await page.waitForTimeout(700);
+    await page.waitForTimeout(1300);
     const r2 = await read();
     check(r1.mode === await page.evaluate(() => window.Sonic.t('viz.mode.hyperloop')) && r1.params.join() === 'speed,warp,react,hue,rings' && r1.keys === r1.table && r1.remembered === true,
       `viz hud: H shows it from the data: the mode, its parameters (its own too), every key (${JSON.stringify(r1)})`);
-    check(r1.level !== r2.level || r1.phase !== r2.phase, `viz hud: the readouts follow the analysis (${r1.level}/${r1.phase} -> ${r2.level}/${r2.phase})`);
+    check((r1.level !== r2.level || r1.phase !== r2.phase) && parseInt(r2.fps, 10) > 0 && r2.source === await page.evaluate(() => window.Sonic.t('viz.hud_source_mic')),
+      `viz hud: the readouts follow the analysis and the frames (${JSON.stringify([r1, r2].map((r) => [r.level, r.phase, r.fps, r.source]))})`);
     check((await tree(page)).includes(hudName), 'viz hud: shown, it is in the accessibility tree');
     if (process.env.SMOKE_SHOTS) await page.screenshot({ path: path.join(process.env.SMOKE_SHOTS, 'viz-hud.png') });
     // A HUD slider edits the picture and the URL; the mode's own parameter reaches its uniform.
@@ -2600,6 +2601,7 @@ async function shot(page, name) {
       await page.waitForTimeout(120);
     };
     const proved = {};
+    const plist = () => V(() => window.SonicVisualizer.registry().conf.modes.find((m) => m.id === window.SonicVisualizer.mode()).params);
     const prove = {
       mode_next: async (b) => { const a = await state(); await press(b); const z = await state(); const ms = conf.modes.map((m) => m.id); return z.mode === ms[(ms.indexOf(a.mode) + 1) % ms.length]; },
       mode_prev: async (b) => { const a = await state(); await press(b); const z = await state(); const ms = conf.modes.map((m) => m.id); return z.mode === ms[(ms.indexOf(a.mode) - 1 + ms.length) % ms.length]; },
@@ -2614,8 +2616,8 @@ async function shot(page, name) {
         await press(b); const off = (await state()).overlays.length === 0;
         await press(b); return off && (await state()).overlays.join() === 'tempo,key';
       },
-      param_next: async (b) => { const list = ['speed', 'warp', 'react', 'hue', 'rings']; const a = await state(); await press(b); return (await state()).sel === list[(list.indexOf(a.sel) + 1) % list.length]; },
-      param_prev: async (b) => { const list = ['speed', 'warp', 'react', 'hue', 'rings']; const a = await state(); await press(b); return (await state()).sel === list[(list.indexOf(a.sel) - 1 + list.length) % list.length]; },
+      param_next: async (b) => { const list = await plist(); const a = await state(); await press(b); return (await state()).sel === list[(list.indexOf(a.sel) + 1) % list.length]; },
+      param_prev: async (b) => { const list = await plist(); const a = await state(); await press(b); return (await state()).sel === list[(list.indexOf(a.sel) - 1 + list.length) % list.length]; },
       param_up: async (b) => { await V(() => { window.SonicVisualizer.selected('speed'); window.SonicVisualizer.param('speed', 1); }); await press(b); const s = await state(); return s.params.speed > 1 && /viz\.speed=/.test(s.url); },
       param_down: async (b) => { await V(() => { window.SonicVisualizer.selected('speed'); window.SonicVisualizer.param('speed', 1); }); await press(b); return (await state()).params.speed < 1; },
       param_reset: async (b) => { await V(() => { window.SonicVisualizer.selected('warp'); window.SonicVisualizer.param('warp', 1.7); }); await press(b); const s = await state(); return s.params.warp === conf.params.warp.default && !/viz\.warp=/.test(s.url); },
@@ -2627,7 +2629,7 @@ async function shot(page, name) {
         const inRange = ks.every((k) => z.params[k] >= conf.params[k].min && z.params[k] <= conf.params[k].max);
         return z.params.react === 1.3 && ks.some((k) => z.params[k] !== a.params[k]) && inRange;
       },
-      set_toggle: async (b) => { await press(b); const on = (await state()).show; await press(b); return !!on && on.set === 'warmup' && !(await state()).show; },
+      set_toggle: async (b) => { const chosen = await V(() => window.SonicVisualizer.show.chosen()); await press(b); const on = (await state()).show; await press(b); return !!on && on.set === chosen && !(await state()).show; },
       cue_next: async (b) => {
         await V(() => window.SonicVisualizer.show.start('peak'));
         const a = (await state()).show; await press(b);
@@ -2677,6 +2679,8 @@ async function shot(page, name) {
       await V(() => window.SonicVisualizer.hud(true));
       await page.evaluate(() => document.getElementById('visualizer-full').focus());
       if (k.action === 'mode_nth') await V(() => window.SonicVisualizer.set('liquid'));
+      // The parameters' keys on the mode with an own parameter (the table runs in any order).
+      if (k.when === 'hud') await V(() => window.SonicVisualizer.set('hyperloop'));
       const results = [];
       for (let i = 0; i < k.keys.length; i++) {
         if (k.action === 'mode_nth' && i > 2 && i < k.keys.length - 1) continue; // 1-3 and 0 suffice
@@ -2701,6 +2705,9 @@ async function shot(page, name) {
     await V(() => window.SonicVisualizer.overlays(window.SonicVisualizer.registry().conf.overlays.map((o) => o.id)));
     await page.waitForFunction(() => window.SonicVizOverlay.drawn().length === window.SonicVisualizer.registry().conf.overlays.length, null, { timeout: 4000 }).catch(() => {});
     check(await V(() => window.SonicVizOverlay.drawn().length === window.SonicVisualizer.registry().conf.overlays.length), 'viz hud: every overlay draws at once');
+    // A new section is a tick on the sections' timeline.
+    await V(() => { window.SonicAudio.features.section += 1; });
+    await page.waitForTimeout(300);
     await V(() => window.Sonic.emit('sonic:locale'));
     if (process.env.SMOKE_SHOTS) await page.screenshot({ path: path.join(process.env.SMOKE_SHOTS, 'viz-overlays.png') });
 
@@ -2799,10 +2806,8 @@ async function shot(page, name) {
     await V(() => { const s = window.SonicVisualizer.registry().sets[1]; s.loop = false; s.cues = [s.cues[1]]; s.cues[0].length = { bars: 1 }; window.SonicVisualizer.show.start('peak'); });
     await page.waitForFunction(() => !window.SonicVisualizer.show.state(), null, { timeout: 12000 }).catch(() => {});
     check(await V(() => !window.SonicVisualizer.show.state() && window.SonicVisualizer.mode() === 'cathedral'), 'viz hud: a set without loop stops on its last cue, which stays');
-    if (view) {
-      check(viewErrors.length === 0, `viz hud (output window): no console error${viewErrors.length ? ': ' + viewErrors.join(' | ') : ''}`);
-      await view.close();
-    }
+    // The output page stays open until its context closes: its coverage is read then.
+    if (view) check(viewErrors.length === 0, `viz hud (output window): no console error${viewErrors.length ? ': ' + viewErrors.join(' | ') : ''}`);
     if (out) await out.close();
     check(errors.length === 0, `viz hud: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();

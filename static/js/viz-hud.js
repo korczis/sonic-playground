@@ -131,8 +131,9 @@
     var stage = document.querySelector('[data-visualizer-stage]');
     var now = performance.now();
     var n = Number(stage && stage.getAttribute('data-visualizer-frame') || 0);
-    if (now - frames.at >= 1000) {
-      frames.fps = frames.at ? Math.max(0, n - frames.n) * 1000 / (now - frames.at) : 0;
+    // Frames counted over a second; a new picture (its count restarted) starts a new second.
+    if (now - frames.at >= 1000 || n < frames.n) {
+      if (frames.at && n >= frames.n) frames.fps = (n - frames.n) * 1000 / (now - frames.at);
       frames.at = now;
       frames.n = n;
     }

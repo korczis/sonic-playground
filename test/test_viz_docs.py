@@ -7,13 +7,17 @@ import copy
 import importlib.util
 import io
 import json
+import runpy
+import sys
 import tempfile
 import unittest
+from unittest import mock
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = importlib.util.spec_from_file_location("viz_docs", ROOT / "scripts" / "viz-docs.py")
+assert SPEC and SPEC.loader
 D = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(D)
 
@@ -36,34 +40,30 @@ class VizDocs(unittest.TestCase):
         self.assertEqual(code, 0, said)
         self.assertIn("docs current", said)
 
+    def test_the_command_line_checks(self):
+        with mock.patch.object(sys, "argv", ["viz-docs.py", "--check"]), self.assertRaises(SystemExit) as done:
+            quiet(runpy.run_path, str(ROOT / "scripts" / "viz-docs.py"), None, "__main__")
+        self.assertEqual(done.exception.code, 0)
+
     def test_the_sets_are_embedded_for_the_page(self):
         self.assertIn('load_data(path="data/visualizer-sets.json")', SHELL)
         self.assertIn('id="viz-sets"', SHELL)
 
     def test_a_stale_page_is_refused_and_written_again(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            was = D.OUT
-            D.OUT = Path(tmp) / "docs" / "visualizer.md"
-            try:
-                D.ROOT, root = Path(tmp), D.ROOT
-                code, said = quiet(D.main, ["--check"])
-                self.assertEqual(code, 1)
-                self.assertIn("is stale", said)
-                self.assertEqual(quiet(D.main, ["--write"])[0], 0)
-                self.assertEqual(quiet(D.main, ["--check"])[0], 0)
-            finally:
-                D.OUT, D.ROOT = was, root
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(D, "OUT", Path(tmp) / "docs" / "visualizer.md"), mock.patch.object(D, "ROOT", Path(tmp)):
+            code, said = quiet(D.main, ["--check"])
+            self.assertEqual(code, 1)
+            self.assertIn("is stale", said)
+            self.assertEqual(quiet(D.main, ["--write"])[0], 0)
+            self.assertEqual(quiet(D.main, ["--check"])[0], 0)
 
     def test_bad_data_fails_the_run(self):
-        was = D.SETS
         with tempfile.TemporaryDirectory() as tmp:
             bad = Path(tmp) / "sets.json"
             bad.write_text(json.dumps({"sets": []}), encoding="utf-8")
-            D.SETS = bad
-            try:
+            with mock.patch.object(D, "SETS", bad):
                 code, said = quiet(D.main, ["--check"])
-            finally:
-                D.SETS = was
         self.assertEqual(code, 1)
         self.assertIn("fewer than 1 item(s)", said)
 
