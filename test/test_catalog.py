@@ -747,6 +747,83 @@ class Versions(unittest.TestCase):
             self.assertNotIn(t["youtube"], playable)
 
 
+class FirstListen(unittest.TestCase):
+    """The landing's first listen (catalog.first_listen): a declared rule over data alone."""
+
+    LANGS = ["en", "cs"]
+
+    @staticmethod
+    def track(source, **over):
+        t = {"source": source, "youtube": "AJWi_q36STw", "video_gone": False,
+             "thumbnail": "https://i.ytimg.com/vi/AJWi_q36STw/hqdefault.jpg",
+             "description": "One sentence.", "i18n": {"cs": {"description": "Jedna věta."}},
+             "edu": ["concept", "learning", "sources"]}
+        t.update(over)
+        return t
+
+    @staticmethod
+    def top(*reviews):
+        return [{"range": "month", "rank": i + 1, "read": "2026-11-14", "review": r}
+                for i, r in enumerate(reviews)]
+
+    def test_the_owners_most_played_ready_review_wins(self):
+        tracks = [self.track("new.md"), self.track("loved.md")]
+        pick = catalog.first_listen(tracks, self.top("loved.md", "new.md"), self.LANGS)
+        self.assertEqual((pick["source"], pick["rule"]), ("loved.md", "on-repeat"))
+        self.assertEqual(pick["inputs"], {"top": "data/spotify/index.json", "range": "month",
+                                          "read": "2026-11-14", "rank": 1, "skipped": []})
+        self.assertEqual(pick["languages"], self.LANGS)
+
+    def test_changing_the_inputs_changes_the_pick(self):
+        tracks = [self.track("a.md"), self.track("b.md")]
+        self.assertEqual(catalog.first_listen(tracks, self.top("a.md"), self.LANGS)["source"], "a.md")
+        self.assertEqual(catalog.first_listen(tracks, self.top("b.md"), self.LANGS)["source"], "b.md")
+
+    def test_a_review_not_ready_is_passed_over_and_named_with_what_it_lacks(self):
+        tracks = [self.track("gone.md", video_gone=True),
+                  self.track("untranslated.md", i18n={}),
+                  self.track("no-guide.md", edu=["concept"], thumbnail=""),
+                  self.track("ready.md")]
+        pick = catalog.first_listen(tracks, self.top("gone.md", "untranslated.md", "missing.md",
+                                                     "no-guide.md", "ready.md"), self.LANGS)
+        self.assertEqual((pick["source"], pick["inputs"]["rank"]), ("ready.md", 5))
+        self.assertEqual(pick["inputs"]["skipped"], [
+            {"source": "gone.md", "rank": 1, "missing": ["video"]},
+            {"source": "untranslated.md", "rank": 2, "missing": ["description:cs"]},
+            {"source": "no-guide.md", "rank": 4, "missing": ["still", "learning"]}])
+
+    def test_without_a_ready_top_song_the_newest_ready_review(self):
+        tracks = [self.track("newest.md", youtube=""), self.track("next.md", description=" "),
+                  self.track("third.md")]
+        pick = catalog.first_listen(tracks, self.top("newest.md"), self.LANGS)
+        self.assertEqual((pick["source"], pick["rule"]), ("third.md", "newest"))
+        self.assertEqual(pick["inputs"]["position"], 3)
+        self.assertEqual(pick["inputs"]["top"], 1)
+        self.assertEqual([s["missing"] for s in pick["inputs"]["skipped"]],
+                         [["video"], ["video"], ["description:en"]])
+
+    def test_nothing_ready_picks_nothing(self):
+        self.assertIsNone(catalog.first_listen([self.track("a.md", edu=[])], [], self.LANGS))
+
+    def test_the_top_is_the_months_in_rank_order(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "index.json"
+            path.write_text(json.dumps({"top": [
+                {"range": "month", "rank": 2, "review": "b.md"},
+                {"range": "all-time", "rank": 1, "review": "x.md"},
+                {"range": "month", "rank": 1, "review": "a.md"}]}), encoding="utf-8")
+            self.assertEqual([e["review"] for e in catalog.load_top(path)], ["a.md", "b.md"])
+            self.assertEqual(catalog.load_top(Path(d) / "none.json"), [])
+
+    def test_the_catalogue_records_its_pick(self):
+        data = json.loads((ROOT / "static" / "data" / "catalog.json").read_text(encoding="utf-8"))
+        pick = data["first_listen"]
+        self.assertIn(pick["source"], data["lookup"])
+        self.assertIn(pick["rule"], ("on-repeat", "newest"))
+        t = data["tracks"][data["lookup"][pick["source"]]]
+        self.assertEqual(catalog.not_ready(t, data["languages"]), [])
+
+
 class Repository(unittest.TestCase):
     def test_catalogue_is_current(self):
         errors = []

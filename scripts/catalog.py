@@ -53,6 +53,9 @@ PLAY = STATIC / "data" / "play.json"
 PLAY_FIELDS = ("source", "path", "artist", "track", "youtube")
 VIDEO_STATUS = ROOT / "data" / "videos.json"  # written by scripts/probe-videos.py --write
 MEDIA = STATIC / "data" / "images.json"  # written by scripts/images.py (data/media.toml)
+# What the owner's Spotify history says (scripts/spotify_history.py): its "top" is the owner's
+# most played songs of the month, in rank order, each with the review it resolved to.
+SPOTIFY_INDEX = ROOT / "data" / "spotify" / "index.json"
 
 
 def card_still(src: str) -> str:
@@ -1303,7 +1306,7 @@ def build(errors: list[str]) -> dict:
         return [{"term": k, "slug": slugify(k), "count": v}
                 for k, v in sorted(counter.items(), key=lambda kv: (-kv[1], kv[0]))]
 
-    return {
+    out = {
         "_published": published, "_unrecorded": unrecorded,
         "schema": SCHEMA,
         "generated_by": "scripts/catalog.py",
@@ -1368,6 +1371,75 @@ def build(errors: list[str]) -> dict:
             for t in tracks
         ],
     }
+    out["first_listen"] = first_listen(out["tracks"], load_top(), out["languages"])
+    return out
+
+
+# --- The first listen: the one track the landing offers before anything else. ----------------
+
+# A review ready to be someone's first listen: what the landing's first screen shows and plays.
+FIRST_LISTEN_READY = ("video", "still", "description", "learning")
+
+
+def load_top(path: Path = SPOTIFY_INDEX) -> list[dict]:
+    """The owner's top songs of the month in rank order (data/spotify/index.json "top"); none
+    without the history (a copy of the repository without data/spotify/)."""
+    if not path.exists():
+        return []
+    top = json.loads(path.read_text(encoding="utf-8")).get("top") or []
+    return sorted((e for e in top if e.get("range") == "month"), key=lambda e: e["rank"])
+
+
+def not_ready(t: dict, languages: list[str]) -> list[str]:
+    """What keeps a catalogue track from being the first listen, of FIRST_LISTEN_READY: a playable
+    video, its still, the one-sentence description in every language of the site, a listening
+    guide (the review it leads to teaches, ADR 0004)."""
+    missing = []
+    if not t["youtube"] or t["video_gone"]:
+        missing.append("video")
+    if not t["thumbnail"]:
+        missing.append("still")
+    texts = {lang: t["description"] if lang == languages[0]
+             else (t["i18n"].get(lang) or {}).get("description", "") for lang in languages}
+    missing += [f"description:{lang}" for lang, text in texts.items() if not (text or "").strip()]
+    if "learning" not in t["edu"]:
+        missing.append("learning")
+    return missing
+
+
+def first_listen(tracks: list[dict], top: list[dict], languages: list[str]) -> dict | None:
+    """The landing's first listen: one track, chosen by a declared rule from data alone, so the
+    same tree always picks the same track and the pick's provenance is in the catalogue.
+
+      on-repeat  the owner's most played song of the month (data/spotify/index.json "top", rank
+                 order) whose review is ready (not_ready);
+      newest     else the newest ready review (the catalogue's publication order).
+
+    The record names the rule that chose, the inputs it read and every candidate it passed over
+    with what that one lacked, so a reader of catalog.json can redo the choice by hand."""
+    by_source = {t["source"]: t for t in tracks}
+    skipped: list[dict] = []
+    ready = {"ready": list(FIRST_LISTEN_READY), "languages": languages}
+    for e in top:
+        t = by_source.get(e.get("review") or "")
+        if not t:
+            continue
+        missing = not_ready(t, languages)
+        if missing:
+            skipped.append({"source": t["source"], "rank": e["rank"], "missing": missing})
+            continue
+        return {"source": t["source"], "rule": "on-repeat", **ready,
+                "inputs": {"top": SPOTIFY_INDEX.relative_to(ROOT).as_posix(), "range": "month",
+                           "read": e.get("read", ""), "rank": e["rank"], "skipped": skipped}}
+    for i, t in enumerate(tracks):
+        missing = not_ready(t, languages)
+        if missing:
+            skipped.append({"source": t["source"], "position": i + 1, "missing": missing})
+            continue
+        return {"source": t["source"], "rule": "newest", **ready,
+                "inputs": {"order": "publication", "position": i + 1, "top": len(top),
+                           "skipped": skipped}}
+    return None
 
 
 def concept_index(tracks: list[Track]) -> list[dict]:
