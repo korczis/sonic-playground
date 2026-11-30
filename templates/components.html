@@ -57,8 +57,11 @@
     a count string is a table of plural forms, chosen for vars.n by the locale's "locale.plural"
     rule (category -> the integers it takes, every other integer "other"); then every {name} is
     filled from vars. Bare, escaped text: for attributes and {% set %} blocks. No template formats
-    a string any other way (scripts/check-components.py). -#}
-{% component tr(key, l, vars={}) %}{%- set_global s = l[key] -%}{%- if s is map -%}{%- set_global form = "other" -%}{%- for cat, ns in l["locale.plural"] -%}{%- if vars.n in ns and cat in s -%}{%- set_global form = cat -%}{%- endif -%}{%- endfor -%}{%- set_global s = s[form] -%}{%- endif -%}{%- for k, v in vars %}{%- set_global s = s | replace(from="{" ~ k ~ "}", to=v ~ "") -%}{%- endfor -%}{{ s }}{% endcomponent tr %}
+    a string any other way (scripts/check-components.py).
+    raw={true} returns the text unescaped, for a text that is joined with `~` and printed later
+    (the share and search metadata, templates/base.html): a capture is already escaped, and
+    `~` would escape it a second time where it is printed. -#}
+{% component tr(key, l, vars={}, raw=false) %}{%- set_global s = l[key] -%}{%- if s is map -%}{%- set_global form = "other" -%}{%- for cat, ns in l["locale.plural"] -%}{%- if vars.n in ns and cat in s -%}{%- set_global form = cat -%}{%- endif -%}{%- endfor -%}{%- set_global s = s[form] -%}{%- endif -%}{%- for k, v in vars %}{%- set_global s = s | replace(from="{" ~ k ~ "}", to=v ~ "") -%}{%- endfor -%}{% if raw %}{{ s | safe }}{% else %}{{ s }}{% endif %}{% endcomponent tr %}
 
 {#- An interface string as visible text: `tr`, marked so static/js/i18n.js can switch it. Every
     visible interface text goes through this or carries data-i18n itself; nothing is written in a
@@ -1120,3 +1123,53 @@ src="{{ get_url(path=t.thumbnail) }}"
   {%- endif %}
 </div>
 {% endcomponent facet_views %}
+
+{#- A text within `max` characters. One that fits is itself. Else its sentences, while they fit,
+    when they fill at least three quarters of the budget; else a cut at a word that never ends on
+    a stopword of the page's language (seo.stopwords), on a word that opens or closes a quote or a
+    bracket or ends a sentence or an abbreviation ("Jr.", "Mondays'", "Exclaim!"), or inside a
+    quote (seo.quotes) or a bracket, with an ellipsis. -#}
+{% component seo_cut(text, max, l) %}
+{%- if text | length <= max -%}{{ text | safe }}
+{%- else -%}
+{#- A sentence ends at ". " before a capital (past an opening quote or bracket), after a word of
+    three or more characters (or a lowercase one of two: "it.", "so.") that starts with no digit,
+    holds no other full stop and is no abbreviation of the language (seo.abbreviations): not
+    "Vol.", "Doug E.", "R.E.A.L.", "15. místa" (scripts/check-built.py sentence_end, the same
+    definition). -#}
+{%- set abbr = l["seo.abbreviations"] | split(pat=" ") -%}
+{%- set_global acc = "" -%}{%- set_global best = "" -%}{%- set_global full = false -%}
+{%- for s in text | split(pat=". ") -%}
+{%- if loop.first -%}{%- set_global acc = s -%}
+{%- elif not full -%}
+{%- set w = acc | split(pat=" ") | last | trim_start(pat="„") | trim_start(pat="“") | trim_start(pat="\"") | trim_start(pat="'") | trim_start(pat="(") -%}
+{%- set c = (s | trim_start(pat="„") | trim_start(pat="“") | trim_start(pat="\"") | trim_start(pat="'") | trim_start(pat="("))[:1] -%}
+{%- set long_enough = (w | length) >= 3 or ((w | length) == 2 and w == (w | lower)) -%}
+{%- if (acc | length) + 1 <= max and c != (c | lower) and long_enough and not (w[:1] in "0123456789") and not (w is containing(pat=".")) and not ((w | lower) in abbr) -%}{%- set_global best = acc ~ "." -%}{%- endif -%}
+{%- set_global acc = acc ~ ". " ~ s -%}
+{%- if (acc | length) > max %}{% set_global full = true %}{% endif -%}
+{%- endif -%}
+{%- endfor -%}
+{%- if (best | length) * 4 >= max * 3 -%}{{ best | safe }}
+{%- else -%}
+{%- set_global words = (text | truncate(length=max, end="") | split(pat=" "))[:-1] -%}
+{%- set stops = l["seo.stopwords"] | split(pat=" ") -%}
+{%- set q = l["seo.quotes"] -%}{%- set qo = q[:1] -%}{%- set qc = q[1:2] -%}
+{%- for i in range(end=8) -%}
+{%- if words | length > 1 -%}
+{%- set w = words | last -%}
+{%- set joined = words | join(sep=" ") -%}
+{%- set core = w | trim_end(pat=",") | trim_end(pat=";") | trim_end(pat=":") -%}
+{%- set bare = core | lower -%}
+{%- set open_q = (joined | split(pat=qo) | length) > (joined | split(pat=qc) | length) -%}
+{%- set open_b = (joined | split(pat="(") | length) > (joined | split(pat=")") | length) -%}
+{%- set open_s = (joined | split(pat="\"") | length) % 2 == 0 -%}
+{%- if bare in stops or w[:1] in [qo, "“", "\"", "(", "[", "„", "'", "‘"] or core[-1:] in [".", "!", "?", "'", "’", "\"", qc, "”", ")", "–", "-"] or w == "–" or w == "-" or open_q or open_b or open_s -%}
+{%- set_global words = words[:-1] -%}
+{%- endif -%}
+{%- endif -%}
+{%- endfor -%}
+{%- set_global cut = words | join(sep=" ") | trim_end(pat=",") | trim_end(pat=";") | trim_end(pat=":") | trim_end(pat=" –") | trim_end(pat=" -") -%}{%- set_global cut = cut ~ "…" -%}{{ cut | safe }}
+{%- endif -%}
+{%- endif -%}
+{% endcomponent seo_cut %}

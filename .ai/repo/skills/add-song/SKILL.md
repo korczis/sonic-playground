@@ -124,7 +124,10 @@ link. Not for bulk imports (run the engine in a loop and review each article).
    `npm run live -- <slug> --expect <sha>` (`test/e2e/live.cjs`) passes, in English and Czech,
    on a desktop and a phone. It derives what to expect from the checkout's catalogue (path,
    video, concepts, connections and backlinks, versions with their stills, the social image,
-   the search indexes) and writes screenshots to `--out`; read them. Until it passes, report
+   the search indexes) and writes screenshots to `--out`; read them. The social card is checked
+   in both languages against production's `og/manifest.json`: each language's card must be the
+   track card of this song in that language, with its still (rule `project.social-preview`
+   v2); open `og/<slug>.jpg` and `og/cs-<slug>.jpg` and look at both. Until it passes, report
    the song as delivered but not done, with the failing lines.
 
 # Consult
