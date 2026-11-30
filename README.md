@@ -107,6 +107,7 @@ can all parse it. The repository is public, so the split is strict:
 
 ```sh
 # scripts/spotify-web-crawl.js in the logged-in web player: SonicCrawl.run(), then download()
+# (by hand, in the owner's own session: an owner-accepted risk, ADR 0007, rule project.provider-policy)
 python3 scripts/spotify_history.py ingest-snapshot ~/Downloads/<snapshot>.json   # private store
 python3 scripts/spotify_history.py import-export <unpacked export folder>          # private store
 npm run derive           # the records and yearbooks (where the private store exists), then the catalogue
@@ -165,9 +166,10 @@ three.js (`static/js/viz-gl.js`: MilkDrop-style feedback, fragment shaders, a re
 shown, and the render scale adapts so phones keep their frame rate. Every mode reads one analysis
 of the sound per frame (bands with automatic gain, waveform, kick/snare/hat onsets, flux,
 centroid, tempo; stereo balance and width, chroma and key, flatness, rolloff, brightness,
-K-weighted loudness and dynamics, the bar and its downbeat, sections) from the shared tab or the
-microphone ("Follow the music"); without either it
-follows the player's clock and says so, since a YouTube frame's audio cannot be read. Each mode
+K-weighted loudness and dynamics, the bar and its downbeat, sections) from a loopback input or the
+microphone ("Follow the music"), or from this tab's audio when the reader picks it by name (analysis
+only, nothing recorded or kept; ADR 0009, rule `project.provider-policy`); without any it follows
+the player's clock and says so, since a YouTube frame's audio cannot be read. Each mode
 has live controls (speed, reaction, colour, trails, symmetry, ...); cinema puts the video across
 the screen with the picture around it, never over it. Everything is in the URL: `viz=<mode>`,
 `viz.<control>=<value>`, `viz.video=cinema` beside the player's `play` and `t`. Keys: arrows

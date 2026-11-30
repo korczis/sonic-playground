@@ -93,6 +93,12 @@ to keep playing would break YouTube's terms. So the site does not try. Instead:
 - every track page has a "Listen" card with search links (derived from artist and track) to
   YouTube Music, Spotify, Apple Music and Discogs, whose apps play in the background.
 
+The visualiser's tab capture is not extraction: the browser hands the page the tab's mixed
+output only after the reader picks "Analyse this tab's audio" in its settings, and the page keeps
+features, never sound. The owner accepted that reading of YouTube's policies (III.I.7) on
+2026-11-30, with four requirements the smoke test proves (ADR 0009, rule
+`project.provider-policy`).
+
 ## How to apply
 
 Keep anything that must survive navigation outside `#main-content`; anything inside it is a page
