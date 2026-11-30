@@ -669,5 +669,41 @@ class Repository(unittest.TestCase):
                          "static/data/catalog.json is stale; run npm run derive")
 
 
+
+class TrackStructuredData(unittest.TestCase):
+    """The review's JSON-LD (data/derived/jsonld.json): the recording's duration where the front
+    matter knows the video's length, and the Article's image, dateModified, author and publisher."""
+
+    @staticmethod
+    def t(source, thumbnail="", extra=None):
+        return catalog.Track(source=source, path=source.replace(".md", "/"), title="A - B", artist="A",
+                             track="B", inferred="", date="2026-11-28", description="d", youtube_id=None,
+                             thumbnail=thumbnail, thumbnail_local=False, words=600,
+                             facets={"genre": ["techno"], "sentiment": [], "mood": [], "concept": []},
+                             full_extra=extra or {})
+
+    def test_an_iso_8601_duration(self):
+        self.assertEqual([catalog.iso_duration(d) for d in ("2:45", "1:02:05", "4:00", "0:00")],
+                         ["PT2M45S", "PT1H2M5S", "PT4M", "PT0S"])
+
+    def test_the_author_is_the_person_every_page_names(self):
+        self.assertEqual(catalog.author_id("https://x.org/site"), "https://x.org/site/author/#person")
+
+    def test_the_recording_and_the_article(self):
+        ld = catalog.jsonld([self.t("a-b.md", "https://i.ytimg.com/vi/x/hqdefault.jpg", {"video_duration": "2:45"}),
+                             self.t("c-d.md", "images/c.jpg")])["en"]
+        recording, article = ld["a-b.md"]["@graph"]
+        self.assertEqual(recording["duration"], "PT2M45S")
+        self.assertEqual(article["image"], "https://i.ytimg.com/vi/x/hqdefault.jpg")
+        self.assertEqual((article["datePublished"], article["dateModified"]), ("2026-11-28", "2026-11-28"))
+        self.assertEqual(article["publisher"], article["author"])
+        self.assertTrue(article["author"]["@id"].endswith("/author/#person"))
+        other_recording, other = ld["c-d.md"]["@graph"]
+        self.assertNotIn("duration", other_recording)
+        self.assertTrue(other["image"].endswith("/images/c.jpg") and other["image"].startswith("https://"))
+        bare = catalog.jsonld([self.t("e-f.md")])["en"]["e-f.md"]["@graph"][1]
+        self.assertNotIn("image", bare)
+
+
 if __name__ == "__main__":
     unittest.main()

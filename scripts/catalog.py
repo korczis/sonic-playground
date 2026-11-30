@@ -1276,12 +1276,36 @@ def edu_parts(t: Track) -> list[str]:
             if (t.facets.get("concept") if p == "concept" else t.full_extra.get(p))]
 
 
+def iso_duration(duration: str) -> str:
+    """'2:45' as ISO 8601 'PT2M45S', '1:02:45' as 'PT1H2M45S' (schema.org Duration)."""
+    hours, rest = divmod(seconds(duration), 3600)
+    minutes, secs = divmod(rest, 60)
+    parts = "".join(f"{n}{unit}" for n, unit in ((hours, "H"), (minutes, "M"), (secs, "S")) if n)
+    return "PT" + (parts or "0S")
+
+
+def author_id(base: str) -> str:
+    """The @id of the site's author, the one templates/base.html gives the Person on every page:
+    the author page (content/pages/author.md, its `path`) and #person."""
+    page = CONTENT / "pages" / "author.md"
+    path = "author"
+    if page.is_file():
+        meta = tomllib.loads(page.read_text(encoding="utf-8").split("+++")[1])
+        path = str(meta.get("path", path)).strip("/")
+    return f"{base}/{path}/#person"
+
+
 def jsonld(tracks: list[Track], translated: dict[str, dict[str, dict]] | None = None) -> dict:
-    """schema.org structured data per review: the recording (with its identifiers as sameAs) and
-    the review as an Article that is also a LearningResource (what it teaches, its level, the
-    sources it cites). Keyed by source; templates/base.html prints the entry of its page."""
+    """schema.org structured data per review: the recording (with its identifiers as sameAs and,
+    where the front matter knows it, the length of its video as duration) and the review as an
+    Article that is also a LearningResource (what it teaches, its level, the sources it cites, its
+    image: the track's still; its author and publisher: the site's author, by the @id every page
+    gives that Person). dateModified is datePublished: the front matter records no later change
+    (data/track.schema.json has no `updated`). Keyed by source; templates/base.html prints the
+    entry of its page."""
     base = CONFIG["base_url"].rstrip("/")
     site = {"@type": "WebSite", "name": CONFIG["title"], "url": base + "/"}
+    person = {"@type": "Person", "@id": author_id(base), "name": CONFIG.get("extra", {}).get("author", CONFIG["title"])}
     out = {}
     for t in tracks:
         x = t.full_extra
@@ -1302,13 +1326,17 @@ def jsonld(tracks: list[Track], translated: dict[str, dict[str, dict]] | None = 
                 recording[prop] = x[key]
         if x.get("album"):
             recording["inAlbum"] = {"@type": "MusicAlbum", "name": x["album"]}
+        if x.get("video_duration"):
+            recording["duration"] = iso_duration(str(x["video_duration"]))
         if same:
             recording["sameAs"] = same
         article = {"@type": ["Article", "LearningResource"], "@id": url + "#review",
                    "headline": t.title, "description": t.description, "url": url,
-                   "datePublished": t.date, "inLanguage": "en", "about": {"@id": url + "#recording"},
-                   "author": {"@type": "Person", "name": CONFIG.get("extra", {}).get("author", CONFIG["title"])},
+                   "datePublished": t.date, "dateModified": t.date, "inLanguage": "en",
+                   "about": {"@id": url + "#recording"}, "author": person, "publisher": person,
                    "isPartOf": site, "wordCount": t.words}
+        if t.thumbnail:
+            article["image"] = t.thumbnail if t.thumbnail.startswith("https://") else f"{base}/{t.thumbnail.lstrip('/')}"
         if t.facets.get("concept"):
             article["teaches"] = [{"@type": "DefinedTerm", "name": c,
                                    "url": f"{base}/concept/{slugify(c)}/"} for c in t.facets["concept"]]
