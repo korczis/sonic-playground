@@ -96,11 +96,14 @@
     if (main) main.scrollTop = at.main || 0;
     window.scrollTo(at.x || 0, at.y || 0);
   }
-  // A page's own query, without the keys the player (play, t) and the visualiser (viz, viz.*)
-  // keep in every URL: a link to the page on screen is the same page whatever is playing.
+  // A page's own query, without the keys the player (play, t), the visualiser (viz, viz.*) and a
+  // review's Connections card (c, c.*: static/js/constellation.js) keep in the URL: a link to the
+  // page on screen is the same page whatever is playing, shown or selected.
   function own(search) {
     var q = new URLSearchParams(search);
-    Array.from(q.keys()).forEach(function (k) { if (k === 'play' || k === 't' || k === 'viz' || k.indexOf('viz.') === 0) q.delete(k); });
+    Array.from(q.keys()).forEach(function (k) {
+      if (k === 'play' || k === 't' || k === 'viz' || k.indexOf('viz.') === 0 || k === 'c' || k.indexOf('c.') === 0) q.delete(k);
+    });
     return q.toString();
   }
   var inflight = /** @type {AbortController | null} */ (null);

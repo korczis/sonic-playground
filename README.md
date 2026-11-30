@@ -23,6 +23,7 @@ English at the root and in Czech under `/cs/`; the language switch opens a page'
 | the owner's Spotify web player or data export, kept in `data/spotify/private/` | `scripts/spotify_history.py` | one record per song and playlist in `data/spotify/`, `index.json`, the yearbooks (ADR 0007) |
 | `data/concepts/<slug>.toml` | `scripts/catalog.py`, templates | the glossary, one page per concept with the tracks that demonstrate it (ADR 0004) |
 | the educational front matter of a review | templates, `scripts/catalog.py` | the learning guide (seeking the player), references, connections, credits; `data/derived/jsonld.json` (Article + LearningResource + MusicRecording) |
+| `extra.connections` (with their reasons, in every language), `track_link`s in prose, the related tracks | `scripts/catalog.py` | `data/derived/graph.json` (`sonic-graph/v1`, contract `data/graph.schema.json`, build-only): typed edges with provenance (curated and mentioned: explicit; most alike: derived, with its rule) and each review's 1-hop island, which its page renders as the Connections card and draws as its map without loading the catalogue (ADR 0008) |
 | MusicBrainz | `scripts/track.py enrich` | recording, artist and release ids, ISRC, country, missing years in `[extra]` |
 | `data/videos.json` (written by `scripts/probe-videos.py`) | `scripts/catalog.py` | videos gone from YouTube: no still, no player, the derived artwork |
 | `data/i18n/<locale>.toml`, `data/i18n/terms/<locale>.toml` | `scripts/i18n.py` | `static/data/i18n.json`: every interface key in every locale and every use, and `term.<facet>.<term>`, every term in use labelled; a count string is a table of the locale's CLDR plural forms (`locale.plural`), filled by one formatter (`tr`, `Sonic.t`) |
@@ -250,7 +251,8 @@ content/            reviews (front matter = the database) and pages/ (welcome, a
 data/               track.schema.json (contract), review.toml, i18n/, backlog/, videos.json
 archetypes/         track.md, the template of a new review
 templates/          components.html (UI components), partials/ (shell, player), page templates
-static/js/          core (modules), router, player, track-menu, explorer, charts, i18n, site (shell)
+static/js/          core (modules), router, player, track-menu, explorer, charts, constellation (a
+                    review's Connections), i18n, site (shell)
 static/data/        catalog.json, search.json, i18n.json (derived, committed), vendor.json
 scripts/            catalog, track, backlog, i18n, og, check-built, check-components, probes, verify,
                     dev, serve and port (the local servers)

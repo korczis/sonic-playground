@@ -81,6 +81,28 @@ expect "a content file the sitemap lacks sweeps every page" \
   "full: content/orphan.md is no page of the sitemap" content/orphan.md
 rm content/orphan.md
 
+# A review's Connections list who links to it (ADR 0008): a changed review sweeps its graph
+# neighbours' pages, in the graph now and in the graph before the change (a removed link changes
+# its former target's page too).
+mkdir -p data/derived
+edge() { printf '{"edges": [{"from": "%s", "to": "%s", "type": "connection"}]}\n' "$1" "$2"; }
+edge alpha-song beta_tune > data/derived/graph.json
+expect "a changed review sweeps the pages of the reviews it links, in both languages" \
+  "$(printf '%s\n' / /alpha-song/ /beta-tune/ /concept/call-and-response/ /cs/ /cs/alpha-song/ \
+    /cs/beta-tune/ /cs/concept/call-and-response/ /cs/genre/deep-house/ /cs/mood/cafe/ \
+    /genre/deep-house/ /mood/cafe/)" content/alpha-song.md
+expect "and the pages of the reviews that link it (not their term pages)" \
+  "$(printf '%s\n' / /alpha-song/ /beta-tune/ /cs/ /cs/alpha-song/ /cs/beta-tune/ \
+    /cs/genre/rock/ /genre/rock/)" content/beta_tune.md
+printf '{"edges": []}\n' > data/derived/graph.json
+edge beta_tune alpha-song > "$work/graph.old"
+printf '%s\n' content/beta_tune.md > "$work/changed"
+got=$(bash scripts/verify.sh --changed-pages public "$work/changed" "$work/graph.old")
+grep -qxF /alpha-song/ <<< "$got" && grep -qxF /cs/alpha-song/ <<< "$got" \
+  || { printf '%s\n' "$got" >&2; fail "a link the change removed still sweeps its former target"; }
+echo "ok   changed-pages: a link the change removed still sweeps its former target"
+rm -r data/derived
+
 # The git listing: committed, unstaged and untracked changes since the merge base with
 # origin/main, in a scratch repository whose origin/main is its first commit.
 git init -q -b main
@@ -111,6 +133,16 @@ want_line "an untracked template sweeps every page" \
   "verify: sweep mode full, templates/new.html can change any page$hint" \
   "$(plan)"
 rm -r templates
+mkdir -p data/derived
+edge alpha-song beta_tune > data/derived/graph.json
+git add -A
+git -c core.hooksPath=/dev/null -c user.name=case -c user.email=case@example.invalid \
+  commit -q -m graph
+git update-ref refs/remotes/origin/main HEAD
+printf '{"edges": []}\n' > data/derived/graph.json
+printf 'Unlinked.\n' >> content/alpha-song.md
+want_line "the merge base's graph sweeps the target of a link the change removed" "  /beta-tune/" \
+  "$(plan)"
 want_line "VERIFY_FULL=1 sweeps every page" \
   "verify: sweep mode full, VERIFY_FULL=1$hint" \
   "$(VERIFY_FULL=1 plan)"

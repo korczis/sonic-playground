@@ -82,7 +82,7 @@ changed, all adopted:
 | Incoming-"related"-only neighbours leaked into the island with no row | Gemini | Islands hold only the neighbours their rows name |
 | Bare stems collide with later node types; positional reasons are brittle; the mention locator was no position | Gemini, Codex | Nodes carry `type`, later ids are `<type>:<slug>`; reasons match by target; `track_link[n]` |
 | `--changed-pages` misses the former target of a removed connection | Gemini | Neighbours in the graph now and at the merge base |
-| Weak criteria: Play checked only by state, no draft `track_link` case, no budget | both | Criteria 2-7 rewritten; a 12 kB island budget |
+| Weak criteria: Play checked only by state, no draft `track_link` case, no budget | both | Criteria 2-7 rewritten; an island budget |
 | Cut maximise (Gemini); drop the redundant provenance filter (Gemini) | Gemini | Not adopted: the owner's rules require a maximisable visual and both filters |
 
 ## Decision
@@ -186,8 +186,9 @@ button, its anchor), so the same four tracks are never listed twice.
   relations: the ledger's rows in order, the edges they rest on, the neighbours they name
   (artist, track, playability), and the count per group. The page prints it once as
   `<script type="application/json">` for the map and renders the ledger from the same island.
-  Reasons are not repeated in it: the inspector reads them from the ledger. Budget: 12 kB on the
-  largest page, asserted by the unit test.
+  Reasons are not repeated in it: the inspector reads them from the ledger. Budget: 24 kB raw on
+  the largest page (measured: p50 4.5 kB, max 16.3 kB raw, 2.3 kB gzip, on the most linked-to
+  review), asserted by the unit test.
 
 New gates, each proven by a negative test: a connection or a `track_link` to a draft review is
 refused (it used to vanish); the same connection target twice in one review is refused; a

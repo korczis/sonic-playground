@@ -205,6 +205,15 @@ interface SonicQueueItem { source: string; path: string; i18n: Record<string, { 
 interface Window {
   Sonic: SonicApi;
   SonicRouter: { go(href: string): void };
+  /** The chart layer's shared parts (static/js/charts.js): palettes, tooltip, the constellation option. */
+  SonicChartKit: {
+    theme(): any;
+    tooltip(p: any): any;
+    constellation(m: {
+      island: any; rows: Array<{ group: string; peer: string; edges: string[] }>; selected: string;
+      p: any; reduced: boolean; roam: boolean; label: string; what: (row: any) => string;
+    }): any;
+  };
   SonicPlayer: {
     playNow(track: unknown): void;
     playNext(track: unknown): void;

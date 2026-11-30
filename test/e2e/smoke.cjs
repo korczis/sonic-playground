@@ -2972,9 +2972,9 @@ async function shot(page, name) {
     await context.close();
   }
 
-  // Charts load when they come near the viewport, never before: a track page read from the top
-  // does not request ECharts or the catalogue (static/js/charts.js NEAR); scrolled to its graph,
-  // it does, and builds the graph.
+  // A track page never fetches the catalogue for its graph (ADR 0008): read from the top or
+  // scrolled through its Connections card, it requests neither ECharts nor the catalogue; the map
+  // is drawn on demand from the page's own island, with ECharts alone.
   if (part('site')) {
     // The listener is in place before the page loads: an eager request at load must be seen.
     const { context, page } = await open(browser, 'about:blank', desktop);
@@ -2983,11 +2983,17 @@ async function shot(page, name) {
     await page.goto(at(sample.path), { waitUntil: 'load' });
     await page.waitForTimeout(2500);
     check(asked.length === 0, `track: read from the top, no chart code or catalogue is fetched (${asked.join(', ') || 'none'})`);
-    await page.locator('#chart-neighbourhood').scrollIntoViewIfNeeded();
-    await page.waitForFunction(() => Number(document.documentElement.dataset.chartsState) > 0, null, { timeout: 15000 }).catch(() => {});
-    const graph = await page.evaluate(seriesBuilt);
-    check(asked.length >= 2 && graph.length === 1 && graph[0].built > 0,
-      `track: scrolled to the graph, ECharts and the catalogue load and the graph is built (${asked.join(', ')})`);
+    await page.locator('[data-constellation]').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(1500);
+    check(asked.length === 0, `track: scrolled through its Connections, still nothing is fetched (${asked.join(', ') || 'none'})`);
+    await page.click('[data-constellation-toggle]');
+    await page.waitForFunction(() => document.querySelector('[data-constellation]').dataset.mapState === 'drawn', null, { timeout: 15000 }).catch(() => {});
+    const built = await page.evaluate(() => {
+      const chart = window.echarts && window.echarts.getInstanceByDom(document.querySelector('[data-constellation-map]'));
+      return chart ? chart.getModel().getSeriesCount() : 0;
+    });
+    check(built === 1 && asked.length === 1 && /echarts/.test(asked[0]),
+      `track: the map opened, ECharts alone loads and the map is built (${asked.join(', ')})`);
     await context.close();
   }
 
@@ -3301,13 +3307,17 @@ async function shot(page, name) {
     check((await page.getAttribute('#player-toast', 'data-shown')) === 'true' && (await page.textContent('[data-player-toast-text]')).trim() !== '',
       'track: replacing the queue is announced');
     await page.waitForTimeout(1500);
-    // The neighbourhood graph draws with the custom ECharts build (data/echarts.json). A series
+    // The constellation map draws with the custom ECharts build (data/echarts.json). A series
     // whose module the build lacks is dropped in silence (no console error, the canvas still
-    // there), so the proof is the series ECharts actually built (seriesBuilt).
-    await page.locator('#chart-neighbourhood').scrollIntoViewIfNeeded();
-    await page.waitForFunction(() => Number(document.documentElement.dataset.chartsState) > 0, null, { timeout: 15000 }).catch(() => {});
-    const graph = await page.evaluate(seriesBuilt);
-    check(graph.length === 1 && graph[0].built > 0, `track: the neighbourhood graph is built (${JSON.stringify(graph)})`);
+    // there), so the proof is the series ECharts actually built.
+    await page.click('[data-constellation-toggle]');
+    await page.waitForFunction(() => document.querySelector('[data-constellation]').dataset.mapState === 'drawn', null, { timeout: 15000 }).catch(() => {});
+    const graph = await page.evaluate(() => {
+      const chart = window.echarts && window.echarts.getInstanceByDom(document.querySelector('[data-constellation-map]'));
+      const series = chart ? chart.getOption().series : [];
+      return series.map((x) => x.type + ':' + chart.getModel().getSeriesByIndex(0).getData().count());
+    });
+    check(graph.length === 1 && /^graph:[1-9]/.test(graph[0]), `track: the constellation map is built (${JSON.stringify(graph)})`);
     check(errors.length === 0, `track: no console errors after the player loads${errors.length ? ' — ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -4941,6 +4951,223 @@ async function shot(page, name) {
     await context.close();
   }
 
+  // The Connections card (ADR 0008): the ledger is the page's island, complete without JavaScript,
+  // in the page's language; the filters, the map, the inspector, the frame and the URL state work
+  // over that one model; selecting never plays; nothing fetches the catalogue.
+  if (part('constellation')) {
+    const graph = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'data', 'derived', 'graph.json'), 'utf8'));
+    const islands = Object.values(graph.islands);
+    const isl = islands.find((i) => ['mutual', 'in', 'mention', 'related'].every((g) => i.groups[g] > 0) && i.nodes[i.focus].playable)
+      || islands.find((i) => i.groups.in > 0 && i.groups.related > 0 && i.nodes[i.focus].playable);
+    const focus = catalog.tracks.find((t) => t.source === isl.nodes[isl.focus].source);
+    const name = `constellation (${isl.focus})`;
+    const cardData = (pg, key) => pg.evaluate((k) => document.querySelector('[data-constellation]').dataset[k], key);
+    const ledger = () => [...document.querySelectorAll('[data-constellation] [data-row]')].map((e) => [e.dataset.group, e.dataset.peer, e.hidden]);
+    const playerNow = () => JSON.stringify([window.SonicPlayer.state().queue.map((t) => t.source), window.SonicPlayer.state().index,
+      document.documentElement.dataset.playerState || '']);
+    const linksBy = () => {
+      const chart = window.echarts.getInstanceByDom(document.querySelector('[data-constellation-map]'));
+      const out = {};
+      chart.getOption().series[0].links.forEach((l) => { out[l.group] = (out[l.group] || 0) + 1; });
+      return { out, animation: chart.getOption().animation, roam: chart.getOption().series[0].roam };
+    };
+    const rowsBy = () => {
+      const out = {};
+      document.querySelectorAll('[data-constellation] [data-row]:not([hidden])').forEach((e) => { out[e.dataset.group] = (out[e.dataset.group] || 0) + 1; });
+      return out;
+    };
+    const drawn = (page) => page.waitForFunction(() => document.querySelector('[data-constellation]').dataset.mapState === 'drawn', null, { timeout: 15000 });
+
+    // Without JavaScript: every row of the island, in order, with its reason in the page language.
+    for (const [lang, rel] of [['en', focus.path], ['cs', focus.i18n.cs.path]]) {
+      const { context, page } = await open(browser, at(rel), desktop, 'light', { javaScriptEnabled: false });
+      const rows = (await page.evaluate(ledger)).map(([g, p]) => g + ':' + p);
+      check(JSON.stringify(rows) === JSON.stringify(isl.rows.map((r) => r.group + ':' + r.peer)),
+        `${name} ${lang}, no JS: the ledger is the island's ${isl.rows.length} rows in order (${rows.length})`);
+      const reasons = await page.$$eval('[data-reason^="connection~"]', (els) => els.map((e) => [e.dataset.reason, e.textContent.replace(/\s+/g, ' ')]));
+      const want = Object.keys(isl.edges).filter((id) => id.startsWith('connection~'));
+      const missing = want.filter((id) => !reasons.some(([r, text]) => r === id && text.includes(graph.reasons[lang][id].replace(/\s+/g, ' ').slice(0, 40))));
+      check(want.length > 0 && missing.length === 0, `${name} ${lang}, no JS: every curated reason in ${lang} (${want.length - missing.length}/${want.length})`);
+      check(await page.locator('[data-constellation-toggle]').isHidden() && await page.locator('[data-constellation-filters]').isHidden(),
+        `${name} ${lang}, no JS: no map switch and no filters, the ledger alone`);
+      await context.close();
+    }
+    {
+      const kittin = graph.islands['miss-kittin-frank-sinatra'];
+      const t = catalog.tracks.find((x) => x.source === 'miss-kittin-frank-sinatra.md');
+      if (kittin && t) {
+        const { context, page } = await open(browser, at(t.path), desktop, 'light', { javaScriptEnabled: false });
+        const incoming = await page.locator('[data-row][data-group="in"], [data-row][data-group="mutual"]').count();
+        check(incoming === kittin.groups.in + kittin.groups.mutual && incoming >= 20,
+          `constellation: the most linked-to review lists every review that links it (${incoming})`);
+        await context.close();
+      }
+    }
+
+    // With JavaScript: filters, the map from the island, selection, the inspector, the URL.
+    const { context, page, errors } = await open(browser, 'about:blank', desktop, 'light', {}, true);
+    const asked = [];
+    page.on('request', (r) => { if (/vendor\/echarts|data\/catalog\.json/.test(r.url())) asked.push(new URL(r.url()).pathname.split('/').pop()); });
+    await page.goto(at(focus.path), { waitUntil: 'load' });
+    await page.waitForFunction(() => document.querySelector('[data-constellation]').dataset.constellationState === 'ready');
+    check(await page.locator('[data-constellation-filters]').isVisible() && (await page.locator('[data-constellation-show]:visible').count()) === isl.rows.length,
+      `${name}: the filters and a "Show on map" per row appear`);
+    await page.uncheck('[data-filter-type="related"]');
+    let state = await page.evaluate(ledger);
+    check(state.every(([g, , hidden]) => hidden === (g === 'related')) && await page.locator('[data-group-box="related"]').isHidden()
+      && new URL(page.url()).searchParams.get('c.e') === 'connection,mention',
+      `${name}: unchecking "most alike" hides exactly its rows and group, and says so in the URL`);
+    await page.uncheck('[data-filter-class="explicit"]');
+    check(await page.locator('[data-constellation-empty]').isVisible() && (await cardData(page, 'rowsShown')) === '0',
+      `${name}: no row left says so`);
+    await page.check('[data-filter-class="explicit"]');
+    await page.check('[data-filter-type="related"]');
+    check(new URL(page.url()).search.indexOf('c.') < 0, `${name}: the default filters leave the URL clean`);
+    check(asked.length === 0, `${name}: no chart code or catalogue before the map opens (${asked.join(', ') || 'none'})`);
+
+    // The keyboard path: "Show on map" opens the map and selects that neighbour; nothing plays.
+    const before = await page.evaluate(playerNow);
+    const inRow = isl.rows.find((r) => r.group === 'in');
+    await page.locator(`[data-row][data-group="in"][data-peer="${inRow.peer}"] [data-constellation-show]`).focus();
+    await page.keyboard.press('Enter');
+    await drawn(page);
+    await page.waitForSelector(`[data-inspected="${inRow.peer}"]`, { timeout: 5000 }).catch(() => {});
+    const url = new URL(page.url());
+    check(await page.locator(`[data-constellation-inspector] [data-inspected="${inRow.peer}"]`).count() === 1
+      && url.searchParams.get('c.v') === 'map' && url.searchParams.get('c.s') === inRow.peer,
+      `${name}: "Show on map" (keyboard) selects ${inRow.peer} in the inspector and the URL`);
+    const why = graph.reasons.en[inRow.edges[0]].slice(0, 30);
+    check((await page.textContent('[data-constellation-inspector]')).includes(why), `${name}: the inspector gives the authored reason`);
+    check(await page.evaluate(playerNow) === before, `${name}: selecting never touches the player`);
+    check(asked.length === 1 && /echarts/.test(asked[0]), `${name}: the map loads ECharts alone, never the catalogue (${asked.join(', ')})`);
+    const counts = await page.evaluate(linksBy);
+    check(JSON.stringify(counts.out) === JSON.stringify(await page.evaluate(rowsBy)) && counts.roam === false,
+      `${name}: one link per visible row, group by group (${JSON.stringify(counts.out)}), and no wheel capture inline`);
+    await page.uncheck('[data-filter-type="connection"]');
+    check(JSON.stringify((await page.evaluate(linksBy)).out) === JSON.stringify(await page.evaluate(rowsBy))
+      && !new URL(page.url()).searchParams.has('c.s'),
+      `${name}: filtered, the map and the ledger still agree, and the hidden selection is cleared`);
+    await page.check('[data-filter-type="connection"]');
+
+    // A mark on the canvas selects its neighbour; a "most alike" one shows the rule's numbers.
+    const alike = isl.rows.find((r) => r.group === 'related');
+    await page.locator('[data-constellation-map]').scrollIntoViewIfNeeded();
+    const at2 = await page.evaluate((peer) => {
+      const el = document.querySelector('[data-constellation-map]');
+      const chart = window.echarts.getInstanceByDom(el);
+      const node = chart.getOption().series[0].data.find((n) => n.id === peer);
+      const [x, y] = chart.convertToPixel({ seriesIndex: 0 }, [node.x, node.y]);
+      const box = el.getBoundingClientRect();
+      return [box.left + x, box.top + y];
+    }, alike.peer);
+    await page.mouse.click(at2[0], at2[1]);
+    await page.waitForSelector(`[data-inspected="${alike.peer}"]`, { timeout: 5000 }).catch(() => {});
+    const pct = `${Math.round(isl.edges[alike.edges[0]].score * 100)}`;
+    check(await page.locator(`[data-inspected="${alike.peer}"]`).count() === 1 && (await page.textContent('[data-constellation-inspector]')).includes(pct),
+      `${name}: a mark on the map (${at2.map(Math.round)}) selects ${alike.peer}, with its ${pct} % and shared terms`);
+    check(await page.evaluate(playerNow) === before, `${name}: a mark selected, the player is untouched`);
+    await page.click('#theme-toggle');
+    check((await cardData(page, 'mapState')) === 'drawn', `${name}: the map redraws in the other theme`);
+    await page.click('#theme-toggle');
+
+    // The inspector's Play plays exactly that track.
+    const peerSource = isl.nodes[inRow.peer].source;
+    await page.locator(`[data-row][data-group="in"][data-peer="${inRow.peer}"] [data-constellation-show]`).click();
+    const playable = isl.nodes[inRow.peer].playable;
+    if (playable) {
+      await page.click('[data-constellation-inspector] [data-play]');
+      await page.waitForFunction((s) => { const st = window.SonicPlayer.state(); return st.queue[st.index] && st.queue[st.index].source === s; }, peerSource, { timeout: 10000 })
+        .then(() => check(true, `${name}: the inspector's Play plays ${peerSource}`))
+        .catch(() => check(false, `${name}: the inspector's Play plays ${peerSource}`));
+    }
+
+    // A link to this page's anchor (its path, no query) with c.* in the URL stays on the page:
+    // router.js own() ignores c.*, so the card is not swapped for a fetched copy.
+    await page.evaluate(() => {
+      document.querySelector('[data-constellation]').__constellationStay = 1;
+      const a = document.createElement('a');
+      a.href = location.pathname + '#connections-title';
+      a.id = 'constellation-anchor-test';
+      a.textContent = 'x';
+      document.querySelector('[data-constellation]').appendChild(a);
+    });
+    await page.click('#constellation-anchor-test');
+    await page.waitForTimeout(800);
+    check(await page.evaluate(() => document.querySelector('[data-constellation]').__constellationStay === 1)
+      && new URL(page.url()).searchParams.get('c.s') === inRow.peer,
+      `${name}: an in-page link with c.* in the URL keeps the page (no reload, no swap)`);
+
+    // The frame: maximised over the page, below the player, Escape restores and returns focus.
+    await page.click('[data-constellation-max]');
+    check(await page.locator('[data-constellation-overlay][role="dialog"]').isVisible()
+      && await page.evaluate(() => document.activeElement && document.activeElement.hasAttribute('data-constellation-max'))
+      && new URL(page.url()).searchParams.get('c.max') === '1' && (await page.evaluate(linksBy)).roam === true,
+      `${name}: maximise opens a dialog, focus on Restore, c.max=1, the map draggable`);
+    if (playable) await videoSeen(page, `${name} maximised`);
+    await page.keyboard.press('Escape');
+    check(await page.locator('[data-constellation-overlay]').count() === 0
+      && await page.evaluate(() => document.activeElement && document.activeElement.hasAttribute('data-constellation-max'))
+      && !new URL(page.url()).searchParams.has('c.max'),
+      `${name}: Escape restores the card and returns focus to Maximise`);
+
+    // The URL round-trips through a reload; unknown values fall back to the defaults.
+    await page.uncheck('[data-filter-type="mention"]');
+    const kept = page.url();
+    await page.reload({ waitUntil: 'load' });
+    await drawn(page);
+    check(!(await page.isChecked('[data-filter-type="mention"]')) && await page.isChecked('[data-filter-type="connection"]')
+      && await page.locator(`[data-inspected="${inRow.peer}"]`).count() === 1 && await page.locator('[data-constellation-pane]').isVisible(),
+      `${name}: a reload restores the map, the filters and the selection (${new URL(kept).search})`);
+    await page.click('[data-constellation-toggle]');
+    check(await page.locator('[data-constellation-pane]').isHidden() && !new URL(page.url()).searchParams.has('c.v'),
+      `${name}: Hide map closes it and drops c.v`);
+    await page.goto(at(focus.path) + '?c.e=bogus&c.p=&c.s=nope&c.v=map&c.max=1', { waitUntil: 'load' });
+    await drawn(page);
+    check(await page.isChecked('[data-filter-type="related"]') && !(await page.isChecked('[data-filter-class="explicit"]'))
+      && await page.locator('[data-inspected]').count() === 0 && await page.locator('[data-constellation-overlay]').count() === 1,
+      `${name}: an unknown type and selection are ignored, an empty provenance shows none, c.max=1 opens maximised`);
+    await page.keyboard.press('Escape');
+    // "Open review" goes through the router: the player keeps playing.
+    await page.goto(at(focus.path) + `?c.v=map&c.s=${inRow.peer}`, { waitUntil: 'load' });
+    await drawn(page);
+    await page.click('[data-constellation-inspector] a[href]');
+    await page.waitForFunction((p) => location.pathname.endsWith('/' + p), catalog.tracks.find((x) => x.source === peerSource).path, { timeout: 15000 })
+      .then(() => check(true, `${name}: "Open review" opens ${peerSource} through the router`))
+      .catch(() => check(false, `${name}: "Open review" opens ${peerSource} through the router`));
+    check(errors.length === 0, `${name}: no console or request errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+    await context.close();
+
+    // Reduced motion: no animation. A phone: no overflow, the maximised map leaves the video seen.
+    {
+      const { context: c2, page: p2, errors: e2 } = await open(browser, at(focus.path) + '?c.v=map', phone, 'dark', { reducedMotion: 'reduce' }, true);
+      await drawn(p2);
+      check((await p2.evaluate(linksBy)).animation === false, `${name}: with reduced motion the map does not animate`);
+      const overflow = await p2.evaluate(() => {
+        const main = document.getElementById('main-content');
+        return Math.max(document.documentElement.scrollWidth - window.innerWidth, main ? main.scrollWidth - main.clientWidth : 0);
+      });
+      check(overflow <= 0, `${name} @390px: no horizontal overflow with the map open (${overflow}px)`);
+      if (isl.nodes[isl.focus].playable) {
+        await p2.click('[data-video] [data-play]');
+        await p2.waitForSelector('#player-panel iframe', { timeout: 30000 }).catch(() => {});
+        await p2.click('[data-constellation-max]');
+        await videoSeen(p2, `${name} maximised @390px`);
+        await p2.click('[data-constellation-max]');
+      }
+      check(e2.length === 0, `${name} @390px: no console or request errors${e2.length ? ' — ' + e2.join(' | ') : ''}`);
+      await c2.close();
+    }
+    // A map whose library cannot load says so and leaves the ledger working.
+    {
+      const { context: c3, page: p3 } = await open(browser, 'about:blank', desktop);
+      await c3.route('**/vendor/echarts*', (r) => r.abort());
+      await p3.goto(at(focus.path) + '?c.v=map', { waitUntil: 'load' });
+      await p3.waitForFunction(() => document.querySelector('[data-constellation]').dataset.mapState === 'failed', null, { timeout: 10000 }).catch(() => {});
+      check((await cardData(p3, 'mapState')) === 'failed' && await p3.locator('[data-row]').first().isVisible(),
+        `${name}: a map that cannot load is marked failed, the ledger stays`);
+      await c3.close();
+    }
+  }
   if (part('wcag')) await wcag(browser, desktop, new Set(catalog.tracks.map((t) => t.path)));
   if (process.env.SMOKE_SWEEP !== '0' && part('sweep')) await sweep(browser);
   return done(browser);

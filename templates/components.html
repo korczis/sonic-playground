@@ -34,6 +34,9 @@
   "book": "M12 6.5C10.5 5 8 4.5 5 5v13c3-.5 5.5 0 7 1.5m0-13c1.5-1.5 4-2 7-1.5v13c-3-.5-5.5 0-7 1.5m0-13v13",
   "dots": "M6.5 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm7 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm7 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z",
   "external": "M18 14v4.8a1.2 1.2 0 0 1-1.2 1.2H5.2A1.2 1.2 0 0 1 4 18.8V7.2A1.2 1.2 0 0 1 5.2 6h4.6m4.4-2H20v5.8m-7.1 1.3L19.6 4.4",
+  "constellation": "M7.9 10.9 15 7.7m-7.1 5.4L15 16.3M8 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm12 5.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm0-11a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z",
+  "expand": "M8 4H4v4m0-4 5 5m7-5h4v4m0-4-5 5M8 20H4v-4m0 4 5-5m7 5h4v-4m0 4-5-5",
+  "compress": "M4 9h5V4M4 4l5 5m11 0h-5V4m5 0-5 5M4 15h5v5m-5 0 5-5m11 0h-5v5m5 0-5-5",
 } -%}
 {%- if name in paths -%}
 <svg class="{{ cls }}" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{{ paths[name] }}"/></svg>
@@ -308,10 +311,10 @@ src="{{ get_url(path=t.thumbnail) }}"
 {#- Chart card (Pro chart card): an ECharts canvas filled by static/js/charts.js from the derived
     catalogue, a caption saying what it shows and what a click does, and its table view. The
     title and caption are the interface strings <ckey>.title and <ckey>.caption. -#}
-{% component chart_card(id, chart, ckey, l, height="h-80", limit=0, focus="", target="") %}
+{% component chart_card(id, chart, ckey, l, height="h-80", limit=0, focus="", target="", cvars={}) %}
 <section aria-labelledby="{{ id }}-title" class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm sm:p-6 dark:border-gray-700 dark:bg-gray-800">
   <h2 id="{{ id }}-title" class="text-lg font-semibold text-gray-900 dark:text-white">{{ <tx key={ckey ~ ".title"} l={l} /> }}</h2>
-  <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ <tx key={ckey ~ ".caption"} l={l} /> }}</p>
+  <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ <tx key={ckey ~ ".caption"} l={l} vars={cvars} /> }}</p>
   <div id="{{ id }}" data-chart="{{ chart }}" role="img" aria-label="{{ l[ckey ~ ".title"] }}" data-i18n-aria-label="{{ ckey }}.title"{% if limit %} data-limit="{{ limit }}"{% endif %}{% if focus %} data-focus="{{ focus }}"{% endif %}{% if target %} data-target="{{ target }}"{% endif %} class="mt-4 w-full {{ height }}"></div>
   <details class="mt-3 text-sm">
     <summary class="cursor-pointer font-medium text-primary-700 hover:underline dark:text-primary-400">{{ <tx key="chart.table" l={l} /> }}</summary>
@@ -436,11 +439,11 @@ src="{{ get_url(path=t.thumbnail) }}"
 
 {#- Related track (Publisher "related articles, horizontal cards"): still with play, title,
     artist and the terms the two tracks share, which is why the catalogue relates them. -#}
-{% component related_card(t, shared, score, l) %}
+{% component related_card(t, shared, score, l, row="", peer="") %}
 {%- if l.lang in t.langs %}{% set href = get_url(path="@/" ~ t.source, lang=l.lang) %}{% else %}{% set href = get_url(path="@/" ~ t.source, lang=t.langs | first) %}{% endif -%}
 {%- if l.lang in t.i18n %}{% set desc = t.i18n[l.lang].description %}{% else %}{% set desc = t.description %}{% endif -%}
 {%- set label = t.artist ~ " – " ~ t.track -%}
-<article class="flex flex-col gap-4 sm:flex-row" data-track data-source="{{ t.source }}">
+<article class="flex flex-col gap-4 sm:flex-row" data-track data-source="{{ t.source }}"{{ row | safe }}>
   <div class="relative shrink-0 sm:w-44">
     <a href="{{ href }}" class="block overflow-hidden rounded-lg bg-gray-100 dark:bg-gray-700" tabindex="-1" aria-hidden="true">
       {%- if t.thumbnail %}<img {{ <still t={t} sizes="(min-width: 640px) 176px, 100vw" /> }} alt="" data-thumb loading="lazy" width="352" height="198" class="aspect-video h-full w-full object-cover transition duration-300 hover:scale-105">{% else %}<span class="flex aspect-video items-center justify-center bg-gradient-to-br from-primary-600 to-pink-800 text-white/70">{{ <icon name="music" cls="h-8 w-8" /> }}</span>{% endif %}
@@ -451,6 +454,9 @@ src="{{ get_url(path=t.thumbnail) }}"
     <p class="mb-1 truncate text-sm font-medium text-primary-700 dark:text-primary-400">{{ t.artist }}</p>
     <h3 class="mb-2 text-lg font-bold leading-tight text-gray-900 dark:text-white"><a href="{{ href }}" class="hover:underline">{{ t.track }}</a></h3>
     <p class="text-sm text-gray-500 dark:text-gray-400">{{ <tx key="track.shares" l={l} vars={ {"terms": shared, "pct": (score * 100) | round | int} } /> }}</p>
+    {%- if peer %}
+    <button type="button" hidden data-constellation-show="{{ peer }}" class="mt-2 inline-flex w-fit items-center rounded-lg px-2 py-1 text-sm font-medium text-primary-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-gray-200 dark:text-primary-400 dark:hover:bg-gray-700 dark:focus:ring-gray-700" aria-label="{{ <tr key="conn.show_on_map" l={l} vars={ {"label": label} } /> }}" data-i18n-aria-label="conn.show_on_map" data-i18n-vars="{{ {"label": label} | json_encode }}">{{ <icon name="constellation" cls="mr-1.5 h-4 w-4" /> }}{{ <tx key="conn.on_map" l={l} /> }}</button>
+    {%- endif %}
   </div>
 </article>
 {% endcomponent related_card %}
@@ -756,16 +762,145 @@ src="{{ get_url(path=t.thumbnail) }}"
 </section>
 {% endcomponent versions %}
 
-{#- Curated links to other reviews (extra.connections), each with why; c is the catalogue
-    track, why the reason. -#}
-{% component connection_card(t, why, l) %}
+{#- The rule of the derived "most alike" relation, as a reader is told it: each facet's label with
+    its weight, heaviest first, read from the graph's rules (data/derived/graph.json, which takes
+    them from the contract's x-sonic): never typed, so it cannot drift from the rule. -#}
+{% component related_rule(rules, l) %}{% for w in rules.related_to.weights %}{% if not loop.first %}, {% endif %}{{ l["tax.one." ~ w[0]] | lower }} ×{{ w[1] }}{% endfor %}{% endcomponent related_rule %}
+
+{#- The Connections card of a review (ADR 0008): the ledger of its relations, from its island in
+    data/derived/graph.json, in the page's language. Every group is a Pro list group with its
+    heading and "Play these"; every row says how we know it. Without JavaScript this is complete;
+    static/js/constellation.js adds the filters, the map, the inspector and the URL state, and
+    draws the map from the island printed below (no catalogue fetch). -#}
+{% component connections(island, reasons, fallback, rules, l) %}
+{%- set tc = load_data(path="static/data/catalog.json") -%}
+{%- set btn = "inline-flex items-center rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-900 hover:bg-gray-100 hover:text-primary-700 focus:outline-none focus:ring-4 focus:ring-gray-100 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white dark:focus:ring-gray-700" -%}
+<section aria-labelledby="connections-title" class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm sm:p-6 xl:p-8 dark:border-gray-700 dark:bg-gray-800" data-constellation>
+  <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h2 id="connections-title" class="scroll-mt-20 text-2xl font-bold tracking-tight text-gray-900 dark:text-white">{{ <tx key="conn.title" l={l} /> }}</h2>
+      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ <tx key="conn.caption" l={l} /> }}</p>
+    </div>
+    <button type="button" hidden data-constellation-toggle aria-expanded="false" aria-controls="constellation-pane" class="{{ btn }}">{{ <icon name="constellation" cls="mr-2 h-4 w-4" /> }}<span data-when-closed>{{ <tx key="conn.show_map" l={l} /> }}</span><span data-when-open hidden>{{ <tx key="conn.hide_map" l={l} /> }}</span></button>
+  </div>
+  <fieldset hidden data-constellation-filters class="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg bg-gray-50 p-3 text-sm dark:bg-gray-700">
+    <legend class="sr-only">{{ <tx key="conn.filter" l={l} /> }}</legend>
+    <span aria-hidden="true" class="font-medium text-gray-900 dark:text-white">{{ <tx key="conn.filter" l={l} /> }}</span>
+    {%- set_global present = " " %}
+    {%- for id, e in island.edges %}{% set_global present = present ~ e.type ~ " " ~ e.class ~ " " %}{% endfor %}
+    {%- for kind in ["connection", "mention", "related"] %}{% if " " ~ kind ~ " " in present %}
+    <label class="inline-flex min-h-6 items-center gap-2 text-gray-900 dark:text-gray-300"><input type="checkbox" checked data-filter-type="{{ kind }}" class="h-4 w-4 rounded border-gray-300 bg-gray-100 text-primary-600 focus:ring-2 focus:ring-primary-500 dark:border-gray-600 dark:bg-gray-700 dark:ring-offset-gray-800 dark:focus:ring-primary-600">{{ <tx key={"conn.type." ~ kind} l={l} /> }}</label>
+    {%- endif %}{% endfor %}
+    <span class="hidden h-5 w-px bg-gray-300 sm:inline-block dark:bg-gray-600" aria-hidden="true"></span>
+    {%- for c in ["explicit", "derived"] %}{% if " " ~ c ~ " " in present %}
+    <label class="inline-flex min-h-6 items-center gap-2 text-gray-900 dark:text-gray-300"><input type="checkbox" checked data-filter-class="{{ c }}" class="h-4 w-4 rounded border-gray-300 bg-gray-100 text-primary-600 focus:ring-2 focus:ring-primary-500 dark:border-gray-600 dark:bg-gray-700 dark:ring-offset-gray-800 dark:focus:ring-primary-600">{{ <tx key={"conn.class." ~ c} l={l} /> }}</label>
+    {%- endif %}{% endfor %}
+  </fieldset>
+  <div id="constellation-pane" hidden data-constellation-pane class="mb-6">
+    <div data-constellation-frame class="grid gap-4 lg:grid-cols-5">
+      <div class="min-w-0 lg:col-span-3">
+        <div class="mb-2 flex items-center justify-between gap-2">
+          <p class="text-xs text-gray-500 dark:text-gray-400">{{ <tx key="conn.legend" l={l} /> }}</p>
+          <button type="button" data-constellation-max aria-pressed="false" class="{{ btn }} shrink-0">{{ <icon name="expand" cls="mr-2 h-4 w-4" /> }}<span data-when-closed>{{ <tx key="conn.maximise" l={l} /> }}</span><span data-when-open hidden>{{ <tx key="conn.restore" l={l} /> }}</span></button>
+        </div>
+        <div data-constellation-map role="img" aria-label="{{ l["conn.map"] }}" data-i18n-aria-label="conn.map" class="h-[22rem] w-full rounded-lg border border-gray-200 sm:h-[26rem] dark:border-gray-700"></div>
+      </div>
+      <div class="min-w-0 lg:col-span-2" data-constellation-inspector aria-live="polite">
+        <p class="text-sm text-gray-500 dark:text-gray-400" data-constellation-hint>{{ <tx key="conn.hint" l={l} /> }}</p>
+      </div>
+    </div>
+  </div>
+  <p hidden data-constellation-empty class="mb-4 rounded-lg bg-gray-50 p-4 text-sm text-gray-500 dark:bg-gray-700 dark:text-gray-400">{{ <tx key="conn.empty" l={l} /> }}</p>
+  <div class="space-y-6">
+  {%- for g in ["mutual", "out", "in", "mention"] %}{% if island.groups[g] > 0 %}
+  <section aria-labelledby="conn-{{ g }}-title" data-group-box="{{ g }}">
+    <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+      <h3 id="conn-{{ g }}-title" class="text-lg font-semibold text-gray-900 dark:text-white">{{ <tx key={"conn.group." ~ g} l={l} /> }} <span class="ml-1 rounded bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800 dark:bg-gray-700 dark:text-gray-300">{{ island.groups[g] }}</span></h3>
+      {{ <play_all target={"conn-" ~ g ~ "-list"} lkey="conn.play_group" l={l} /> }}
+    </div>
+    <ul id="conn-{{ g }}-list" class="divide-y divide-gray-200 dark:divide-gray-700">
+      {%- for r in island.rows %}{% if r.group == g %}{{ <connection_row r={r} island={island} t={tc.tracks[tc.lookup[island.nodes[r.peer].source]]} me={tc.tracks[tc.lookup[island.nodes[island.focus].source]]} reasons={reasons} fallback={fallback} l={l} /> }}{% endif %}{% endfor %}
+    </ul>
+  </section>
+  {%- endif %}{% endfor %}
+  {%- if island.groups.related > 0 %}
+  {%- set me = tc.tracks[tc.lookup[island.nodes[island.focus].source]] %}
+  <section aria-labelledby="related-title" data-group-box="related">
+    <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h3 id="related-title" class="scroll-mt-20 text-lg font-semibold text-gray-900 dark:text-white">{{ <tx key="track.more_like" l={l} /> }} <span class="ml-1 rounded bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800 dark:bg-gray-700 dark:text-gray-300">{{ island.groups.related }}</span></h3>
+        {%- set weights %}{{ <related_rule rules={rules} l={l} /> }}{% endset %}
+        <p class="text-sm text-gray-500 dark:text-gray-400" data-related-rule>{{ <tx key="track.more_like_caption" l={l} vars={ {"weights": weights, "n": rules.related_to.related_limit} } /> }}</p>
+      </div>
+      {%- if me.youtube %}
+      {{ <play_all target="related-list" l={l} lkey="track.play_related" vars={ {"n": island.groups.related} } /> }}
+      {%- endif %}
+    </div>
+    <div id="related-list" class="grid gap-6 md:grid-cols-2">
+      {%- for r in island.rows %}{% if r.group == "related" %}
+      {%- set e = island.edges[r.edges[0]] %}
+      {%- set rt = tc.tracks[tc.lookup[island.nodes[r.peer].source]] %}
+      {%- set_global shared = "" %}
+      {%- for x in e.shared %}{% set k = "term." ~ x | replace(from=":", to=".") %}{% if k in l %}{% set lab = l[k] %}{% else %}{% set lab = x | split(pat=":") | last %}{% endif %}{% if loop.first %}{% set_global shared = lab %}{% else %}{% set_global shared = shared ~ ", " ~ lab %}{% endif %}{% endfor %}
+      {%- set attrs %} data-row data-group="related" data-peer="{{ r.peer }}" data-type="related" data-class="derived" data-edges="{{ r.edges | join(sep=" ") }}"{% endset %}
+      {{ <related_card t={rt} shared={shared} score={e.score} l={l} row={attrs} peer={r.peer} /> }}
+      {%- endif %}{% endfor %}
+    </div>
+  </section>
+  {%- endif %}
+  </div>
+  <script type="application/json" data-constellation-island>{{ island | json_encode | replace(from="<", to="\\u003c") | safe }}</script>
+</section>
+{% endcomponent connections %}
+
+{#- One row of the Connections ledger: the neighbour (still, artist and track linking to its
+    review), the direction and provenance badges, the authored reasons in the page's language
+    (attributed when it goes both ways; the English sentence, marked, if a translation lacks
+    one), its actions, "Show on map", and how we know it. t: the neighbour's catalogue track; me:
+    this review's. -#}
+{% component connection_row(r, island, t, me, reasons, fallback, l) %}
 {%- if l.lang in t.langs %}{% set href = get_url(path="@/" ~ t.source, lang=l.lang) %}{% else %}{% set href = get_url(path="@/" ~ t.source, lang=t.langs | first) %}{% endif -%}
-{%- if l.lang in t.i18n %}{% set desc = t.i18n[l.lang].description %}{% else %}{% set desc = t.description %}{% endif -%}
-<a href="{{ href }}" class="flex gap-3 rounded-lg border border-gray-200 bg-white p-3 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-gray-700" data-track data-source="{{ t.source }}">
-  {%- if t.thumbnail %}<img {{ <still t={t} sizes="96px" /> }} alt="" data-thumb loading="lazy" width="96" height="54" class="h-14 w-24 shrink-0 rounded object-cover">{% else %}<span class="flex h-14 w-24 shrink-0 items-center justify-center rounded bg-gradient-to-br from-primary-600 to-pink-800 text-white/70">{{ <icon name="music" /> }}</span>{% endif %}
-  <span class="min-w-0"><span class="block truncate text-sm font-semibold text-gray-900 dark:text-white">{{ t.artist }} – {{ t.track }}</span><span class="mt-0.5 block text-sm text-gray-600 dark:text-gray-300">{{ why }}</span></span>
-</a>
-{% endcomponent connection_card %}
+{%- set label = t.artist ~ " – " ~ t.track -%}
+{%- set first = island.edges[r.edges[0]] -%}
+{%- set badge = "rounded px-2 py-0.5 text-xs font-medium" -%}
+<li class="flex flex-col gap-3 py-4 sm:flex-row sm:items-start" data-track data-source="{{ t.source }}" data-row data-group="{{ r.group }}" data-peer="{{ r.peer }}" data-type="{{ first.type }}" data-class="{{ first.class }}" data-edges="{{ r.edges | join(sep=" ") }}">
+  <div class="flex min-w-0 flex-1 gap-3">
+    {%- if t.youtube %}
+    <button type="button" data-play="{{ t.source }}" class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-primary-700 hover:bg-primary-50 focus:outline-none focus:ring-2 focus:ring-primary-300 dark:text-primary-400 dark:hover:bg-gray-700" aria-label="{{ <tr key="card.play" l={l} vars={ {"label": label} } /> }}" data-i18n-aria-label="card.play" data-i18n-vars="{{ {"label": label} | json_encode }}"><span data-icon-play>{{ <icon name="play" cls="h-5 w-5" /> }}</span><span data-icon-pause>{{ <icon name="pause" cls="h-5 w-5" /> }}</span></button>
+    {%- else %}<span class="w-10 shrink-0"></span>{%- endif %}
+    <a href="{{ href }}" class="shrink-0" tabindex="-1" aria-hidden="true">
+      {%- if t.thumbnail %}<img class="h-14 w-24 rounded object-cover" data-thumb {{ <still t={t} sizes="96px" /> }} alt="" loading="lazy" width="96" height="54">{% else %}<span class="flex h-14 w-24 items-center justify-center rounded bg-gradient-to-br from-primary-600 to-pink-800 text-white/70">{{ <icon name="music" /> }}</span>{% endif %}
+    </a>
+    <div class="min-w-0 flex-1">
+      <a href="{{ href }}" data-row-link class="block text-sm font-semibold text-gray-900 hover:underline dark:text-white">{{ label }}</a>
+      <div class="mt-1 flex flex-wrap gap-1.5" data-row-badges>
+        <span class="{{ badge }} bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300">{{ <tx key={"conn.group." ~ r.group} l={l} /> }}</span>
+        <span class="{{ badge }} {% if first.class == "explicit" %}bg-primary-100 text-primary-800 dark:bg-primary-900 dark:text-primary-300{% else %}bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-300{% endif %}">{{ <tx key={"conn.badge." ~ first.class} l={l} /> }}</span>
+      </div>
+      <div class="mt-2 space-y-1 text-sm text-gray-600 dark:text-gray-300" data-row-text>
+        {%- for id in r.edges %}{% set e = island.edges[id] %}
+        {%- if e.type == "connection" %}
+        <p data-reason="{{ id }}"{% if id not in reasons %} lang="en"{% endif %}>{% if r.group == "mutual" %}<span class="font-medium text-gray-900 dark:text-white">{% if e.from == island.focus %}{{ <tx key="conn.here" l={l} /> }}{% else %}{{ <tx key="conn.there" l={l} /> }}{% endif %}</span> {% endif %}{% if id in reasons %}{{ reasons[id] }}{% else %}{{ fallback[id] }} <span class="{{ badge }} bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300">{{ <tx key="conn.untranslated" l={l} /> }}</span>{% endif %}</p>
+        {%- else %}
+        <p data-reason="{{ id }}">{% if e.from == island.focus %}{{ <tx key="conn.mention.out" l={l} /> }}{% else %}{{ <tx key="conn.mention.in" l={l} /> }}{% endif %}</p>
+        {%- endif %}{% endfor %}
+      </div>
+      <details class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+        <summary class="inline-flex min-h-6 cursor-pointer items-center font-medium text-primary-700 hover:underline dark:text-primary-400">{{ <tx key="conn.how" l={l} /> }}</summary>
+        <ul class="mt-1 space-y-1">
+          {%- for id in r.edges %}{% set e = island.edges[id] %}{% if e.from == island.focus %}{% set by = me %}{% else %}{% set by = t %}{% endif %}
+          <li>{{ <tx key={"conn.how." ~ e.type} l={l} vars={ {"label": by.artist ~ " – " ~ by.track} } /> }}: <code>content/{{ by.source }}</code></li>
+          {%- endfor %}
+        </ul>
+      </details>
+    </div>
+  </div>
+  <div class="flex shrink-0 items-center gap-1 pl-12 sm:pl-0">
+    <button type="button" hidden data-constellation-show="{{ r.peer }}" class="inline-flex h-10 w-10 items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-200 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white dark:focus:ring-gray-700" aria-label="{{ <tr key="conn.show_on_map" l={l} vars={ {"label": label} } /> }}" title="{{ l["conn.on_map"] }}" data-i18n-aria-label="conn.show_on_map" data-i18n-title="conn.on_map" data-i18n-vars="{{ {"label": label} | json_encode }}">{{ <icon name="constellation" cls="h-4 w-4" /> }}</button>
+    {%- if t.youtube %}{{ <track_actions source={t.source} label={label} l={l} variant="row" /> }}{% endif %}
+  </div>
+</li>
+{% endcomponent connection_row %}
 
 {#- A yearbook on the list and the landing page: the year, its counts, a mosaic of its first
     reviewed tracks' stills. b is an entry of catalog.yearbooks. -#}
