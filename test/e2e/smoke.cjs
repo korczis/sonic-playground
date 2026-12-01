@@ -5048,7 +5048,8 @@ async function shot(page, name) {
     }
     // Live controls and cinema: a slider writes its value into the URL; cinema fills the screen
     // with the video, the picture around it, and the settings sheet never lies over it.
-    await page.evaluate(() => { window.SonicVisualizer.set('prism'); window.SonicVisualizer.param('warp', 1.5); });
+    // liquid, not prism: the steps below need the mode's chip, and a withheld mode has none.
+    await page.evaluate(() => { window.SonicVisualizer.set('liquid'); window.SonicVisualizer.param('warp', 1.5); });
     check(new URL(page.url()).searchParams.get('viz.warp') === '1.5', 'visualiser: a live control is in the URL (viz.warp)');
     await page.evaluate(() => window.SonicVisualizer.cinema(true));
     await page.waitForTimeout(300);
@@ -6156,8 +6157,11 @@ async function shot(page, name) {
     const derived = ['', sample.path, ...(concept ? [`concept/${concept.slug}/`] : []),
       ...(year ? [`yearbook/${year.year}/`] : [])];
     await page.goto(at(''), { waitUntil: 'domcontentloaded' });
-    const linked = (await head()).links.filter((h) => h.startsWith(site) && !/[#?]/.test(h) && h.endsWith('/'))
-      .map((h) => h.slice(site.length)).filter((r) => !langs.some((c) => r.startsWith(c + '/')));
+    // The candidates come from the sitemap, every page the site has, not from the home page's links:
+    // read at domcontentloaded on the live host the home page listed four classes and the check
+    // failed in production's verify (run 46546045328) while it passed on the artefact.
+    const linked = (await sitemap()).filter((h) => h.startsWith(site) && !/[#?]/.test(h) && h.endsWith('/'))
+      .map((h) => h.slice(site.length)).filter((r) => !langs.some((c) => r.startsWith(c + '/')) && !/\/page\/\d+\/$/.test(r));
     // One candidate per path shape (first segment, depth): a facet list, a term, a fixed page.
     const shapes = new Map();
     for (const rel of [...derived, ...linked]) {
