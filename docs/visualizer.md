@@ -20,7 +20,7 @@ Each an original picture in homage to one visualisation of the Winamp era. A Web
 | Ribbon Flux | `flux` | Plugins | 2D canvas (p5.js) |  | `trails`, `warp`, `react`, `hue` | After G-Force (Andy O'Meara, SoundSpectrum) |
 | Tidal Grid | `tidal` | Plugins | WebGL (three.js) | Signal Tower | `speed`, `zoom`, `react`, `hue` | After WhiteCap (SoundSpectrum) |
 | Signal Tower | `tower` | Plugins | 2D canvas (p5.js) |  | `react`, `detail`, `glow` | After Winamp's own spectrum analyser and oscilloscope (1997) |
-| Hyperloop | `hyperloop` | Plugins | WebGL (three.js) | Starlane | `speed`, `warp`, `react`, `hue`, `rings` | After Tripex (Ben Marsh) |
+| Hyperloop | `hyperloop` | Plugins | WebGL (three.js) | Starlane | `speed`, `warp`, `react`, `hue` | After Tripex (Ben Marsh) |
 | Chrome Heart | `chrome` | Plugins | WebGL (three.js) | Ripple Pulse | `warp`, `speed`, `react`, `glow` | After Morphyre (Gordon Williams) |
 | Pocket Scope | `pocket` | Plugins | 2D canvas (p5.js) |  | `react`, `detail`, `hue` | After Nullsoft Tiny Fullscreen |
 | Whirlpool | `whirlpool` | Plugins | WebGL (three.js) | Ribbon Flux | `warp`, `trails`, `react`, `hue` | After Goom (Jean-Christophe Hoelt) |
@@ -29,7 +29,7 @@ Each an original picture in homage to one visualisation of the Winamp era. A Web
 | Kaleido | `kaleido` | Presets | 2D canvas (p5.js) |  | `symmetry`, `speed`, `react`, `hue` | After Tuggummi's AVS compositions |
 | Starlane | `starlane` | Presets | 2D canvas (p5.js) |  | `speed`, `density`, `react`, `hue` | After the AVS presets Winamp 5 shipped with |
 | Silk Current | `silk` | Presets | WebGL (three.js) | Northern Veil | `warp`, `trails`, `react`, `hue` | After Krash's MilkDrop presets |
-| Fractal Cathedral | `cathedral` | Presets | WebGL (three.js) | Kaleido | `symmetry`, `zoom`, `react`, `hue` | After Rovastar's fractal MilkDrop presets |
+| Fractal Cathedral | `cathedral` | Presets | WebGL (three.js) | Kaleido | `symmetry`, `zoom`, `react`, `hue`, `rays` | After Rovastar's fractal MilkDrop presets |
 | Polygon Rave | `rave` | Presets | 2D canvas (p5.js) |  | `symmetry`, `trails`, `react`, `hue` | After Unchained's geometric MilkDrop presets |
 | Ripple Pulse | `ripple` | Presets | 2D canvas (p5.js) |  | `speed`, `detail`, `react`, `hue` | After Zylot's rhythmic MilkDrop presets |
 | Northern Veil | `veil` | Presets | 2D canvas (p5.js) |  | `speed`, `glow`, `react`, `hue` | After Aderrasi's atmospheric MilkDrop presets |
@@ -55,7 +55,7 @@ The live controls: one vocabulary every mode draws from, and a mode's own. Each 
 | Detail | `viz.detail` | 0.25 - 2 / 0.05 | 1 | How fine the shapes are. | tower, pocket, garden, ripple, reef, mercury, fold, moire |
 | Density | `viz.density` | 0.25 - 2 / 0.05 | 1 | How many things are drawn. | choir, starlane, swarm |
 | Glow | `viz.glow` | 0 - 2 / 0.05 | 1 | How strongly the light blooms. | prism, tower, chrome, veil, mercury |
-| Rings | `viz.rings` | 1 - 5 / 0.5 | 2 | Hyperloop's own: rings per unit of depth. | hyperloop |
+| Rays | `viz.rays` | 1 - 4 / 0.5 | 2 | Fractal Cathedral's own: rays per mirrored part. | cathedral |
 
 ## Keys
 
@@ -133,7 +133,7 @@ Starts again after its last cue.
 | 1 | Northern Veil | speed=0.8 | 8 bars | Fade (1 bar) |
 | 2 | Silk Current | trails=0.9 | 8 bars | Crossfade (2 bars) |
 | 3 | Liquid Mirror |  | Until: a new section (at most 32 bars) | Fade (1 bar) |
-| 4 | Hyperloop | rings=3 | 16 bars | Cut |
+| 4 | Fractal Cathedral | rays=3 | 16 bars | Cut |
 
 ### Peak time (`?viz.set=peak`)
 
@@ -141,7 +141,7 @@ Starts again after its last cue.
 
 | # | Mode | Parameters | Length | Transition |
 |---|---|---|---|---|
-| 1 | Prism Bloom | glow=1.4 | Until: a drop (at most 32 bars) | Crossfade (2 bars) |
+| 1 | Mercury Lava | glow=1.4 | Until: a drop (at most 32 bars) | Crossfade (2 bars) |
 | 2 | Fractal Cathedral |  | 8 bars | Cut |
 | 3 | Ember Drift | speed=1.4 | 8 bars | Fade (1 bar) |
 | 4 | Tidal Grid |  | 30 seconds | Crossfade (4 bars) |

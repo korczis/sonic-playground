@@ -2531,8 +2531,8 @@ async function shot(page, name) {
       const far = { availLeft: 1440, availTop: 0, availWidth: 1920, availHeight: 1080, width: 1920, height: 1080 };
       window.getScreenDetails = () => Promise.resolve({ currentScreen: here, screens: [here, far] });
     });
-    await page.goto(at('?viz=hyperloop'), { waitUntil: 'load' });
-    await page.waitForFunction(() => window.SonicVisualizer && window.SonicVisualizer.mode() === 'hyperloop' && window.SonicProjector, null, { timeout: 10000 }).catch(() => {});
+    await page.goto(at('?viz=cathedral'), { waitUntil: 'load' });
+    await page.waitForFunction(() => window.SonicVisualizer && window.SonicVisualizer.mode() === 'cathedral' && window.SonicProjector, null, { timeout: 10000 }).catch(() => {});
     const hidden = async (p) => p.evaluate(() => {
       const hud = document.getElementById('visualizer-hud');
       const focusable = [...hud.querySelectorAll('a, button, input, select')].filter((e) => e.offsetParent !== null || e.getClientRects().length > 0);
@@ -2548,7 +2548,7 @@ async function shot(page, name) {
     for (let i = 0; i < 14; i++) { await page.keyboard.press('Tab'); inHud = inHud || await page.evaluate(() => !!document.activeElement.closest('#visualizer-hud')); }
     check(!inHud, 'viz hud: the tab order never enters the hidden HUD');
     await page.evaluate(() => document.getElementById('visualizer-full').focus());
-    // H shows it, rendered from the data: the mode, the parameters (the mode's own "rings" too),
+    // H shows it, rendered from the data: the mode, the parameters (the mode's own "rays" too),
     // readouts that change, the key map; remembered.
     await page.keyboard.press('h');
     await page.waitForFunction(() => window.SonicVizHud && !document.getElementById('visualizer-hud').hidden && document.querySelector('[data-viz-hud-value="level"]'), null, { timeout: 8000 }).catch(() => {});
@@ -2564,17 +2564,17 @@ async function shot(page, name) {
     const r1 = await read();
     await page.waitForTimeout(1300);
     const r2 = await read();
-    check(r1.mode === await page.evaluate(() => window.Sonic.t('viz.mode.hyperloop')) && r1.params.join() === 'speed,warp,react,hue,rings' && r1.keys === r1.table && r1.remembered === true,
+    check(r1.mode === await page.evaluate(() => window.Sonic.t('viz.mode.cathedral')) && r1.params.join() === 'symmetry,zoom,react,hue,rays' && r1.keys === r1.table && r1.remembered === true,
       `viz hud: H shows it from the data: the mode, its parameters (its own too), every key (${JSON.stringify(r1)})`);
     check((r1.level !== r2.level || r1.phase !== r2.phase) && parseInt(r2.fps, 10) > 0 && r2.source === await page.evaluate(() => window.Sonic.t('viz.hud_source_mic')),
       `viz hud: the readouts follow the analysis and the frames (${JSON.stringify([r1, r2].map((r) => [r.level, r.phase, r.fps, r.source]))})`);
     check((await tree(page)).includes(hudName), 'viz hud: shown, it is in the accessibility tree');
     if (process.env.SMOKE_SHOTS) await page.screenshot({ path: path.join(process.env.SMOKE_SHOTS, 'viz-hud.png') });
     // A HUD slider edits the picture and the URL; the mode's own parameter reaches its uniform.
-    await page.locator('#viz-hud-param-rings').fill('3.5');
+    await page.locator('#viz-hud-param-rays').fill('3.5');
     await page.waitForTimeout(400);
-    const edit = await page.evaluate(() => ({ rings: window.SonicVisualizer.params().rings, url: new URL(location.href).searchParams.get('viz.rings'), sel: window.SonicVisualizer.selected() }));
-    check(edit.rings === 3.5 && edit.url === '3.5' && edit.sel === 'rings', `viz hud: a slider edits the parameter, the URL and the selection (${JSON.stringify(edit)})`);
+    const edit = await page.evaluate(() => ({ rays: window.SonicVisualizer.params().rays, url: new URL(location.href).searchParams.get('viz.rays'), sel: window.SonicVisualizer.selected() }));
+    check(edit.rays === 3.5 && edit.url === '3.5' && edit.sel === 'rays', `viz hud: a slider edits the parameter, the URL and the selection (${JSON.stringify(edit)})`);
     // A family's declared uniform map: define() keeps it (a probe mode, built and dropped).
     const probe = await page.evaluate(() => {
       const G = window.SonicVizGL;
@@ -2618,16 +2618,16 @@ async function shot(page, name) {
       },
       param_next: async (b) => { const list = await plist(); const a = await state(); await press(b); return (await state()).sel === list[(list.indexOf(a.sel) + 1) % list.length]; },
       param_prev: async (b) => { const list = await plist(); const a = await state(); await press(b); return (await state()).sel === list[(list.indexOf(a.sel) - 1 + list.length) % list.length]; },
-      param_up: async (b) => { await V(() => { window.SonicVisualizer.selected('speed'); window.SonicVisualizer.param('speed', 1); }); await press(b); const s = await state(); return s.params.speed > 1 && /viz\.speed=/.test(s.url); },
-      param_down: async (b) => { await V(() => { window.SonicVisualizer.selected('speed'); window.SonicVisualizer.param('speed', 1); }); await press(b); return (await state()).params.speed < 1; },
-      param_reset: async (b) => { await V(() => { window.SonicVisualizer.selected('warp'); window.SonicVisualizer.param('warp', 1.7); }); await press(b); const s = await state(); return s.params.warp === conf.params.warp.default && !/viz\.warp=/.test(s.url); },
-      params_reset: async (b) => { await V(() => { window.SonicVisualizer.param('warp', 1.7); window.SonicVisualizer.param('speed', 2); }); await press(b); const s = await state(); return s.params.warp === 1 && s.params.speed === 1; },
+      param_up: async (b) => { await V(() => { window.SonicVisualizer.selected('zoom'); window.SonicVisualizer.param('zoom', 1); }); await press(b); const s = await state(); return s.params.zoom > 1 && /viz\.zoom=/.test(s.url); },
+      param_down: async (b) => { await V(() => { window.SonicVisualizer.selected('zoom'); window.SonicVisualizer.param('zoom', 1); }); await press(b); return (await state()).params.zoom < 1; },
+      param_reset: async (b) => { await V(() => { window.SonicVisualizer.selected('zoom'); window.SonicVisualizer.param('zoom', 1.7); }); await press(b); const s = await state(); return s.params.zoom === conf.params.zoom.default && !/viz\.zoom=/.test(s.url); },
+      params_reset: async (b) => { await V(() => { window.SonicVisualizer.param('zoom', 1.7); window.SonicVisualizer.param('hue', 90); }); await press(b); const s = await state(); return s.params.zoom === 1 && s.params.hue === 0; },
       randomise: async (b) => {
-        await V(() => window.SonicVisualizer.param('react', 1.3));
+        await V(() => window.SonicVisualizer.param('react', 0.7));
         const a = await state(); await press(b); const z = await state();
-        const ks = Object.keys(a.params).filter((k) => ['speed', 'warp', 'hue', 'rings'].includes(k));
+        const ks = Object.keys(a.params).filter((k) => ['symmetry', 'zoom', 'hue', 'rays'].includes(k));
         const inRange = ks.every((k) => z.params[k] >= conf.params[k].min && z.params[k] <= conf.params[k].max);
-        return z.params.react === 1.3 && ks.some((k) => z.params[k] !== a.params[k]) && inRange;
+        return z.params.react === 0.7 && ks.some((k) => z.params[k] !== a.params[k]) && inRange;
       },
       set_toggle: async (b) => { const chosen = await V(() => window.SonicVisualizer.show.chosen()); await press(b); const on = (await state()).show; await press(b); return !!on && on.set === chosen && !(await state()).show; },
       cue_next: async (b) => {
@@ -2657,7 +2657,7 @@ async function shot(page, name) {
         const hudGone = !(await state()).hud;
         await press(b);
         const closed = !(await state()).open;
-        await V(() => window.SonicVisualizer.open('hyperloop'));
+        await V(() => window.SonicVisualizer.open('cathedral'));
         return hudGone && closed;
       },
     };
@@ -2679,8 +2679,8 @@ async function shot(page, name) {
       await V(() => window.SonicVisualizer.hud(true));
       await page.evaluate(() => document.getElementById('visualizer-full').focus());
       if (k.action === 'mode_nth') await V(() => window.SonicVisualizer.set('liquid'));
-      // The parameters' keys on the mode with an own parameter (the table runs in any order).
-      if (k.when === 'hud') await V(() => window.SonicVisualizer.set('hyperloop'));
+      // The parameters' keys on the mode with an own parameter (cathedral's rays) (the table runs in any order).
+      if (k.when === 'hud') await V(() => window.SonicVisualizer.set('cathedral'));
       const results = [];
       for (let i = 0; i < k.keys.length; i++) {
         if (k.action === 'mode_nth' && i > 2 && i < k.keys.length - 1) continue; // 1-3 and 0 suffice
@@ -2691,16 +2691,16 @@ async function shot(page, name) {
       check(results.every(Boolean), `viz hud: ${k.keys.join(' / ')} does ${k.action} (${JSON.stringify(results)})`);
     }
     // The HUD's own buttons: randomise and reset the selected parameter; the overlays' toggles.
-    await V(() => { window.SonicVisualizer.set('hyperloop'); window.SonicVisualizer.hud(true); });
+    await V(() => { window.SonicVisualizer.set('cathedral'); window.SonicVisualizer.hud(true); });
     await page.waitForFunction(() => !document.getElementById('visualizer-hud').hidden, null, { timeout: 4000 }).catch(() => {});
-    await V(() => window.SonicVisualizer.selected('warp'));
-    await V(() => window.SonicVisualizer.param('warp', 1.9));
+    await V(() => window.SonicVisualizer.selected('zoom'));
+    await V(() => window.SonicVisualizer.param('zoom', 1.9));
     await page.click('[data-viz-hud-act="param_reset"]');
     await page.click('[data-viz-hud-overlay="spectrum"]');
     await page.selectOption('#viz-hud-set', 'peak');
     const btn = await state();
-    check(btn.params.warp === 1 && btn.overlays.includes('spectrum') && await V(() => window.SonicVisualizer.show.chosen()) === 'peak',
-      `viz hud: its buttons reset, toggle an overlay and choose a set (${JSON.stringify({ warp: btn.params.warp, overlays: btn.overlays })})`);
+    check(btn.params.zoom === 1 && btn.overlays.includes('spectrum') && await V(() => window.SonicVisualizer.show.chosen()) === 'peak',
+      `viz hud: its buttons reset, toggle an overlay and choose a set (${JSON.stringify({ zoom: btn.params.zoom, overlays: btn.overlays })})`);
     // Every overlay at once, the HUD rendered again in the other language.
     await V(() => window.SonicVisualizer.overlays(window.SonicVisualizer.registry().conf.overlays.map((o) => o.id)));
     await page.waitForFunction(() => window.SonicVizOverlay.drawn().length === window.SonicVisualizer.registry().conf.overlays.length, null, { timeout: 4000 }).catch(() => {});
@@ -2782,11 +2782,11 @@ async function shot(page, name) {
     await page.waitForTimeout(800);
     await V(() => { window.SonicAudio.features.section += 1; });
     await page.waitForFunction(() => { const s = window.SonicVisualizer.show.state(); return s && s.index === 3; }, null, { timeout: 6000 }).catch(() => {});
-    const s3 = await V(() => ({ show: window.SonicVisualizer.show.state(), mode: window.SonicVisualizer.mode(), rings: window.SonicVisualizer.params().rings }));
-    check(s3.show && s3.show.index === 3 && s3.mode === 'hyperloop' && s3.rings === 3, `viz hud: a new section ends a cue "until section" (${JSON.stringify(s3)})`);
+    const s3 = await V(() => ({ show: window.SonicVisualizer.show.state(), mode: window.SonicVisualizer.mode(), rays: window.SonicVisualizer.params().rays }));
+    check(s3.show && s3.show.index === 3 && s3.mode === 'cathedral' && s3.rays === 3, `viz hud: a new section ends a cue "until section" (${JSON.stringify(s3)})`);
     if (view) {
-      await view.waitForFunction(() => window.SonicVisualizer.mode() === 'hyperloop', null, { timeout: 8000 }).catch(() => {});
-      check(await view.evaluate(() => window.SonicVisualizer.mode() === 'hyperloop'), 'viz hud: the output follows the cue a section brought');
+      await view.waitForFunction(() => window.SonicVisualizer.mode() === 'cathedral', null, { timeout: 8000 }).catch(() => {});
+      check(await view.evaluate(() => window.SonicVisualizer.mode() === 'cathedral'), 'viz hud: the output follows the cue a section brought');
     }
     // The last cue, shortened to two bars, ends on the music's bar clock and the set loops.
     await V(() => { window.SonicVisualizer.registry().sets[0].cues[3].length = { bars: 2 }; });

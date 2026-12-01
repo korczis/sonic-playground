@@ -143,7 +143,7 @@ class VizDocs(unittest.TestCase):
         self.assertIn('"camera"', page)
         self.assertIn("Stops on its last cue.", page)
         self.assertIn("| 1 | Northern Veil |  | Until: a drop | Fade |", page)
-        self.assertIn("`rings`", page)
+        self.assertIn("`rays`", page)
         self.assertIn("`overlay.tempo`", page)
 
 

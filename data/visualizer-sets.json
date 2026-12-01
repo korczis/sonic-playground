@@ -9,14 +9,14 @@
         { "mode": "veil",      "params": { "speed": 0.8 },  "length": { "bars": 8 },                   "transition": { "kind": "fade", "bars": 1 } },
         { "mode": "silk",      "params": { "trails": 0.9 }, "length": { "bars": 8 },                   "transition": { "kind": "crossfade", "bars": 2 } },
         { "mode": "liquid",                                 "length": { "until": "section", "bars": 32 }, "transition": { "kind": "fade", "bars": 1 } },
-        { "mode": "hyperloop", "params": { "rings": 3 },    "length": { "bars": 16 },                  "transition": { "kind": "cut-free" } }
+        { "mode": "cathedral", "params": { "rays": 3 },     "length": { "bars": 16 },                  "transition": { "kind": "cut-free" } }
       ]
     },
     {
       "id": "peak",
       "loop": true,
       "cues": [
-        { "mode": "prism",     "params": { "glow": 1.4 },   "length": { "until": "drop", "bars": 32 },    "transition": { "kind": "crossfade", "bars": 2 } },
+        { "mode": "mercury",   "params": { "glow": 1.4 },   "length": { "until": "drop", "bars": 32 },    "transition": { "kind": "crossfade", "bars": 2 } },
         { "mode": "cathedral",                              "length": { "bars": 8 },                   "transition": { "kind": "cut-free" } },
         { "mode": "ember",     "params": { "speed": 1.4 },  "length": { "bars": 8 },                   "transition": { "kind": "fade", "bars": 1 } },
         { "mode": "tidal",                                  "length": { "seconds": 30 },               "transition": { "kind": "crossfade", "bars": 4 } }

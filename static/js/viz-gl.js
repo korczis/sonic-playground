@@ -476,7 +476,6 @@
     // by the bands; a big event sends a ring of light down it; fog in the key, the light at its
     // end in the accent; sparks on the hats.
     hyperloop: [
-      'uniform float uRings;',
       'void main() {',
       '  vec2 p = (centred(vUv) - panC() * 0.4)',
       '    * (1.0 - (0.1 * uPunch + 0.06 * uSnap) * uMotion);',
@@ -490,8 +489,7 @@
       // A snare twists the tunnel for a moment.
       '  a += 0.25 * sin(uBar * TAU) * uMotion * uPace * depth * 0.3',
       '    + (uTurn * TAU / 16.0 + 0.3 * uSnap) * uMotion;',
-      // The rings per unit of depth: the mode's own parameter "rings" (data/visualizer.json).
-      '  float ringId = floor(z * uRings); float ring = fract(z * uRings);',
+      '  float ringId = floor(z * 2.0); float ring = fract(z * 2.0);',
       '  float edge = smoothstep(0.43, 0.5, abs(ring - 0.5)) + 0.25 * smoothstep(0.25, 0.5, abs(ring - 0.5));',
       '  float segs = 8.0 + floor(vary(2.0) * 3.0) * 4.0;',
       '  float tw = a / TAU * segs + ringId * 0.5;',
@@ -549,6 +547,7 @@
     // by the fold that came closest and glowing with its band, rays through the glass, leading
     // that glints on the beat.
     cathedral: [
+      'uniform float uRays;',
       'void main() {',
       '  vec2 cp = centred(vUv) - panC() * 0.3;',
       '  vec2 p = cp * 1.5 / uZoom * (1.0 - 0.06 * uPunch * uMotion);',
@@ -572,7 +571,8 @@
       '  float ca = atan(cp.y, cp.x);',
       // The rays light the middle and the outer panes recede, so the eye has a centre: lit evenly
       // to the edges the tiling read cluttered (round 2 pass 1).
-      '  glass *= 0.12 + (0.7 + 0.6 * sin(ca * n * 2.0 + uTime * 0.3)) * exp(-length(cp) * 2.6);',
+      // The rays per mirrored part: the mode's own parameter "rays" (data/visualizer.json).
+      '  glass *= 0.12 + (0.7 + 0.6 * sin(ca * n * uRays + uTime * 0.3)) * exp(-length(cp) * 2.6);',
       '  float ld = 1.0 - smoothstep(0.0, 0.007, lead);',
       '  vec3 col = glass * (1.0 - ld * 0.9) + mix(vec3(1.0, 0.92, 0.75), accentC(), 0.4) * ld * (0.006 + (0.3 * uPunch + 0.1 * uPulse) * uFlash);',
       '  col += accentC() * 0.14 * (0.3 + 0.6 * uExpo + 0.3 * max(uBass, 0.0) * uFlash) * exp(-dot(cp, cp) * 8.0);',
