@@ -5434,10 +5434,13 @@ async function shot(page, name) {
     const linked = (await sitemap()).filter((h) => h.startsWith(site) && !/[#?]/.test(h) && h.endsWith('/'))
       .map((h) => h.slice(site.length)).filter((r) => !langs.some((c) => r.startsWith(c + '/')) && !/\/page\/\d+\/$/.test(r));
     // One candidate per path shape (first segment, depth): a facet list, a term, a fixed page.
+    // Every review lives at the root (/<slug>/), so the catalogue's tracks are one shape, not
+    // one each: 1,300+ page loads made the part outlast the smoke watchdog in a full run.
+    const tracks = new Set(catalog.tracks.map((t) => t.path));
     const shapes = new Map();
     for (const rel of [...derived, ...linked]) {
       const seg = rel.split('/').filter(Boolean);
-      const shape = seg.length ? `${seg.length === 1 && rel === sample.path ? 'track' : seg[0]}/${seg.length}` : '';
+      const shape = seg.length ? `${tracks.has(rel) ? 'track' : seg[0]}/${seg.length}` : '';
       if (!shapes.has(shape)) shapes.set(shape, rel);
     }
     const byClass = new Map();
