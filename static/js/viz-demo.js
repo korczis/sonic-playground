@@ -676,8 +676,11 @@
         // A snare spins it on (a push that decays over half a second).
         jolt = Math.max(jolt * Math.exp(-dt / 0.5), U.uSnap.value * 2.5 * m.motion);
         var paced = pacedStep(ctx, an, s);
-        spin += paced * (0.45 + 1.2 * ld) + dt * jolt * m.motion;
-        tilt += paced * (0.15 + 0.3 * ld);
+        // As fast as music is heard (the driver), not only as the exposure, which falls for
+        // seconds into a silence: glenz spun on there and moved as much without music as with it.
+        var w = drive(an, s);
+        spin += paced * (0.45 + 1.2 * ld) * (0.25 + 0.75 * w) + dt * jolt * m.motion;
+        tilt += paced * (0.15 + 0.3 * ld) * (0.25 + 0.75 * w);
         // The outer solid is this section's, morphed from the last section's.
         var now = Math.floor(m.variant * 4) % 4, was = Math.floor(m.prevVariant * 4) % 4;
         radii(was, now, mo * mo * (3 - 2 * mo), p.u.uR0.value);
