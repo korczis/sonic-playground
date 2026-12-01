@@ -4641,12 +4641,21 @@ async function shot(page, name) {
       }
       return l.sort((p, q) => p - q)[3];
     };
+    // The governor steps once a frame drawn (static/js/viz-map.js frame()), so it is judged on
+    // the frames drawn while it was fed: at 44 fps and uncapped liquid read depth 0.00 and gain
+    // 0.35, on CI's software GPU (liquid at 2-11 fps) depth 1.00 and gain 1.00 (run
+    // 46637982481). Judged from 15 fps, the middle capped grade a full run is made at
+    // (SMOKE_FPS 44/15/4); the frames drawn are said, so a miss above it reads as the
+    // governor's, not the rate's.
+    const drawn = () => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]')
+      .getAttribute('data-visualizer-frame') || 0));
     for (const mode of ['starlane', 'liquid']) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForFunction((m) => window.SonicVisualizer.shown() === m, mode,
         { timeout: 10000 }).catch(() => {});
       await page.waitForTimeout(2500);
       const free = await lumaOf();
+      const fed = [await drawn(), Date.now()];
       await page.evaluate(() => {
         const meter = window.SonicVisualizer.meter();
         const [gw, gh] = meter.reading.grid;
@@ -4660,15 +4669,18 @@ async function shot(page, name) {
       await page.waitForTimeout(1500);
       const held = await page.evaluate(() => ({ depth: window.SonicVisualizer.flashes().depth,
         gain: window.SonicVisualizer.map().gain }));
+      const frames = (await drawn()) - fed[0];
+      const rate = frames / ((Date.now() - fed[1]) / 1000);
       const dimmed = await lumaOf();
       await page.evaluate(() => clearInterval(window.__feed));
       await page.waitForTimeout(3000);
       const freed = await page.evaluate(() => window.SonicVisualizer.flashes().depth);
-      check(held.depth < 0.2 && held.gain < 0.8 && dimmed < 0.9 * free && freed > 0.9,
-        `visualiser (flash governor, ${mode}): a picture metered flashing loses its fast swing and `
-        + `is dimmed (depth ${held.depth.toFixed(2)}, gain ${held.gain.toFixed(2)}; median `
-        + `luminance ${free.toFixed(3)} -> ${dimmed.toFixed(3)}), and comes back once it stops `
-        + `(depth ${freed.toFixed(2)} 3 s on)`);
+      await judgeAtRate(page, { minFps: 15, fps: rate,
+        ok: held.depth < 0.2 && held.gain < 0.8 && dimmed < 0.9 * free && freed > 0.9,
+        said: `visualiser (flash governor, ${mode}): a picture metered flashing loses its fast `
+          + `swing and is dimmed (depth ${held.depth.toFixed(2)}, gain ${held.gain.toFixed(2)}; `
+          + `median luminance ${free.toFixed(3)} -> ${dimmed.toFixed(3)}), and comes back once it `
+          + `stops (depth ${freed.toFixed(2)} 3 s on; ${frames} frames drawn while fed)` });
     }
     // A held arrow steps the mode once: its repeats (about ten a second) switched the mode and
     // snapped the black veil over the picture at that rate, a flash of its own.
