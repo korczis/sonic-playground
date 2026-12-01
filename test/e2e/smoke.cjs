@@ -3861,9 +3861,13 @@ async function shot(page, name) {
     await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic' && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 30000 }).catch(() => {});
     check(await page.evaluate(() => window.SonicVisualizer.source()) === 'mic', 'visualiser (p5 modes): the music is heard through the microphone');
     const stage = '[data-visualizer-stage] canvas';
-    // The picture over ~1.5 s: the mean absolute change of its cells between samples, its hue.
+    // The picture over ~1.5 s: the mean absolute change of its cells between samples, its hue,
+    // and the frames it drew a second meanwhile.
+    const drawn = () => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]')
+      .getAttribute('data-visualizer-frame') || 0));
     const watchPicture = async () => {
       let prev = null, moved = 0, n = 0, hx = 0, hy = 0;
+      const from = [await drawn(), Date.now()];
       for (let k = 0; k < 7; k++) {
         const s = await page.evaluate(pictureStats, stage);
         if (prev) { moved += s.cells.reduce((acc, y, c) => acc + Math.abs(y - prev.cells[c]), 0) / s.cells.length; n++; }
@@ -3871,8 +3875,17 @@ async function shot(page, name) {
         prev = s;
         await page.waitForTimeout(220);
       }
-      return { moved: moved / n, hue: (Math.atan2(hy, hx) / (Math.PI * 2) + 1) % 1, luma: prev.luma };
+      const rate = ((await drawn()) - from[0]) / ((Date.now() - from[1]) / 1000);
+      const hue = (Math.atan2(hy, hx) / (Math.PI * 2) + 1) % 1;
+      return { moved: moved / n, hue, luma: prev.luma, rate };
     };
+    // Veil, the calm mode, drifts on its own and answers the music gently, and how much more it
+    // moves with music than in silence falls with the frame rate: 3.7x uncapped, 3.3x at 44 fps,
+    // 2.2x at 15 and 1.9x at 4 on main before round 2 (2026-11-29), 3.0x and 3.4x uncapped and
+    // at 44 after round 2 pass 3; on CI 2.1-2.8x at 20-31 fps, then 1.59x where the page drew
+    // at 18 (run 46637982481). Judged on the rate it drew at while it was watched with music;
+    // every other mode clears 1.6x on CI with room and is judged at any rate.
+    const MOVES_FPS = { veil: 30 };
     const arc = (h0, h1) => { const d = Math.abs(h1 - h0) % 1; return Math.min(d, 1 - d); };
     const p5modes = await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).modes.filter((m) => m.engine === 'p5').map((m) => m.id));
     let chord = 0;
@@ -3890,8 +3903,11 @@ async function shot(page, name) {
       // The key shows within about 8 s (read over 8 s, held 2 s, the palette turning over 3 s).
       await page.waitForTimeout(8000);
       const turned = await watchPicture();
-      check(music.moved > quiet.moved * 1.6 && music.moved > 0.004,
-        `visualiser (${mode}): the picture moves with the music (cell change ${music.moved.toFixed(4)} with music, ${quiet.moved.toFixed(4)} in silence)`);
+      await judgeAtRate(page, { minFps: MOVES_FPS[mode] || 0, fps: music.rate,
+        ok: music.moved > quiet.moved * 1.6 && music.moved > 0.004,
+        said: `visualiser (${mode}): the picture moves with the music (cell change `
+          + `${music.moved.toFixed(4)} with music, ${quiet.moved.toFixed(4)} in silence, `
+          + `${music.rate.toFixed(0)} fps)` });
       check(arc(music.hue, turned.hue) > 0.05,
         `visualiser (${mode}): the harmony colours it (mean hue ${music.hue.toFixed(3)} in ${chord ? 'C' : 'F#'}, ${turned.hue.toFixed(3)} in ${chord ? 'F#' : 'C'}, ${arc(music.hue, turned.hue).toFixed(3)} apart)`);
     }
