@@ -135,7 +135,7 @@
         <p data-viz-fallback hidden class="mt-2 text-xs text-amber-300" data-i18n="viz.fallback">{{ l["viz.fallback"] }}</p>
       </div>
       {#- Everything the picture can do, documented from the same data (templates/visualizer-docs.html). -#}
-      <a href="{{ get_url(path="@/pages/visualizer.md", lang=lang) }}" data-viz-docs class="inline-flex min-h-10 items-center text-sm font-medium text-primary-300 underline-offset-2 hover:underline focus:outline-none focus:ring-2 focus:ring-primary-400" data-i18n="viz.docs_link">{{ l["viz.docs_link"] }}</a>
+      <a href="{{ get_url(path="@/pages/visualizer.md", lang=lang) }}" data-viz-docs data-follows-page="viz-docs-settings" class="inline-flex min-h-10 items-center text-sm font-medium text-primary-300 underline-offset-2 hover:underline focus:outline-none focus:ring-2 focus:ring-primary-400" data-i18n="viz.docs_link">{{ l["viz.docs_link"] }}</a>
     </div>
   </div>
   {#- The operator's HUD (static/js/viz-hud.js renders it from data/visualizer.json): hidden, out of
@@ -146,7 +146,7 @@
   <section id="visualizer-hud" hidden aria-labelledby="viz-hud-title" class="absolute right-0 top-0 m-3 max-h-[calc(100dvh-7.5rem)] w-[min(22rem,calc(100vw-1.5rem))] space-y-3 overflow-y-auto overscroll-contain rounded-2xl bg-gray-900/85 p-3 text-xs text-gray-200 shadow-2xl shadow-black/50 ring-1 ring-white/15 backdrop-blur-md sm:m-4">
     <div class="flex items-center justify-between gap-2">
       <h2 id="viz-hud-title" class="text-xs font-semibold uppercase tracking-wider text-gray-400" data-i18n="viz.hud">{{ l["viz.hud"] }}</h2>
-      <a href="{{ get_url(path="@/pages/visualizer.md", lang=lang) }}" class="inline-flex min-h-10 items-center rounded-lg px-2 text-xs font-medium text-primary-300 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-primary-400" data-i18n="viz.hud_docs">{{ l["viz.hud_docs"] }}</a>
+      <a href="{{ get_url(path="@/pages/visualizer.md", lang=lang) }}" data-follows-page="viz-docs-hud" class="inline-flex min-h-10 items-center rounded-lg px-2 text-xs font-medium text-primary-300 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-primary-400" data-i18n="viz.hud_docs">{{ l["viz.hud_docs"] }}</a>
     </div>
     <dl data-viz-hud-mode class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1"></dl>
     <div>

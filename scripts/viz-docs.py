@@ -27,7 +27,7 @@ PLACES = {"top-left", "top", "top-right", "left", "right", "bottom-left", "botto
 WHEN = {"open", "hud", "set"}
 # The registry sections the page and this file document with a table of their own; any other is
 # documented as its data (a section another branch adds, such as a video section).
-KNOWN = {"groups", "packs", "calm", "background", "aliases", "params", "modes", "keys", "keycaps",
+KNOWN = {"groups", "packs", "safety", "calm", "background", "aliases", "params", "modes", "keys", "keycaps",
          "overlays", "show", "url"}
 
 
