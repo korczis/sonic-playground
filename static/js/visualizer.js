@@ -1076,6 +1076,9 @@
       showControls();
       return;
     }
+    // A held arrow steps once: the key's repeat (about ten a second) switched the mode, and
+    // snapped the black veil over it, at that rate, a flash of its own (a review, 2026-12-01).
+    if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && e.repeat) { e.preventDefault(); return; }
     if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
     else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); toggleFullscreen(); }

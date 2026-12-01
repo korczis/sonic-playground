@@ -4264,6 +4264,16 @@ async function shot(page, name) {
         + `luminance ${free.toFixed(3)} -> ${dimmed.toFixed(3)}), and comes back once it stops `
         + `(depth ${freed.toFixed(2)} 3 s on)`);
     }
+    // A held arrow steps the mode once: its repeats (about ten a second) switched the mode and
+    // snapped the black veil over the picture at that rate, a flash of its own.
+    const modeBefore = await page.evaluate(() => window.SonicVisualizer.mode());
+    await page.keyboard.down('ArrowRight');
+    for (let k = 0; k < 5; k++) { await page.waitForTimeout(100); await page.keyboard.down('ArrowRight'); }
+    await page.keyboard.up('ArrowRight');
+    const stepped = await page.evaluate(() => window.SonicVisualizer.modes());
+    const modeAfter = await page.evaluate(() => window.SonicVisualizer.mode());
+    const hops = (stepped.indexOf(modeAfter) - stepped.indexOf(modeBefore) + stepped.length) % stepped.length;
+    check(hops === 1, `visualiser: a held arrow key steps the mode once, not at its repeat rate (${modeBefore} -> ${modeAfter}, ${hops} step(s) for 6 key-downs)`);
     const errs = errors.length ? ': ' + errors.join(' | ') : '';
     check(errors.length === 0, `visualiser (flash governor): no console error${errs}`);
     await context.close();
