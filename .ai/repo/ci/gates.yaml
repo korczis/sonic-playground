@@ -31,6 +31,12 @@ gates:
     runs: node test/e2e/smoke.cjs --artifact public --as https://korczis.github.io/sonic-playground
     summary: shards 2-4 of the sitemap sweep (SMOKE_SWEEP=only SMOKE_SHARD=k/4) on the artefact the site gate built, every page free of console errors, warnings and failed requests
 
+  - id: new-code-tested
+    job: new-code-tested
+    always: true
+    runs: node scripts/coverage.mjs --browser coverage/site/browser.json --browser coverage/shard-2/browser.json --browser coverage/shard-3/browser.json --browser coverage/shard-4/browser.json --node coverage/site/node --python coverage/site/python.json
+    summary: every changed browser line ran across the combined smoke-shard readings, and every changed Node and Python line ran in the site gate
+
 classes:
   # the pipeline itself: a change here can only be validated by running everything
   - id: ci
