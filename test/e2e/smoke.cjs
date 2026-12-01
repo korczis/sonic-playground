@@ -2722,7 +2722,9 @@ async function shot(page, name) {
       if (fps >= 30) check(flashes.worst < 3, said);
       else console.log(`note ${said} not judged below 30 fps (${fps} fps)`);
       const said2 = `club (demo): ${id} crossfades a new section, never cuts it (at most ${(flashes.cut * 100).toFixed(0)}% of the field changed in a frame in the 2 s after it began at ${flashes.sec.toFixed(1)} s, its own largest move ${(flashes.own * 100).toFixed(0)}%${sectioned ? '' : '; no new section came'})`;
-      if (fps >= 30) check(flashes.cut <= flashes.own + 0.1 && sectioned, said2);
+      // A kick may land in those 2 s: a quarter more than the picture's own largest move, and a
+      // tenth of the field, is allowed; a cut changes far more.
+      if (fps >= 30) check(flashes.cut <= flashes.own * 1.25 + 0.1 && sectioned, said2);
       else console.log(`note ${said2} not judged below 30 fps (${fps} fps)`);
       check(errors.length === before, `club (demo): ${id}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
     }

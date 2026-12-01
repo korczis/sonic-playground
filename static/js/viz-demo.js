@@ -679,8 +679,8 @@
         // As fast as music is heard (the driver), not only as the exposure, which falls for
         // seconds into a silence: glenz spun on there and moved as much without music as with it.
         var w = drive(an, s);
-        spin += paced * (0.45 + 1.2 * ld) * (0.25 + 0.75 * w) + dt * jolt * m.motion;
-        tilt += paced * (0.15 + 0.3 * ld) * (0.25 + 0.75 * w);
+        spin += paced * (0.6 + 1.6 * ld) * (0.2 + 0.8 * w) + dt * jolt * m.motion;
+        tilt += paced * (0.2 + 0.4 * ld) * (0.2 + 0.8 * w);
         // The outer solid is this section's, morphed from the last section's.
         var now = Math.floor(m.variant * 4) % 4, was = Math.floor(m.prevVariant * 4) % 4;
         radii(was, now, mo * mo * (3 - 2 * mo), p.u.uR0.value);
@@ -694,7 +694,7 @@
         p.u.uA1.value.set(-tilt * 0.9, -spin * 1.3, 0.3);
         p.u.uA2.value.set(spin * 1.1, tilt, -spin * 0.7);
         // The beat's growth of the glass is impulse light: under the flash gain.
-        var beat = 1 + (0.05 * U.uPulse.value + 0.08 * U.uPunch.value) * m.motion * (0.4 + 0.6 * m.flashGain);
+        var beat = 1 + (0.1 * U.uPulse.value + 0.1 * U.uPunch.value) * m.motion * (0.4 + 0.6 * m.flashGain);
         p.u.uS0.value = 0.6 * beat;
         p.u.uS1.value = 0.34 * beat;
         p.u.uS2.value = 0.19 * beat;
