@@ -62,7 +62,8 @@ function seriesBuilt() {
   });
 }
 
-// A URL of the site, past the CDN cache when a revision is known (production only).
+// A URL of the site, past the CDN cache when a revision is known (production only). A query goes
+// inside: at(rel + '?k=v'), never at(rel) + '?k=v', which against production reads ?v=<rev>?k=v.
 function at(rel) {
   const url = new URL(rel, base);
   if (revision) url.searchParams.set('v', revision);
@@ -955,7 +956,8 @@ async function shot(page, name) {
       await page.goto(at(lang), { waitUntil: 'load' });
       await page.waitForFunction(() => !!window.SonicPlayer);
       const desc = lang && pickTrack.i18n.cs ? pickTrack.i18n.cs.description : pickTrack.description;
-      const href = at(lang && pickTrack.i18n.cs ? pickTrack.i18n.cs.path : pickTrack.path);
+      // The review's own URL, without at()'s ?v=<revision>: the page links to it as built.
+      const href = new URL(lang && pickTrack.i18n.cs ? pickTrack.i18n.cs.path : pickTrack.path, base).href;
       const seen = await page.evaluate(() => {
         const s = document.querySelector('[data-first-listen]');
         const box = (el) => { const r = el.getBoundingClientRect(); return { t: r.top, b: r.bottom, l: r.left, r: r.right }; };
@@ -4344,6 +4346,8 @@ async function shot(page, name) {
     await showViz(page);
     await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
     await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic' && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 30000 }).catch(() => {});
+    // Page time (ms) the music was first heard: the lit checks say how far into it they read.
+    const heardAt = await page.evaluate(() => performance.now());
     const stage = '[data-visualizer-stage] canvas';
     await page.waitForTimeout(2500);
     const facets = [];
@@ -4400,10 +4404,14 @@ async function shot(page, name) {
     for (const [mode, least] of [['flux', 0.11], ['pocket', 0.1], ['starlane', 0.07], ['ripple', 0.22], ['moire', 0.182]]) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForTimeout(2000);
+      const into = (await page.evaluate(() => performance.now()) - heardAt) / 1000;
       lit[mode] = await lumaOf();
-      const said = `visualiser (${mode}): with music it is lit (median luminance ${lit[mode].toFixed(3)}, above ${least}${await govNow(page)})`;
+      const fps = await vizFps(page);
+      const said = `visualiser (${mode}): with music it is lit (median luminance `
+        + `${lit[mode].toFixed(3)}, above ${least}${await govNow(page)}; ${fps} fps, read `
+        + `${into.toFixed(0)} s into the music)`;
       if (held.includes(mode)) console.log(`note ${said}: withheld (safety), reported, not judged`);
-      else await judgeAtRate(page, { ok: lit[mode] > least, said });
+      else await judgeAtRate(page, { fps, ok: lit[mode] > least, said });
     }
     await page.evaluate(() => { window.__music.gain(0.3); window.SonicVisualizer.set('pocket'); });
     await page.waitForTimeout(3500);
@@ -7406,12 +7414,17 @@ async function shot(page, name) {
         .catch(() => check(false, `${name}: the inspector's Play plays ${peerSource}`));
     }
 
-    // A link to this page's anchor (its path, no query) with c.* in the URL stays on the page:
+    // A link to this page's anchor (its URL without c.*) with c.* in the URL stays on the page:
     // router.js own() ignores c.*, so the card is not swapped for a fetched copy.
     await page.evaluate(() => {
       document.querySelector('[data-constellation]').__constellationStay = 1;
       const a = document.createElement('a');
-      a.href = location.pathname + '#connections-title';
+      // This page's URL with every c.* key left out and any other query kept (production's
+      // ?v=<revision>): only c.* differs, which router.js own() ignores.
+      const u = new URL(location.href);
+      [...u.searchParams.keys()].filter((k) => k.startsWith('c.')).forEach((k) => u.searchParams.delete(k));
+      u.hash = 'connections-title';
+      a.href = u.pathname + u.search + u.hash;
       a.id = 'constellation-anchor-test';
       a.textContent = 'x';
       document.querySelector('[data-constellation]').appendChild(a);
@@ -7446,14 +7459,14 @@ async function shot(page, name) {
     await page.click('[data-constellation-toggle]');
     check(await page.locator('[data-constellation-pane]').isHidden() && !new URL(page.url()).searchParams.has('c.v'),
       `${name}: Hide map closes it and drops c.v`);
-    await page.goto(at(focus.path) + '?c.e=bogus&c.p=&c.s=nope&c.v=map&c.max=1', { waitUntil: 'load' });
+    await page.goto(at(focus.path + '?c.e=bogus&c.p=&c.s=nope&c.v=map&c.max=1'), { waitUntil: 'load' });
     await drawn(page);
     check(await page.isChecked('[data-filter-type="related"]') && !(await page.isChecked('[data-filter-class="explicit"]'))
       && await page.locator('[data-inspected]').count() === 0 && await page.locator('[data-constellation-overlay]').count() === 1,
       `${name}: an unknown type and selection are ignored, an empty provenance shows none, c.max=1 opens maximised`);
     await page.keyboard.press('Escape');
     // "Open review" goes through the router: the player keeps playing.
-    await page.goto(at(focus.path) + `?c.v=map&c.s=${inRow.peer}`, { waitUntil: 'load' });
+    await page.goto(at(focus.path + `?c.v=map&c.s=${inRow.peer}`), { waitUntil: 'load' });
     await drawn(page);
     await page.click('[data-constellation-inspector] a[href]');
     await page.waitForFunction((p) => location.pathname.endsWith('/' + p), catalog.tracks.find((x) => x.source === peerSource).path, { timeout: 15000 })
@@ -7464,7 +7477,7 @@ async function shot(page, name) {
 
     // Reduced motion: no animation. A phone: no overflow, the maximised map leaves the video seen.
     {
-      const { context: c2, page: p2, errors: e2 } = await open(browser, at(focus.path) + '?c.v=map', phone, 'dark', { reducedMotion: 'reduce' }, true);
+      const { context: c2, page: p2, errors: e2 } = await open(browser, at(focus.path + '?c.v=map'), phone, 'dark', { reducedMotion: 'reduce' }, true);
       await drawn(p2);
       check((await p2.evaluate(linksBy)).animation === false, `${name}: with reduced motion the map does not animate`);
       const overflow = await p2.evaluate(() => {
@@ -7486,7 +7499,7 @@ async function shot(page, name) {
     {
       const { context: c3, page: p3 } = await open(browser, 'about:blank', desktop);
       await c3.route('**/vendor/echarts*', (r) => r.abort());
-      await p3.goto(at(focus.path) + '?c.v=map', { waitUntil: 'load' });
+      await p3.goto(at(focus.path + '?c.v=map'), { waitUntil: 'load' });
       await p3.waitForFunction(() => document.querySelector('[data-constellation]').dataset.mapState === 'failed', null, { timeout: 10000 }).catch(() => {});
       check((await cardData(p3, 'mapState')) === 'failed' && await p3.locator('[data-row]').first().isVisible(),
         `${name}: a map that cannot load is marked failed, the ledger stays`);
