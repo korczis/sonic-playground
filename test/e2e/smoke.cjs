@@ -4987,6 +4987,12 @@ async function shot(page, name) {
         const hook = () => (window.SonicVisualizer.flashes
           ? window.SonicVisualizer.flashes(true) : null);
         const before = await page.evaluate(hook);
+        // The meter's peaks are forgotten again 1 s into the reading: each of its counts is of the
+        // second before it, so a peak taken from the reading's start counted a second before it.
+        // Since the governor cuts the gain at once at the limit (2026-12-01), that second is
+        // often the one that brought the cut, and the meter read swarm 2/2.5 and tower 1/3 where
+        // the 4 s read here, after the cut, held 0.5/0.5 and 1/1.
+        await page.evaluate(() => setTimeout(() => window.SonicVisualizer.flashes(true), 1000));
         const sel = '[data-visualizer-stage] canvas';
         const r = await page.evaluate(fieldFlashes, { sel, ms: 4000, gamma });
         if (r.gamma) {
