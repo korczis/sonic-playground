@@ -4730,27 +4730,28 @@ async function shot(page, name) {
         window.SonicVisualizer.flashes()));
       await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid'
         && window.SonicVisualizer.flashes().samples > 10, null, { timeout: 15000 }).catch(() => {});
-      await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }));
-      await page.waitForTimeout(5000);
-      await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }));
-      await page.waitForTimeout(1000);
-      const shown = await gov();
-      await judgeAtRate(page, { ok: shown.lag < 0.3 && !shown.blind,
-        said: `visualiser (flash meter): back from a hidden tab (5 s) the reads of before count for nothing: `
-          + `the eye's lag ${shown.lag.toFixed(3)} s, blind ${shown.blind}` });
-      // The extension is taken before the loss: a lost context answers getExtension with null.
+      // The tab hidden for 5 s; the context lost 0.3 s after it is shown again. Had the reads of
+      // before the tab was hidden counted as the eye's lag (5 s, capped at 1), blind would wait
+      // 1.25 s; it must come within 0.5 s. The extension is taken before the loss: a lost context
+      // answers getExtension with null.
       await page.evaluate(() => {
         window.__lose = document.querySelector('[data-visualizer-stage] canvas').getContext('webgl2')
           .getExtension('WEBGL_lose_context');
-        window.__lose.loseContext();
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
       });
+      await page.waitForTimeout(5000);
+      await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }));
+      await page.waitForTimeout(300);
+      const shown = await gov();
+      await page.evaluate(() => window.__lose.loseContext());
       await page.waitForTimeout(500);
       const soon = await gov();
       await page.waitForTimeout(1000);
       const lost = await gov();
       await judgeAtRate(page, { ok: soon.blind && soon.gain <= 0.36 && soon.depth === 0 && lost.gain <= 0.36,
-        said: `visualiser (flash meter): a lost WebGL context leaves the meter blind and cuts at once (0.5 s on: `
-          + `blind ${soon.blind}, gain ${soon.gain.toFixed(2)}, depth ${soon.depth.toFixed(2)}; 1.5 s on: gain ${lost.gain.toFixed(2)})` });
+        said: `visualiser (flash meter): back from a hidden tab (5 s; the eye's lag ${shown.lag.toFixed(3)} s), a lost `
+          + `WebGL context leaves the meter blind and cuts at once (0.5 s on: blind ${soon.blind}, gain `
+          + `${soon.gain.toFixed(2)}, depth ${soon.depth.toFixed(2)}; 1.5 s on: gain ${lost.gain.toFixed(2)})` });
       await page.evaluate(() => window.__lose.restoreContext());
       await page.waitForTimeout(1000);
       const back = await gov();
@@ -4765,12 +4766,21 @@ async function shot(page, name) {
         window.__lose.loseContext();
       });
       await page.waitForTimeout(600);
-      await page.evaluate(() => window.SonicVisualizer.set('patchbay'));
-      await page.waitForTimeout(300);
-      const moved = await gov();
-      await judgeAtRate(page, { ok: moved.blind && moved.gain <= 0.4,
-        said: `visualiser (flash meter): a change of mode while blind keeps the cut (blind ${moved.blind}, `
-          + `gain ${moved.gain.toFixed(2)} 0.3 s after the change)` });
+      // The gain on every frame for 0.4 s from the change: its most.
+      const moved = await page.evaluate(() => new Promise((done) => {
+        window.SonicVisualizer.set('patchbay');
+        const t0 = performance.now();
+        let most = 0, blind = true;
+        const tick = (now) => {
+          most = Math.max(most, window.SonicVisualizer.map().gain);
+          blind = blind && window.SonicVisualizer.flashes().blind;
+          if (now - t0 < 400) requestAnimationFrame(tick); else done({ most, blind });
+        };
+        requestAnimationFrame(tick);
+      }));
+      await judgeAtRate(page, { ok: moved.blind && moved.most <= 0.36,
+        said: `visualiser (flash meter): a change of mode while blind keeps the cut (blind ${moved.blind} on every frame, `
+          + `the gain at most ${moved.most.toFixed(2)} over 0.4 s from the change)` });
       // From the switch to kaleido to its first frame, WebGL warns once for each object three.js
       // deletes that was made before the loss (it disposes the WebGL picture's targets and vertex
       // arrays): those exact lines are the test's own, and counted in the check. Any other line,
@@ -4808,8 +4818,23 @@ async function shot(page, name) {
       await page.addInitScript(() => { window.__vizStrobe = true; });
       await page.goto(at(''), { waitUntil: 'load' });
       await page.evaluate(() => window.SonicVisualizer.open('liquid'));
-      await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid', null, { timeout: 15000 }).catch(() => {});
-      await page.waitForTimeout(5000);
+      await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid'
+        && window.SonicVisualizer.flashes().samples > 0, null, { timeout: 15000 }).catch(() => {});
+      // Its onset: the canvas read from the first reads of the strobe for 1.5 s. The gain is cut
+      // at once when the meter counts the limit (six transitions in a second), so at most three
+      // flashes get through in any one second, WCAG's limit, and then none.
+      const onset = await page.evaluate(fieldFlashes, { sel: '[data-visualizer-stage] canvas', ms: 1500 });
+      await judgeAtRate(null, { fps: onset.frames / 1.5, ok: onset.wcag.concurrent <= 3 && onset.wcag.field <= 3,
+        said: `visualiser (flash governor): a strobe's onset is cut at the limit (the canvas over its first 1.5 s: `
+          + `${onset.wcag.concurrent}/${onset.wcag.field} flashes in the worst second, at most 3)` });
+      // A change of mode while it strobes: the new picture starts with the cut gain.
+      await page.evaluate(() => window.SonicVisualizer.set('patchbay'));
+      await page.waitForFunction(() => window.SonicVisualizer.shown() === 'patchbay', null, { timeout: 15000 }).catch(() => {});
+      const after = await page.evaluate(fieldFlashes, { sel: '[data-visualizer-stage] canvas', ms: 1500 });
+      await judgeAtRate(null, { fps: after.frames / 1.5, ok: after.wcag.concurrent <= 1 && after.wcag.field <= 1,
+        said: `visualiser (flash governor): a change of mode while it strobes keeps the cut (the canvas over 1.5 s from `
+          + `the change: ${after.wcag.concurrent}/${after.wcag.field} flashes in the worst second, at most 1)` });
+      await page.waitForTimeout(3500);
       const seen = await page.evaluate(fieldFlashes, { sel: '[data-visualizer-stage] canvas', ms: 3000 });
       const gain = await page.evaluate(() => window.SonicVisualizer.map().gain);
       // Its gain tries to come back once a second has passed without a transition, and the

@@ -360,6 +360,8 @@
         // Blind cuts at once: the depth to 0 and the gain to 0.35 (0.35 encoded is 0.0999 in
         // light, under WCAG's swing of 0.1), for a mode's own clock flashes too, which the depth
         // does not reach; waited for as a picture at the limit is, the gain took 2.1 s (a review).
+        // A hitch of 0.25 s past the lag reads blind too, and costs the picture about 4 s of
+        // dimming while its gain comes back: accepted, as the price of failing closed.
         if (st.blind) { n = 6; st.depth = 0; st.gain = 0.35; }
       }
       var near = clamp((n - 3) / 3, 0, 1);
@@ -381,11 +383,16 @@
         st.cutFor += dt;
       } else st.cutFor = 0;
       var still = st.cutFor > 0 && n >= 6 && (n > st.low || st.cutFor > 1);
-      // Wary for 10 s after a picture still flashed through the cut: its gain comes back only
-      // after a second with no transition at all, and the first two transitions on the way back
-      // dim it again. Coming back as soon as four or fewer remained, a strobing picture dimmed
-      // to 0.35 climbed straight back over WCAG's swing and the canvas read 4 flashes a second
-      // at a gain of 0.35-0.4 (liquid with a 5 Hz strobe, 2026-12-01).
+      // At the limit the gain is cut at once, as blind cuts it: waited for until the depth's cut
+      // proved not enough (`still`, 0.75 s) and then lowered at 0.6 a second, a strobe the eye
+      // saw was safe only after 1.85 s, and about five full flashes a second got through at its
+      // onset and after every change of mode (a review, 2026-12-01).
+      if (n >= 6 && st.gain > 0.35) { st.gain = 0.35; still = true; }
+      // Wary for 10 s after a picture flashed at the limit: its gain comes back only after a
+      // second with no transition at all, and the first two transitions on the way back dim it
+      // again. Coming back as soon as four or fewer remained, a strobing picture dimmed to 0.35
+      // climbed straight back over WCAG's swing and the canvas read 4 flashes a second at a gain
+      // of 0.35-0.4 (liquid with a 5 Hz strobe, 2026-12-01). A change of mode keeps it.
       if (still) st.wary = 10;
       else st.wary = Math.max(0, st.wary - dt);
       var again = st.wary > 0 && st.gain < 1 && n >= 2;
@@ -563,7 +570,10 @@
         // A blind picture keeps its cut through a change of mode (the auto-cycle's too) until
         // reads come again.
         if (st.blind) return;
-        st.depth = 1; st.gain = 1; st.cutFor = 0; st.share = 1; st.watch = -1; st.wary = 0;
+        // A picture that flashed at the limit within the last 10 s (wary) hands its cut gain on:
+        // the next one (a strobe that goes on through the change) starts dimmed.
+        st.depth = 1; st.cutFor = 0; st.share = 1; st.watch = -1;
+        if (!st.wary) st.gain = 1;
       },
     };
   }
