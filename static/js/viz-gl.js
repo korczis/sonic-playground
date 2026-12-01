@@ -1421,11 +1421,13 @@
       var W = el.clientWidth || 1, H = el.clientHeight || 1;
       renderer.setPixelRatio(dpr * SCALES[level]);
       renderer.setSize(W, H, false);
-      var buf = renderer.getDrawingBufferSize(new THREE.Vector2());
-      ctx.w = buf.x;
-      ctx.h = buf.y;
-      ctx.U.uRes.value.set(buf.x, buf.y);
-      if (mode) mode.resize(buf.x, buf.y);
+      // The size the drawing buffer has, not the size asked for: a browser clamps a buffer past
+      // its limits, and every target sized from the request had a stripe drawn on nothing.
+      var real = renderer.getContext();
+      ctx.w = real.drawingBufferWidth;
+      ctx.h = real.drawingBufferHeight;
+      ctx.U.uRes.value.set(ctx.w, ctx.h);
+      if (mode) mode.resize(ctx.w, ctx.h);
     }
     // Fewer pixels when frames run long (quickly), more after three calm seconds (slowly). A frame
     // is calm below 1.11 of the frame rate's frame (18.5 ms at 60 fps) or 0.7 of the budget: calm
@@ -1458,20 +1460,18 @@
     }
 
     // The flash meter's eye (static/js/viz-map.js eye(), WCAG 2.3.1): at the start of the next
-    // frame (its last frame still on the canvas) the drawing buffer is blitted whole into the
-    // eye's source texture, which the eye shrinks to the meter's grid in linear light and reads
-    // back without stalling the GPU.
+    // frame (its last frame still on the canvas) the drawing buffer is blitted whole, at its
+    // actual size, into the eye's source texture, which the eye shrinks to the meter's grid in
+    // linear light and reads back without stalling the GPU. three.js restores a lost context and
+    // the picture returns, but the eye's objects went with the old one: a new eye is made. An eye
+    // that cannot be made or cannot see feeds nothing, and the governor reads its blind meter as
+    // at the limit.
     var gl = /** @type {WebGL2RenderingContext} */ (renderer.getContext());
     var eye = window.SonicVizMap.eye(gl);
-    /** @param {WebGL2RenderingContext} g @param {WebGLTexture} tex @param {WebGLFramebuffer} fb */
-    function grab(g, tex, fb) {
-      g.bindFramebuffer(g.READ_FRAMEBUFFER, null);
-      g.bindFramebuffer(g.DRAW_FRAMEBUFFER, fb);
-      g.blitFramebuffer(0, 0, ctx.w, ctx.h, 0, 0, ctx.w, ctx.h, g.COLOR_BUFFER_BIT, g.NEAREST);
-    }
+    canvas.addEventListener('webglcontextrestored', function () { eye = window.SonicVizMap.eye(gl); });
     /** Hands the meter every finished read, oldest first, and takes the frame on the canvas. */
     function look(meter) {
-      eye.look(meter, grab, ctx.w, ctx.h);
+      if (eye) eye.drawn(meter);
       // three.js caches the bindings it made; the eye's own calls changed them.
       renderer.resetState();
     }
@@ -1659,7 +1659,7 @@
       remove: function () {
         if (mode) { try { mode.dispose(); } catch (e) { console.error('viz-gl: dispose ' + id, e); } }
         mode = null;
-        eye.drop();
+        if (eye) eye.drop();
         dimMat.dispose();
         specTex.dispose();
         ctx.quad.dispose();

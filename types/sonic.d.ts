@@ -203,7 +203,8 @@ interface SonicAudioReader { at: number; beats: number }
  *  cells a quarter of a field takes. */
 interface SonicFlashReading {
   field: number; concurrent: number; n: number; peakField: number; peakConcurrent: number;
-  samples: number; ms: number; at: number; grid: number[]; window: number[]; need: number;
+  samples: number; ms: number; at: number; lag: number; grid: number[]; window: number[];
+  need: number;
 }
 
 interface SonicFlashMeter {
@@ -214,8 +215,12 @@ interface SonicFlashMeter {
    *  frames side by side); by default the grid alone. */
   feed(px: Uint8Array | Uint8ClampedArray, t: number, x0?: number, stride?: number,
     cell?: number): void;
+  /** One whole frame of W x H RGBA bytes, read at its own pixels (each made linear). */
+  feedImage(px: Uint8Array | Uint8ClampedArray, t: number, W: number, H: number): void;
   reading: SonicFlashReading;
   cost(ms: number): void;
+  /** How late a read reached the meter (s): the eye's lag, allowed before it is blind. */
+  late(s: number): void;
   /** Forgets the peaks. */
   reset(): void;
   /** Forgets every signal: a new picture is metered afresh. */
@@ -227,7 +232,9 @@ interface SonicFlashEye {
   /** Feeds the meter every finished read and takes the frame `upload` puts into the source
    *  texture (sw x sh pixels; fb is its framebuffer), shrunk to the grid in linear light. */
   look(meter: SonicFlashMeter, upload: (gl: WebGL2RenderingContext, tex: WebGLTexture,
-    fb: WebGLFramebuffer) => void, sw: number, sh: number): void;
+    fb: WebGLFramebuffer) => void, sw: number, sh: number): boolean;
+  /** look() on the context's own drawing buffer, blitted 1:1 at its actual size. */
+  drawn(meter: SonicFlashMeter): boolean;
   /** Frees its textures, buffers and program. */
   drop(): void;
 }
@@ -240,6 +247,8 @@ interface SonicVizMapper {
   meter: SonicFlashMeter;
   /** The flash governor's depth of the music's fast swing, 0..1 (1 ungoverned). */
   depth(): number;
+  /** Whether the meter is blind (no read for longer than its eye's lag allows). */
+  blind(): boolean;
   /** A new picture: the meter and the governor start afresh. */
   restart(): void;
 }
@@ -361,7 +370,7 @@ interface Window {
     state(): { queue: SonicQueueItem[]; index: number; time: number; repeat: string; view: string; video: string; autoplay: boolean };
   };
   SonicVizMap: { create(): SonicVizMapper; fifths(pc: number): number;
-    eye(gl: WebGL2RenderingContext): SonicFlashEye };
+    eye(gl: WebGL2RenderingContext): SonicFlashEye | null };
   /** The sound the visualiser follows (static/js/viz-audio.js). */
   SonicAudio: {
     analyse(reader?: SonicAudioReader): SonicVizAnalysis;
@@ -400,9 +409,11 @@ interface Window {
     /** A copy of the full screen's shared signals, or null while it is closed. */
     map(): SonicVizMap | null;
     /** The full screen's flash meter and the governor's depth (null while closed). */
-    flashes(reset?: boolean): (SonicFlashReading & { depth: number }) | null;
+    flashes(reset?: boolean): (SonicFlashReading & { depth: number; blind: boolean }) | null;
     /** The full screen's flash meter (null while closed). */
     meter(): SonicFlashMeter | null;
+    /** The full screen's p5 eye canvas (null for a WebGL picture or a CPU read). */
+    eye(): HTMLCanvasElement | null;
     /** The full screen's WebGL renderer holdings; null for a p5 picture or while closed. */
     memory(): { textures: number; geometries: number; scale: number } | null;
     modes(): string[];

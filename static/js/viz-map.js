@@ -123,7 +123,7 @@
     var S, lum;
     var R = {
       field: 0, concurrent: 0, n: 0, peakField: 0, peakConcurrent: 0, samples: 0, ms: 0, at: 0,
-      grid: [0, 0], window: [0, 0], need: 0,
+      lag: 0, grid: [0, 0], window: [0, 0], need: 0,
     };
     /** The grid for a canvas of cssW x cssH CSS pixels: 64 cells along its longer side. */
     function layout(cssW, cssH) {
@@ -199,13 +199,11 @@
      *  eye() below draws a cell), from column x0 of an image `stride` pixels wide (two frames
      *  side by side); by default the grid alone. */
     function feed(px, t, x0, stride, cell) {
-      var s = gw + 1, from = x0 || 0, wide = stride || gw, c = cell || 1, cc = c * c;
+      var from = x0 || 0, wide = stride || gw, c = cell || 1, cc = c * c;
       // A frame smaller than the grid is refused, never read past its end (a 32x24 frame fed to
       // the 64x48 grid left two thirds of it NaN, and the field reading never counted).
       if (!gw || t <= last || px.length < ((gh * c - 1) * wide + from + gw * c) * 4) return;
-      last = t;
       for (var y = 0, k = 0; y < gh; y++) {
-        var row = 0;
         for (var x = 0; x < gw; x++, k++) {
           var r = 0, g = 0, b = 0;
           for (var yy = y * c; yy < y * c + c; yy++) {
@@ -213,9 +211,46 @@
               r += LIN[px[i]]; g += LIN[px[i + 1]]; b += LIN[px[i + 2]];
             }
           }
-          var v = (0.2126 * r + 0.7152 * g + 0.0722 * b) / cc;
-          lum[k] = v;
-          row += v;
+          lum[k] = (0.2126 * r + 0.7152 * g + 0.0722 * b) / cc;
+        }
+      }
+      commit(t);
+    }
+    /** The first source pixel of each of n cells along a side of size pixels (cell c covers
+     *  floor(c * size / n) up to the next cell's first): the partition eye()'s pass reads. */
+    function starts(n, size) {
+      var a = new Int32Array(n + 1);
+      for (var c = 0; c <= n; c++) a[c] = Math.floor(c * size / n);
+      return a;
+    }
+    /** One whole frame of W x H sRGB-encoded RGBA bytes drawn at time t (rows in either order),
+     *  read at its own pixels: each made linear, every pixel of a cell averaged, the cells
+     *  partitioned as eye() partitions them. The reading of a picture no WebGL 2 can shrink. */
+    function feedImage(px, t, W, H) {
+      if (!gw || t <= last || px.length < W * H * 4) return;
+      var ax = starts(gw, W), ay = starts(gh, H);
+      for (var y = 0, k = 0; y < gh; y++) {
+        for (var x = 0; x < gw; x++, k++) {
+          var r = 0, g = 0, b = 0, n = 0;
+          for (var yy = ay[y]; yy < Math.max(ay[y + 1], ay[y] + 1); yy++) {
+            var e = (yy * W + Math.max(ax[x + 1], ax[x] + 1)) * 4;
+            for (var i = (yy * W + ax[x]) * 4; i < e; i += 4, n++) {
+              r += LIN[px[i]]; g += LIN[px[i + 1]]; b += LIN[px[i + 2]];
+            }
+          }
+          lum[k] = (0.2126 * r + 0.7152 * g + 0.0722 * b) / n;
+        }
+      }
+      commit(t);
+    }
+    /** The frame in lum, read at time t: its signals stepped and the reading updated. */
+    function commit(t) {
+      var s = gw + 1;
+      last = t;
+      for (var y = 0, k = 0; y < gh; y++) {
+        var row = 0;
+        for (var x = 0; x < gw; x++, k++) {
+          row += lum[k];
           S[(y + 1) * s + x + 1] = S[y * s + x + 1] + row;
         }
       }
@@ -227,7 +262,11 @@
       R.samples += 1; R.at = t;
     }
     return {
-      layout: layout, feed: feed, reading: R,
+      layout: layout, feed: feed, feedImage: feedImage, reading: R,
+      /** How late a read reached the meter (s, its frame's time to now): the eye's pipeline
+       *  depth, which the governor allows before it calls the meter blind. Rises at once, eases
+       *  down over seconds. */
+      late: function (/** @type {number} */ s) { R.lag = Math.max(s, R.lag + (s - R.lag) * 0.02); },
       /** A reader's cost of one sample in ms (the read back and feed()), averaged. */
       cost: function (/** @type {number} */ ms) { R.ms = R.ms ? R.ms * 0.95 + ms * 0.05 : ms; },
       /** Forgets the peaks (a test reads the most since it last asked). */
@@ -246,6 +285,7 @@
       section: -1, variant: 0, prevVariant: 0,
       glints: /** @type {number[]} */ ([]), shimGain: 1, rate: 1, lastPunch: 0,
       heard: 0, silent: 0, peak: 0, depth: 1, shown: 0.4, easing: false, gain: 1, cutFor: 0, low: 0, share: 1,
+      watch: -1, drawnAt: -1, blind: false,
       bands: /** @type {Float32Array | null} */ (null),
     };
     var gauge = meter();
@@ -298,7 +338,18 @@
       // against their last seconds, the beat's shapes, the impulses and their brightness share,
       // the onset envelopes, the waveform and the spectrum the modes read (picture() below), and
       // the react control and the pace they see (static/js/visualizer.js).
-      var n = gauge.reading.n;
+      // Blind is closed (a review of the linear eye, 2026-12-01): a meter laid out for a picture
+      // drawn but fed nothing for 0.25 s past its eye's own lag (a lost WebGL context, an eye
+      // that could not be built) reads the limit, so the depth falls and the gain dims as for a
+      // picture at the limit, until reads come again.
+      var G = gauge.reading, n = G.n;
+      if (G.grid[0] && typeof a.t === 'number') {
+        // A picture that was not drawing for a second (off screen, a hidden tab) is watched afresh.
+        if (st.watch < 0 || a.t - st.drawnAt > 1) st.watch = a.t;
+        st.drawnAt = a.t;
+        st.blind = a.t - Math.max(G.at, st.watch) > 0.25 + G.lag;
+        if (st.blind) n = 6;
+      }
       var near = clamp((n - 3) / 3, 0, 1);
       st.share = follow(st.share, 1 - 0.8 * near, dt, 0.6, 0.05);
       if (n >= 6 || (n >= 5 && st.depth < 1)) st.depth = Math.max(0, st.depth - dt / 0.1);
@@ -483,11 +534,13 @@
     return {
       frame: frame, map: M, picture: picture, meter: gauge,
       depth: function () { return st.depth; },
+      /** Whether the meter is blind (no read for longer than its eye's lag allows). */
+      blind: function () { return st.blind; },
       /** A new picture (a mode change): metered afresh, and the governor lets go of the last one
        *  (its depth and gain were the old picture's flashes). */
       restart: function () {
         gauge.restart();
-        st.depth = 1; st.gain = 1; st.cutFor = 0; st.share = 1;
+        st.depth = 1; st.gain = 1; st.cutFor = 0; st.share = 1; st.watch = -1; st.blind = false;
       },
     };
   }
@@ -527,10 +580,17 @@
   ].join('\n');
   var EYES = 4;
   /**
-   * The eye of one WebGL 2 context. look(meter, upload, w, h) feeds the meter every finished read
-   * and takes the frame `upload(gl, tex, fb)` puts into the source texture (w x h pixels; fb is
-   * that texture's framebuffer, for a blit). Leaves the context's bindings changed: a caller that
-   * caches them (three.js) resets its state after.
+   * The eye of one WebGL 2 context, or null where its pass does not compile or link (the caller
+   * then reads its picture another way). look(meter, upload, w, h) feeds the meter every finished
+   * read and takes the frame `upload(gl, tex, fb)` puts into the source texture (w x h pixels; fb
+   * is that texture's framebuffer, for a blit); drawn(meter) takes the context's own drawing
+   * buffer, blitted 1:1 at its actual size. Each answers false when it cannot see: the context is
+   * lost, the frame is larger than the context's textures and renderbuffers may be, or its
+   * targets are incomplete. A lost context's eye stays blind (its objects are gone with it): the
+   * caller makes a new eye once the context is restored, or reads another way, and the governor
+   * meanwhile reads a blind meter as at the limit (create() frame()). Leaves the context's
+   * bindings changed: a caller that caches them (three.js) resets its state after.
+   * window.__vizEyeBreak (a test's) makes the pass fail to compile.
    * @param {WebGL2RenderingContext} gl
    */
   function eye(gl) {
@@ -542,15 +602,24 @@
       return sh;
     }
     var prog = /** @type {WebGLProgram} */ (gl.createProgram());
-    var vs = shader(gl.VERTEX_SHADER, EYE_VS), fs = shader(gl.FRAGMENT_SHADER, EYE_FS);
+    var broken = /** @type {any} */ (window).__vizEyeBreak ? 'void main() { broken }' : '';
+    var vs = shader(gl.VERTEX_SHADER, EYE_VS), fs = shader(gl.FRAGMENT_SHADER, broken || EYE_FS);
+    var built = gl.getShaderParameter(vs, gl.COMPILE_STATUS) && gl.getShaderParameter(fs, gl.COMPILE_STATUS);
     gl.attachShader(prog, vs); gl.attachShader(prog, fs);
     gl.linkProgram(prog);
     gl.deleteShader(vs); gl.deleteShader(fs);
+    if (!built || !gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      gl.deleteProgram(prog);
+      return null;
+    }
     var U = { src: gl.getUniformLocation(prog, 'uSrc'), grid: gl.getUniformLocation(prog, 'uGrid'),
       size: gl.getUniformLocation(prog, 'uSize'), x0: gl.getUniformLocation(prog, 'uX0') };
+    var MAX = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
     /** @type {any} */
     var E = { w: 0, h: 0, sw: 0, sh: 0, at: 0, half: 0, t: [0, 0], src: null, srcFb: null,
-      pair: null, two: null, slots: [] };
+      pair: null, two: null, slots: [], gridOk: false, srcOk: false };
+    /** Whether the framebuffer bound to FRAMEBUFFER is complete. */
+    function complete() { return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; }
     function dropSource() {
       if (E.src) gl.deleteTexture(E.src);
       if (E.srcFb) gl.deleteFramebuffer(E.srcFb);
@@ -575,6 +644,7 @@
       E.srcFb = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, E.srcFb);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, E.src, 0);
+      return complete();
     }
     /** @param {number} w @param {number} h the meter's grid */
     function grid(w, h) {
@@ -589,15 +659,18 @@
       for (var i = 0; i < EYES; i++) {
         E.slots.push({ buf: gl.createBuffer(), fence: null, t: [0, 0], px: new Uint8Array(w * h * 8) });
       }
+      return complete();
     }
     /** @param {SonicFlashMeter} meter @param {(gl: WebGL2RenderingContext, tex: WebGLTexture,
      *  fb: WebGLFramebuffer) => void} upload @param {number} sw @param {number} sh */
     function look(meter, upload, sw, sh) {
       var t0 = performance.now();
       var g = meter.reading.grid;
-      if (!g[0] || !sw || !sh) return;
-      if (g[0] !== E.w || g[1] !== E.h) grid(g[0], g[1]);
-      if (sw !== E.sw || sh !== E.sh) source(sw, sh);
+      if (gl.isContextLost() || sw > MAX || sh > MAX) return false;
+      if (!g[0] || !sw || !sh) return true;
+      if (g[0] !== E.w || g[1] !== E.h) E.gridOk = grid(g[0], g[1]);
+      if (sw !== E.sw || sh !== E.sh) E.srcOk = source(sw, sh);
+      if (!E.gridOk || !E.srcOk) return false;
       var PACK = gl.PIXEL_PACK_BUFFER, w = E.w, h = E.h;
       for (var i = 0; i < EYES; i++) {
         var done = E.slots[(E.at + i) % EYES];
@@ -609,6 +682,7 @@
         done.fence = null;
         meter.feed(done.px, done.t[0], 0, w * 2);
         meter.feed(done.px, done.t[1], w, w * 2);
+        meter.late(t0 / 1000 - done.t[0]);
       }
       gl.bindBuffer(PACK, null);
       upload(gl, E.src, E.srcFb);
@@ -641,11 +715,23 @@
         gl.bindBuffer(PACK, null);
       }
       meter.cost(performance.now() - t0);
+      return true;
+    }
+    /** @param {WebGL2RenderingContext} g @param {WebGLTexture} tex @param {WebGLFramebuffer} fb */
+    function grab(g, tex, fb) {
+      g.bindFramebuffer(g.READ_FRAMEBUFFER, null);
+      g.bindFramebuffer(g.DRAW_FRAMEBUFFER, fb);
+      g.blitFramebuffer(0, 0, E.sw, E.sh, 0, 0, E.sw, E.sh, g.COLOR_BUFFER_BIT, g.NEAREST);
     }
     return {
       look: look,
-      /** Frees the eye's textures, buffers and program. */
-      drop: function () { dropGrid(); dropSource(); gl.deleteProgram(prog); },
+      /** @param {SonicFlashMeter} meter */
+      drawn: function (meter) { return look(meter, grab, gl.drawingBufferWidth, gl.drawingBufferHeight); },
+      /** Frees the eye's textures, buffers and program (nothing to free on a lost context). */
+      drop: function () {
+        if (gl.isContextLost()) return;
+        dropGrid(); dropSource(); gl.deleteProgram(prog);
+      },
     };
   }
 
