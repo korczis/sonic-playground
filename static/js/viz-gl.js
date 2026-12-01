@@ -1460,11 +1460,13 @@
     // The flash meter's eye (static/js/viz-map.js, WCAG 2.3.1): every frame shrunk on the GPU to
     // the meter's grid and read back asynchronously. A synchronous readPixels stalls the GPU and
     // logs "GPU stall due to ReadPixels" (console-clean-by-construction). So the canvas, at the
-    // start of the next frame (its last frame still on it), is blitted into a texture 8 times
-    // the grid, its mipmaps make level 3 the grid's box filter, and that level goes into one half
-    // of a two-frame atlas; every second frame the atlas is read into a pixel-pack buffer, a
-    // fence marks the copy, and the bytes are taken a frame or two later, once the fence has
-    // passed. getBufferSubData still waits for the GPU process (0.5-1 ms on Metal read straight
+    // start of the next frame (its last frame still on it), is blitted into a texture 16 times
+    // the grid, its mipmaps make level 4 the grid's box filter, and that level goes into one half
+    // of a two-frame atlas (at 8 times the grid, a 1440 px canvas shrunk 2.8x in one linear blit
+    // skipped fine points of light: choir's voices read 0-4 flashes a second where the picture
+    // read 1.5-7, 2026-11-30/12-01); every second frame the atlas is read into a pixel-pack
+    // buffer, a fence marks the copy, and the bytes are taken a frame or two later, once the
+    // fence has passed. getBufferSubData still waits for the GPU process (0.5-1 ms on Metal read straight
     // after drawing), hence the atlas and the read before this frame's drawing. Four buffers,
     // each given new storage before it is written again: written again as it was, Chrome warns
     // "READ-usage buffer was written, then fenced, but written again before being read back"
@@ -1506,12 +1508,12 @@
       eye.w = w; eye.h = h;
       eye.tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, eye.tex);
-      gl.texStorage2D(gl.TEXTURE_2D, 4, gl.RGBA8, w * 8, h * 8);
+      gl.texStorage2D(gl.TEXTURE_2D, 5, gl.RGBA8, w * 16, h * 16);
       eye.pair = gl.createRenderbuffer();
       gl.bindRenderbuffer(gl.RENDERBUFFER, eye.pair);
       gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, w * 2, h);
       eye.big = target(eye.tex, 0);
-      eye.small = target(eye.tex, 3);
+      eye.small = target(eye.tex, 4);
       eye.two = target(eye.pair, -1);
       for (var i = 0; i < EYES; i++) {
         var buf = /** @type {WebGLBuffer} */ (gl.createBuffer());
@@ -1539,7 +1541,7 @@
       }
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, eye.big);
-      gl.blitFramebuffer(0, 0, ctx.w, ctx.h, 0, 0, w * 8, h * 8, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+      gl.blitFramebuffer(0, 0, ctx.w, ctx.h, 0, 0, w * 16, h * 16, gl.COLOR_BUFFER_BIT, gl.LINEAR);
       gl.bindTexture(gl.TEXTURE_2D, eye.tex);
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, eye.small);
