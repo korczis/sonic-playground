@@ -203,7 +203,8 @@ interface SonicAudioReader { at: number; beats: number }
  *  cells a quarter of a field takes. */
 interface SonicFlashReading {
   field: number; concurrent: number; n: number; peakField: number; peakConcurrent: number;
-  samples: number; ms: number; at: number; lag: number; grid: number[]; window: number[];
+  samples: number; ms: number; at: number; lag: number; since: number; grid: number[];
+  window: number[];
   need: number;
 }
 
@@ -219,8 +220,11 @@ interface SonicFlashMeter {
   feedImage(px: Uint8Array | Uint8ClampedArray, t: number, W: number, H: number): void;
   reading: SonicFlashReading;
   cost(ms: number): void;
-  /** How late a read reached the meter (s): the eye's lag, allowed before it is blind. */
-  late(s: number): void;
+  /** A read of the frame drawn at t reached the meter at now (s): the eye's lag, allowed
+   *  before it is blind (at most 1 s; frames before the last watch() count for nothing). */
+  late(now: number, t: number): void;
+  /** The picture is watched afresh from time t. */
+  watch(t: number): void;
   /** Forgets the peaks. */
   reset(): void;
   /** Forgets every signal: a new picture is metered afresh. */
@@ -232,7 +236,7 @@ interface SonicFlashEye {
   /** Feeds the meter every finished read and takes the frame `upload` puts into the source
    *  texture (sw x sh pixels; fb is its framebuffer), shrunk to the grid in linear light. */
   look(meter: SonicFlashMeter, upload: (gl: WebGL2RenderingContext, tex: WebGLTexture,
-    fb: WebGLFramebuffer) => void, sw: number, sh: number): boolean;
+    fb: WebGLFramebuffer) => void, sw: number, sh: number, flip?: number): boolean;
   /** look() on the context's own drawing buffer, blitted 1:1 at its actual size. */
   drawn(meter: SonicFlashMeter): boolean;
   /** Frees its textures, buffers and program. */

@@ -1483,15 +1483,27 @@
 
     // The flash governor's output gain (static/js/viz-map.js): black over the frame drawn.
     var dimMat = new THREE.ShaderMaterial({ vertexShader: QUAD_VS, transparent: true,
-      depthTest: false, depthWrite: false, uniforms: { uDim: { value: 0 } },
-      fragmentShader: ['uniform float uDim;',
-        'void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, uDim); }'].join('\n') });
+      depthTest: false, depthWrite: false, uniforms: { uDim: { value: 0 }, uLight: { value: 0 } },
+      fragmentShader: ['uniform float uDim, uLight;',
+        'void main() { gl_FragColor = vec4(vec3(uLight), uDim); }'].join('\n') });
     var dimScene = new THREE.Scene();
     dimScene.add(new THREE.Mesh(ctx.quad, dimMat));
     /** @param {number} gain */
     function dim(gain) {
+      // window.__vizStrobe (a test's): the whole frame white every other 0.1 s, five flashes a
+      // second drawn by the picture itself, so a test can see the governor stop it on screen.
+      if (/** @type {any} */ (window).__vizStrobe && Math.floor(performance.now() / 100) % 2) {
+        dimMat.uniforms.uDim.value = 1;
+        dimMat.uniforms.uLight.value = 1;
+        cover();
+      }
+      dimMat.uniforms.uLight.value = 0;
       if (gain >= 0.999) return;
       dimMat.uniforms.uDim.value = 1 - gain;
+      cover();
+    }
+    /** dimMat over the whole frame drawn. */
+    function cover() {
       renderer.setRenderTarget(null);
       var clear = renderer.autoClear;
       renderer.autoClear = false;

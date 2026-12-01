@@ -123,7 +123,7 @@
     var S, lum;
     var R = {
       field: 0, concurrent: 0, n: 0, peakField: 0, peakConcurrent: 0, samples: 0, ms: 0, at: 0,
-      lag: 0, grid: [0, 0], window: [0, 0], need: 0,
+      lag: 0, since: -Infinity, grid: [0, 0], window: [0, 0], need: 0,
     };
     /** The grid for a canvas of cssW x cssH CSS pixels: 64 cells along its longer side. */
     function layout(cssW, cssH) {
@@ -263,10 +263,19 @@
     }
     return {
       layout: layout, feed: feed, feedImage: feedImage, reading: R,
-      /** How late a read reached the meter (s, its frame's time to now): the eye's pipeline
-       *  depth, which the governor allows before it calls the meter blind. Rises at once, eases
-       *  down over seconds. */
-      late: function (/** @type {number} */ s) { R.lag = Math.max(s, R.lag + (s - R.lag) * 0.02); },
+      /** A read of the frame drawn at t reached the meter at now (s): its lateness is the eye's
+       *  pipeline depth, which the governor allows before it calls the meter blind. It rises at
+       *  once and eases down over a few reads, at most 1 s; a read of a frame drawn before the
+       *  picture was last watched afresh (fences collected after a hidden tab or an off-screen
+       *  spell report the whole time away) counts for nothing: allowed, 300 s of it disabled the
+       *  blind reading for minutes (a review, 2026-12-01). */
+      late: function (/** @type {number} */ now, /** @type {number} */ t) {
+        if (t < R.since) return;
+        var s = Math.min(1, now - t);
+        R.lag = s > R.lag ? s : R.lag + (s - R.lag) * 0.2;
+      },
+      /** The picture is watched afresh from time t: no lateness allowed yet. */
+      watch: function (/** @type {number} */ t) { R.since = t; R.lag = 0; },
       /** A reader's cost of one sample in ms (the read back and feed()), averaged. */
       cost: function (/** @type {number} */ ms) { R.ms = R.ms ? R.ms * 0.95 + ms * 0.05 : ms; },
       /** Forgets the peaks (a test reads the most since it last asked). */
@@ -345,10 +354,13 @@
       var G = gauge.reading, n = G.n;
       if (G.grid[0] && typeof a.t === 'number') {
         // A picture that was not drawing for a second (off screen, a hidden tab) is watched afresh.
-        if (st.watch < 0 || a.t - st.drawnAt > 1) st.watch = a.t;
+        if (st.watch < 0 || a.t - st.drawnAt > 1) { st.watch = a.t; gauge.watch(a.t); }
         st.drawnAt = a.t;
         st.blind = a.t - Math.max(G.at, st.watch) > 0.25 + G.lag;
-        if (st.blind) n = 6;
+        // Blind cuts at once: the depth to 0 and the gain to 0.35 (0.35 encoded is 0.0999 in
+        // light, under WCAG's swing of 0.1), for a mode's own clock flashes too, which the depth
+        // does not reach; waited for as a picture at the limit is, the gain took 2.1 s (a review).
+        if (st.blind) { n = 6; st.depth = 0; st.gain = 0.35; }
       }
       var near = clamp((n - 3) / 3, 0, 1);
       st.share = follow(st.share, 1 - 0.8 * near, dt, 0.6, 0.05);
@@ -540,7 +552,10 @@
        *  (its depth and gain were the old picture's flashes). */
       restart: function () {
         gauge.restart();
-        st.depth = 1; st.gain = 1; st.cutFor = 0; st.share = 1; st.watch = -1; st.blind = false;
+        // A blind picture keeps its cut through a change of mode (the auto-cycle's too) until
+        // reads come again.
+        if (st.blind) return;
+        st.depth = 1; st.gain = 1; st.cutFor = 0; st.share = 1; st.watch = -1;
       },
     };
   }
@@ -565,12 +580,19 @@
   var EYE_FS = [
     '#version 300 es',
     'precision highp float; precision highp int;',
-    'uniform sampler2D uSrc; uniform ivec2 uGrid; uniform ivec2 uSize; uniform int uX0;',
+    'uniform sampler2D uSrc; uniform ivec2 uGrid; uniform ivec2 uSize; uniform int uX0, uFlip;',
     'out vec4 o;',
     'vec3 lin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }',
     'void main() {',
     '  ivec2 cell = ivec2(gl_FragCoord.xy) - ivec2(uX0, 0);',
     '  ivec2 a = cell * uSize / uGrid, b = max((cell + 1) * uSize / uGrid, a + 1);',
+    // Rows partitioned from the image's top, as a 2D canvas's and the CPU reads are: a drawing
+    // buffer's rows run bottom up (uFlip), its cells counted from its last row.
+    '  if (uFlip == 1) {',
+    '    int r = uGrid.y - 1 - cell.y, top = r * uSize.y / uGrid.y;',
+    '    int bot = max((r + 1) * uSize.y / uGrid.y, top + 1);',
+    '    a.y = uSize.y - bot; b.y = uSize.y - top;',
+    '  }',
     '  vec3 sum = vec3(0.0);',
     '  for (int y = a.y; y < b.y; y++) {',
     '    for (int x = a.x; x < b.x; x++) sum += lin(texelFetch(uSrc, ivec2(x, y), 0).rgb);',
@@ -613,7 +635,8 @@
       return null;
     }
     var U = { src: gl.getUniformLocation(prog, 'uSrc'), grid: gl.getUniformLocation(prog, 'uGrid'),
-      size: gl.getUniformLocation(prog, 'uSize'), x0: gl.getUniformLocation(prog, 'uX0') };
+      size: gl.getUniformLocation(prog, 'uSize'), x0: gl.getUniformLocation(prog, 'uX0'),
+      flip: gl.getUniformLocation(prog, 'uFlip') };
     var MAX = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
     /** @type {any} */
     var E = { w: 0, h: 0, sw: 0, sh: 0, at: 0, half: 0, t: [0, 0], src: null, srcFb: null,
@@ -662,8 +685,9 @@
       return complete();
     }
     /** @param {SonicFlashMeter} meter @param {(gl: WebGL2RenderingContext, tex: WebGLTexture,
-     *  fb: WebGLFramebuffer) => void} upload @param {number} sw @param {number} sh */
-    function look(meter, upload, sw, sh) {
+     *  fb: WebGLFramebuffer) => void} upload @param {number} sw @param {number} sh
+     *  @param {number=} flip 1 where the source's rows run bottom up */
+    function look(meter, upload, sw, sh, flip) {
       var t0 = performance.now();
       var g = meter.reading.grid;
       if (gl.isContextLost() || sw > MAX || sh > MAX) return false;
@@ -682,7 +706,7 @@
         done.fence = null;
         meter.feed(done.px, done.t[0], 0, w * 2);
         meter.feed(done.px, done.t[1], w, w * 2);
-        meter.late(t0 / 1000 - done.t[0]);
+        meter.late(t0 / 1000, done.t[0]);
       }
       gl.bindBuffer(PACK, null);
       upload(gl, E.src, E.srcFb);
@@ -699,6 +723,7 @@
       gl.uniform2i(U.grid, w, h);
       gl.uniform2i(U.size, E.sw, E.sh);
       gl.uniform1i(U.x0, E.half * w);
+      gl.uniform1i(U.flip, flip ? 1 : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       E.t[E.half] = t0 / 1000;
       E.half ^= 1;
@@ -726,7 +751,7 @@
     return {
       look: look,
       /** @param {SonicFlashMeter} meter */
-      drawn: function (meter) { return look(meter, grab, gl.drawingBufferWidth, gl.drawingBufferHeight); },
+      drawn: function (meter) { return look(meter, grab, gl.drawingBufferWidth, gl.drawingBufferHeight, 1); },
       /** Frees the eye's textures, buffers and program (nothing to free on a lost context). */
       drop: function () {
         if (gl.isContextLost()) return;

@@ -326,7 +326,7 @@
       c.addEventListener('webglcontextlost', function () { glEye = null; });
       return glEye;
     }
-    var whole = document.createElement('canvas');
+    var whole = document.createElement('canvas'), cpuAt = 0;
     var wg = /** @type {CanvasRenderingContext2D} */ (
       whole.getContext('2d', { willReadFrequently: true }));
     /** @param {HTMLCanvasElement} src */
@@ -344,7 +344,15 @@
       if (whole.width !== W || whole.height !== H) { whole.width = W; whole.height = H; }
       wg.globalCompositeOperation = 'copy';
       wg.drawImage(src, 0, 0);
-      mapper.meter.feedImage(wg.getImageData(0, 0, W, H).data, t0 / 1000, W, H);
+      // A canvas that cannot be read (tainted, too large) feeds nothing: the meter goes blind
+      // and the governor cuts the picture, rather than the frame loop stopping on a throw.
+      var px;
+      try { px = wg.getImageData(0, 0, W, H).data; } catch (e) { return; }
+      // The read comes after the governor has run on this frame: the frame's own length is its
+      // lateness, so a slow frame is not read as blind.
+      if (cpuAt) mapper.meter.late(t0 / 1000, cpuAt);
+      cpuAt = t0 / 1000;
+      mapper.meter.feedImage(px, cpuAt, W, H);
       mapper.meter.cost(performance.now() - t0);
     }
 
