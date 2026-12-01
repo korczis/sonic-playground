@@ -1446,6 +1446,291 @@
         "Krátké údery omez a podřiď společnému regulátoru záblesků.",
         "Plynule změň variantu při nové hudební frázi a vykresli snímek."
       ]
+    },
+    {
+      "id": "lasers",
+      "title": "Laser fans through haze",
+      "engine": "gl",
+      "fallback": "starlane",
+      "controls": [
+        "density",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "Multi-beam laser fans sweep through haze on the bar, chase on the beat, close into a tunnel of beams or scan a figure; crisp cores with a soft haze scatter, after the laser shows of festival main stages.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Ease how much music is heard (live) and advance the beat-locked chase clock, never backwards.",
+        "Map the mode controls and the section variant to the stage pattern of this mode.",
+        "Scale every impulse by the flash governor (uFlash) and keep brightness on slow loudness.",
+        "Crossfade or wipe a new section variant and render the stage pack frame (fallback when WebGL is missing)."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Vějíře laserových paprsků se v mlze přelévají po taktech, na doby se honí, uzavírají se do tunelu paprsků nebo kreslí obrazec; ostrá jádra s měkkým rozptylem v mlze, podle laserových show hlavních festivalových pódií.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Lasery – vizualizace",
+      "pseudocode": "beams ← 6 + 10 × density\nlive ← ease(heardMusic, deltaTime)\nchase ← advanceChase(chase, beats, live, motion)\nfan ← sweep(bar, chase, beams)\ndraw(core(fan) + hazeScatter(fan) × flashGain, keyTriad(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes and eased live level",
+        "events": "Beat-locked chases and rate-limited kick/snare impulses scaled by the flash governor",
+        "structure": "Bar lines and section variants, crossfaded or wiped",
+        "render": "Stage pack gl mode; fallback starlane"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď, kolik hudby zní (live), a posuň hodiny běžících světel svázané s dobami, nikdy zpět.",
+        "Mapuj ovládání režimu a variantu části skladby na vzor tohoto pódia.",
+        "Každý úder vynásob regulátorem záblesků (uFlash) a jas drž na pomalé hlasitosti.",
+        "Novou variantu části prolni nebo setři a vykresli snímek pódiové rodiny (bez WebGL záložní režim)."
+      ]
+    },
+    {
+      "id": "beams",
+      "title": "Moving heads on a truss",
+      "engine": "gl",
+      "fallback": "rave",
+      "controls": [
+        "density",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "Moving heads on an overhead truss throw volumetric cones through haze: pan chases locked to the beat and the bar, gobo breakups, fans, crosses and scissors, after the moving-head rigs of main stages.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Ease how much music is heard (live) and advance the beat-locked chase clock, never backwards.",
+        "Map the mode controls and the section variant to the stage pattern of this mode.",
+        "Scale every impulse by the flash governor (uFlash) and keep brightness on slow loudness.",
+        "Crossfade or wipe a new section variant and render the stage pack frame (fallback when WebGL is missing)."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Otočné hlavy na stropní konstrukci vrhají do mlhy objemové kužele světla: pohyby svázané s dobou a taktem, gobo vzory, vějíře, kříže a nůžky, podle světelných parků hlavních pódií.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Reflektory – vizualizace",
+      "pseudocode": "heads ← min(16, 4 + 4 × density)\nchase ← advanceChase(chase, beats, live, motion)\npan ← figure(section) (fan | cross | scissor)\ncone ← volumetric(pan(chase), gobo(variant))\ndraw(cone × exposure + flashGain × impulse, keyAnalog(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes and eased live level",
+        "events": "Beat-locked chases and rate-limited kick/snare impulses scaled by the flash governor",
+        "structure": "Bar lines and section variants, crossfaded or wiped",
+        "render": "Stage pack gl mode; fallback rave"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď, kolik hudby zní (live), a posuň hodiny běžících světel svázané s dobami, nikdy zpět.",
+        "Mapuj ovládání režimu a variantu části skladby na vzor tohoto pódia.",
+        "Každý úder vynásob regulátorem záblesků (uFlash) a jas drž na pomalé hlasitosti.",
+        "Novou variantu části prolni nebo setři a vykresli snímek pódiové rodiny (bez WebGL záložní režim)."
+      ]
+    },
+    {
+      "id": "ledwall",
+      "title": "LED wall with visible pixels",
+      "engine": "gl",
+      "fallback": "tower",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "An LED wall whose pixel pitch shows: spectrum columns as pixels, chases, scans, concentric frames, a pyramid of LEDs and mirrored halves; a section change is a wipe. After the LED pyramid of a 2006-2007 arena tour, as an original picture.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Ease how much music is heard (live) and advance the beat-locked chase clock, never backwards.",
+        "Map the mode controls and the section variant to the stage pattern of this mode.",
+        "Scale every impulse by the flash governor (uFlash) and keep brightness on slow loudness.",
+        "Crossfade or wipe a new section variant and render the stage pack frame (fallback when WebGL is missing)."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "LED stěna s viditelnou roztečí pixelů: sloupce spektra jako body, běžící světla, skeny, soustředné rámy, pyramida LED a zrcadlené poloviny; změna části skladby je stíračka. Podle LED pyramidy arénového turné z let 2006–2007, jako původní obraz.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "LED stěna – vizualizace",
+      "pseudocode": "rows ← 18 + 18 × detail\nzoom ← attackRelease(0.05 × punch × react, 60 ms, 250 ms)\ngrow ← attackRelease((0.18 × punch + 0.1 × snap) × react, 60 ms, 250 ms)\ncells ← quantise(pattern(variant, spectrum), rows)\ndraw(ledPixels(cells, zoom, grow), wipe(sectionChange))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes and eased live level",
+        "events": "Beat-locked chases and rate-limited kick/snare impulses scaled by the flash governor",
+        "structure": "Bar lines and section variants, crossfaded or wiped",
+        "render": "Stage pack gl mode; fallback tower"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď, kolik hudby zní (live), a posuň hodiny běžících světel svázané s dobami, nikdy zpět.",
+        "Mapuj ovládání režimu a variantu části skladby na vzor tohoto pódia.",
+        "Každý úder vynásob regulátorem záblesků (uFlash) a jas drž na pomalé hlasitosti.",
+        "Novou variantu části prolni nebo setři a vykresli snímek pódiové rodiny (bez WebGL záložní režim)."
+      ]
+    },
+    {
+      "id": "chroma",
+      "title": "Hard-edged colour fields",
+      "engine": "gl",
+      "fallback": "moire",
+      "controls": [
+        "symmetry",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "Hard-edged colour fields recompose on every bar line: duotones of the key, stripes, discs, rings and split screens, every whole-frame change a wipe and never a cut; at react 0 a new composition every 16 seconds.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Ease how much music is heard (live) and advance the beat-locked chase clock, never backwards.",
+        "Map the mode controls and the section variant to the stage pattern of this mode.",
+        "Scale every impulse by the flash governor (uFlash) and keep brightness on slow loudness.",
+        "Crossfade or wipe a new section variant and render the stage pack frame (fallback when WebGL is missing)."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Ostře ohraničená barevná pole se skládají znovu na každé taktové čáře: duotóny tóniny, pruhy, kruhy, prstence a dělené plochy, každá změna celého obrazu je stíračka, nikdy střih; při reakci 0 nová kompozice každých 16 sekund.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Barevná pole – vizualizace",
+      "pseudocode": "if barLine and live > 0.5 or rest > 16 s:\n  seedA ← seedB; seedB ← random(bar, variant); wipeKind ← random(4); wipe ← 0\nwipe ← min(1, wipe + deltaTime / (0.45 × barLength))\nfield ← mix(compose(seedA), compose(seedB), wipeMask(wipeKind, wipe))\ndraw(duotone(field, key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes and eased live level",
+        "events": "Beat-locked chases and rate-limited kick/snare impulses scaled by the flash governor",
+        "structure": "Bar lines and section variants, crossfaded or wiped",
+        "render": "Stage pack gl mode; fallback moire"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď, kolik hudby zní (live), a posuň hodiny běžících světel svázané s dobami, nikdy zpět.",
+        "Mapuj ovládání režimu a variantu části skladby na vzor tohoto pódia.",
+        "Každý úder vynásob regulátorem záblesků (uFlash) a jas drž na pomalé hlasitosti.",
+        "Novou variantu části prolni nebo setři a vykresli snímek pódiové rodiny (bez WebGL záložní režim)."
+      ]
+    },
+    {
+      "id": "holo",
+      "title": "Holographic stage in three layers",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "zoom",
+        "glow",
+        "react",
+        "hue"
+      ],
+      "concept": "Three depth layers of a holographic stage: a widescreen LED wall at the back, a vast wireframe form on a gauze in the middle and a see-through LED mesh in front, parted by the bass; after holographic festival productions.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Ease how much music is heard (live) and advance the beat-locked chase clock, never backwards.",
+        "Map the mode controls and the section variant to the stage pattern of this mode.",
+        "Scale every impulse by the flash governor (uFlash) and keep brightness on slow loudness.",
+        "Crossfade or wipe a new section variant and render the stage pack frame (fallback when WebGL is missing)."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Tři hloubkové vrstvy holografického pódia: široká LED stěna vzadu, obrovský drátěný tvar na gáze uprostřed a průhledná LED síť vpředu, kterou rozhrnují basy; podle holografických festivalových produkcí.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Hologram – vizualizace",
+      "pseudocode": "form ← wireframe(icosahedron, spin(live, zoom))\nlayer ← renderToTarget(form, additive)\nparallax ← ease(bass) × motion\nback ← ledWall(spectrum, chase)\ndraw(back + gauze(layer, glow) + frontMesh(parallax))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes and eased live level",
+        "events": "Beat-locked chases and rate-limited kick/snare impulses scaled by the flash governor",
+        "structure": "Bar lines and section variants, crossfaded or wiped",
+        "render": "Stage pack gl mode; fallback kaleido"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď, kolik hudby zní (live), a posuň hodiny běžících světel svázané s dobami, nikdy zpět.",
+        "Mapuj ovládání režimu a variantu části skladby na vzor tohoto pódia.",
+        "Každý úder vynásob regulátorem záblesků (uFlash) a jas drž na pomalé hlasitosti.",
+        "Novou variantu části prolni nebo setři a vykresli snímek pódiové rodiny (bez WebGL záložní režim)."
+      ]
     }
   ],
   "by_id": {
@@ -2870,6 +3155,291 @@
         "Mapuj pásma na pomalou velikost, pohyb a detail tohoto režimu.",
         "Krátké údery omez a podřiď společnému regulátoru záblesků.",
         "Plynule změň variantu při nové hudební frázi a vykresli snímek."
+      ]
+    },
+    "lasers": {
+      "id": "lasers",
+      "title": "Laser fans through haze",
+      "engine": "gl",
+      "fallback": "starlane",
+      "controls": [
+        "density",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "Multi-beam laser fans sweep through haze on the bar, chase on the beat, close into a tunnel of beams or scan a figure; crisp cores with a soft haze scatter, after the laser shows of festival main stages.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Ease how much music is heard (live) and advance the beat-locked chase clock, never backwards.",
+        "Map the mode controls and the section variant to the stage pattern of this mode.",
+        "Scale every impulse by the flash governor (uFlash) and keep brightness on slow loudness.",
+        "Crossfade or wipe a new section variant and render the stage pack frame (fallback when WebGL is missing)."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Vějíře laserových paprsků se v mlze přelévají po taktech, na doby se honí, uzavírají se do tunelu paprsků nebo kreslí obrazec; ostrá jádra s měkkým rozptylem v mlze, podle laserových show hlavních festivalových pódií.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Lasery – vizualizace",
+      "pseudocode": "beams ← 6 + 10 × density\nlive ← ease(heardMusic, deltaTime)\nchase ← advanceChase(chase, beats, live, motion)\nfan ← sweep(bar, chase, beams)\ndraw(core(fan) + hazeScatter(fan) × flashGain, keyTriad(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes and eased live level",
+        "events": "Beat-locked chases and rate-limited kick/snare impulses scaled by the flash governor",
+        "structure": "Bar lines and section variants, crossfaded or wiped",
+        "render": "Stage pack gl mode; fallback starlane"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď, kolik hudby zní (live), a posuň hodiny běžících světel svázané s dobami, nikdy zpět.",
+        "Mapuj ovládání režimu a variantu části skladby na vzor tohoto pódia.",
+        "Každý úder vynásob regulátorem záblesků (uFlash) a jas drž na pomalé hlasitosti.",
+        "Novou variantu části prolni nebo setři a vykresli snímek pódiové rodiny (bez WebGL záložní režim)."
+      ]
+    },
+    "beams": {
+      "id": "beams",
+      "title": "Moving heads on a truss",
+      "engine": "gl",
+      "fallback": "rave",
+      "controls": [
+        "density",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "Moving heads on an overhead truss throw volumetric cones through haze: pan chases locked to the beat and the bar, gobo breakups, fans, crosses and scissors, after the moving-head rigs of main stages.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Ease how much music is heard (live) and advance the beat-locked chase clock, never backwards.",
+        "Map the mode controls and the section variant to the stage pattern of this mode.",
+        "Scale every impulse by the flash governor (uFlash) and keep brightness on slow loudness.",
+        "Crossfade or wipe a new section variant and render the stage pack frame (fallback when WebGL is missing)."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Otočné hlavy na stropní konstrukci vrhají do mlhy objemové kužele světla: pohyby svázané s dobou a taktem, gobo vzory, vějíře, kříže a nůžky, podle světelných parků hlavních pódií.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Reflektory – vizualizace",
+      "pseudocode": "heads ← min(16, 4 + 4 × density)\nchase ← advanceChase(chase, beats, live, motion)\npan ← figure(section) (fan | cross | scissor)\ncone ← volumetric(pan(chase), gobo(variant))\ndraw(cone × exposure + flashGain × impulse, keyAnalog(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes and eased live level",
+        "events": "Beat-locked chases and rate-limited kick/snare impulses scaled by the flash governor",
+        "structure": "Bar lines and section variants, crossfaded or wiped",
+        "render": "Stage pack gl mode; fallback rave"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď, kolik hudby zní (live), a posuň hodiny běžících světel svázané s dobami, nikdy zpět.",
+        "Mapuj ovládání režimu a variantu části skladby na vzor tohoto pódia.",
+        "Každý úder vynásob regulátorem záblesků (uFlash) a jas drž na pomalé hlasitosti.",
+        "Novou variantu části prolni nebo setři a vykresli snímek pódiové rodiny (bez WebGL záložní režim)."
+      ]
+    },
+    "ledwall": {
+      "id": "ledwall",
+      "title": "LED wall with visible pixels",
+      "engine": "gl",
+      "fallback": "tower",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "An LED wall whose pixel pitch shows: spectrum columns as pixels, chases, scans, concentric frames, a pyramid of LEDs and mirrored halves; a section change is a wipe. After the LED pyramid of a 2006-2007 arena tour, as an original picture.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Ease how much music is heard (live) and advance the beat-locked chase clock, never backwards.",
+        "Map the mode controls and the section variant to the stage pattern of this mode.",
+        "Scale every impulse by the flash governor (uFlash) and keep brightness on slow loudness.",
+        "Crossfade or wipe a new section variant and render the stage pack frame (fallback when WebGL is missing)."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "LED stěna s viditelnou roztečí pixelů: sloupce spektra jako body, běžící světla, skeny, soustředné rámy, pyramida LED a zrcadlené poloviny; změna části skladby je stíračka. Podle LED pyramidy arénového turné z let 2006–2007, jako původní obraz.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "LED stěna – vizualizace",
+      "pseudocode": "rows ← 18 + 18 × detail\nzoom ← attackRelease(0.05 × punch × react, 60 ms, 250 ms)\ngrow ← attackRelease((0.18 × punch + 0.1 × snap) × react, 60 ms, 250 ms)\ncells ← quantise(pattern(variant, spectrum), rows)\ndraw(ledPixels(cells, zoom, grow), wipe(sectionChange))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes and eased live level",
+        "events": "Beat-locked chases and rate-limited kick/snare impulses scaled by the flash governor",
+        "structure": "Bar lines and section variants, crossfaded or wiped",
+        "render": "Stage pack gl mode; fallback tower"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď, kolik hudby zní (live), a posuň hodiny běžících světel svázané s dobami, nikdy zpět.",
+        "Mapuj ovládání režimu a variantu části skladby na vzor tohoto pódia.",
+        "Každý úder vynásob regulátorem záblesků (uFlash) a jas drž na pomalé hlasitosti.",
+        "Novou variantu části prolni nebo setři a vykresli snímek pódiové rodiny (bez WebGL záložní režim)."
+      ]
+    },
+    "chroma": {
+      "id": "chroma",
+      "title": "Hard-edged colour fields",
+      "engine": "gl",
+      "fallback": "moire",
+      "controls": [
+        "symmetry",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "Hard-edged colour fields recompose on every bar line: duotones of the key, stripes, discs, rings and split screens, every whole-frame change a wipe and never a cut; at react 0 a new composition every 16 seconds.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Ease how much music is heard (live) and advance the beat-locked chase clock, never backwards.",
+        "Map the mode controls and the section variant to the stage pattern of this mode.",
+        "Scale every impulse by the flash governor (uFlash) and keep brightness on slow loudness.",
+        "Crossfade or wipe a new section variant and render the stage pack frame (fallback when WebGL is missing)."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Ostře ohraničená barevná pole se skládají znovu na každé taktové čáře: duotóny tóniny, pruhy, kruhy, prstence a dělené plochy, každá změna celého obrazu je stíračka, nikdy střih; při reakci 0 nová kompozice každých 16 sekund.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Barevná pole – vizualizace",
+      "pseudocode": "if barLine and live > 0.5 or rest > 16 s:\n  seedA ← seedB; seedB ← random(bar, variant); wipeKind ← random(4); wipe ← 0\nwipe ← min(1, wipe + deltaTime / (0.45 × barLength))\nfield ← mix(compose(seedA), compose(seedB), wipeMask(wipeKind, wipe))\ndraw(duotone(field, key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes and eased live level",
+        "events": "Beat-locked chases and rate-limited kick/snare impulses scaled by the flash governor",
+        "structure": "Bar lines and section variants, crossfaded or wiped",
+        "render": "Stage pack gl mode; fallback moire"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď, kolik hudby zní (live), a posuň hodiny běžících světel svázané s dobami, nikdy zpět.",
+        "Mapuj ovládání režimu a variantu části skladby na vzor tohoto pódia.",
+        "Každý úder vynásob regulátorem záblesků (uFlash) a jas drž na pomalé hlasitosti.",
+        "Novou variantu části prolni nebo setři a vykresli snímek pódiové rodiny (bez WebGL záložní režim)."
+      ]
+    },
+    "holo": {
+      "id": "holo",
+      "title": "Holographic stage in three layers",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "zoom",
+        "glow",
+        "react",
+        "hue"
+      ],
+      "concept": "Three depth layers of a holographic stage: a widescreen LED wall at the back, a vast wireframe form on a gauze in the middle and a see-through LED mesh in front, parted by the bass; after holographic festival productions.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Ease how much music is heard (live) and advance the beat-locked chase clock, never backwards.",
+        "Map the mode controls and the section variant to the stage pattern of this mode.",
+        "Scale every impulse by the flash governor (uFlash) and keep brightness on slow loudness.",
+        "Crossfade or wipe a new section variant and render the stage pack frame (fallback when WebGL is missing)."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Tři hloubkové vrstvy holografického pódia: široká LED stěna vzadu, obrovský drátěný tvar na gáze uprostřed a průhledná LED síť vpředu, kterou rozhrnují basy; podle holografických festivalových produkcí.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Hologram – vizualizace",
+      "pseudocode": "form ← wireframe(icosahedron, spin(live, zoom))\nlayer ← renderToTarget(form, additive)\nparallax ← ease(bass) × motion\nback ← ledWall(spectrum, chase)\ndraw(back + gauze(layer, glow) + frontMesh(parallax))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes and eased live level",
+        "events": "Beat-locked chases and rate-limited kick/snare impulses scaled by the flash governor",
+        "structure": "Bar lines and section variants, crossfaded or wiped",
+        "render": "Stage pack gl mode; fallback kaleido"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Vyhlaď, kolik hudby zní (live), a posuň hodiny běžících světel svázané s dobami, nikdy zpět.",
+        "Mapuj ovládání režimu a variantu části skladby na vzor tohoto pódia.",
+        "Každý úder vynásob regulátorem záblesků (uFlash) a jas drž na pomalé hlasitosti.",
+        "Novou variantu části prolni nebo setři a vykresli snímek pódiové rodiny (bez WebGL záložní režim)."
       ]
     }
   }
