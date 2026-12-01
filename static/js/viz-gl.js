@@ -855,6 +855,7 @@
   // around the key's hue, soft boxes in the key and the accent, rougher as the sound is noisier.
   var CHROME_VS = [
     'uniform float uTime, uBass, uMid, uHigh, uLevel, uPulse, uPunch, uWarp, uMotion, uReact, uVariant, uPrevVariant, uMorph, uSpecMean;',
+    'uniform float uPhase, uHit, uFr;',
     'uniform sampler2D uSpec;',
     'varying vec3 vPos; varying vec3 vNorm; varying float vDisp; varying vec2 vUv;',
     'float h1(float n) { return fract(sin(n * 127.1 + 311.7) * 43758.5453); }',
@@ -880,7 +881,15 @@
     '  sp /= 9.0;',
     '  return d + (0.4 * sp + 0.6 * (sp - uSpecMean) * 3.0 * lv) * 0.12 * uWarp * min(uReact, 1.5);',
     '}',
-    'vec3 surf(vec3 n, out float d) { d = disp(n); return n * (1.0 + d + (0.09 * uPulse + 0.05 * uPunch) * uMotion); }',
+    // The beat's and the kick's swell, half what it was and eased in (over the beat's first tenth,
+    // and 50 ms from the kick): a mirror swelled in one frame threw every reflection across the
+    // screen at once, a flash over every field (chrome 3.5 a second at 124 bpm on main, 2 with
+    // the beat's pulse held; the meter, 2026-11-30).
+    'vec3 surf(vec3 n, out float d) {',
+    '  d = disp(n);',
+    '  float beat = smoothstep(0.0, 0.1, uPhase), hit = smoothstep(0.0, 0.05, uHit + uFr / 60.0);',
+    '  return n * (1.0 + d + (0.045 * uPulse * beat + 0.025 * uPunch * hit) * uMotion);',
+    '}',
     'void main() {',
     '  vec3 n = normalize(position);',
     '  float d, d1, d2;',
@@ -1296,7 +1305,8 @@
           if (m.snap > snapWas + 0.2) side = -side;
           snapWas = m.snap;
           bell += (m.snap * rr * m.motion - bell) * (1 - Math.exp(-Math.max(0, an.dt) / 0.05));
-          mesh.scale.set(1 + 0.22 * bell, 1 - 0.36 * bell, 1 + 0.22 * bell);
+          // Half pass 2's squash: the struck metal throws its reflections over the whole sphere.
+          mesh.scale.set(1 + 0.11 * bell, 1 - 0.18 * bell, 1 + 0.11 * bell);
           mesh.rotation.set(Math.sin(t * 0.1) * 0.4 + v, spin, side * 0.5 * bell);
           mat.uniforms.uLamp.value.set(Math.cos(t * 0.6) * 3 + m.pan * 6, 1.5 + Math.sin(t * 0.4), Math.sin(t * 0.6) * 3);
           mat.uniforms.uLamp2.value.set(-Math.cos(t * 0.45) * 3, -1 + Math.cos(t * 0.3), 3);
@@ -1571,11 +1581,11 @@
       renderer.autoClear = clear;
     }
 
-    // A mode that sizes and lights many voices by the spectrum (choir) sees each band rise at once
-    // and fall over SPEC_FALL seconds: sized by the spectrum as it was read, every hit swelled
-    // every voice, and choir flashed 4 times a second at 175 bpm with the cloud's breath halved
-    // (the meter, 2026-11-30; 0.5 with this fall).
-    var SPEC_FALL = { choir: 0.3 };
+    // A mode that sizes or lights much of its picture by the spectrum (choir's voices, chrome's
+    // relief) sees each band rise at once and fall over SPEC_FALL seconds: read as it was, every
+    // hit swelled all of it, and choir flashed 4 times a second at 175 bpm with the cloud's breath
+    // halved (0.5 with this fall; the meter, 2026-11-30).
+    var SPEC_FALL = { choir: 0.3, chrome: 0.3 };
     var held = new Float32Array(256);
     function updateSpectrum(a) {
       var rel = SPEC_FALL[id] || 0, keep = rel ? Math.exp(-Math.min(0.3, a.dt || 1 / 60) / rel) : 0;
