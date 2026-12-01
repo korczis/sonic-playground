@@ -29,7 +29,10 @@
     {{ <chart_card id="chart-feelings" chart="sentiment" ckey="chart.feelings" l={l} height="h-[28rem]" limit={15} /> }}
   </div>
   {{ <chart_card id="chart-heatmap" chart="heatmap" ckey="chart.heatmap" l={l} height="h-[32rem]" limit={10} /> }}
-  {{ <chart_card id="chart-graph" chart="graph" ckey="chart.graph" l={l} height="h-[40rem]" /> }}
+  {#- The rule of "most alike", from the graph's rules (the contract's weights), never typed. -#}
+  {%- set gdata = load_data(path="data/derived/graph.json") %}
+  {%- set weights %}{{ <related_rule rules={gdata.rules} l={l} /> }}{% endset %}
+  {{ <chart_card id="chart-graph" chart="graph" ckey="chart.graph" l={l} height="h-[40rem]" cvars={ {"weights": weights} } /> }}
   <section aria-labelledby="artists-title" class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm sm:p-6 dark:border-gray-700 dark:bg-gray-800">
     <h2 id="artists-title" class="mb-1 text-lg font-semibold text-gray-900 dark:text-white">{{ <tx key="insights.artists" l={l} /> }}</h2>
     <p class="mb-4 text-sm text-gray-500 dark:text-gray-400">{{ <tx key="insights.artists_caption" l={l} vars={ {"n": s.artists} } /> }}</p>

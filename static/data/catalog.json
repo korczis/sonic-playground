@@ -176971,5 +176971,26 @@
     }
    }
   }
- ]
+ ],
+ "first_listen": {
+  "source": "joe-goddard-mara-carlyle-she-burns.md",
+  "rule": "on-repeat",
+  "ready": [
+   "video",
+   "still",
+   "description",
+   "learning"
+  ],
+  "languages": [
+   "en",
+   "cs"
+  ],
+  "inputs": {
+   "top": "data/spotify/index.json",
+   "range": "month",
+   "read": "2026-11-14",
+   "rank": 1,
+   "skipped": []
+  }
+ }
 }
