@@ -3662,6 +3662,11 @@ async function shot(page, name) {
       return l.sort((p, q) => p - q)[4];
     };
     const lit = {};
+    // The pictures' light is judged after 40 s of the music: starlane read half its light in the
+    // first 30-35 s of sound on main and on r2p3 alike (median luminance 0.109 then 0.200 on main,
+    // 0.097 then 0.205 on r2p3, one probe each, 2026-12-01), so where the run reached this point
+    // early (a fast machine) it read 0.045-0.126 against its 0.09 floor in 4 of 7 runs.
+    await page.waitForFunction(() => performance.now() > 40000, null, { timeout: 45000 }).catch(() => {});
     // flux's floor is its safe design's (owner-answers-2026-11-30-safe-modes): the beat's zoom push
     // and swell eased and halved, the pulse's line under the flash share, it reads 0.137 and 0.123
     // in two runs against 0.191 before (2026-11-30), so 0.11; a picture near black still fails it.
