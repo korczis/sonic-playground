@@ -3844,8 +3844,12 @@ async function shot(page, name) {
       // main's CI drew liquid at 2 fps and read it moving less with the music than without
       // (run 46574410915).
       const factor = mode === 'tidal' ? 1.3 : 1.5;
-      await judgeAtRate(page, { minFps: 4, fps, ok: (!gl || shown === mode) && loud > quiet * factor && loud > 0.012,
-        said: `visualiser (gl, music): ${mode} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, above ${factor}x${gl ? '' : ', drawn by ' + shown}${held ? '; governor ' + held : ''})` });
+      // A withheld mode's motion is reported too: one that flashes at the limit (tidal 4-5 a
+      // second) has its gain cut at once by the governor (2026-12-01), and its motion with it.
+      const moving = { minFps: 4, fps, ok: (!gl || shown === mode) && loud > quiet * factor && loud > 0.012,
+        said: `visualiser (gl, music): ${mode} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, above ${factor}x${gl ? '' : ', drawn by ' + shown}${held ? '; governor ' + held : ''})` };
+      if (withheld.includes(mode)) console.log(`note ${moving.said}: withheld (safety), reported, not judged`);
+      else await judgeAtRate(page, moving);
       // A mode withheld for photosensitivity (data/visualizer.json "safety") reaches no reader and
       // is being redesigned: its colouring is reported, not judged. Fold and hyperloop, held by the
       // flash governor while it measured, read 0.03-0.09 round the wheel in 4 of 9 runs (r2p3,
@@ -4837,13 +4841,15 @@ async function shot(page, name) {
       await judgeAtRate(null, { fps: onset.frames / 1.5, ok: onset.wcag.concurrent <= 3 && onset.wcag.field <= 3,
         said: `visualiser (flash governor): a strobe's onset is cut at the limit (the canvas over its first 1.5 s: `
           + `${onset.wcag.concurrent}/${onset.wcag.field} flashes in the worst second, at most 3)` });
-      // A change of mode while it strobes: the new picture starts with the cut gain.
+      // A change of mode while it strobes: the new picture is cut again as soon as it reaches the
+      // limit (the cut gain is not handed on: a picture after a flashing one started dimmed and
+      // read 0.09 of the colour wheel where 0.1 is asked, ledwall after beams, 2026-12-01).
       await page.evaluate(() => window.SonicVisualizer.set('patchbay'));
       await page.waitForFunction(() => window.SonicVisualizer.shown() === 'patchbay', null, { timeout: 15000 }).catch(() => {});
       const after = await page.evaluate(fieldFlashes, { sel: '[data-visualizer-stage] canvas', ms: 1500 });
-      await judgeAtRate(null, { fps: after.frames / 1.5, ok: after.wcag.concurrent <= 1 && after.wcag.field <= 1,
-        said: `visualiser (flash governor): a change of mode while it strobes keeps the cut (the canvas over 1.5 s from `
-          + `the change: ${after.wcag.concurrent}/${after.wcag.field} flashes in the worst second, at most 1)` });
+      await judgeAtRate(null, { fps: after.frames / 1.5, ok: after.wcag.concurrent <= 3 && after.wcag.field <= 3,
+        said: `visualiser (flash governor): a change of mode while it strobes is cut at the limit again (the canvas over `
+          + `1.5 s from the change: ${after.wcag.concurrent}/${after.wcag.field} flashes in the worst second, at most 3)` });
       await page.waitForTimeout(3500);
       const seen = await page.evaluate(fieldFlashes, { sel: '[data-visualizer-stage] canvas', ms: 3000 });
       const gain = await page.evaluate(() => window.SonicVisualizer.map().gain);

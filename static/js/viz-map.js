@@ -570,10 +570,9 @@
         // A blind picture keeps its cut through a change of mode (the auto-cycle's too) until
         // reads come again.
         if (st.blind) return;
-        // A picture that flashed at the limit within the last 10 s (wary) hands its cut gain on:
-        // the next one (a strobe that goes on through the change) starts dimmed.
-        st.depth = 1; st.cutFor = 0; st.share = 1; st.watch = -1;
-        if (!st.wary) st.gain = 1;
+        // wary (a picture flashed at the limit within the last 10 s) is kept: the next picture
+        // starts at full gain and is cut at once if it reaches the limit too.
+        st.depth = 1; st.gain = 1; st.cutFor = 0; st.share = 1; st.watch = -1;
       },
     };
   }
