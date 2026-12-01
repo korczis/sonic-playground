@@ -4091,6 +4091,8 @@ async function shot(page, name) {
     await showViz(page);
     await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
     await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic' && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 30000 }).catch(() => {});
+    // Page time (ms) the music was first heard: the lit checks say how far into it they read.
+    const heardAt = await page.evaluate(() => performance.now());
     const stage = '[data-visualizer-stage] canvas';
     await page.waitForTimeout(2500);
     const facets = [];
@@ -4147,10 +4149,14 @@ async function shot(page, name) {
     for (const [mode, least] of [['flux', 0.11], ['pocket', 0.1], ['starlane', 0.07], ['ripple', 0.22], ['moire', 0.182]]) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForTimeout(2000);
+      const into = (await page.evaluate(() => performance.now()) - heardAt) / 1000;
       lit[mode] = await lumaOf();
-      const said = `visualiser (${mode}): with music it is lit (median luminance ${lit[mode].toFixed(3)}, above ${least}${await govNow(page)})`;
+      const fps = await vizFps(page);
+      const said = `visualiser (${mode}): with music it is lit (median luminance `
+        + `${lit[mode].toFixed(3)}, above ${least}${await govNow(page)}; ${fps} fps, read `
+        + `${into.toFixed(0)} s into the music)`;
       if (held.includes(mode)) console.log(`note ${said}: withheld (safety), reported, not judged`);
-      else await judgeAtRate(page, { ok: lit[mode] > least, said });
+      else await judgeAtRate(page, { fps, ok: lit[mode] > least, said });
     }
     await page.evaluate(() => { window.__music.gain(0.3); window.SonicVisualizer.set('pocket'); });
     await page.waitForTimeout(3500);
