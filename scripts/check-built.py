@@ -237,11 +237,14 @@ META_CLASSES: dict[str, dict] = {
     "page welcome": {"ld": ["AboutPage"]},
     "page archive": {"ld": ["CollectionPage"]},
     "page insights": {},
+    # The visualiser's directory and its technical guide per mode (templates/visualizer-*.html).
+    "page visualizations": {},
     "page yearbook": {"meta": {"og:type": "=music.playlist", "music:creator": "url", "music:song": "url",
                                "music:song:track": "#", "twitter:label1": "", "twitter:data1": "#"},
                       "ld": ["CollectionPage", "MusicPlaylist"]},
     "section": {"meta": {"og:type": "=website"}, "ld": ["CollectionPage"]},
     "section yearbook": {},
+    "section visualizations": {},
     "404": {"meta": {"robots": "~noindex", "og:type": "=website", "og:url": ""},
             "no_ld": ["BreadcrumbList", "ImageObject", "WebPage"], "hreflang": []},
 }
