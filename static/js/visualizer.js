@@ -201,9 +201,13 @@
    */
   function effective(mode) {
     var m = BY[mode];
-    // A fallback that is withheld (data/visualizer.json "safety") draws its safe mode instead.
+    // glOk() first: it sets floatState, which read before it was false on the first call, so a
+    // link or a saved choice opening on a mode that needs float drew its fallback (a review,
+    // 2026-12-01).
+    var gl = glOk();
     var lacks = (m.needs || []).some(function (n) { return n === 'float' && !floatState; });
-    var broken = !glOk() || lacks || (!!m.pack && packFailed[m.pack]);
+    var broken = !gl || lacks || (!!m.pack && packFailed[m.pack]);
+    // A fallback that is withheld (data/visualizer.json "safety") draws its safe mode instead.
     return m.engine === 'gl' && broken && m.fallback ? WITHHELD[m.fallback] || m.fallback : mode;
   }
 

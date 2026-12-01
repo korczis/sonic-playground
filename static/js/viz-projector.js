@@ -103,6 +103,7 @@
         if (!session || d.session !== session) return;
         if (d.type === 'frame') SA.receive(d.a);
         else if (d.type === 'state') apply(d);
+        else if (d.type === 'track') heard = d.track || null;
       };
       channel.postMessage({ type: 'hello', session: session });
     }
@@ -132,8 +133,10 @@
     // output walks the modes by itself.
     return { type: 'state', session: session, mode: s.mode, params: s.params, cycle: open ? false : s.cycle, track: playing() };
   }
-  // The track is looked at twice a second while the output shows, and the state sent again when
-  // it changed (the player tells nobody; its state() is a copy, too large to take every frame).
+  // The track is looked at twice a second while the output shows, and sent when it changed (the
+  // player tells nobody; its state() is a copy, too large to take every frame). Only the track:
+  // the whole state set a cycling output back to the controller's mode on every new track (a
+  // review, 2026-12-01).
   var trackAt = 0, trackKey = '';
   function send() {
     raf = requestAnimationFrame(send);
@@ -144,7 +147,7 @@
     if (now - trackAt < 500) return;
     trackAt = now;
     var key = JSON.stringify(playing());
-    if (key !== trackKey) { trackKey = key; channel.postMessage(state()); }
+    if (key !== trackKey) { trackKey = key; channel.postMessage({ type: 'track', session: session, track: playing() }); }
   }
   function stopSending() {
     cancelAnimationFrame(raf);

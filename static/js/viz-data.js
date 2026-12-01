@@ -783,7 +783,10 @@
         uRec: { value: 0.5 }, uNoise: { value: 0 } });
       var show = K.pass(ctx, EM_SHOW.join('\n'), { uState: { value: null }, uSim: { value: new THREE.Vector2(1, 1) },
         uSpinV: { value: 0 } });
-      var a = null, b = null, x = null, detail = -1;
+      // The state carried into a grid of another size (resampled, so the crystal stays).
+      var carryOver = K.pass(ctx, 'uniform sampler2D uSrc; void main() { gl_FragColor = texture2D(uSrc, vUv); }',
+        { uSrc: { value: null } });
+      var a = null, b = null, x = null, detail = -1, gw = 0, gh = 0;
       var carry = 0, melt = 0, quench = 0, life = 0, seeds = 0, rest = 0;
       /** A new habit of growth: four- or six-fold, its axes, its anisotropy, its latent heat. */
       function habit() {
@@ -792,17 +795,30 @@
         aux.u.uDelta.value = 0.02 + 0.03 * Math.random();
         step.u.uK.value = 1.6 + 0.3 * Math.random();
       }
+      /** The grid for this detail and the picture's aspect. It is made again only when its size
+       *  changes, the state carried across: viz-gl.js steps its render scale (resize) on every
+       *  slow or calm spell, and a grid made blank there wiped the crystal in one frame, a cut of
+       *  the whole picture (a review, 2026-12-01). */
       function make() {
-        [a, b, x].forEach(function (t) { if (t) t.dispose(); });
         var long = Math.round(240 + 160 * detail);
         var W = ctx.w >= ctx.h ? long : Math.round(long * ctx.w / ctx.h);
         var H = ctx.w >= ctx.h ? Math.round(long * ctx.h / ctx.w) : long;
+        if (a && W === gw && H === gh) return;
+        gw = W; gh = H;
+        var was = a;
+        [b, x].forEach(function (t) { if (t) t.dispose(); });
         a = K.target(ctx, W, H);
         b = K.target(ctx, W, H);
         x = K.target(ctx, W, H);
         [aux, step, show].forEach(function (p) { p.u.uSim.value.set(W, H); });
-        seeds = 0;
-        life = 0;
+        if (was) {
+          carryOver.u.uSrc.value = was.texture;
+          carryOver.render(a);
+          was.dispose();
+        } else {
+          seeds = 0;
+          life = 0;
+        }
       }
       habit();
       return {
@@ -853,11 +869,12 @@
           show.u.uState.value = a.texture;
           show.render(null);
         },
-        resize: function () { detail = -1; },
+        // The grid follows the picture's aspect; a step of the render scale keeps it as it is.
+        resize: function () { if (a) make(); },
         // The grid is made on the first frame: a mode left before it drew has none to dispose.
         dispose: function () {
           [a, b, x].forEach(function (t) { if (t) t.dispose(); });
-          aux.dispose(); step.dispose(); show.dispose();
+          aux.dispose(); step.dispose(); show.dispose(); carryOver.dispose();
         },
       };
     },
