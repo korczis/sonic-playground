@@ -4686,7 +4686,8 @@ async function shot(page, name) {
     }
     // Live controls and cinema: a slider writes its value into the URL; cinema fills the screen
     // with the video, the picture around it, and the settings sheet never lies over it.
-    await page.evaluate(() => { window.SonicVisualizer.set('prism'); window.SonicVisualizer.param('warp', 1.5); });
+    // liquid, not prism: the steps below need the mode's chip, and a withheld mode has none.
+    await page.evaluate(() => { window.SonicVisualizer.set('liquid'); window.SonicVisualizer.param('warp', 1.5); });
     check(new URL(page.url()).searchParams.get('viz.warp') === '1.5', 'visualiser: a live control is in the URL (viz.warp)');
     await page.evaluate(() => window.SonicVisualizer.cinema(true));
     await page.waitForTimeout(300);
