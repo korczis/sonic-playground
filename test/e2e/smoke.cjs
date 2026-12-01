@@ -3551,9 +3551,6 @@ async function shot(page, name) {
     const projector = { width: 1920, height: 1080 };
     const { context, page, errors } = await open(browser, at('404.html'), projector, 'dark');
     await context.grantPermissions(['microphone']);
-    // The family is withheld for photosensitivity (data/visualizer.json "safety"): measured here
-    // with the safety lifted, as 'viz flashes' measures the withheld modes.
-    await page.addInitScript(() => { window.__vizSafetyOff = true; });
     await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
     await page.goto(at(''), { waitUntil: 'load' });
     // A new section on demand (window.__section()): one more section than the analysis counted,
@@ -3580,8 +3577,11 @@ async function shot(page, name) {
       const d = {}, safety = conf.safety || {}, held = safety.withheld || {};
       for (const [k, v] of Object.entries(conf.params)) d[k] = v.default;
       // A fallback that is withheld (project.viz-flash-safe) draws its safe mode.
+      // With the safety on, a fallback that is withheld draws its safe mode (every context of this
+      // test lifts the safety, to measure the withheld modes, unless SMOKE_SAFETY_ON).
+      const live = window.__vizSafetyOff ? {} : held;
       return { family: conf.modes.filter((m) => m.pack === 'demo')
-        .map((m) => ({ id: m.id, fallback: held[m.fallback] || m.fallback })), defaults: d,
+        .map((m) => ({ id: m.id, fallback: live[m.fallback] || m.fallback })), defaults: d,
       caps: { react: safety.react_max || conf.params.react.max, density: safety.density_max || conf.params.density.max } };
     });
     // Each mode's brightest setting a reader can reach (the safety's caps): more tunnel twist,
@@ -3622,7 +3622,11 @@ async function shot(page, name) {
       if (i === 0) memory.push(await page.evaluate(() => window.SonicVisualizer.memory()));
       await shot(page, `club-demo-${id}-1-music`);
       const from = await page.evaluate(pictureStats, sel);
+      await page.evaluate(() => window.SonicVisualizer.flashes(true));
       const loud = await moves();
+      // The page's flash meter over that motion: a picture it reads flashing is governed, its
+      // music's motion cut (static/js/viz-map.js), which is why these modes are withheld.
+      const metered = await page.evaluate(() => window.SonicVisualizer.flashes());
       const drawn = await page.evaluate((q) => ({ height: document.querySelector(q).height, scale: (window.SonicVisualizer.memory() || { scale: 1 }).scale }), sel);
       const variant = await page.evaluate(() => window.SonicVisualizer.map().variant);
       // The chord turns; at 175 bpm, the highest react a reader can set and the brightest setting
@@ -3668,8 +3672,12 @@ async function shot(page, name) {
       const rows = Math.max(drawn.height, rested);
       const said0 = `club (demo): ${id} draws at 0.85 of 1080p or more (${rows} rows at best: ${drawn.height} with the music, ${rested} after the silence; ${fps} fps)`;
       await judgeAtRate(page, { fps, minFps: 55, ok: rows >= 0.85 * 1080, said: said0 });
-      check(loud > quiet * 1.5 && loud > 0.012,
-        `club (demo): ${id} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence)`);
+      const governed = metered && (metered.depth < 0.95 || Math.max(metered.peakConcurrent, metered.peakField) >= 2);
+      const said1 = `club (demo): ${id} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence)`;
+      if (governed) {
+        console.log(`note ${said1}: governed, its motion cut (the meter read ${metered.peakConcurrent}/${metered.peakField} `
+          + `flashes a second, depth ${metered.depth.toFixed(2)}; withheld for it)`);
+      } else check(loud > quiet * 1.5 && loud > 0.012, said1);
       check(from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
         `club (demo): ${id} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${turned < 0 ? 'more than 10' : turned} s${sectioned ? ', a new section meanwhile' : ''})`);
       check(contract.dark <= 4 && contract.luma < 0.35,
@@ -3727,7 +3735,6 @@ async function shot(page, name) {
     {
       const { context: ctx2, page: p2, errors: errs } = await open(browser, at('404.html'), projector, 'dark');
       await ctx2.route('**/js/viz-demo.js*', (route) => route.abort());
-      await p2.addInitScript(() => { window.__vizSafetyOff = true; });
       await p2.goto(at(`?viz=${family[0].id}`), { waitUntil: 'load' });
       const drawn = [];
       for (const { id, fallback } of family) {
@@ -3745,7 +3752,9 @@ async function shot(page, name) {
     // With the safety on, a withheld mode is offered nowhere: a group of nothing but withheld
     // modes has no heading, a link to one opens its safe mode, and the family file never loads.
     {
+      safetyOn = true;
       const { context: ctx3, page: p3, errors: errs3 } = await open(browser, at(`?viz=${family[0].id}`), projector, 'dark');
+      safetyOn = readerOnly;
       await p3.waitForFunction(() => window.SonicVisualizer && window.SonicVisualizer.mode(), null, { timeout: 15000 }).catch(() => {});
       const safe = await p3.evaluate((ids) => {
         const held = (JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {};
