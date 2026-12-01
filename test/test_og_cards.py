@@ -193,6 +193,25 @@ class Plan(unittest.TestCase):
     def cards(self) -> dict:
         return json.loads((self.dir / "og" / "plan.json").read_text())
 
+    def test_a_render_writes_every_planned_card_and_its_digest(self):
+        """The render itself (the pre-push gate has no site build, so this is where og.cjs's drawing
+        path runs under the tests): every planned card is written as a JPEG of its recorded size and
+        digest, its fitted title sizes recorded, the stills served from the run's own cache."""
+        site(self.dir)
+        run = self.plan()
+        self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
+        manifest = json.loads((self.dir / "og" / "manifest.json").read_text())
+        planned = json.loads((self.dir / "og" / "plan.json").read_text())["cards"] if (self.dir / "og" / "plan.json").exists() else manifest["cards"]
+        self.assertEqual(set(manifest["cards"]), set(planned))
+        for key, entry in manifest["cards"].items():
+            card = self.dir / "og" / f"{key}.jpg"
+            data = card.read_bytes()
+            self.assertEqual(data[:3], b"\xff\xd8\xff", key)
+            self.assertEqual(entry["bytes"], len(data), key)
+            self.assertEqual(entry["sha256"], hashlib.sha256(data).hexdigest(), key)
+            self.assertIn("fit", entry, key)
+        self.assertEqual(manifest.get("still_failures", []), [])
+
     def test_every_page_gets_the_card_of_its_kind_and_language(self):
         site(self.dir)
         run = self.plan("--plan")
