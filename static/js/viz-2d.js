@@ -869,7 +869,13 @@
         s.r = new Float32Array(P); s.al = new Float32Array(P); s.hu = new Float32Array(P);
         s.wd = new Float32Array(P); s.ox = new Float32Array(P); s.slot = 0; s.quiet = 1e9; s.side = 1;
       }
+      // A ring is a flash wherever it passes, so rings are born at most every 0.36 s, whatever
+      // fires them (fewer than three a second): one on every beat and every snare made 4.5
+      // flashes a second at 124 bpm and 6 at 175 (the meter, 2026-11-30); a snare on the beat is
+      // the beat's ring.
       function emit(width, alpha, hue, ox, r0) {
+        if (s.t - (s.bornAt === undefined ? -9 : s.bornAt) < 0.36) return;
+        s.bornAt = s.t;
         var i = s.slot = (s.slot + 1) % P;
         s.r[i] = M * (r0 || 0.02); s.al[i] = alpha; s.wd[i] = width; s.hu[i] = hue; s.ox[i] = ox;
         s.quiet = 0;
@@ -900,14 +906,23 @@
       var quiet = 1 - Math.min(1, m.level);
       // The rings surge outwards on the beat, the kick and a big event, then coast (the beat barely
       // showed: they spread at one speed whatever the beat did).
+      // The surge eases in over 80 ms and out over 0.3 s: in one frame on every kick and snare,
+      // every ring leapt outwards at once, a flash over every field it crossed.
+      s.surge = ease(s.surge || 0, (1.6 * G.pulse + 1.2 * a.kick * k + 0.6 * G.punch + 1.8 * G.snap)
+        * G.mo, dt, 0.08, 0.3);
       var grow = M * (0.2 + 0.3 * Math.max(0, m.drive.level) - 0.1 * quiet * k) * q.speed * m.rate * dt * (G.cap < 1 ? 0.35 : 1)
-        * (0.7 + (1.6 * G.pulse + 1.2 * a.kick * k + 0.6 * G.punch + 1.8 * G.snap) * G.mo);
+        * (0.7 + s.surge);
       // The rings are as wide as the passage is exposed; the beat thickens them.
       var unit = Math.max(1, M / 600) * (0.8 + 1.3 * G.ek) * (1 + 0.6 * G.pulse * G.mo);
       var SH = [0, 6, 5], amp0 = [0, 0.05, 0.1];
       var lobes = lerp(SH[varied(m, 3)], SH[vary(m, 3)], G.mix > 0.5 ? 1 : 0);
       var lobeAmp = lerp(amp0[varied(m, 3)], amp0[vary(m, 3)], G.mix);
       var wl = a.wave.length - 1;
+      // The waveform bends the rings smoothed over 50 ms: read raw, it shook every ring at the
+      // frame rate.
+      if (!s.wv || s.wv.length !== wl + 1) s.wv = new Float32Array(wl + 1);
+      var wk = 1 - Math.exp(-dt / 0.05);
+      for (var wq = 0; wq <= wl; wq++) s.wv[wq] += (a.wave[wq] - s.wv[wq]) * wk;
       for (var i = 0; i < P; i++) {
         if (s.al[i] <= 0) continue;
         s.r[i] += grow * (1 + s.r[i] / maxR);
@@ -920,7 +935,7 @@
           var an = j / seg * TAU;
           // A symmetric index into the waveform: the ring closes without a seam.
           var wi = Math.floor((0.5 - 0.5 * Math.cos(an * 2 + i)) * wl);
-          var rad = s.r[i] * (1 + lobeAmp * Math.cos(an * lobes + i)) + a.wave[wi] * bend
+          var rad = s.r[i] * (1 + lobeAmp * Math.cos(an * lobes + i)) + s.wv[wi] * bend
             + (j % 2 ? 1 : -1) * (m.rough * k + 0.5 * G.shim * G.mo) * unit * 2.5;
           var x = s.ox[i] + Math.cos(an) * rad, y = Math.sin(an) * rad;
           if (j === 0) g.moveTo(x, y); else g.lineTo(x, y);
