@@ -202,8 +202,11 @@
   function effective(mode) {
     var m = BY[mode];
     // A fallback that is withheld (data/visualizer.json "safety") draws its safe mode instead.
+    // glOk() probes WebGL 2 and sets floatState, so it runs before "needs" reads it (read first,
+    // a mode needing float targets drew its fallback on the page's first choice).
+    var gl = glOk();
     var lacks = (m.needs || []).some(function (n) { return n === 'float' && !floatState; });
-    var broken = !glOk() || lacks || (!!m.pack && packFailed[m.pack]);
+    var broken = !gl || lacks || (!!m.pack && packFailed[m.pack]);
     return m.engine === 'gl' && broken && m.fallback ? WITHHELD[m.fallback] || m.fallback : mode;
   }
 

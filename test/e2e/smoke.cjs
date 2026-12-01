@@ -4076,6 +4076,20 @@ async function shot(page, name) {
           + `${nofloat.errors.length ? ': ' + nofloat.errors.join(' | ') : ''}`);
         await nofloat.context.close();
       })(),
+      // A link naming a mode that needs float targets, the page's first choice, draws that mode
+      // on its own engine where floats render (visualizer.js effective() probes WebGL before it
+      // reads the float capability; read first, the first choice drew the fallback).
+      (async () => {
+        const first = await open(browser, at(`?viz=${FLOAT[0]}`), desktop, 'dark');
+        await first.page.waitForFunction((f) => window.SonicVisualizer && window.SonicVisualizer.shown() === f
+          && !!window.SonicVizGL && window.SonicVizGL.modes().includes(f), FLOAT[0], { timeout: 15000 }).catch(() => {});
+        const own = await first.page.evaluate(() => `${window.SonicVisualizer.mode()}:${window.SonicVisualizer.shown()}:`
+          + `${document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-engine')}`);
+        check(own === `${FLOAT[0]}:${FLOAT[0]}:gl` && first.errors.length === 0,
+          `club-sim: a link to ${FLOAT[0]} draws it on its own engine at once (${own})`
+          + `${first.errors.length ? ': ' + first.errors.join(' | ') : ''}`);
+        await first.context.close();
+      })(),
       // Frames under 30 a second (a software GPU, a slow phone): the particles halve their lattice
       // and draw on, on a phone's smaller lattice.
       (async () => {
