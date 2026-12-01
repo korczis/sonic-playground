@@ -240,6 +240,11 @@
   // opens and closes, a cross, a wave along the truss, a scissor of alternate heads), the
   // pattern this section's, and the heads swing over to a new section's pattern rather than
   // jump; a chase lights them on the beat; a kick snaps the beams narrower and a little brighter.
+  // Within WCAG 2.3.1 (2026-12-01: 6.5-8 flashes a second at 175 bpm, react 1, density 1, by the
+  // concurrent reading; 1-1.5 after): the pans swing half as far, the gobo's breakup is fixed
+  // in the stage, not in the beam (a beam sweeping at the bar's pace carried its spokes over the
+  // haze at about 13 a second), and the alternate heads of the chase cross-fade over the beat
+  // instead of swapping on it.
   var BEAMS = [
     'uniform float uN;',
     'float gHaze;',
@@ -256,7 +261,7 @@
     'float lit(float i, float u) {',
     '  float x = (u - tri(uChase * 0.25)) * 4.0;',
     '  float run = 0.3 + 0.7 * exp(-x * x);',
-    '  float alt = 0.25 + 0.75 * mod(i + floor(uChase), 2.0);',
+    '  float alt = 0.25 + 0.75 * (0.5 + 0.5 * cos(PI * (i + uChase)));',
     '  float pat = mix(mix(run, alt, step(0.5, varyOf(uPrevVariant, 6.0))),',
     '    mix(run, alt, step(0.5, varyOf(uVariant, 6.0))), morphS());',
     '  return mix(1.0, pat, uLive) * (1.0 + 0.45 * uPunch * uFlash);',
@@ -265,7 +270,7 @@
     '  float u = (i + 0.5) / n;',
     '  vec2 o = vec2(mix(-halfW() * 0.9, halfW() * 0.9, u), 0.47);',
     '  float pan = mix(0.4 * sin(uTime * 0.35 + u * 4.0),',
-    '    mix(panOf(kp, u, i), panOf(kn, u, i), morphS()), uLive * uMotion);',
+    '    mix(panOf(kp, u, i), panOf(kn, u, i), morphS()), 0.5 * uLive * uMotion);',
     '  vec2 d = p - o; float r = length(d);',
     '  float a = wrapA(atan(d.y, d.x) + PI * 0.5 - pan);',
     '  vec3 ink = vivid(tone(u * 2.0 - 1.0), 1.8);',
@@ -278,7 +283,7 @@
     '  float core = exp(-abs(a) / w * 2.2);',
     '  float hot = exp(-abs(a) * r / pxw(3.0)) * 0.5;',
     '  float gk = mix(2.0 + floor(varyOf(uPrevVariant, 4.0) * 3.0), 2.0 + floor(varyOf(uVariant, 4.0) * 3.0), morphS());',
-    '  float g = 0.5 + 0.5 * cos(a / w * PI * gk + uTime * 1.6 * (mod(i, 2.0) * 2.0 - 1.0));',
+    '  float g = 0.5 + 0.5 * cos((a + pan) / w * PI * gk + uTime * 1.6 * (mod(i, 2.0) * 2.0 - 1.0));',
     '  float gobo = mix(1.0, smoothstep(0.3, 0.7, g), smoothstep(0.06, 0.3, r) * (0.4 + 0.5 * secP(5.0)));',
     '  return mix(ink, vec3(1.0), hot) * cone * (0.3 + 0.9 * core) * gobo * exp(-r * 0.5) * (0.3 + 0.7 * gHaze) * on * 1.25 + lens;',
     '}',
