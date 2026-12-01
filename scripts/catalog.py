@@ -1289,11 +1289,16 @@ def render_graph(data: dict) -> str:
     return json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
 
 
+def contract_problems() -> list[str]:
+    """A keyword of a contract (the content's, the graph's) that this validator does not
+    implement: refused, so a contract change is never silently ignored."""
+    return [f"{name}: {keyword} is not implemented by the validator"
+            for name, schema in (("data/track.schema.json", TRACK_SCHEMA), ("data/graph.schema.json", GRAPH_SCHEMA))
+            for keyword in unsupported(schema)]
+
+
 def build(errors: list[str]) -> dict:
-    for keyword in unsupported(TRACK_SCHEMA):
-        errors.append(f"data/track.schema.json: {keyword} is not implemented by the validator")
-    for keyword in unsupported(GRAPH_SCHEMA):
-        errors.append(f"data/graph.schema.json: {keyword} is not implemented by the validator")
+    errors += contract_problems()
     KNOWN_CONCEPTS.clear()
     KNOWN_CONCEPTS.update(load_concepts(errors))
     files = review_files()

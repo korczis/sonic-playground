@@ -86,6 +86,14 @@ class Validator(unittest.TestCase):
 
     def test_the_graph_contract_uses_only_what_the_validator_implements(self):
         self.assertEqual(catalog.unsupported(catalog.GRAPH_SCHEMA), [])
+        self.assertEqual(catalog.contract_problems(), [])
+
+    def test_a_contract_keyword_the_validator_lacks_is_refused(self):
+        old = catalog.GRAPH_SCHEMA
+        catalog.GRAPH_SCHEMA = {**old, "maximum": 3}
+        self.addCleanup(setattr, catalog, "GRAPH_SCHEMA", old)
+        self.assertEqual(catalog.contract_problems(),
+                         ["data/graph.schema.json: #/maximum is not implemented by the validator"])
 
 
 class Gates(unittest.TestCase):
