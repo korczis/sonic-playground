@@ -3,13 +3,13 @@
   "groups": ["plugin", "preset", "club"],
   "packs": ["stage"],
   "safety": {
-    "$comment": "Photosensitivity (WCAG 2.3.1, at most 3 flashes in any second). On 2026-11-30 a measurement of main (e6532cc9) at the default setting with music (124 bpm, react 1) found these modes over the limit: hyperloop 8, flux 6.5, choir 5.5, ripple 4.5, tower 4 (field), pocket 3.5 (field), chrome 3.5. The owner ordered them withheld at once (owner-answers-2026-11-30): they are offered nowhere (settings, cycle, random) and a link or saved choice naming one opens the safe mode it maps to, a p5 mode under the limit, so it also serves as a WebGL fallback. react is capped at react_max, because the measured extremes rose with react. A second measurement (main c09ca903, the safety on, 175 bpm, react 1, density 2: the worst a reader could still set) found prism 5, fold 3.5 and swarm 3.5 (field) over the limit, every mode at or below 3 at density 1: prism and fold are withheld too, and density is capped at density_max (swarm is a background mode, which a cap keeps safe where withholding cannot). A mode returns here only when it reads at most 3 flashes a second at every setting (SMOKE_FLASH_ALL).",
+    "$comment": "Photosensitivity (WCAG 2.3.1, at most 3 flashes in any second). On 2026-11-30 a measurement of main (e6532cc9) at the default setting with music (124 bpm, react 1) found these modes over the limit: hyperloop 8, flux 6.5, choir 5.5, ripple 4.5, tower 4 (field), pocket 3.5 (field), chrome 3.5. The owner ordered them withheld at once (owner-answers-2026-11-30): they are offered nowhere (settings, cycle, random) and a link or saved choice naming one opens the safe mode it maps to, a p5 mode under the limit, so it also serves as a WebGL fallback. react is capped at react_max, because the measured extremes rose with react. A second measurement (main c09ca903, the safety on, 175 bpm, react 1, density 2: the worst a reader could still set) found prism 5, fold 3.5 and swarm 3.5 (field) over the limit, every mode at or below 3 at density 1: prism and fold are withheld too, and density is capped at density_max (swarm is a background mode, which a cap keeps safe where withholding cannot). A third (main 4bc2757e, the safety on, react 1, density 1) found two stage modes over the limit: beams 6.5 and lasers 4.5 at the ordinary setting (124 bpm): both are withheld until fixed at source. A mode returns here only when it reads at most 3 flashes a second at every setting (SMOKE_FLASH_ALL).",
     "react_max": 1,
     "density_max": 1,
     "withheld": {
       "hyperloop": "starlane", "flux": "kaleido", "choir": "swarm", "ripple": "moire",
       "tower": "kaleido", "pocket": "kaleido", "chrome": "veil",
-      "prism": "kaleido", "fold": "kaleido"
+      "prism": "kaleido", "fold": "kaleido", "beams": "kaleido", "lasers": "starlane"
     }
   },
   "calm": "veil",
