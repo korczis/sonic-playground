@@ -1510,6 +1510,7 @@
       u.uVidScale.value.set(screenAspect > vid.aspect ? 1 : screenAspect / vid.aspect,
         screenAspect > vid.aspect ? vid.aspect / screenAspect : 1);
       el.setAttribute('data-visualizer-blend', vid.op + ' ' + a.toFixed(3));
+      if (v && v.drawn) v.drawn(a);
       return vid.pass;
     }
 

@@ -99,6 +99,8 @@ DYNAMIC = {
     "viz.video.blend_doc.": [b["id"] for b in VIZ["video"]["blends"]],
     "viz.video.param.": list(VIZ["video"]["params"]),
     "viz.video.key.": [k["action"] for k in VIZ["video"]["keys"]],
+    # The input's status line (static/js/viz-video.js status()), its key chosen at run time.
+    "viz.video.status_": ["none", "waiting", "p5", "file", "camera", "capture"],
     "yearbook.page_": ["title", "description"],  # scripts/catalog.py, the derived yearbook pages
     # The facet list pages (templates/components.html facet_views, static/js/facets.js): their
     # views, sorts and table columns, and the group names of every facet that has groups

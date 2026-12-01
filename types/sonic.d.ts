@@ -258,6 +258,8 @@ interface SonicVizVideoLayer {
   slew: number; calm: number;
   /** The video's black level, crushed to no light; the luma key's thresholds. */
   floor: number; key: [number, number];
+  /** Told the amount the blend pass drew each frame (a new source waits until it is 0). */
+  drawn?: (amount: number) => void;
 }
 /** The video's state a projector's controller sends its output (the output opens its own input). */
 interface SonicVizVideoState {

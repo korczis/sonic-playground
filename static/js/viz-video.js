@@ -116,16 +116,68 @@
     el.src = live.files[live.index].url;
     play();
   }
+  // ---- A change of source fades through the picture alone. ------------------------------------
+
+  // A cut from one clip (or camera, or screen) to another changes the whole field's light at once,
+  // and a held V, at the key's repeat rate, would be a strobe (WCAG 2.3.1). So a new source waits
+  // until the blend pass has faded the old one out (its amount down to 0 at the declared slew: by
+  // time, static/js/viz-gl.js blendAmount), and then comes in from 0. A picture that draws no
+  // blend now (a p5 picture, the picture closed or hidden) has nothing to fade: the source changes
+  // at once. STALE ms without a drawn blend is such a picture (above a frame at 4 fps, 250 ms).
+  var STALE = 500;
+  /** @type {{fn: (() => void) | null, cancel: (() => void) | null, drawnAt: number, timer: number}} */
+  var swap = { fn: null, cancel: null, drawnAt: -1e9, timer: 0 };
+  /** The blend pass drew the layer at amount a (static/js/viz-gl.js). @param {number} a */
+  function drawn(a) {
+    swap.drawnAt = performance.now();
+    if (swap.fn && a <= 1e-3) swapNow();
+  }
+  function swapNow() {
+    var fn = swap.fn;
+    swap.fn = swap.cancel = null;
+    clearTimeout(swap.timer);
+    if (fn) fn();
+  }
+  /** Drops a waiting source (its stream stopped). */
+  function swapDrop() {
+    var cancel = swap.cancel;
+    swap.fn = swap.cancel = null;
+    clearTimeout(swap.timer);
+    if (cancel) cancel();
+  }
+  /** Runs fn once the source drawn now has faded out. @param {() => void} fn @param {(() => void)=} cancel */
+  function later(fn, cancel) {
+    swapDrop();
+    swap.fn = fn;
+    swap.cancel = cancel || null;
+    if (!live.kind || performance.now() - swap.drawnAt > STALE) { swapNow(); return; }
+    sync();
+    (function watch() {
+      swap.timer = window.setTimeout(function () {
+        // The picture stopped drawing the blend while it faded (closed, hidden, a p5 mode).
+        if (performance.now() - swap.drawnAt > STALE) swapNow(); else watch();
+      }, STALE);
+    })();
+  }
+
   /** The clips, as File objects (picked here) or blob: URLs (a controller's). */
   function useFiles(list) {
-    release();
-    live.kind = 'file';
-    live.files = list;
-    playFile(0);
-    changed();
+    later(function () {
+      release();
+      live.kind = 'file';
+      live.files = list;
+      playFile(0);
+      changed();
+    }, function () { list.forEach(function (f) { if (f.own) URL.revokeObjectURL(f.url); }); });
   }
   /** @param {MediaStream} stream @param {'camera' | 'capture'} kind */
   function useStream(stream, kind) {
+    later(function () { attach(stream, kind); }, function () {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+    });
+  }
+  /** @param {MediaStream} stream @param {'camera' | 'capture'} kind */
+  function attach(stream, kind) {
     release();
     live.kind = kind;
     live.stream = stream;
@@ -176,13 +228,17 @@
     return asked.catch(function (e) { denied(); throw e; });
   }
   function stop() {
+    swapDrop();
     release();
     live.kind = '';
     live.device = '';
     changed();
   }
   function next() {
-    if (live.kind === 'file' && live.files.length) playFile(live.index + 1);
+    // Once per fade: a press while the clip fades out changes nothing more.
+    if (live.kind === 'file' && live.files.length > 1 && !swap.fn) {
+      later(function () { playFile(live.index + 1); sync(); });
+    }
     sync();
   }
 
@@ -190,8 +246,9 @@
   function layer() {
     if (!live.kind || !video || video.readyState < 2) return null;
     var b = BLENDS[cfg.blend];
-    return { el: video, op: b.op, amount: cfg.amount, music: cfg.music, slew: CONF.slew, calm: CONF.calm,
-      floor: CONF.floor, key: b.key || [0.3, 0.65] };
+    // A source waiting to come in fades this one out first.
+    return { el: video, op: b.op, amount: swap.fn ? 0 : cfg.amount, music: cfg.music, slew: CONF.slew,
+      calm: CONF.calm, floor: CONF.floor, key: b.key || [0.3, 0.65], drawn: drawn };
   }
 
   // ---- The cameras (a choice once the browser names them; reading the list asks nothing). ------
@@ -341,7 +398,7 @@
     cfg.overlay = on;
     save();
     changed();
-    say(Sonic.t(on ? 'viz.video.overlay_on' : 'viz.video.overlay_off'));
+    say(on ? Sonic.t('viz.video.overlay_on') : Sonic.t('viz.video.overlay_off'));
   }
   // The picture opened or closed, the player's video shown or hidden: the overlay follows. A
   // picture closed leaves no overlay, and the next one opened by the reader may show it again.
@@ -386,6 +443,9 @@
     var k = CONF.keys.filter(function (x) { return x.key === e.key.toLowerCase(); })[0];
     if (!k) return;
     e.preventDefault();
+    // A held key acts once: at the key's repeat rate (about ten a second) the overlay, the blend
+    // or the clip would change faster than a flash may (WCAG 2.3.1).
+    if (e.repeat) return;
     if (k.action === 'overlay') setOverlay(!(cfg.overlay && !linked));
     else if (k.action === 'blend') {
       setBlend(BLEND_IDS[(BLEND_IDS.indexOf(cfg.blend) + 1) % BLEND_IDS.length]);
@@ -403,20 +463,27 @@
       blend: cfg.blend, amount: cfg.amount, music: cfg.music };
   }
   var asking = false;
+  var followed = '';
   /** @param {SonicVizVideoState} v */
   function follow(v) {
     if (BLENDS[v.blend]) cfg.blend = v.blend;
     cfg.amount = clampParam('amount', v.amount);
     cfg.music = clampParam('music', v.music);
+    // A source already on its way (fading the old one out) is not asked for again.
+    var want = v.kind + ' ' + (v.kind === 'file' ? v.files.join() : v.kind === 'camera' ? v.device : '');
+    if (swap.fn && want === followed) { sync(); return; }
     var same = v.kind === live.kind && (v.kind !== 'file' || v.files.join() === live.files.map(function (f) { return f.url; }).join())
       && (v.kind !== 'camera' || !v.device || v.device === live.device);
     if (!same || (v.kind === 'capture' && !live.stream && !live.waiting)) {
+      followed = want;
       if (!v.kind) stop();
       else if (v.kind === 'file') useFiles(v.files.map(function (u, i) { return { name: String(i + 1), url: u, own: false }; }));
       // One ask at a time: the controller's messages keep coming while the camera opens.
-      else if (v.kind === 'camera' && !asking) {
-        asking = true;
-        camera(v.device).catch(function () { stop(); }).then(function () { asking = false; });
+      else if (v.kind === 'camera') {
+        if (!asking) {
+          asking = true;
+          camera(v.device).catch(function () { stop(); }).then(function () { asking = false; });
+        }
       }
       else { release(); live.kind = 'capture'; live.waiting = true; changed(); }
     }

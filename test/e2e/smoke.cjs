@@ -3486,7 +3486,9 @@ async function shot(page, name) {
       const d = x.getImageData(0, 0, 32, 18).data;
       let y = 0;
       for (let i = 0; i < d.length; i += 4) y += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
-      out.push({ t: performance.now() - t0, op: v[0] || '', a: Number(v[1] || 0), y: y / (d.length / 4) });
+      const st = document.querySelector('[data-viz-video-status]');
+      out.push({ t: performance.now() - t0, op: v[0] || '', a: Number(v[1] || 0), y: y / (d.length / 4),
+        clip: Number(JSON.parse(st.getAttribute('data-i18n-vars') || '{}').index || 0) });
       if (performance.now() - t0 < span) requestAnimationFrame(tick); else done(out);
     };
     requestAnimationFrame(tick);
@@ -3535,13 +3537,63 @@ async function shot(page, name) {
     check(picked && files.s.files.length === 2 && files.s.files.every((u) => u.startsWith('blob:')) && files.muted && !files.inPage
       && files.checked === 'true' && files.status.includes('viz-white.webm'),
       `viz video: two clips picked play as a loop list, muted, from this computer (${JSON.stringify(files)})`);
-    // The next clip (V) and the next blend (B).
+    // The next clip (V): never a cut. The playing clip fades out through the picture alone (by
+    // time, at the slew), the next comes in from 0; no frame jumps in light on the way. (The clips
+    // are 4 s long: the white one has just started.)
     await page.mouse.move(70, 70);
-    // (The clips are 4 s long: none ends by itself between these lines.)
+    await page.evaluate(() => { window.SonicVizVideo.music(0); window.SonicVizVideo.amount(1); });
+    await blendAt(page, 'screen', 1);
+    const fading = rampOf(page, 2500);
     await page.keyboard.press('v');
+    const cut = await fading;
+    const into = cut.findIndex((r) => r.clip === 2);
+    const cutFps = cut.length / 2.5;
+    check(into > 0 && cut.slice(0, into).every((r) => r.clip === 1) && cut[into].a <= 0.002 && cut[into - 1].a < 0.1
+      && cut.slice(into).some((r) => r.a > 0.5),
+      `viz video: V plays the next clip, faded out first, then in (${cut.filter((r, i) => i % 6 === 0).map((r) => r.clip + ':' + r.a.toFixed(2)).join(' ')})`);
+    const cutStep = Math.max(...cut.slice(1).map((r, i) => Math.abs(r.y - cut[i].y)));
+    await judgeAtRate(page, { fps: cutFps, ok: cutStep < 0.1,
+      said: `viz video: no frame of a change of clip jumps in light (${cutStep.toFixed(3)} at ${Math.round(cutFps)} fps)` });
+    // B: the next blend.
     await page.keyboard.press('b');
-    const keyed = await page.evaluate(() => ({ s: window.SonicVizVideo.state(), status: document.querySelector('[data-viz-video-status]').textContent }));
-    check(keyed.s.blend === 'add' && keyed.status.includes('viz-black.webm'), `viz video: V plays the next clip, B the next blend (${JSON.stringify(keyed)})`);
+    check(await page.evaluate(() => window.SonicVizVideo.state().blend) === 'add', 'viz video: B plays the next blend');
+    await page.evaluate(() => window.SonicVizVideo.blend('screen'));
+    // A held V (the key's repeat) and a second press while the clip fades change one clip, never
+    // one a repeat: at the repeat rate the clips would strobe.
+    await pickClips(page, [CLIP.white, CLIP.black, CLIP.white]);
+    await blendAt(page, 'screen', 1);
+    const clipNow = () => page.evaluate(() => Number(JSON.parse(document.querySelector('[data-viz-video-status]').getAttribute('data-i18n-vars')).index));
+    const first = await clipNow();
+    await page.keyboard.down('v');
+    for (let i = 0; i < 5; i++) await page.keyboard.down('v');
+    await page.keyboard.up('v');
+    await page.keyboard.press('v');
+    await page.waitForTimeout(2000);
+    const held = await clipNow();
+    check(first === 1 && held === 2, `viz video: a held V and a press during the fade change one clip (${first} to ${held})`);
+    // A source chosen while the old one fades and then dropped leaves nothing running: clips
+    // dropped for a camera, the camera dropped by "No video" (its tracks stopped).
+    await page.evaluate(() => {
+      const md = navigator.mediaDevices, gum = md.getUserMedia.bind(md);
+      window.__streams = [];
+      md.getUserMedia = (c) => gum(c).then((st) => { window.__streams.push(st); return st; });
+    });
+    await page.setInputFiles('[data-viz-video-files]', [CLIP.black]);
+    await page.evaluate(() => window.SonicVizVideo.start('camera'));
+    await page.evaluate(() => window.SonicVizVideo.stop());
+    await page.waitForTimeout(300);
+    const dropped = await page.evaluate(() => ({ kind: window.SonicVizVideo.kind(), layer: window.SonicVizVideo.layer() === null,
+      streams: window.__streams.length, live: window.__streams.some((st) => st.getTracks().some((t) => t.readyState === 'live')) }));
+    check(dropped.kind === '' && dropped.layer && dropped.streams === 1 && !dropped.live,
+      `viz video: a source dropped while the old one fades leaves no camera running (${JSON.stringify(dropped)})`);
+    // The picture closed while a clip fades: the next clip still comes (no blend drawn, no fade).
+    await pickClips(page, [CLIP.white, CLIP.black]);
+    await blendAt(page, 'screen', 1);
+    await page.evaluate(() => { window.SonicVizVideo.next(); window.SonicVisualizer.close(); });
+    await page.waitForTimeout(1600);
+    check(await clipNow() === 2, 'viz video: the next clip comes while the picture is closed');
+    await page.evaluate(() => { window.SonicVisualizer.open('liquid'); window.SonicVisualizer.cycle(false); });
+    await page.waitForFunction(() => window.SonicVisualizer.engine() === 'gl', null, { timeout: 10000 }).catch(() => {});
     // One white clip, looped, for the blends' measures (a loop list's cut to black is content).
     await pickClips(page, [CLIP.white]);
     // Every blend changes the picture measurably against no video: with the white clip, screen,
@@ -3590,6 +3642,14 @@ async function shot(page, name) {
     await page.evaluate(() => window.SonicVizVideo.blend('screen'));
     check(await page.evaluate(() => document.querySelector('[data-viz-video-status]').textContent === window.Sonic.t('viz.video.status_p5')),
       'viz video: a p5 picture says it is drawn without the video');
+    // With no blend drawn there is nothing to fade: the next clip comes at once.
+    await pickClips(page, [CLIP.white, CLIP.black]);
+    const atOnce = await page.evaluate(() => {
+      const el = window.SonicVizVideo.layer().el, was = el.src;
+      window.SonicVizVideo.next();
+      return was !== el.src;
+    });
+    check(atOnce, 'viz video: on a p5 picture the next clip comes at once');
     await page.evaluate(() => window.SonicVisualizer.set('liquid'));
     // A camera (Chrome's fake device): asked on a click, chosen among the cameras the browser names.
     await showViz(page);
@@ -3644,6 +3704,44 @@ async function shot(page, name) {
     check(calm.length > 2 && calm[calm.length - 1].a > 0 && calm[calm.length - 1].a < 0.6 && rate < 0.45,
       `viz video (reduced motion): the blend comes in calmly (${calm[calm.length - 1].a} after 1.2 s, rate ${rate.toFixed(2)}/s)`);
     check(errors.length === 0, `viz video (reduced motion): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
+  // The blend under the flash meter (rule project.viz-flash-safe): the hardest setting a reader
+  // can reach with a video (175 bpm with hats on every 16th, react at its cap, the video's amount
+  // and its music swing at 1, a white and a black clip changed every second) flashes at most 3
+  // times a second on the page's own meter, which reads the canvas the blend drew, and the meter
+  // read it. Judged at 30 fps or more, as 'viz flashes' judges (a starved frame is longer than the
+  // 50 ms a transition is counted within).
+  if (part('viz video')) {
+    const { context, page, errors } = await open(browser, at('404.html'), { width: 1024, height: 768 }, 'dark');
+    await context.grantPermissions(['microphone']);
+    await page.addInitScript(musicMic, { bpm: 175, chord: [2, 6, 9], hats: 16 });
+    await page.goto(at(''), { waitUntil: 'load' });
+    const cap = await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).safety.react_max);
+    await page.evaluate(() => { window.SonicVisualizer.open('liquid'); window.SonicVisualizer.cycle(false); });
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic' && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 30000 }).catch(() => {});
+    await page.evaluate((r) => window.SonicVisualizer.param('react', r), cap);
+    await pickClips(page, [CLIP.white, CLIP.black]);
+    await page.evaluate(() => { window.SonicVizVideo.blend('screen'); window.SonicVizVideo.amount(1); window.SonicVizVideo.music(1); });
+    await page.waitForTimeout(2000);
+    const frameNo = () => page.evaluate(() => Number(document.querySelector('#visualizer-full [data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0));
+    await page.evaluate(() => window.SonicVisualizer.flashes(true));
+    const f0 = await frameNo(), t0 = Date.now();
+    let blended = 0;
+    for (let i = 0; i < 8; i++) {
+      await page.evaluate(() => window.SonicVizVideo.next());
+      await page.waitForTimeout(1000);
+      if ((await blendOf(page)).amount > 0) blended += 1;
+    }
+    const rate = ((await frameNo()) - f0) / ((Date.now() - t0) / 1000);
+    const read = await page.evaluate(() => window.SonicVisualizer.flashes());
+    const heard = await page.evaluate(() => window.SonicVisualizer.source() === 'mic');
+    check(heard && blended >= 4 && read.samples > 0, `viz video (flashes): the meter reads the blended picture with the music heard (${blended} of 8 seconds blended, ${read.samples} samples)`);
+    await judgeAtRate(page, { fps: rate, ok: read.peakConcurrent <= 3 && read.peakField <= 3,
+      said: `viz video (flashes): a blend swung by the music at react ${cap}, its clips changed every second, flashes at most 3 times a second (concurrent/field ${read.peakConcurrent}/${read.peakField}, ${Math.round(rate)} fps${await govNow(page)})` });
+    check(errors.length === 0, `viz video (flashes): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
   // The opt-in overlay over the playing YouTube video.
