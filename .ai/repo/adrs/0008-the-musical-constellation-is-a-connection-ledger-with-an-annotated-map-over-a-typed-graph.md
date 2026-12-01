@@ -92,7 +92,9 @@ changed, all adopted:
 One Flowbite Pro card, "Connections", on every review with at least one neighbour, after the
 references, replacing "Listen next, and why" and the "Neighbourhood" chart card. "More like
 this" moves into the card as its derived group, unchanged in content (its cards, its Play
-button, its anchor), so the same four tracks are never listed twice.
+button, its anchor), so the same four tracks are never listed twice. The owner confirmed this on
+2026-12-01, relayed by the orchestrating session: "More like this" stays the last group inside
+the Connections card, which fits the owner's "one card" answer.
 
 1. **The ledger** (the primary view, server-rendered, complete without JavaScript). Groups, each
    a Pro list group with a heading and a count, shown only when not empty:
