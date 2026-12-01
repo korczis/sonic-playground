@@ -53,6 +53,9 @@ PLAY = STATIC / "data" / "play.json"
 PLAY_FIELDS = ("source", "path", "artist", "track", "youtube")
 VIDEO_STATUS = ROOT / "data" / "videos.json"  # written by scripts/probe-videos.py --write
 MEDIA = STATIC / "data" / "images.json"  # written by scripts/images.py (data/media.toml)
+# What the owner's Spotify history says (scripts/spotify_history.py): its "top" is the owner's
+# most played songs of the month, in rank order, each with the review it resolved to.
+SPOTIFY_INDEX = ROOT / "data" / "spotify" / "index.json"
 
 
 def card_still(src: str) -> str:
@@ -79,6 +82,11 @@ LOCALES = sorted(p.stem for p in (ROOT / "data" / "i18n").glob("*.toml"))
 # the structured data is derived into data/derived/jsonld.json, used by the build only.
 CATALOG_EXTRA = ("album", "publisher", "release_year", "video_duration", "country")
 JSONLD = ROOT / "data" / "derived" / "jsonld.json"
+# The typed relationships of the catalogue (sonic-graph/v1, ADR 0008): build-only, read by the
+# templates through load_data like jsonld.json; data/graph.schema.json is its contract.
+GRAPH = ROOT / "data" / "derived" / "graph.json"
+GRAPH_CONTRACT = ROOT / "data" / "graph.schema.json"
+GRAPH_SCHEMA = json.loads(GRAPH_CONTRACT.read_text(encoding="utf-8"))
 # Per facet, per term, what the facet list pages show beside the count (templates/components.html
 # facet_views builds the grouped view from it, static/js/facets.js the others): sonic-facets/v1,
 # one file for every facet and language, fetched once and cached, so a list page carries only the
@@ -157,6 +165,8 @@ SUPPORTED = {
     "additionalProperties", "properties", "items", "pattern", "minLength", "minItems",
     "uniqueItems", "x-sonic", "enum",
 }
+TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "integer": int,
+         "number": (int, float)}
 
 
 def unsupported(schema, where: str = "#") -> list[str]:
@@ -170,14 +180,17 @@ def unsupported(schema, where: str = "#") -> list[str]:
             if key in ("properties", "$defs"):
                 for name, sub in value.items():
                     found += unsupported(sub, f"{where}/{key}/{name}")
+            elif key == "additionalProperties" and isinstance(value, dict):
+                found += unsupported(value, f"{where}/additionalProperties")
             elif key == "items":
                 found += unsupported(value, f"{where}/items")
     return found
 
 
 def validate(value, schema: dict, where: str = "", root: dict | None = None) -> list[str]:
-    """Return one message per violation of `schema` (type, required, additionalProperties,
-    properties, items, pattern, minLength, minItems, uniqueItems, $ref into $defs)."""
+    """Return one message per violation of `schema` (type, required, additionalProperties false
+    or a schema every other value meets, properties, items, pattern, minLength, minItems,
+    uniqueItems, $ref into $defs)."""
     root = root or schema
     if "$ref" in schema:
         target = root
@@ -187,8 +200,7 @@ def validate(value, schema: dict, where: str = "", root: dict | None = None) -> 
         return validate(value, merged, where, root)
     at = where or "front matter"
     kind = schema.get("type")
-    types = {"object": dict, "array": list, "string": str, "boolean": bool, "integer": int}
-    if kind and (not isinstance(value, types[kind]) or (kind == "integer" and isinstance(value, bool))):
+    if kind and (not isinstance(value, TYPES[kind]) or (kind in ("integer", "number") and isinstance(value, bool))):
         return [f"{at}: must be {kind}, got {type(value).__name__}"]
     if "enum" in schema and value not in schema["enum"]:
         return [f"{at}: '{value}' is not one of {', '.join(map(str, schema['enum']))}"]
@@ -200,10 +212,13 @@ def validate(value, schema: dict, where: str = "", root: dict | None = None) -> 
                 errors.append(f"{at}: '{key}' is required")
         for key, item in value.items():
             path = f"{where}.{key}" if where else key
+            extra = schema.get("additionalProperties")
             if key in props:
                 errors += validate(item, props[key], path, root)
-            elif schema.get("additionalProperties") is False:
+            elif extra is False:
                 errors.append(f"{at}: unknown key '{key}' (allowed: {', '.join(props)})")
+            elif isinstance(extra, dict):
+                errors += validate(item, extra, path, root)
     elif kind == "array":
         if len(value) < schema.get("minItems", 0):
             errors.append(f"{at}: needs at least {schema['minItems']} item(s)")
@@ -816,6 +831,9 @@ def load_translations(tracks: list[Track], errors: list[str]) -> dict[str, dict[
             "title": str(meta.get("title", "")).strip(), "description": str(meta.get("description", "")).strip(),
             "path": f"{lang}/{t.path}", "words": len(re.findall(r"\w+", body)),
             "index": search_text(body, lang),
+            # The reasons of its connections, by target (translation.check: the English page's targets).
+            "connections": {str(c.get("source", "")): str(c.get("why", ""))
+                            for c in (meta.get("extra") or {}).get("connections") or [] if isinstance(c, dict)},
         }
     for lang in LANGUAGES:
         missing = [t.source for t in tracks if t.source not in out[lang]]
@@ -900,6 +918,7 @@ class Track:
     video_gone: bool = False
     paragraphs: list = field(default_factory=list)  # the long ones, normalised: shared-text check
     fingerprint: dict = field(default_factory=dict)  # what a translation keeps (scripts/translation.py)
+    mentions: list = field(default_factory=list)  # the reviews its prose links (track_link), in order
 
 
 def owner_listening(text: str) -> list[str]:
@@ -1021,9 +1040,14 @@ def load_track(path: Path, errors: list[str], include_drafts: bool = False) -> T
     if longest >= LYRIC_RUN:
         err(f"{longest} short lines in a row look like reproduced lyrics; describe the lyric, "
             "quote a few words at most")
+    mentions: list[str] = []
     for kind, target in CONTENT_LINK.findall(rendered):
+        if kind == "track" and target not in mentions:
+            mentions.append(target)
         if kind == "track" and not review_exists(target):
             err(f"{{{{ <track_link source=\"{target}\" /> }}}} names no review")
+        if kind == "track" and target == rel:
+            err(f"{{{{ <track_link source=\"{target}\" /> }}}} names the review itself")
         if kind == "concept" and slugify(target) not in KNOWN_CONCEPTS:
             err(f"{{{{ <concept_link name=\"{target}\" /> }}}} is not defined in {CONCEPTS_DIR.relative_to(ROOT)}/")
         elif kind == "concept" and target not in [str(c) for c in taxonomies.get("concept", [])]:
@@ -1046,11 +1070,18 @@ def load_track(path: Path, errors: list[str], include_drafts: bool = False) -> T
             err(f"extra.learning.listen_for[{i}] needs a part of the song or a sourced time (at)")
     for problem in version_problems(extra.get("versions") or [], own_video, body):
         err(problem)
+    connected: set[str] = set()
     for c in extra.get("connections", []) or []:
         if isinstance(c, dict) and not review_exists(str(c.get("source", ""))):
             err(f"extra.connections names {c.get('source')}, which is no review")
         if isinstance(c, dict) and c.get("source") == rel:
             err("extra.connections names the review itself")
+        # Two entries for one target would be two edges with one id and two reasons, and a
+        # reader would see the same review twice (no schema keyword can say "unique by source").
+        if isinstance(c, dict) and c.get("source") in connected:
+            err(f"extra.connections names {c.get('source')} twice; keep one entry with one reason")
+        if isinstance(c, dict):
+            connected.add(str(c.get("source", "")))
     # The review is about this recording: its prose names the artist and the song (a review
     # pasted onto the wrong track names someone else's), and it has the length to say something.
     # A skeleton is refused as unfinished above; these apply once it is written.
@@ -1075,7 +1106,7 @@ def load_track(path: Path, errors: list[str], include_drafts: bool = False) -> T
         words=body_words, extra=kept_extra, outline=headings(body),
         video_gone=video_gone, full_extra=extra, paragraphs=paragraphs,
         fingerprint=tr.fingerprint(meta, body),
-        index=search_text(body),
+        index=search_text(body), mentions=mentions,
     )
 
 
@@ -1257,9 +1288,165 @@ def outline(tracks: list[Track]) -> list[dict]:
     return sections
 
 
+# --- The typed graph (sonic-graph/v1, ADR 0008). -----------------------------------------------
+
+# A review's neighbours on its page, in the ledger's order: curated both ways, curated from here,
+# curated to here, mentioned in prose only (either way), then the derived most alike.
+LEDGER = ("mutual", "out", "in", "mention", "related")
+
+
+def stem(source: str) -> str:
+    """A review's node id: its file name without .md (ASCII and [a-z0-9_-] by contract)."""
+    return source[:-3] if source.endswith(".md") else source
+
+
+def edge_id(kind: str, a: str, b: str) -> str:
+    """`<type>~<from>~<to>`: a stem never holds a tilde, and the gates make the triple unique."""
+    return f"{kind}~{stem(a)}~{stem(b)}"
+
+
+def link_problems(tracks: list[Track]) -> list[str]:
+    """A connection or a track_link to a review that exists but is a draft: the page used to drop
+    it in silence (page.html filtered by the catalogue), so the author never knew."""
+    published = {t.source for t in tracks}
+    problems = []
+    for t in tracks:
+        targets = [("extra.connections", str(c.get("source", ""))) for c in t.full_extra.get("connections") or []
+                   if isinstance(c, dict)] + [("track_link", m) for m in t.mentions]
+        for where, target in targets:
+            if target not in published and review_exists(target):
+                problems.append(f"{t.source}: {where} names {target}, which is a draft; publish it or remove the link")
+    return problems
+
+
+def graph(tracks: list[Track], rel: dict[str, list[dict]],
+          translated: dict[str, dict[str, dict]]) -> dict:
+    """The typed relationships of the catalogue: recording nodes; curated connections and prose
+    mentions (explicit, as authored) and the related tracks (derived by related_to, directed: the
+    target is among the source's most alike); every edge with its provenance, the reasons in every
+    language, and each review's 1-hop island in ledger order for its page."""
+    by_source = {t.source: t for t in tracks}
+    edges: dict[str, dict] = {}
+    reasons: dict[str, dict[str, str]] = {lang: {} for lang in [DEFAULT_LANG] + LANGUAGES}
+    pairs = {(t.source, str(c.get("source"))) for t in tracks for c in t.full_extra.get("connections") or []
+             if isinstance(c, dict)}
+    for t in tracks:
+        for i, c in enumerate(c for c in t.full_extra.get("connections") or [] if isinstance(c, dict)):
+            to = str(c.get("source"))
+            if to not in by_source:
+                continue  # refused above (no review, a draft); the graph never names a missing node
+            eid = edge_id("connection", t.source, to)
+            edges[eid] = {"id": eid, "type": "connection", "from": stem(t.source), "to": stem(to),
+                          "prov": {"class": "explicit", "at": f"content/{t.source}#extra.connections[{i}]"},
+                          "attrs": {"position": i + 1, "reciprocal": (to, t.source) in pairs}}
+            reasons[DEFAULT_LANG][eid] = str(c.get("why", ""))
+            for lang in LANGUAGES:
+                # Matched by target, not by position: the translation names the same targets
+                # (translation.check refuses any other list), and a target is named once.
+                why = (translated.get(lang, {}).get(t.source, {}).get("connections") or {}).get(to)
+                if why:
+                    reasons[lang][eid] = why
+        for n, target in enumerate(t.mentions):
+            if target not in by_source or (t.source, target) in pairs:
+                continue  # a mention a connection of the same review already states is that connection
+            eid = edge_id("mention", t.source, target)
+            edges[eid] = {"id": eid, "type": "mention", "from": stem(t.source), "to": stem(target),
+                          "prov": {"class": "explicit", "at": f"content/{t.source}#track_link[{n}]"},
+                          "attrs": {}}
+        for rank, r in enumerate(rel.get(t.source, []), start=1):
+            eid = edge_id("related", t.source, r["source"])
+            edges[eid] = {"id": eid, "type": "related", "from": stem(t.source), "to": stem(r["source"]),
+                          "prov": {"class": "derived", "rule": "related_to"},
+                          "attrs": {"score": r["score"], "rank": rank, "shared": r["shared"]}}
+    ordered = [edges[k] for k in sorted(edges, key=lambda k: (edges[k]["type"], edges[k]["from"], edges[k]["to"]))]
+    touching: dict[str, list[dict]] = defaultdict(list)  # each node's edges, in the edges' order
+    for e in ordered:
+        touching[e["from"]].append(e)
+        touching[e["to"]].append(e)
+    return {
+        "schema": "sonic-graph/v1",
+        "generated_by": "scripts/catalog.py",
+        "contract": "data/graph.schema.json",
+        "rules": {"related_to": {"class": "derived", "from": "data/track.schema.json#x-sonic",
+                                 "facet_weights": dict(FACET_WEIGHTS), "related_limit": RELATED_LIMIT,
+                                 # heaviest first, as a reader is told the rule
+                                 "weights": [[f, int(w) if float(w).is_integer() else w]
+                                             for f, w in sorted(FACET_WEIGHTS.items(), key=lambda kv: (-kv[1], kv[0]))]}},
+        "counts": dict(sorted(Counter(e["type"] for e in ordered).items())),
+        "nodes": [{"id": stem(t.source), "type": "recording", "ref": t.source}
+                  for t in sorted(tracks, key=lambda t: stem(t.source))],
+        "edges": ordered,
+        "reasons": {lang: dict(sorted(r.items())) for lang, r in reasons.items()},
+        "islands": {stem(t.source): island(t, touching[stem(t.source)], by_source)
+                    for t in sorted(tracks, key=lambda t: t.source)},
+    }
+
+
+def island(t: Track, edges: list[dict], by_source: dict[str, Track]) -> dict:
+    """One review's 1-hop view, the projection its page renders: the ledger's rows (one neighbour
+    in one group, with the edges it rests on), the edges those rows draw on the map, and the
+    neighbours they name. A row holds one relation type, so filtering by type or provenance
+    shows and draws the same rows: curated (both ways, from here, to here), mentioned in the
+    prose (either way), and this review's most alike (derived, from here only: being among
+    another review's most alike is that review's relation). edges: those that touch it."""
+    me = stem(t.source)
+    peers: dict[str, list[dict]] = defaultdict(list)
+    for e in edges:
+        if me == e["from"]:
+            peers[e["to"]].append(e)
+        elif me == e["to"] and e["type"] != "related":
+            peers[e["from"]].append(e)
+    rows = []
+    for peer, es in peers.items():
+        out = [e for e in es if e["type"] == "connection" and e["from"] == me]
+        into = [e for e in es if e["type"] == "connection" and e["to"] == me]
+        said = [e for e in es if e["type"] == "mention"]
+        alike = [e for e in es if e["type"] == "related"]
+        if out or into:
+            group = "mutual" if out and into else "out" if out else "in"
+            rows.append((group, out[0]["attrs"]["position"] if group == "out" else 0, peer, out + into))
+        if said:
+            rows.append(("mention", 0, peer, said))
+        if alike:
+            rows.append(("related", alike[0]["attrs"]["rank"], peer, alike))
+    rows.sort(key=lambda r: (LEDGER.index(r[0]), r[1], r[2]))
+    shown = [e for r in rows for e in r[3]]
+    nodes = {}
+    for peer in [me] + sorted({r[2] for r in rows}):
+        u = by_source[peer + ".md"]
+        nodes[peer] = {"source": u.source, "artist": u.artist, "track": u.track, "playable": bool(u.youtube_id)}
+    return {
+        "focus": me,
+        "nodes": nodes,
+        "edges": {e["id"]: {"type": e["type"], "from": e["from"], "to": e["to"], "class": e["prov"]["class"],
+                            **e["attrs"]} for e in shown},
+        "rows": [{"group": g, "peer": peer, "edges": [e["id"] for e in es]} for g, _, peer, es in rows],
+        "groups": {g: sum(1 for r in rows if r[0] == g) for g in LEDGER},
+    }
+
+
+def graph_problems(data: dict) -> list[str]:
+    """Where the derived graph breaks its contract (data/graph.schema.json): a derivation bug,
+    refused like a content error, so a broken graph is never written."""
+    return [f"data/derived/graph.json breaks data/graph.schema.json: {p}" for p in validate(data, GRAPH_SCHEMA, "graph")]
+
+
+def render_graph(data: dict) -> str:
+    """data/derived/graph.json: sorted keys, so a derivation is byte-identical whatever the order
+    of the files it read."""
+    return json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
+
+
+def contract_problems() -> list[str]:
+    """A keyword of a contract (the content's, the graph's) that this validator does not
+    implement: refused, so a contract change is never silently ignored."""
+    return [f"{name}: {keyword} is not implemented by the validator"
+            for name, schema in (("data/track.schema.json", TRACK_SCHEMA), ("data/graph.schema.json", GRAPH_SCHEMA))
+            for keyword in unsupported(schema)]
+
+
 def build(errors: list[str]) -> dict:
-    for keyword in unsupported(TRACK_SCHEMA):
-        errors.append(f"data/track.schema.json: {keyword} is not implemented by the validator")
+    errors += contract_problems()
     KNOWN_CONCEPTS.clear()
     KNOWN_CONCEPTS.update(load_concepts(errors))
     files = review_files()
@@ -1279,10 +1466,13 @@ def build(errors: list[str]) -> dict:
     publication_order(tracks, published)
     errors += uniqueness(tracks)
     errors += version_reviews(tracks)
+    errors += link_problems(tracks)
     families = genre_families(tracks, load_genre_families(errors), NOTES)
     translated = load_translations(tracks, errors)
     pages_translated = page_translations(errors)
     rel = related(tracks)
+    typed = graph(tracks, rel, translated)
+    errors += graph_problems(typed)
     books, member_of = yearbooks(tracks, errors, families)
     # One artist, one home country: the reviews of an artist must agree (Mount Sims was DE in some
     # and US in others on 2026-11-12).
@@ -1312,7 +1502,7 @@ def build(errors: list[str]) -> dict:
         return [{"term": k, "slug": slugify(k), "count": v}
                 for k, v in sorted(counter.items(), key=lambda kv: (-kv[1], kv[0]))]
 
-    return {
+    out = {
         "_published": published, "_unrecorded": unrecorded,
         "schema": SCHEMA,
         "generated_by": "scripts/catalog.py",
@@ -1358,6 +1548,7 @@ def build(errors: list[str]) -> dict:
         "_search": {t.source: t.index for t in tracks},
         "_search_i18n": {lang: {s: x["index"] for s, x in translated[lang].items()} for lang in LANGUAGES},
         "_jsonld": jsonld(tracks, translated),
+        "_graph": typed,
         "_facet_groups": groups,
         "_facets": facet_stats(tracks, groups, concepts),
         "tracks": [
@@ -1377,6 +1568,75 @@ def build(errors: list[str]) -> dict:
             for t in tracks
         ],
     }
+    out["first_listen"] = first_listen(out["tracks"], load_top(), out["languages"])
+    return out
+
+
+# --- The first listen: the one track the landing offers before anything else. ----------------
+
+# A review ready to be someone's first listen: what the landing's first screen shows and plays.
+FIRST_LISTEN_READY = ("video", "still", "description", "learning")
+
+
+def load_top(path: Path = SPOTIFY_INDEX) -> list[dict]:
+    """The owner's top songs of the month in rank order (data/spotify/index.json "top"); none
+    without the history (a copy of the repository without data/spotify/)."""
+    if not path.exists():
+        return []
+    top = json.loads(path.read_text(encoding="utf-8")).get("top") or []
+    return sorted((e for e in top if e.get("range") == "month"), key=lambda e: e["rank"])
+
+
+def not_ready(t: dict, languages: list[str]) -> list[str]:
+    """What keeps a catalogue track from being the first listen, of FIRST_LISTEN_READY: a playable
+    video, its still, the one-sentence description in every language of the site, a listening
+    guide (the review it leads to teaches, ADR 0004)."""
+    missing = []
+    if not t["youtube"] or t["video_gone"]:
+        missing.append("video")
+    if not t["thumbnail"]:
+        missing.append("still")
+    texts = {lang: t["description"] if lang == languages[0]
+             else (t["i18n"].get(lang) or {}).get("description", "") for lang in languages}
+    missing += [f"description:{lang}" for lang, text in texts.items() if not (text or "").strip()]
+    if "learning" not in t["edu"]:
+        missing.append("learning")
+    return missing
+
+
+def first_listen(tracks: list[dict], top: list[dict], languages: list[str]) -> dict | None:
+    """The landing's first listen: one track, chosen by a declared rule from data alone, so the
+    same tree always picks the same track and the pick's provenance is in the catalogue.
+
+      on-repeat  the owner's most played song of the month (data/spotify/index.json "top", rank
+                 order) whose review is ready (not_ready);
+      newest     else the newest ready review (the catalogue's publication order).
+
+    The record names the rule that chose, the inputs it read and every candidate it passed over
+    with what that one lacked, so a reader of catalog.json can redo the choice by hand."""
+    by_source = {t["source"]: t for t in tracks}
+    skipped: list[dict] = []
+    ready = {"ready": list(FIRST_LISTEN_READY), "languages": languages}
+    for e in top:
+        t = by_source.get(e.get("review") or "")
+        if not t:
+            continue
+        missing = not_ready(t, languages)
+        if missing:
+            skipped.append({"source": t["source"], "rank": e["rank"], "missing": missing})
+            continue
+        return {"source": t["source"], "rule": "on-repeat", **ready,
+                "inputs": {"top": SPOTIFY_INDEX.relative_to(ROOT).as_posix(), "range": "month",
+                           "read": e.get("read", ""), "rank": e["rank"], "skipped": skipped}}
+    for i, t in enumerate(tracks):
+        missing = not_ready(t, languages)
+        if missing:
+            skipped.append({"source": t["source"], "position": i + 1, "missing": missing})
+            continue
+        return {"source": t["source"], "rule": "newest", **ready,
+                "inputs": {"order": "publication", "position": i + 1, "top": len(top),
+                           "skipped": skipped}}
+    return None
 
 
 def concept_index(tracks: list[Track]) -> list[dict]:
@@ -1622,7 +1882,7 @@ def main() -> int:
                **{SEARCH.with_name(f"search.{lang}.json"): render_search(catalog, lang) for lang in LANGUAGES},
                JSONLD: json.dumps(catalog["_jsonld"], ensure_ascii=False, indent=1, sort_keys=True) + "\n",
                FACET_STATS: render_facets(catalog),
-               PUBLISHED: render_published(catalog["_published"])}
+               PUBLISHED: render_published(catalog["_published"]), GRAPH: render_graph(catalog["_graph"])}
     count = catalog["stats"]["tracks"]
     for e in errors:
         print(f"catalog: {e}", file=sys.stderr)

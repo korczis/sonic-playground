@@ -55,6 +55,12 @@ EXTRA = CONTRACT["properties"]["extra"]["properties"]
 CONCEPT_CATEGORIES = json.loads((ROOT / "data" / "concept.schema.json").read_text(encoding="utf-8"))[
     "properties"]["category"]["enum"]
 VIZ = json.loads((ROOT / "data" / "visualizer.json").read_text(encoding="utf-8"))
+# The Connections card (ADR 0008): its groups, relation types and provenance classes are the
+# enums of the graph's contract (data/graph.schema.json), so a new one needs its strings.
+GRAPH_DEFS = json.loads((ROOT / "data" / "graph.schema.json").read_text(encoding="utf-8"))["$defs"]
+EDGE_TYPES = GRAPH_DEFS["edge"]["properties"]["type"]["enum"]
+PROV_CLASSES = GRAPH_DEFS["prov"]["properties"]["class"]["enum"]
+LEDGER_GROUPS = GRAPH_DEFS["island"]["properties"]["rows"]["items"]["properties"]["group"]["enum"]
 FACETS_FILE = ROOT / "static" / "data" / "facets.json"
 GROUPED = sorted(json.loads(FACETS_FILE.read_text(encoding="utf-8"))["families"]) if FACETS_FILE.exists() else []
 DYNAMIC = {
@@ -78,6 +84,8 @@ DYNAMIC = {
     "menu.": [m["key"].split(".", 1)[1] for m in tomllib.loads(
         (ROOT / "config.toml").read_text(encoding="utf-8"))["extra"]["menu"]],
     "player.": ["play", "pause"],
+    "conn.group.": LEDGER_GROUPS, "conn.type.": EDGE_TYPES, "conn.how.": EDGE_TYPES,
+    "conn.class.": PROV_CLASSES, "conn.badge.": PROV_CLASSES, "conn.mention.": ["out", "in"],
     # The visualiser's modes and live controls, one list (data/visualizer.json): names and hints
     # in the settings, the parameters' labels beside their sliders.
     "viz.mode.": [m["id"] for m in VIZ["modes"]], "viz.hint.": [m["id"] for m in VIZ["modes"]],

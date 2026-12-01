@@ -28,8 +28,11 @@
 # both languages, the home pages and the term pages of its facets; a change that can reach every
 # page (templates, styles, static/js, config.toml, interface strings, a build script, any path not
 # classified below) sweeps all of them, and so does VERIFY_FULL=1. CI always sweeps everything.
-#   scripts/verify.sh --changed-pages <public dir> <file listing changed paths>
-#                                       print that set (one /path per line) or "full: <reason>"
+#   scripts/verify.sh --changed-pages <public dir> <file listing changed paths> [<old graph>]
+#                                       print that set (one /path per line) or "full: <reason>";
+#                                       a changed review adds its graph neighbours' pages
+#                                       (data/derived/graph.json, and the old graph given, the
+#                                       merge base's: a removed link changes its former target)
 #   scripts/verify.sh --sweep-plan <public dir>
 #                                       dry run: the mode and pages this checkout's sweep would
 #                                       visit for a site built there; no gate, no browser
@@ -46,14 +49,22 @@ trap 'rm -rf $cleanup_paths' EXIT
 
 # The pages of the built site (<public dir>/sitemap.xml) a list of changed repository paths can
 # affect, or "full: <reason>" when one of them can affect any page. Paths are classified from
-# the most specific: content -> its pages; a concept -> its term pages; derived data and files the
-# build never reads -> nothing of their own; anything else -> full.
+# the most specific: content -> its pages and its graph neighbours' (a review's Connections list
+# who links to it, ADR 0008); a concept -> its term pages; derived data and files the build never
+# reads -> nothing of their own; anything else -> full. $3, optional: the graph before the change.
 changed_pages() {
-  python3 - "$1" "$2" <<'EOF'
+  python3 - "$@" <<'EOF'
 import json, re, sys, tomllib, unicodedata
 from pathlib import Path
 
 public, listing = Path(sys.argv[1]), Path(sys.argv[2])
+graphs = [g for g in [Path("data/derived/graph.json")] + [Path(a) for a in sys.argv[3:]] if g.is_file() and g.stat().st_size]
+# Each review's neighbours by any relation, in either direction, in every graph given.
+neighbours = {}
+for g in graphs:
+    for e in json.loads(g.read_text()).get("edges", []):
+        neighbours.setdefault(e["from"], set()).add(e["to"])
+        neighbours.setdefault(e["to"], set()).add(e["from"])
 base = tomllib.load(open("config.toml", "rb"))["base_url"].rstrip("/") + "/"
 locs = re.findall(r"<loc>([^<]+)</loc>", (public / "sitemap.xml").read_text())
 site = {loc[len(base):] for loc in locs if loc.startswith(base)}
@@ -105,6 +116,10 @@ for path in sorted({line.strip() for line in listing.read_text().splitlines() if
                 pages.add(page_path(sibling))
             elif sibling.exists():
                 full(f"{sibling} is no page of the sitemap")
+        for other in sorted(neighbours.get(stem.removeprefix("content/"), ())):
+            for sibling in (Path(f"content/{other}.md"), Path(f"content/{other}.cs.md")):
+                if page_path(sibling) in site:
+                    pages.add(page_path(sibling))
         track = tracks.get(stem.removeprefix("content/") + ".md")
         for kind, names in (track or {}).get("facets", {}).items():
             pages.update(t for t in terms(kind, names) if t in site)
@@ -132,7 +147,8 @@ plan_sweep() {
     cleanup_later "$scope"
     { git -c core.quotePath=false diff --name-only --no-renames "$merge_base" --
       git -c core.quotePath=false ls-files --others --exclude-standard; } > "$scope/changed"
-    changed_pages "$1" "$scope/changed" > "$scope/pages"
+    git show "$merge_base:data/derived/graph.json" > "$scope/graph.old" 2>/dev/null || : > "$scope/graph.old"
+    changed_pages "$1" "$scope/changed" "$scope/graph.old" > "$scope/pages"
     if grep -q '^full: ' "$scope/pages"; then
       sweep_mode="full, $(sed 's/^full: //' "$scope/pages")"
     else
@@ -155,8 +171,9 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --no-browser) browser=0 ;;
     --changed-pages)
-      [ "$#" -eq 3 ] || { echo "verify: --changed-pages <public dir> <paths file>" >&2; exit 2; }
-      changed_pages "$2" "$3"
+      [ "$#" -eq 3 ] || [ "$#" -eq 4 ] || { echo "verify: --changed-pages <public dir> <paths file> [<old graph>]" >&2; exit 2; }
+      shift
+      changed_pages "$@"
       exit 0 ;;
     --sweep-plan)
       [ "$#" -eq 2 ] || { echo "verify: --sweep-plan <public dir>" >&2; exit 2; }

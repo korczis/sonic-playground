@@ -132,13 +132,78 @@ html[data-fv-pending-state='previews'] [data-fv-skeleton='cards'] {
 body.has-player #main-content {
   padding-bottom: 6rem;
 }
-/* With the video docked, the end of every page stays above it, not under it. */
-html[data-player-panel-state="shown"] body.has-player #main-content {
-  padding-bottom: 13.5rem;
+/* The docked video's box: YouTube's Required Minimum Functionality wants an embedded player's
+   viewport at least 200 px by 200 px, and the owner chose to comply by default (2026-11-30,
+   knowledge owner-answers-2026-11-30). The box is never smaller than 12.5rem (200 px) either
+   way: 356x200 by default (16:9 at 200 px), 480x270 large (a screen too short for it keeps the
+   larger of 16:9 within the screen and the default), and on a phone the screen's width less the
+   gutters at 16:9, never under 200 px tall and never taller than the screen above the bar
+   allows (a landscape phone). Where the room beside an open queue is narrower than 356 px the
+   box keeps 200 px of height and YouTube letterboxes the picture inside it.
+   --player-video-h is its height, which the page's end, the moved video's neighbours and the
+   panels that sit below it are bounded by. */
+:root {
+  --player-video-w: 22.25rem;
+  --player-video-h: 12.5rem;
 }
 @media (min-width: 640px) {
-  html[data-player-panel-state="shown"][data-player-video-state="large"]:not([data-player-view-state="mini"]) body.has-player #main-content {
-    padding-bottom: 19.5rem;
+  html[data-player-video-state="large"] {
+    --player-video-w: min(30rem, max(22.25rem, calc((100vh - 10.5rem) * 16 / 9)));
+    --player-video-w: min(30rem, max(22.25rem, calc((100dvh - 10.5rem) * 16 / 9)));
+    --player-video-h: calc(var(--player-video-w) * 9 / 16);
+  }
+}
+@media (max-width: 639.98px) {
+  :root {
+    --player-video-w: calc(100vw - 1rem);
+    --player-video-h: clamp(12.5rem, calc((100vw - 1rem) * 9 / 16), max(12.5rem, calc(100vh - 10.5rem)));
+    --player-video-h: clamp(12.5rem, calc((100vw - 1rem) * 9 / 16), max(12.5rem, calc(100dvh - 10.5rem)));
+  }
+}
+#player-panel {
+  min-width: 12.5rem;
+}
+#player-panel .aspect-video {
+  min-height: 12.5rem;
+}
+html:not([data-viz-video="cinema"]) #player-panel .aspect-video,
+html[data-player-queue-state="open"] #player-panel .aspect-video,
+html[data-track-menu-state="open"] #player-panel .aspect-video {
+  aspect-ratio: auto;
+  height: var(--player-video-h);
+}
+@media (max-width: 1023.98px) {
+  html[data-viz-settings="open"] #player-panel .aspect-video {
+    aspect-ratio: auto;
+    height: var(--player-video-h);
+  }
+}
+
+/* Focus is never hidden under the player (WCAG 2.2 2.4.11 Focus Not Obscured): the browser
+   scrolls a focused or revealed element clear of the bar and the docked video, by the bar's
+   height alone when no video is docked. The page scrolls in #main-content on a desktop and in
+   the document on a phone, so both carry it. */
+html:has(body.has-player),
+body.has-player #main-content {
+  scroll-padding-bottom: 6.25rem;
+}
+html[data-player-panel-state="shown"]:has(body.has-player),
+html[data-player-panel-state="shown"] body.has-player #main-content {
+  scroll-padding-bottom: calc(6.5rem + 1px + var(--player-video-h));
+}
+
+/* With the video docked, the end of every page stays above it, not under it: the bar, the video
+   and their gaps. */
+html[data-player-panel-state="shown"] body.has-player #main-content {
+  padding-bottom: calc(6.5rem + 1px + var(--player-video-h));
+}
+/* A short screen beside a phone's (a landscape phone, 640 px wide and more, up to 38rem tall)
+   has almost no room above the docked video: the page's right side would pass under it in a
+   strip too thin to hold a button (at 667x375 the queue toggle of a card could not be reached).
+   There the page keeps a column clear of the video instead. */
+@media (min-width: 640px) and (max-height: 38rem) {
+  html[data-player-panel-state="shown"] body.has-player #main-content {
+    padding-right: calc(var(--player-video-w) + 1.5rem);
   }
 }
 
@@ -150,6 +215,13 @@ html[data-player-panel-state="shown"] body.has-player #main-content {
 #player-toast[data-shown="false"] {
   opacity: 0;
   pointer-events: none;
+}
+
+/* A player control tapped before static/js/player.js ran waits for it (templates/base.html). */
+[aria-busy="true"]:is([data-play], [data-play-next], [data-queue], [data-play-radio], [data-play-all],
+  [data-play-video], [data-play-versions], [data-seek]) {
+  cursor: progress;
+  opacity: 0.6;
 }
 
 /* A card's play button is a pause button while its track plays (a version's too). */
@@ -190,22 +262,22 @@ html[data-player-view-state="mini"] #player-panel {
 html[data-player-view-state="mini"] body.has-player #main-content {
   padding-bottom: 5rem;
 }
+html[data-player-panel-state="shown"][data-player-view-state="mini"] body.has-player #main-content {
+  padding-bottom: calc(5.5rem + var(--player-video-h));
+}
 
-/* A small video (the default; always on a phone): never hidden while it plays (YouTube's terms),
-   but out of the way. */
-html[data-player-video-state="small"] #player-panel,
-html[data-player-view-state="mini"] #player-panel {
+/* The video's place: the bottom right corner above the bar (or the pill), at the size above;
+   never hidden while it plays (YouTube's terms), never under 200x200. Minimised it keeps its
+   size: the pill gives the page the bar's height back, not the video's. */
+#player-panel {
   left: auto;
   right: 0.75rem;
-  width: 14rem;
+  width: var(--player-video-w);
   padding: 0;
 }
 @media (max-width: 639.98px) {
   #player-panel {
-    left: auto;
     right: 0.5rem;
-    width: 11rem;
-    padding: 0;
   }
 }
 
@@ -228,6 +300,17 @@ html[data-player-view-state="mini"] #player-panel {
   min-height: 0;
   max-height: none;
 }
+@media (max-width: 639.98px) and (max-height: 40rem) {
+  /* A short phone's queue below the 200 px video can be shorter than its own header (320x568:
+     195 px): there the header and the list scroll as one, so every control and every track stays
+     in reach. A taller phone keeps the header still and scrolls the list alone. */
+  #player-queue > div {
+    overflow-y: auto;
+  }
+  #player-queue [data-player-list] {
+    flex: none;
+  }
+}
 #player-queue {
   max-height: calc(100vh - 6.25rem);
   max-height: calc(100dvh - 6.25rem);
@@ -245,25 +328,25 @@ html[data-track-menu-state="open"] #player-panel {
   }
 }
 @media (max-width: 639.98px) {
-  /* Phone with the queue or the track menu open: they take the bottom, the video the top. */
+  /* Phone with the queue or the track menu open: they take the bottom, the video the top, at
+     its full size (never under 200x200). */
   html[data-player-queue-state="open"] #player-panel,
   html[data-track-menu-state="open"] #player-panel {
     top: 4.5rem;
     bottom: auto;
     left: auto;
     right: 0.5rem;
-    width: 9rem;
     padding: 0;
   }
-  /* What sits at the bottom ends below the moved video: its top 4.5rem, its height 9rem at 16:9
-     (5.0625rem), a gap; the queue also above the bar (5.5rem and its border). */
+  /* What sits at the bottom ends below the moved video: its top 4.5rem, its height, a gap; the
+     queue also above the bar (5.5rem and its border). */
   html[data-player-panel-state="shown"] #track-menu {
-    max-height: calc(100vh - 10.25rem);
-    max-height: calc(100dvh - 10.25rem);
+    max-height: calc(100vh - 5.25rem - var(--player-video-h));
+    max-height: calc(100dvh - 5.25rem - var(--player-video-h));
   }
   html[data-player-panel-state="shown"] #player-queue {
-    max-height: calc(100vh - 15.75rem - 1px);
-    max-height: calc(100dvh - 15.75rem - 1px);
+    max-height: calc(100vh - 10.75rem - 1px - var(--player-video-h));
+    max-height: calc(100dvh - 10.75rem - 1px - var(--player-video-h));
   }
 }
 
@@ -322,6 +405,10 @@ html[data-track-menu-state="open"] #player-panel {
   outline: 2px solid var(--color-primary-600);
   outline-offset: 2px;
   border-radius: 0.5rem;
+}
+/* The first listen keeps its own rounded corners while it plays (rounded-2xl). */
+#first-listen[data-now-playing] {
+  border-radius: 1rem;
 }
 
 @layer components {
@@ -444,3 +531,33 @@ html[data-viz-output] [data-viz-cluster],
 html[data-viz-bare] [data-viz-cluster] { display: none !important; }
 html[data-viz-output],
 html[data-viz-output] body { background: #000; overflow: hidden; }
+
+/* The landing hero on a short screen (a landscape phone, a small phone): the first listen must
+   be on the first screen, so the eyebrow goes, the headline runs on one line at a smaller size
+   and the spacing tightens. The card itself is unchanged. */
+@media (max-height: 40rem) {
+  .hero-eyebrow {
+    display: none;
+  }
+  .hero-body {
+    padding-top: 1rem;
+  }
+  .hero-title {
+    margin-bottom: 0.75rem;
+    font-size: 1.5rem;
+    line-height: 1.15;
+  }
+  .hero-title > span {
+    display: inline;
+    padding-bottom: 0;
+  }
+  .hero-first {
+    margin-bottom: 1.25rem;
+  }
+  /* A wide, short card (a landscape phone) gives its text more of the width: a smaller still. */
+  @container (min-width: 28rem) {
+    .hero-first > div {
+      grid-template-columns: 8rem minmax(0, 1fr);
+    }
+  }
+}
