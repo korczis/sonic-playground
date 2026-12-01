@@ -908,6 +908,11 @@ async function shot(page, name) {
     const react = await page.evaluate(() => (window.SonicVisualizer.params() || {}).react);
     check(Number(max) === conf.safety.react_max && react <= conf.safety.react_max,
       `visualiser safety: react stops at ${conf.safety.react_max} (slider max ${max}, set 3 reads ${react})`);
+    const dmax = await page.evaluate(() => document.getElementById('viz-param-density').max);
+    await page.evaluate(() => window.SonicVisualizer.param('density', 2));
+    const density = await page.evaluate(() => (window.SonicVisualizer.params() || {}).density);
+    check(Number(dmax) === conf.safety.density_max && (density === undefined || density <= conf.safety.density_max),
+      `visualiser safety: density stops at ${conf.safety.density_max} (slider max ${dmax}, set 2 reads ${density})`);
     check(errors.length === 0, `visualiser safety: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }

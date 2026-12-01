@@ -45,7 +45,10 @@
   var BY = {};
   CONF.modes.forEach(function (m) { if (!WITHHELD[m.id]) BY[m.id] = m; });
   var PARAMS = CONF.params;
-  if (SAFETY.react_max != null && PARAMS.react) PARAMS.react.max = Math.min(PARAMS.react.max, SAFETY.react_max);
+  ['react', 'density'].forEach(function (k) {
+    var cap = SAFETY[k + '_max'];
+    if (cap != null && PARAMS[k]) PARAMS[k].max = Math.min(PARAMS[k].max, cap);
+  });
   var CALM = CONF.calm;
   var STORE = 'sonic.visualizer';
   // A projector's output window (static/js/viz-projector.js): the picture alone.
