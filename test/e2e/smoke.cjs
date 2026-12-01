@@ -4569,9 +4569,12 @@ async function shot(page, name) {
         requestAnimationFrame(draw);
       });
       const fixed = await page.evaluate(fieldFlashes, { sel: '#flash-fixture', ms: 3000 });
-      check(fixed.top > 0.24 && fixed.top < 0.26 && fixed.wcag.concurrent >= 2 && fixed.wcag.concurrent <= 3,
-        `visualiser (flash reader): a cell a quarter white reads 0.25 in light, not 0.051 (${fixed.top.toFixed(3)}), `
-        + `and its flashes (${fixed.wcag.concurrent} a second, 2.5 drawn)`);
+      check(fixed.top > 0.24 && fixed.top < 0.26,
+        `visualiser (flash reader): a cell a quarter white reads 0.25 in light, not 0.051 (${fixed.top.toFixed(3)})`);
+      // Counting the flashes asks for frames closer together than the fixture's 0.2 s.
+      await judgeAtRate(null, { fps: fixed.frames / 3, ok: fixed.wcag.concurrent >= 2 && fixed.wcag.concurrent <= 3,
+        said: `visualiser (flash reader): it counts the quarter-white cells' flashes (${fixed.wcag.concurrent} `
+          + `a second, 2.5 drawn, over ${fixed.frames} frames)` });
       const meters = await page.evaluate(() => new Promise((done) => {
         const fixture = document.getElementById('flash-fixture');
         const seen = window.SonicVizMap.create().meter, bytes = window.SonicVizMap.create().meter;
@@ -4580,7 +4583,9 @@ async function shot(page, name) {
         const eye = window.SonicVizMap.eye(gl);
         const lit = new Uint8Array(64 * 48 * 4).fill(64), dark = new Uint8Array(64 * 48 * 4);
         const t0 = performance.now();
+        let frames = 0;
         const tick = (now) => {
+          frames += 1;
           eye.look(seen, (g, tex) => {
             g.bindTexture(g.TEXTURE_2D, tex);
             g.texSubImage2D(g.TEXTURE_2D, 0, 0, 0, g.RGBA, g.UNSIGNED_BYTE, fixture);
@@ -4588,14 +4593,17 @@ async function shot(page, name) {
           bytes.feed(Math.floor(now / 200) % 2 ? lit : dark, now / 1000);
           if (now - t0 < 3000) { requestAnimationFrame(tick); return; }
           eye.drop();
-          done({ seen: seen.reading.peakConcurrent, samples: seen.reading.samples,
+          done({ seen: seen.reading.peakConcurrent, samples: seen.reading.samples, frames,
             bytes: bytes.reading.peakConcurrent + bytes.reading.peakField });
         };
         requestAnimationFrame(tick);
       }));
-      check(meters.seen >= 2 && meters.seen <= 3 && meters.samples > 20 && meters.bytes === 0,
-        `visualiser (flash meter): its eye reads the quarter-white cells' flashes in light (${meters.seen} a second over `
-        + `${meters.samples} frames); fed their bytes averaged, a meter reads none (${meters.bytes})`);
+      check(meters.bytes === 0,
+        `visualiser (flash meter): fed the quarter-white cells' bytes averaged, a meter reads no flash (${meters.bytes})`);
+      await judgeAtRate(null, { fps: meters.frames / 3, ok: meters.seen >= 2 && meters.seen <= 3
+        && meters.samples >= meters.frames / 2,
+      said: `visualiser (flash meter): its eye reads the quarter-white cells' flashes in light (${meters.seen} a second; `
+        + `${meters.samples} of ${meters.frames} frames read)` });
       check(errors.length === 0, `visualiser (flash reader): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }
