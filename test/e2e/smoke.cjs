@@ -4106,7 +4106,10 @@ async function shot(page, name) {
     // SMOKE_FLASH_REACT=<r>: the extreme setting at that react (a reader's cap, with the safety on).
     if (process.env.SMOKE_FLASH_REACT) extreme.react = Number(process.env.SMOKE_FLASH_REACT);
     const plan = [
-      ['normal', every || ['flux', 'tidal', 'choir', 'starlane', 'hyperloop', 'ripple', 'swarm', 'tower'], extreme],
+      // pocket, chrome and garden too: offered (or re-admitted later) and never in this plan
+      // before, garden read 5 a second on the page's own meter (a review, 2026-12-01).
+      ['normal', every || ['flux', 'tidal', 'choir', 'starlane', 'hyperloop', 'ripple', 'swarm', 'tower',
+        'pocket', 'chrome', 'garden'], extreme],
       ['reduced', every || ['chrome', 'tidal', 'tower', 'pocket'], extreme],
       ...(every ? [['ordinary', every, ordinary]] : [])];
     for (const [kind, listed, at_] of plan) {
@@ -4156,26 +4159,32 @@ async function shot(page, name) {
     // same grid, within one flash.
     const same = (r) => r.meter && r.meter.grid.join() === '64,48'
       && r.meter.window.join() === '21,16' && r.meter.need === 85;
+    // Each picture is judged on its own frame rate: judged on the slowest of its kind, one WebGL
+    // mode at 2 fps on CI turned every picture's check into a note (a review, 2026-12-01).
     for (const [kind, minFps, reads] of [['normal', 30, 3], ['reduced', 18, 1], ['ordinary', 30, 0]]) {
       const of = rows.filter((r) => r.kind === kind);
       if (!of.length) continue;
-      const fps = Math.min(...of.map((r) => r.fps));
-      const said = of.map((r) => `${r.mode} ${r.wcag.concurrent}/${r.wcag.field}`
-        + ` (${r.frames} frames, ${r.fps} fps)`).join(', ');
       const setting = kind === 'ordinary' ? '124 bpm, react 1 and density 1'
         : `175 bpm, react ${extreme.react} and density 2`;
-      await judgeAtRate(null, { fps, minFps, said: `visualiser (field flashes, ${kind}): at ${setting} `
-        + `no field flashes more than 3 times a second, concurrent/field mean: ${said}`,
-      ok: of.every((r) => r.wcag.concurrent <= 3 && r.wcag.field <= 3) });
-      const off = of.filter((r) => !same(r)
-        || Math.abs(r.meter.peakConcurrent - r.wcag.concurrent) > 1
-        || Math.abs(r.meter.peakField - r.wcag.field) > 1);
-      const read = of.filter((r) => r.meter && r.meter.peakConcurrent + r.meter.peakField >= 1);
-      const told = of.map((r) => `${r.mode} ` + (same(r)
-        ? `${r.meter.peakConcurrent}/${r.meter.peakField}` : 'no meter on this grid')).join(', ');
-      await judgeAtRate(null, { fps, minFps, ok: off.length === 0 && read.length >= reads,
-        said: `visualiser (flash meter, ${kind}): the page's meter agrees with the picture read `
-          + `here (its peaks, concurrent/field mean): ${told}` });
+      const judged = [];
+      for (const r of of) {
+        const agree = same(r) && Math.abs(r.meter.peakConcurrent - r.wcag.concurrent) <= 1
+          && Math.abs(r.meter.peakField - r.wcag.field) <= 1;
+        if (await judgeAtRate(null, { fps: r.fps, minFps, ok: r.wcag.concurrent <= 3 && r.wcag.field <= 3,
+          said: `visualiser (field flashes, ${kind}): ${r.mode} at ${setting} flashes at most 3 times `
+            + `a second (concurrent/field mean ${r.wcag.concurrent}/${r.wcag.field}, ${r.frames} frames, ${r.fps} fps)` })) {
+          judged.push(r);
+          await judgeAtRate(null, { fps: r.fps, minFps, ok: agree,
+            said: `visualiser (flash meter, ${kind}): the page's meter agrees with the picture read here `
+              + `for ${r.mode} (its peaks ${same(r) ? `${r.meter.peakConcurrent}/${r.meter.peakField}` : 'on no such grid'}, `
+              + `the picture ${r.wcag.concurrent}/${r.wcag.field})` });
+        }
+      }
+      const read = judged.filter((r) => r.meter && r.meter.peakConcurrent + r.meter.peakField >= 1);
+      if (judged.length >= reads) {
+        check(read.length >= reads, `visualiser (flash meter, ${kind}): the meter read flashes in at least `
+          + `${reads} of the pictures judged (${read.map((r) => r.mode).join(', ') || 'none'})`);
+      }
     }
     // Its cost, judged where the pictures draw fluently (a software GPU reads back slowly), with
     // this test's own reading of every frame competing for the GPU.
@@ -4184,7 +4193,9 @@ async function shot(page, name) {
       ok: Math.max(...normal.map((r) => r.meter.ms)) < 3,
       said: `visualiser (flash meter): a read costs little (`
         + `${rows.map((r) => (r.meter ? r.meter.ms.toFixed(2) : '-')).join(', ')} ms a frame)` });
-    check(rows.every((r) => r.meter), 'visualiser (flash meter): every picture is metered');
+    // Metered means read: flashes() answers with an object even where no frame ever reached it.
+    check(rows.every((r) => r.meter && r.meter.samples > 0),
+      `visualiser (flash meter): every picture is metered (samples: ${rows.map((r) => `${r.mode} ${r.meter ? r.meter.samples : '-'}`).join(', ')})`);
   }
   // The governor at work, on both engines, made to act rather than left to a picture that
   // happens to flash: the full screen's meter is fed a field flashing ten times a second for
