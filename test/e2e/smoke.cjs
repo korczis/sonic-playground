@@ -4730,9 +4730,9 @@ async function shot(page, name) {
         window.SonicVisualizer.flashes()));
       await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid'
         && window.SonicVisualizer.flashes().samples > 10, null, { timeout: 15000 }).catch(() => {});
-      // The tab hidden for 5 s; the context lost 0.3 s after it is shown again. Had the reads of
-      // before the tab was hidden counted as the eye's lag (5 s, capped at 1), blind would wait
-      // 1.25 s; it must come within 0.5 s. The extension is taken before the loss: a lost context
+      // The tab hidden for 5 s; the context lost once it has read again. Had the
+      // reads of before the tab was hidden counted as the eye's lag (5 s, capped at 1), blind
+      // would wait about a second; it must come within 0.5 s. The extension is taken before the loss: a lost context
       // answers getExtension with null.
       await page.evaluate(() => {
         window.__lose = document.querySelector('[data-visualizer-stage] canvas').getContext('webgl2')
@@ -4740,10 +4740,19 @@ async function shot(page, name) {
         Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
       });
       await page.waitForTimeout(5000);
-      await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }));
-      await page.waitForTimeout(300);
-      const shown = await gov();
-      await page.evaluate(() => window.__lose.loseContext());
+      // Shown again: the loss as soon as the eye has fed the reads left from before the tab was
+      // hidden (counted as its lag, they held blind off for a second and more).
+      const shown = await page.evaluate(() => new Promise((done) => {
+        const s0 = window.SonicVisualizer.flashes().samples;
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+        const tick = () => {
+          if (window.SonicVisualizer.flashes().samples <= s0) { requestAnimationFrame(tick); return; }
+          const lag = window.SonicVisualizer.flashes().lag;
+          window.__lose.loseContext();
+          done({ lag });
+        };
+        requestAnimationFrame(tick);
+      }));
       await page.waitForTimeout(500);
       const soon = await gov();
       await page.waitForTimeout(1000);
@@ -4760,6 +4769,7 @@ async function shot(page, name) {
       await judgeAtRate(page, { ok: !later.blind && later.samples > back.samples && later.depth > 0.9,
         said: `visualiser (flash meter): restored, it reads again (${back.samples} -> ${later.samples} reads) and the `
           + `swing comes back (depth ${later.depth.toFixed(2)}, blind ${later.blind})` });
+      const switchAt = errors.length;
       await page.evaluate(() => {
         window.__lose = document.querySelector('[data-visualizer-stage] canvas').getContext('webgl2')
           .getExtension('WEBGL_lose_context');
@@ -4781,11 +4791,11 @@ async function shot(page, name) {
       await judgeAtRate(page, { ok: moved.blind && moved.most <= 0.36,
         said: `visualiser (flash meter): a change of mode while blind keeps the cut (blind ${moved.blind} on every frame, `
           + `the gain at most ${moved.most.toFixed(2)} over 0.4 s from the change)` });
-      // From the switch to kaleido to its first frame, WebGL warns once for each object three.js
-      // deletes that was made before the loss (it disposes the WebGL picture's targets and vertex
-      // arrays): those exact lines are the test's own, and counted in the check. Any other line,
-      // or one outside that span, still fails it.
-      const switchAt = errors.length;
+      // From this second deliberate loss to kaleido's first frame, WebGL warns once for each
+      // object three.js deletes that was made before the loss (the changes to patchbay and to
+      // kaleido dispose the WebGL pictures' targets and vertex arrays): those exact lines are the
+      // test's own, and counted in the check. Any other line, or one outside that span, still
+      // fails it.
       await page.evaluate(() => window.SonicVisualizer.set('kaleido'));
       await page.waitForFunction(() => window.SonicVisualizer.shown() === 'kaleido' && !!window.SonicVisualizer.eye(),
         null, { timeout: 15000 }).catch(() => {});
