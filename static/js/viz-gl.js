@@ -1465,7 +1465,12 @@
     // linear light and reads back without stalling the GPU. three.js restores a lost context and
     // the picture returns, but the eye's objects went with the old one: a new eye is made. An eye
     // that cannot be made or cannot see feeds nothing, and the governor reads its blind meter as
-    // at the limit.
+    // at the limit: every WebGL picture dimmed, the last resort. A CPU read of the drawing buffer
+    // (a p5 picture's fallback) was weighed and refused (2026-12-01): a whole 1080p buffer is
+    // 8.3 MB a read and 10-15 ms of JavaScript to linearise, 20-30% of a core at the 20 or more
+    // reads a second a flash needs, and a buffer shrunk before it is read averages encoded bytes
+    // again. An eye fails only where a trivial GLSL ES 3.00 pass will not compile or its targets
+    // will not allocate on a context already drawing three.js's WebGL 2 pictures.
     var gl = /** @type {WebGL2RenderingContext} */ (renderer.getContext());
     var eye = window.SonicVizMap.eye(gl);
     canvas.addEventListener('webglcontextrestored', function () { eye = window.SonicVizMap.eye(gl); });
