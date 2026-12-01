@@ -12,8 +12,8 @@
 //   inferno      the demoscene's fire: a cellular fire rising from a hot line and cooling as it
 //                rises, surging on the kicks, in the key's palette with a white-hot core.
 //   vectorballs  the Amiga's vector balls: shaded spheres in 3D formations (cube, sphere, torus,
-//                wave) over a mirror floor, morphing on sections, turning with the bar, bouncing
-//                on the kick.
+//                wave) over a mirror floor, morphing on sections, turning slowly, bouncing
+//                on the bar's first kick.
 //   mapping      projection-mapped cubes: a stack of cubes in a dark void, their faces carrying
 //                lines, grids, scans and fills lit by the beat and the bar, rearranged per section.
 //
@@ -46,13 +46,13 @@
    *  never follows the music's tempo. */
   function rate(m, react) { var rr = Math.min(1, react); return 1 + (m.rate - 1) * rr; }
   /** The bar's phase unwrapped and slew-limited: the analysis reassigns the downbeat now and then,
-   *  and a sway locked to the raw phase jumped with it. Advances at most a tenth of a bar a frame
-   *  (and never backwards). */
-  function barPhase(st, an) {
+   *  and a sway locked to the raw phase jumped with it. Advances at most two bars a second of the
+   *  frame's elapsed time h (a bar at 200 bpm lasts 1.2 s), never backwards. */
+  function barPhase(st, an, h) {
     var d = (an.bar || 0) - st.barRaw;
     st.barRaw = an.bar || 0;
     d -= Math.round(d);
-    st.bar += clamp(d, 0, 0.1);
+    st.bar += clamp(d, 0, 2 * h);
     return st.bar;
   }
   /** A big event starts on this frame (the rule of viz-gl.js's shockwave). */
@@ -305,7 +305,8 @@
             Math.cos(t * 0.29) * (5 + 12 * hd) * amb, 0, 0.3 * Math.sin(t * 0.13), 0.012 * amb * (0.25 + 2 * hd), 0);
           // A kick: dye from where the sound stands (the balance), thrown as this section and this
           // two-bar phrase throw it: two jets rising from the floor, a burst from the middle, or
-          // two jets from the sides.
+          // two jets from the sides. The phrase is the beat clock's (eight beats), never a count of
+          // the kicks heard: below 30 fps the analysis misses kicks, and a count of them drifted.
           // A kick, or a beat on which no kick was heard: below 30 fps the analysis misses most
           // onsets, and the beat clock still keeps the music's time.
           var wrap = (an.phase || 0) < st.phase - 0.5;
@@ -315,7 +316,8 @@
             st.at = an.t;
             st.kicks += 1;
             var cx = 0.5 + clamp(m.pan * 1.6, -0.35, 0.35);
-            var k = st.kicks, style = (Math.floor(m.variant * 3) + Math.floor(k / 8)) % 3, tone = 0.65 * Math.sin(k * 2.4);
+            var k = st.kicks, tone = 0.65 * Math.sin(k * 2.4);
+            var style = (Math.floor(m.variant * 3) + Math.floor(ctx.U.uBeats.value / 8)) % 3;
             var lean = (k % 2 ? 1 : -1) * 0.35;
             var v = 650 * amp * (0.7 + 0.3 * m.punch);
             if (style === 0) {
@@ -763,8 +765,8 @@
   //
   // Shaded balls (sprites lit as spheres, sorted by the depth buffer as the Amiga sorted its bobs)
   // in a formation of this section: a cube lattice, a sphere (algoglyph's Fibonacci lattice), a
-  // torus, a sheet with a travelling wave; morphing ball by ball, turning with the bar, bouncing on
-  // the kick, rippling on a snare, mirrored in a black floor.
+  // torus, a sheet with a travelling wave; morphing ball by ball, turning slowly, bouncing on
+  // the bar's first kick, rippling on a snare, mirrored in a black floor.
 
   var VB_VS = [
     'uniform float uN, uK, uR, uVariant, uPrevVariant, uMorph, uClock, uPulse, uSnap, uShimmer, uMotion, uBounce, uMirror, uFloor, uBeats, uFlash;',
@@ -799,7 +801,10 @@
     '  vec3 p = mix(form(floor(uPrevVariant * 4.0), i), form(floor(uVariant * 4.0), i), t);',
     '  vT = clamp(0.75 * sin(i / uN * TAU * 2.0 + uClock * 0.35) + 0.45 * p.y, -1.0, 1.0);',
     '  float r = length(p);',
-    '  p *= 1.0 + (0.05 * uPulse * mix(0.4, 1.0, uFlash) + 0.14 * uSnap * sin(r * 7.0 - uClock * 3.0)) * uMotion;',
+    // The snare's ripple moves a ball by less than its radius, and the kicks no longer swell the
+    // formation: a lattice of lit balls swelling out and back on every kick swept light over the
+    // field twice a kick, 3 flashes a second at 175 bpm (field-flash reading, 2026-12-01).
+    '  p *= 1.0 + 0.06 * uSnap * sin(r * 7.0 - uClock * 3.0) * uMotion;',
     '  vec4 w = modelMatrix * vec4(p, 1.0);',
     '  w.y += uBounce;',
     '  float below = 0.0;',
@@ -808,7 +813,10 @@
     '  gl_Position = projectionMatrix * mv;',
     '  vSize = max(4.0, 2.0 * uR * projectionMatrix[1][1] * uRes.y * 0.5 / max(0.2, -mv.z));',
     '  gl_PointSize = vSize;',
-    '  vLit = step(0.86, hb(i * 1.31 + floor(uBeats * 4.0))) * uShimmer;',
+    // A ball's glint swells and fades over four beats at its own phase (a slow shimmer, never a
+    // switch): stepped on the sixteenths and lifted by the hats, the glints of every ball flashed
+    // together at 4-4.5 a second (field-flash reading, 124 and 175 bpm, react 1; 2026-12-01).
+    '  vLit = smoothstep(0.55, 1.0, 0.5 + 0.5 * sin(uBeats * TAU / 4.0 + hb(i * 1.31) * TAU));',
     '  vFade = uMirror > 0.5 ? 0.24 * exp(-below * 1.6) : 1.0;',
     '  vUv = vec2(0.0);',
     '}',
@@ -863,29 +871,36 @@
         frame: function (an, s) {
           var m = s.m, p = s.params, h = step(an);
           if (Math.abs(p.density - live) > 0.05) build(p.density);
-          // A kick throws the formation up, gravity brings it down onto the mirror with a bounce.
-          // The throw lands within a beat (at 175 bpm and react 2 the kicks once caught it in the
-          // air, each throwing it higher, until it left the screen).
+          // The kick on the first beat of four (the beat clock's) throws the formation up, gravity
+          // brings it down onto the mirror, where it lands dead. A lit ball rising and falling past
+          // a point flashes there twice: a throw on every kick read 4-4.5 flashes a second, on
+          // every other kick 3 at 175 bpm (field-flash reading, react 1, 2026-12-01); one throw
+          // in four beats is under 1.5 a second at 175 bpm. The throw lands within a beat (at 175
+          // bpm and react 2 the kicks once caught it in the air, each throwing it higher).
           var beat = 60 / clamp(an.bpm || 120, 60, 200);
-          if (rise(st, m, p.react)) {
-            var up = 2.3 * Math.min(1.5, p.react) * m.motion * (0.7 + 0.3 * m.punch);
+          var first = Math.floor(ctx.U.uBeats.value + 0.25) % 4 === 0;
+          if (rise(st, m, p.react) && first) {
+            var up = 1.3 * Math.min(1.5, p.react) * m.motion * (0.7 + 0.3 * m.punch);
             st.vy = Math.max(st.vy, Math.min(up, 15 * beat * 0.45));
           }
           st.vy -= 15 * h;
           st.y = Math.min(0.45, st.y + st.vy * h);
-          if (st.y < 0) { st.y = 0; st.vy = st.vy < -0.6 ? -st.vy * 0.3 : 0; }
+          if (st.y < 0) { st.y = 0; st.vy = 0; }
           own.uBounce.value = st.y;
-          // Turned with the bar: a quarter turn a bar at speed 1, as far as music is heard, and a
-          // sway locked to the bar's phase.
+          // Turned slowly, faster with the tempo and the speed up to a cap, as far as music is
+          // heard, and a sway over four bars. A lit ball passing a point is a flash there: a
+          // quarter turn a bar and a sway each bar (up to 1.7 rad/s at 124 bpm, balls 0.3-0.4 rad
+          // apart) read 4-4.5 flashes a second (field-flash reading, react 1, 2026-12-01); at most
+          // 0.22 + 0.17 rad/s, a ball passes a point at most 1.3 times a second.
           st.heard += (heard(m, p.react) - st.heard) * (1 - Math.exp(-h / 0.5));
           // A silence all but stills it.
           var pace = h * p.speed * rate(m, p.react);
-          st.spin += pace * 0.5 * (Math.PI / 2) * (0.03 + 0.97 * st.heard);
+          st.spin += Math.min(h * 0.22, pace * 0.2) * (0.03 + 0.97 * st.heard);
           st.tilt += pace * 0.23 * st.heard;
           // The wave and the colours drift as far as music is heard (still in a silence).
           st.clock += pace * (0.1 + 0.9 * st.heard);
           own.uClock.value = st.clock;
-          var sway = 0.28 * st.heard * Math.min(1, p.react) * Math.sin(barPhase(st, an) * Math.PI * 2) * m.motion;
+          var sway = 0.15 * st.heard * Math.min(1, p.react) * Math.sin(barPhase(st, an, h) * Math.PI / 2) * m.motion;
           balls.rotation.set(0.4 + 0.18 * Math.sin(st.tilt), st.spin + sway, 0.1 * Math.sin(st.spin * 0.5));
           mirror.rotation.copy(balls.rotation);
           var back = 1 / Math.pow(Math.min(1, ctx.w / ctx.h), 0.85);
