@@ -295,6 +295,22 @@ function part(label) {
   return false;
 }
 
+// SMOKE_FONT=<family>: the landing's pages draw in that font, not the platform's. CI's Linux runner
+// has none of the system fonts the stack names first (-apple-system, Segoe UI, Roboto) and draws
+// wider text than a Mac: the first listen fitted a phone's first screen here and not on CI (run
+// 46637982481). SMOKE_FONT=Verdana is wider still, so a layout that holds in it holds there (its
+// layout-shift readings, 0.07-0.22, are Verdana's own: CI's fonts read under 0.01).
+const FONT = process.env.SMOKE_FONT || '';
+/** In the page: every element drawn in the given font family. */
+function useFont(family) {
+  const style = document.createElement('style');
+  style.textContent = `*, *::before, *::after { font-family: ${JSON.stringify(family)}, sans-serif !important; }`;
+  // An init script runs before the document has an element to hold the style.
+  const put = () => (document.head || document.documentElement).appendChild(style);
+  if (document.documentElement) put();
+  document.addEventListener('DOMContentLoaded', put);
+}
+
 // SMOKE_FPS=<n>: every page draws at most n frames a second (requestAnimationFrame is held back to
 // that rate), as CI's software GPU does at 4-44 fps where a Mac's draws 60. A visualiser check
 // passing at 60 fps and failing at 44, 15 or 4 is a time constant counted in frames. SMOKE_ANGLE
@@ -910,6 +926,7 @@ async function shot(page, name) {
     const context = await browser.newContext({ viewport: vp, colorScheme: scheme, ...extra });
     if (root) await context.route(`${base}**`, fromArtifact);
     await fakeYouTube(context);
+    if (FONT) await context.addInitScript(useFont, FONT);
     await context.addInitScript(() => {
       window.__cls = 0;
       new PerformanceObserver((list) => {
@@ -949,7 +966,7 @@ async function shot(page, name) {
         const newest = document.querySelector('[data-play-all="hero-newest"]');
         const mosaic = document.getElementById('hero-mosaic');
         return { scroll: scrollY + (document.getElementById('main-content').scrollTop || 0),
-          whole: parts.every(whole), source: play.dataset.play, text: s.querySelector('[data-first-listen-text]').textContent.trim(),
+          whole: parts.every(whole), source: play.dataset.play, bottom: Math.round(Math.max(...parts.map((el) => box(el).b))), height: innerHeight, text: s.querySelector('[data-first-listen-text]').textContent.trim(),
           title: s.querySelector('h2').textContent.trim(), artist: s.textContent, name: play.getAttribute('aria-label'),
           href: s.querySelector('h2 a').href, plays: s.querySelectorAll('[data-play],[data-play-all],[data-play-radio],[data-play-next]').length,
           first: !!newest && !!mosaic && !!(s.compareDocumentPosition(newest) & Node.DOCUMENT_POSITION_FOLLOWING)
@@ -957,7 +974,7 @@ async function shot(page, name) {
       });
       check(seen.scroll === 0 && seen.whole && seen.source === pick.source && seen.text === desc
         && seen.title === pickTrack.track && seen.artist.includes(pickTrack.artist),
-        `first listen (${name}): the still, artist, title, description and Play are on the first screen, unscrolled`);
+        `first listen (${name}): the still, artist, title, description and Play are on the first screen, unscrolled (lowest ${seen.bottom} of ${seen.height} px)`);
       check(seen.name.includes(pickTrack.artist) && seen.name.includes(pickTrack.track) && seen.href === href && seen.plays === 1,
         `first listen (${name}): one Play, named with artist and title; the title links to the review (${seen.href})`);
       check(seen.first, `first listen (${name}): Play the newest and the mosaic come after it`);
