@@ -6605,7 +6605,9 @@ async function shot(page, name) {
     const entity = /&(?:amp|quot|apos|lt|gt|nbsp|#\d+|#x[0-9a-f]+);/i;
     const endsOnStopword = (text, lang) => /…$/.test(text) && (bundle.locales[lang].strings['seo.stopwords'] || '')
       .split(' ').includes((text.slice(0, -1).split(/\s+/).pop() || '').toLowerCase());
-    const site = new URL(at('')).href;
+    // The site's root without at()'s ?v=<revision>: against production every sitemap URL would
+    // fail startsWith and only the derived pages were left (4 classes, Verify production shard 1).
+    const site = new URL('', base).href;
     const concept = (catalog.concepts || [])[0];
     const year = (catalog.yearbooks || [])[0];
     const derived = ['', sample.path, ...(concept ? [`concept/${concept.slug}/`] : []),
@@ -7795,7 +7797,7 @@ async function shot(page, name) {
       const top = card.locator('a[href*="artist="]').first();
       const topTerm = fx.facets.genre.terms.find((t) => t.term === rowTerm);
       await top.click();
-      await until(page, () => !document.querySelector('[data-explorer-artist]')?.hidden, null, 'the artist badge shows');
+      await until(page, () => { const b = document.querySelector('[data-explorer-artist]'); return !!b && !b.hidden; }, null, 'the artist badge shows');
       const filtered = await page.evaluate(() => ({ n: document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length,
         badge: document.querySelector('[data-explorer-artist-label]').textContent }));
       check(filtered.n === topTerm.top_n && filtered.badge === `Artist: ${topTerm.top}`,
@@ -7928,7 +7930,7 @@ async function shot(page, name) {
       // the explorer opens at its results too.
       const top0 = fx.facets.genre.terms[0];
       await page.goto(at(`?genre=${encodeURIComponent(top0.term)}&artist=${encodeURIComponent(top0.top)}`), { waitUntil: 'load' });
-      await until(page, () => !document.querySelector('[data-explorer-artist]')?.hidden, null, 'the artist badge shows on a phone');
+      await until(page, () => { const b = document.querySelector('[data-explorer-artist]'); return !!b && !b.hidden; }, null, 'the artist badge shows on a phone');
       const clear = await page.$eval('[data-explorer-artist-clear]', (b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
       check(clear[0] >= 40 && clear[1] >= 40, `facets: the artist badge's button is ${clear.join('x')} px on a phone (>= 40)`);
       await page.goto(at(catalog.tracks.find((t) => t.facets.genre.length).path), { waitUntil: 'load' });
