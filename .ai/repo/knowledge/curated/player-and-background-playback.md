@@ -78,8 +78,12 @@ bar and draws the picture around it; the video's edge glows in the picture's col
 on the kick. The owner asked (2026-11-22) to blend the video into the visualisation through
 alpha. That would lay a picture over the player, which YouTube's API terms forbid and the rule
 above ("the video stays visible") refuses, and the page cannot read a cross-origin frame's
-pixels, so the picture could not follow the image anyway. Cinema shipped; an overlay waits for
-the owner's explicit decision against the terms.
+pixels, so the picture could not follow the image anyway. Cinema shipped; an overlay waited for
+the owner's explicit decision against the terms. On 2026-11-29 the owner decided (question
+dialog, [[owner-answers-2026-11-29]]): an opt-in alpha overlay of the picture over the playing
+player, off by default, switched on only by the reader and never by a shared link alone; by
+default the playing video is still never covered. Blends with other video sources (local clips,
+a camera, a capture the reader shares) are drawn in WebGL and cover nothing.
 
 ## What a browser cannot do, and the legitimate answer
 
@@ -92,6 +96,12 @@ to keep playing would break YouTube's terms. So the site does not try. Instead:
   background for Premium members;
 - every track page has a "Listen" card with search links (derived from artist and track) to
   YouTube Music, Spotify, Apple Music and Discogs, whose apps play in the background.
+
+The visualiser's tab capture is not extraction: the browser hands the page the tab's mixed
+output only after the reader picks "Analyse this tab's audio" in its settings, and the page keeps
+features, never sound. The owner accepted that reading of YouTube's policies (III.I.7) on
+2026-11-30, with four requirements the smoke test proves (ADR 0009, rule
+`project.provider-policy`).
 
 ## How to apply
 

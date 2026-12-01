@@ -4,7 +4,8 @@
 // Where the sound comes from. The player is a YouTube iframe on another origin, so the page
 // cannot read its audio; the browser hands it over only when the reader agrees:
 //   tab    the reader shares this tab with its audio (getDisplayMedia); the picture follows the
-//          music exactly. Chrome and Edge on a computer.
+//          music exactly. Chrome and Edge on a computer. Only when the reader picks it by name:
+//          never the default, never from a link or a remembered state (ADR 0009).
 //   system the reader shares the whole screen with the computer's sound (getDisplayMedia with
 //          systemAudio), where the browser offers it (Chromium on Windows and ChromeOS, on macOS
 //          from 14.2): the picture follows everything the computer plays.
@@ -15,6 +16,9 @@
 //   mic    the microphone (getUserMedia); the picture follows the sound in the room. Phones too.
 //   clock  no audio: the picture follows the player's state and time only (moving at 120 bpm
 //          while it plays, resting while it is paused), and says so.
+//
+// Whatever the source, only its analysis exists: nothing is recorded, stored or sent anywhere, the
+// sound is never played back, and a shared screen's picture is stopped as it arrives (ADR 0009).
 //
 // What is heard: 48 log-spaced bands in dB with automatic gain, the waveform, the level and three
 // ranges, onsets of the kick, snare and hi-hat ranges (the rise of each range's level over an
@@ -330,8 +334,17 @@
     var chromium = brands.some(function (b) { return /Chromium/.test(b.brand); });
     return !!(md && md.getDisplayMedia && !phone && chromium);
   }
-  /** The source "Follow the music" asks for: the tab where a computer can share one, else the mic. */
-  function bestSource() { return canShare() ? 'tab' : 'mic'; }
+  /**
+   * The source "Follow the music" asks for (the owner, 2026-11-30, ADR 0009): a loopback input the
+   * browser already lists (the line-in: what the computer plays), else the microphone. A tab or
+   * the screen is shared only when the reader picks it by name, never chosen for them.
+   * @param {SonicAudioDevice[]} list the inputs, as devices() gives them
+   * @returns {{kind: 'device' | 'mic', id: string}}
+   */
+  function bestSource(list) {
+    var line = list.filter(function (d) { return d.loopback; })[0];
+    return line ? { kind: 'device', id: line.id } : { kind: 'mic', id: '' };
+  }
 
   // A loopback device is a virtual input that carries what the computer plays: BlackHole,
   // Loopback and Soundflower on a Mac, VB-Cable ("CABLE Output") and Stereo Mix on Windows, the
@@ -393,6 +406,42 @@
     }).catch(function () { return false; });
   }
 
+  // The remote source: a projector's output window (static/js/viz-projector.js) hears nothing of
+  // its own; the window that holds the sound sends its analysis every frame, and this one draws
+  // from the latest. A beat between two of its frames is kept until it is read. Without a word for
+  // REMOTE_STALE seconds it falls back to the clock (a closed or frozen sender).
+  var REMOTE_STALE = 2;
+  var remote = { on: false, msg: /** @type {Record<string, any> | null} */ (null), at: -1, beat: false };
+  /** @param {boolean} on */
+  function setRemote(on) {
+    if (remote.on === on) return;
+    // A window drawing from another hears nothing of its own: a stale sender means the clock.
+    if (on) stopAudio();
+    remote.on = on;
+    remote.msg = null;
+    remote.at = -1;
+    changed();
+  }
+  /** @param {Record<string, any>} msg a sender's SonicVizAnalysis, structured-cloned */
+  function receive(msg) {
+    if (!remote.on || !msg) return;
+    remote.msg = msg;
+    remote.at = performance.now();
+    remote.beat = remote.beat || !!msg.beat;
+  }
+  function fromRemote() {
+    var msg = /** @type {Record<string, any>} */ (remote.msg);
+    Object.keys(msg).forEach(function (k) {
+      if (k === 't' || k === 'dt' || k === 'source' || k === 'beat' || !(k in A)) return;
+      var own = /** @type {any} */ (A)[k];
+      if (own instanceof Float32Array) own.set(msg[k].length === own.length ? msg[k] : own);
+      else if (typeof own === typeof msg[k]) /** @type {any} */ (A)[k] = msg[k];
+    });
+    // The sender's beat is a beat heard: each reader is told of it once (analyse()).
+    if (remote.beat) kicksHeard += 1;
+    remote.beat = false;
+  }
+
   var analysedAt = -1;
   // A sound is analysed at the display's frame rate whatever rate the picture draws at: the
   // analysis ran in the picture's frames, so reduced motion (24 fps) read a 175 bpm beat as 100
@@ -450,6 +499,15 @@
     // the background) would otherwise read the spectrum twice within a few milliseconds, and the
     // rise of an onset would be split between two near-identical frames.
     if (analysedAt >= 0 && now - analysedAt < 12) return;
+    // A remote sender's analysis (the projector's): taken as it comes, the readers' steps and
+    // beats counted by analyse() as for the page's own.
+    if (remote.on && remote.msg && (now - remote.at) / 1000 < REMOTE_STALE) {
+      analysedAt = now;
+      A.t = now / 1000;
+      A.source = 'remote';
+      fromRemote();
+      return;
+    }
     var gap = analysedAt < 0 ? Infinity : (now - analysedAt) / 1000;
     if (analysedAt >= 0 && gap > GAP_S) dsp.primed = false;
     var dt = gap > GAP_S ? 1 / 60 : gap;
@@ -1233,6 +1291,12 @@
     reader: reader,
     /** The live features, as last analysed (the same object analyse() returns). */
     features: A,
+    /** Draw from another window's analysis (a projector's output): on or off. */
+    remote: setRemote,
+    /** True while the remote source is on (whether or not its sender is heard now). */
+    isRemote: function () { return remote.on; },
+    /** One frame of the sender's analysis (static/js/viz-projector.js). */
+    receive: receive,
     /** 'tab', 'system', 'device', 'mic' or 'clock'. */
     source: function () { return audio.kind; },
     /** The input heard (a device or the microphone): its id and label; null otherwise. */

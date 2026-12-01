@@ -307,7 +307,7 @@ a second), `SMOKE_ONLY=<regex>` (one labelled part of the smoke: `viz gl-music`,
 ## Round 2 pass 2 integrated with the clock (2026-11-29)
 
 Round 2 pass 2 (36b26be3, left uncommitted on 2026-11-25) was rescued and merged onto ce0cfd84's
-real-time step ([[owner-answers-2026-11-29]]). Both had fixed the 0.1 s step cap, each its own way;
+real-time step ([[owner-answers-2026-11-29-r2p2]]). Both had fixed the 0.1 s step cap, each its own way;
 the merge keeps one mechanism each, after an independent review of the rescued work.
 
 - **One design per mechanism.**

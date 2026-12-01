@@ -212,6 +212,12 @@
     // Over the open visualiser it keeps below its controls (the button row and the mode's name)
     // where it would cross them: centred, it crossed them on phones only (a review, 2026-11-22).
     var floor = 8;
+    // A toolbar pinned under the navbar (static/js/facets.js, [data-stuck]) is the reader's work:
+    // the toast comes below it.
+    document.querySelectorAll('[data-stuck]').forEach(function (r) {
+      var b = r.getBoundingClientRect();
+      if (b.height && across(b)) floor = Math.max(floor, b.bottom + 8);
+    });
     if (html.dataset.visualizer === 'open') {
       document.querySelectorAll('[data-viz-cluster] > :not(#visualizer-settings)').forEach(function (r) {
         var b = r.getBoundingClientRect();
@@ -306,8 +312,11 @@
       .slice(state.index, state.index + 50).map(function (q) { return q.youtube; }).join(',');
     var playing = isPlaying();
     el.toggle.setAttribute('aria-label', playing ? Sonic.t('player.pause') : Sonic.t('player.play'));
-    /** @type {HTMLElement} */ (el.toggle.querySelector('[data-icon-play]')).hidden = playing;
-    /** @type {HTMLElement} */ (el.toggle.querySelector('[data-icon-pause]')).hidden = !playing;
+    // The icons are <svg> elements, which have no `hidden` property: the attribute is what the
+    // stylesheet hides (setting .hidden made a plain JS property and the bar showed play while
+    // music played; the evolution audit, 2026-11-30).
+    el.toggle.querySelector('[data-icon-play]').toggleAttribute('hidden', playing);
+    el.toggle.querySelector('[data-icon-pause]').toggleAttribute('hidden', !playing);
     html.dataset.playerState = playing ? 'playing' : 'paused';
     markCards();
     paintQueue();

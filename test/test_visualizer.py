@@ -23,6 +23,7 @@ SHELL = (ROOT / "templates/partials/visualizer.html").read_text(encoding="utf-8"
 BASE = (ROOT / "templates/base.html").read_text(encoding="utf-8")
 CSS = (ROOT / "styles/app.css").read_text(encoding="utf-8")
 MODES = [m["id"] for m in CONF["modes"]]
+PACKS = {p: (ROOT / f"static/js/viz-{p}.js").read_text(encoding="utf-8") for p in CONF["packs"]}
 BY = {m["id"]: m for m in CONF["modes"]}
 
 
@@ -37,7 +38,9 @@ class Visualizer(unittest.TestCase):
         self.assertEqual({m["engine"] for m in CONF["modes"]}, {"p5", "gl"})
         for m in CONF["modes"]:
             self.assertRegex(m["id"], r"^[a-z]+$")
-            self.assertIn(m["group"], ("plugin", "preset"))
+            self.assertIn(m["group"], CONF["groups"])
+        # Every declared group is used, in the order the settings show them.
+        self.assertEqual(set(CONF["groups"]), {m["group"] for m in CONF["modes"]})
 
     def test_every_p5_mode_draws_in_viz_2d(self):
         found = re.search(r"window\.SonicViz2D = \{(.*)\n  \};", JS_2D, re.S)
@@ -46,13 +49,36 @@ class Visualizer(unittest.TestCase):
         self.assertEqual(drawn, set(engine("p5")))
 
     def test_every_gl_mode_draws_in_viz_gl(self):
+        core = [m for m in engine("gl") if not BY[m].get("pack")]
         ids = re.search(r"var IDS = \[([^\]]*)\];", JS_GL)
         assert ids, "viz-gl.js declares var IDS = [...]"
-        self.assertEqual(re.findall(r"'([a-z]+)'", ids.group(1)), engine("gl"))
+        self.assertEqual(re.findall(r"'([a-z]+)'", ids.group(1)), core)
         table = JS_GL[JS_GL.index("var MODES = {"):]
         table = table[:table.index("\n  };")]
         built = set(re.findall(r"^    ([a-z]+): ", table, re.M))
-        self.assertEqual(built, set(engine("gl")))
+        self.assertEqual(built, set(core))
+
+    def test_every_family_file_defines_exactly_its_modes(self):
+        # A mode with a "pack" is drawn by static/js/viz-<pack>.js through SonicVizGL.define, and
+        # every family file is declared, used and loaded on demand only.
+        used = {BY[m]["pack"] for m in engine("gl") if BY[m].get("pack")}
+        self.assertEqual(set(CONF["packs"]), used)
+        for m in MODES:
+            if BY[m].get("pack"):
+                self.assertEqual(BY[m]["engine"], "gl", f"{m}: a family file draws with WebGL")
+        for pack, code in PACKS.items():
+            defined = re.findall(r"\bdefine\('([a-z]+)'", code)
+            mine = [m for m in MODES if BY[m].get("pack") == pack]
+            self.assertEqual(sorted(defined), sorted(mine), pack)
+            self.assertIn("SonicVizGL.kit", code, f"{pack} builds with the shared kit")
+            self.assertNotIn(f'"viz-{pack}"', BASE, f"viz-{pack} is not a page-load script")
+        self.assertIn('id="viz-packs"', SHELL)
+
+    def test_declared_needs_are_known_and_have_a_fallback(self):
+        for m in CONF["modes"]:
+            for need in m.get("needs", []):
+                self.assertIn(need, ("float",), f"{m['id']}: unknown need {need}")
+                self.assertIn(m.get("fallback"), engine("p5"), f"{m['id']} needs {need}: a p5 fallback draws without it")
 
     def test_every_gl_mode_falls_back_to_a_p5_mode(self):
         for mode in engine("gl"):
@@ -94,9 +120,10 @@ class Visualizer(unittest.TestCase):
                 self.assertNotIn(withheld.get(m["fallback"], m["fallback"]), withheld, m["id"])
         self.assertNotIn(CONF["calm"], withheld)
         self.assertFalse(set(CONF["background"]) & set(withheld))
-        react = CONF["params"]["react"]
-        self.assertTrue(react["min"] < safety["react_max"] <= react["max"])
-        self.assertLessEqual(react["default"], safety["react_max"])
+        for name in ("react", "density"):
+            param = CONF["params"][name]
+            self.assertTrue(param["min"] < safety[name + "_max"] <= param["max"], name)
+            self.assertLessEqual(param["default"], safety[name + "_max"], name)
         self.assertIn("m.id not in vz.safety.withheld", SHELL)
 
     def test_the_settings_render_the_one_list(self):
@@ -131,9 +158,10 @@ class Visualizer(unittest.TestCase):
     def test_three_is_referenced_only_by_name(self):
         # scripts/vendor.mjs builds three.js from the THREE.<Name> it finds; any other access
         # would reach a name the bundle does not carry.
-        code = "\n".join(line for line in JS_GL.splitlines() if not line.strip().startswith("//"))
-        self.assertNotRegex(code, r"THREE\s*\[")
-        self.assertNotRegex(code, r"\{[^}]*\}\s*=\s*THREE\b")
+        for src in [JS_GL, *PACKS.values()]:
+            code = "\n".join(line for line in src.splitlines() if not line.strip().startswith("//"))
+            self.assertNotRegex(code, r"THREE\s*\[")
+            self.assertNotRegex(code, r"\{[^}]*\}\s*=\s*THREE\b")
 
     def test_the_fullscreen_layer_is_under_the_player(self):
         layer = re.search(r'id="visualizer-full"[^>]*class="[^"]*\bz-\[(\d+)\]', SHELL)
