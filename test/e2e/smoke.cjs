@@ -269,9 +269,16 @@ const skipped = [];
 // with n > 1): the job of shard 1 holds every other feature check within its CI deadline (55
 // min, about 45 of them used before these parts came, run 46176620990), so these run beside the
 // sweeps of shards 2-4, which have room. Unsharded (1/1, a local run) every part runs here.
+// The visualiser's heaviest parts moved there too once shard 1 outlasted the smoke watchdog
+// (35 min, run 46637982481, still in the flash checks): locally 'viz gl-music' takes 268 s,
+// 'viz flashes' about 340 and 'viz analysis' 81, two to three times that on CI; the sweep
+// shards took 5-8 of their 30 minutes (run 46506307702). They report no browser coverage
+// (scripts/coverage.mjs reads shard 1's): a changed line only these parts run is covered by
+// the unsharded local gate.
 const PART_SHARD = {
-  'viz projector': 2, 'viz club-stage': 2, 'viz club-demo': 3, 'viz club-data': 3,
-  'viz club-sdf': 4, 'viz club-sim': 4,
+  'viz projector': 2, 'viz club-stage': 2, 'viz analysis': 2,
+  'viz club-demo': 3, 'viz club-data': 3, 'viz gl-music': 3,
+  'viz club-sdf': 4, 'viz club-sim': 4, 'viz flashes': 4,
 };
 // SMOKE_TIMES=1: each part that ran prints its seconds (a labelled block lasts until the next).
 let timed = null;
