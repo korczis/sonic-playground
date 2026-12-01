@@ -4713,48 +4713,75 @@ async function shot(page, name) {
       check(errors.length === 0, `visualiser (flash reader): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }
-    // The eye that cannot see (the review of 2026-12-01). A WebGL picture whose context is lost
-    // (WEBGL_lose_context) is blind: the governor reads it as at the limit and cuts the swing,
-    // and once three.js restores the context a new eye reads again and the swing comes back. A
-    // p5 picture whose eye loses its context reads on the CPU from then on, never blind. An eye
-    // whose pass does not compile (window.__vizEyeBreak) is never made: a p5 picture reads on the
-    // CPU, a WebGL picture is blind and governed as at the limit.
+    // The eye that cannot see (two reviews of 2026-12-01). On liquid (a WebGL picture):
+    //   hidden   a tab hidden for 5 s: the reads collected on return report the whole time away,
+    //            and allowed as the eye's lag they kept the meter from ever reading blind; they
+    //            count for nothing, and the lag stays a frame's;
+    //   lost     a lost context (WEBGL_lose_context) leaves the meter blind, and blind cuts at once:
+    //            the gain at 0.35 (0.0999 in light) within 0.5 s, the depth at 0; restored, a new
+    //            eye reads again and the swing comes back;
+    //   switch   lost again, a change of mode keeps the cut.
+    // A p5 picture whose eye loses its context reads on the CPU from then on, never blind.
     {
       const { context, page, errors } = await open(browser, at('404.html'), { width: 1024, height: 768 }, 'dark');
       await page.goto(at(''), { waitUntil: 'load' });
       await page.evaluate(() => window.SonicVisualizer.open('liquid'));
-      const gov = () => page.evaluate(() => window.SonicVisualizer.flashes());
+      const gov = () => page.evaluate(() => Object.assign({ gain: window.SonicVisualizer.map().gain },
+        window.SonicVisualizer.flashes()));
       await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid'
         && window.SonicVisualizer.flashes().samples > 10, null, { timeout: 15000 }).catch(() => {});
+      await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }));
+      await page.waitForTimeout(5000);
+      await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }));
+      await page.waitForTimeout(1000);
+      const shown = await gov();
+      await judgeAtRate(page, { ok: shown.lag < 0.3 && !shown.blind,
+        said: `visualiser (flash meter): back from a hidden tab (5 s) the reads of before count for nothing: `
+          + `the eye's lag ${shown.lag.toFixed(3)} s, blind ${shown.blind}` });
       // The extension is taken before the loss: a lost context answers getExtension with null.
-      const lostAt = errors.length;
       await page.evaluate(() => {
         window.__lose = document.querySelector('[data-visualizer-stage] canvas').getContext('webgl2')
           .getExtension('WEBGL_lose_context');
         window.__lose.loseContext();
       });
-      await page.waitForTimeout(1500);
+      await page.waitForTimeout(500);
+      const soon = await gov();
+      await page.waitForTimeout(1000);
       const lost = await gov();
+      await judgeAtRate(page, { ok: soon.blind && soon.gain <= 0.36 && soon.depth === 0 && lost.gain <= 0.36,
+        said: `visualiser (flash meter): a lost WebGL context leaves the meter blind and cuts at once (0.5 s on: `
+          + `blind ${soon.blind}, gain ${soon.gain.toFixed(2)}, depth ${soon.depth.toFixed(2)}; 1.5 s on: gain ${lost.gain.toFixed(2)})` });
       await page.evaluate(() => window.__lose.restoreContext());
       await page.waitForTimeout(1000);
       const back = await gov();
       await page.waitForTimeout(3000);
       const later = await gov();
-      await judgeAtRate(page, { ok: lost.blind && lost.depth < 0.5 && !later.blind && later.samples > back.samples
-        && later.depth > 0.9,
-      said: `visualiser (flash meter): a lost WebGL context leaves the meter blind and the swing cut (blind ${lost.blind}, `
-        + `depth ${lost.depth.toFixed(2)}); restored, it reads again (${back.samples} -> ${later.samples} reads) and the `
-        + `swing comes back (depth ${later.depth.toFixed(2)}, blind ${later.blind})` });
+      await judgeAtRate(page, { ok: !later.blind && later.samples > back.samples && later.depth > 0.9,
+        said: `visualiser (flash meter): restored, it reads again (${back.samples} -> ${later.samples} reads) and the `
+          + `swing comes back (depth ${later.depth.toFixed(2)}, blind ${later.blind})` });
+      await page.evaluate(() => {
+        window.__lose = document.querySelector('[data-visualizer-stage] canvas').getContext('webgl2')
+          .getExtension('WEBGL_lose_context');
+        window.__lose.loseContext();
+      });
+      await page.waitForTimeout(600);
+      await page.evaluate(() => window.SonicVisualizer.set('patchbay'));
+      await page.waitForTimeout(300);
+      const moved = await gov();
+      await judgeAtRate(page, { ok: moved.blind && moved.gain <= 0.4,
+        said: `visualiser (flash meter): a change of mode while blind keeps the cut (blind ${moved.blind}, `
+          + `gain ${moved.gain.toFixed(2)} 0.3 s after the change)` });
+      // From the switch to kaleido to its first frame, WebGL warns once for each object three.js
+      // deletes that was made before the loss (it disposes the WebGL picture's targets and vertex
+      // arrays): those exact lines are the test's own, and counted in the check. Any other line,
+      // or one outside that span, still fails it.
+      const switchAt = errors.length;
       await page.evaluate(() => window.SonicVisualizer.set('kaleido'));
       await page.waitForFunction(() => window.SonicVisualizer.shown() === 'kaleido' && !!window.SonicVisualizer.eye(),
         null, { timeout: 15000 }).catch(() => {});
-      // From the deliberate loss to the first frame after the switch that follows the restore,
-      // WebGL warns once for each object three.js deletes that was made before the loss (it
-      // disposes liquid's targets and vertex arrays): those exact lines are the test's own, and
-      // counted in the check. Any other line, or one outside that span, still fails it.
       const switched = errors.length;
       const BELONG = /^console warning: WebGL: INVALID_OPERATION: \w+: object does not belong to this context$/;
-      const ofLoss = errors.slice(lostAt, switched).filter((e) => BELONG.test(e.trim()));
+      const ofLoss = errors.slice(switchAt, switched).filter((e) => BELONG.test(e.trim()));
       const own = await page.evaluate(() => !!window.SonicVisualizer.eye());
       await page.evaluate(() => window.SonicVisualizer.eye().getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
       await page.waitForTimeout(300);
@@ -4765,14 +4792,35 @@ async function shot(page, name) {
       check(own && eyeAfter === null && cpu1.samples > cpu0.samples && !cpu1.blind,
         `visualiser (flash meter): a p5 picture whose eye loses its context reads on the CPU, never blind `
         + `(${cpu0.samples} -> ${cpu1.samples} reads, blind ${cpu1.blind})`);
-      const own2 = errors.filter((e, i) => !(i >= lostAt && i < switched && BELONG.test(e.trim())));
+      const own2 = errors.filter((e, i) => !(i >= switchAt && i < switched && BELONG.test(e.trim())));
       check(own2.length === 0, `visualiser (eye lost): no console error but three.js's ${ofLoss.length} deletes of `
-        + `objects made before the deliberate loss${own2.length ? ': ' + own2.join(' | ') : ''}`);
+        + `objects made before a deliberate loss${own2.length ? ': ' + own2.join(' | ') : ''}`);
+      await context.close();
+    }
+    // A strobing WebGL picture is stopped on screen, not only in the meter: liquid with
+    // window.__vizStrobe draws the whole frame white every other 0.1 s (5 flashes a second). Seen
+    // by its eye, the governor dims it; with an eye that does not compile (window.__vizEyeBreak)
+    // it is blind and dimmed at once. Either way the canvas itself, read here, flashes no more:
+    // white at a gain of 0.35 is 0.0999 in light, under WCAG's swing. An eye that does not compile
+    // is never made, and a p5 picture then reads on the CPU, never blind.
+    {
+      const { context, page, errors } = await open(browser, 'about:blank', { width: 1024, height: 768 }, 'dark');
+      await page.addInitScript(() => { window.__vizStrobe = true; });
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.evaluate(() => window.SonicVisualizer.open('liquid'));
+      await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid', null, { timeout: 15000 }).catch(() => {});
+      await page.waitForTimeout(5000);
+      const seen = await page.evaluate(fieldFlashes, { sel: '[data-visualizer-stage] canvas', ms: 3000 });
+      const gain = await page.evaluate(() => window.SonicVisualizer.map().gain);
+      await judgeAtRate(null, { fps: seen.frames / 3, ok: seen.wcag.concurrent === 0 && seen.wcag.field === 0 && gain <= 0.36,
+        said: `visualiser (flash governor): a strobing WebGL picture seen by its eye is stopped on screen (the canvas `
+          + `${seen.wcag.concurrent}/${seen.wcag.field} flashes a second, 5 drawn; gain ${gain.toFixed(2)})` });
+      check(errors.length === 0, `visualiser (strobe): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }
     {
       const { context, page, errors } = await open(browser, 'about:blank', { width: 1024, height: 768 }, 'dark');
-      await page.addInitScript(() => { window.__vizEyeBreak = true; });
+      await page.addInitScript(() => { window.__vizEyeBreak = true; window.__vizStrobe = true; });
       await page.goto(at(''), { waitUntil: 'load' });
       await page.evaluate(() => window.SonicVisualizer.open('kaleido'));
       await page.waitForFunction(() => window.SonicVisualizer.shown() === 'kaleido', null, { timeout: 15000 }).catch(() => {});
@@ -4780,14 +4828,18 @@ async function shot(page, name) {
       const p5 = await page.evaluate(() => Object.assign({ eye: window.SonicVisualizer.eye() }, window.SonicVisualizer.flashes()));
       await page.evaluate(() => window.SonicVisualizer.set('liquid'));
       await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid', null, { timeout: 15000 }).catch(() => {});
-      await page.waitForTimeout(1500);
-      const gl = await page.evaluate(() => window.SonicVisualizer.flashes());
+      await page.waitForTimeout(1000);
+      const gl = await page.evaluate(() => Object.assign({ gain: window.SonicVisualizer.map().gain },
+        window.SonicVisualizer.flashes()));
+      const seen = await page.evaluate(fieldFlashes, { sel: '[data-visualizer-stage] canvas', ms: 3000 });
       check(p5.eye === null && p5.samples > 2 && !p5.blind,
         `visualiser (flash meter): an eye that does not compile is never made, and a p5 picture reads on the CPU `
         + `(${p5.samples} reads, blind ${p5.blind})`);
-      await judgeAtRate(page, { ok: gl.blind && gl.depth < 0.5,
-        said: `visualiser (flash meter): without an eye a WebGL picture is blind and governed as at the limit `
-          + `(blind ${gl.blind}, depth ${gl.depth.toFixed(2)})` });
+      await judgeAtRate(null, { fps: seen.frames / 3, ok: gl.blind && gl.depth === 0 && gl.gain <= 0.36
+        && seen.wcag.concurrent === 0 && seen.wcag.field === 0,
+      said: `visualiser (flash meter): without an eye a strobing WebGL picture is blind and stopped on screen `
+        + `(blind ${gl.blind}, depth ${gl.depth.toFixed(2)}, gain ${gl.gain.toFixed(2)}; the canvas `
+        + `${seen.wcag.concurrent}/${seen.wcag.field} flashes a second)` });
       check(errors.length === 0, `visualiser (eye broken): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }
