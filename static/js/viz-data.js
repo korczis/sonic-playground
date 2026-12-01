@@ -396,18 +396,17 @@
 
   // ---- scope. -------------------------------------------------------------------------------------
 
-  // The phosphor: the last frame fades by the trails (per 60th of a second), spreads a little and
-  // pumps out on the kick; what is left under a floor goes to black.
+  // The phosphor: the last frame fades by the trails (per 60th of a second) and spreads a little;
+  // what is left under a floor goes to black. No pump on the kick (rule project.viz-flash-safe).
   var SCOPE_DECAY = K.FEED.concat([
     'void main() {',
     '  vec2 p = centred(vUv);',
-    '  float z = 1.0 + (0.004 * uPunch + 0.002 * uSnap) * uMotion * uFr;',
-    '  vec3 c = mix(prev(p / z), prevLod(p / z, 1.5), 0.1) * fade(0.55, 0.93);',
+    '  vec3 c = mix(prev(p), prevLod(p, 1.5), 0.1) * fade(0.55, 0.93);',
     '  gl_FragColor = vec4(max(c - 0.0015 * uFr, 0.0), 1.0);',
     '}',
   ]);
   // The beam: 510 segments through the figure's 256 points (Catmull-Rom between them), each a
-  // quad as wide as the glow, its end capped; the figure turned and scaled on the hits.
+  // quad as wide as the glow, its end capped; the figure turned slowly and breathing on the beat.
   var SCOPE_VS = [
     'attribute float seg; attribute vec2 corner;',
     'uniform sampler2D uLR; uniform vec2 uRes; uniform float uN, uWide, uScale, uSpin;',
@@ -498,7 +497,7 @@
       beam.frustumCulled = false;
       var scene = new THREE.Scene();
       scene.add(beam);
-      var a = null, b = null, spin = 0, twist = 0, tau = TAUS[1];
+      var a = null, b = null, spin = 0, tau = TAUS[1], fig = new Float32Array(512), drawn = false;
       function make(W, H) {
         if (a) { a.dispose(); b.dispose(); }
         a = K.target(ctx, W, H, false, true);
@@ -516,31 +515,34 @@
           // the snare's noise scribbled over the figure the voices draw.
           var L = smooth(smooth(an.waveL, sl), sl), R = smooth(smooth(an.waveR, sr), sr);
           var t = U.uTime.value, sum = 0;
+          // The beam follows the sound's figure over 60 ms, never jumping to a new one within a
+          // frame: a figure drawn afresh every frame read 3.5 flashes a second at a capped 44 fps
+          // by main's reader (scope, 124 bpm, 2026-12-01), where each frame laid more light.
+          var ease = drawn ? 1 - Math.exp(-dt / 0.06) : 1;
+          drawn = true;
           // At react 0 a 3:2 figure turning slowly stands in for the sound.
           for (var k = 0; k < 256; k++) {
             var x = L[k] * rr + (1 - rr) * 0.8 * Math.sin(k / 255 * Math.PI * 6 + t * 0.3);
             var y = (R[Math.min(255, k + ti)] * (1 - tf) + R[Math.min(255, k + ti + 1)] * tf) * rr + (1 - rr) * 0.8 * Math.sin(k / 255 * Math.PI * 4);
-            lr[k * 4] = x;
-            lr[k * 4 + 1] = y;
+            fig[k * 2] += (x - fig[k * 2]) * ease;
+            fig[k * 2 + 1] += (y - fig[k * 2 + 1]) * ease;
+            lr[k * 4] = fig[k * 2];
+            lr[k * 4 + 1] = fig[k * 2 + 1];
             sum += x * x + y * y;
           }
           tex.needsUpdate = true;
           var rms = Math.sqrt(sum / 512);
-          // A snare twists the figure a little; it turns slowly at the tempo's pace.
-          if (ev.snare) twist = 0.35 * m.motion * rr;
-          twist *= Math.exp(-dt / 0.25);
+          // It turns slowly at the tempo's pace (a snare no longer twists it at once).
           spin += dt * 0.08 * ctx.pace * s.params.trails;
           var S = Math.max(0.5, Math.min(ctx.w, ctx.h) / 1080);
           var u = mat.uniforms;
-          u.uSpin.value = -Math.PI / 4 + 0.3 * Math.sin(spin) + twist;
-          u.uScale.value = 0.42 * (1 + (0.08 * U.uPulse.value + 0.12 * m.punch * rr) * m.motion * (0.4 + 0.6 * m.flashGain));
+          u.uSpin.value = -Math.PI / 4 + 0.3 * Math.sin(spin);
+          u.uScale.value = 0.42 * (1 + 0.05 * U.uPulse.value * m.motion * (0.4 + 0.6 * m.flashGain));
           u.uBeam.value = Math.max(1.5, 2 * S);
           u.uWide.value = Math.max(4, 8 * S);
           // The beam's light: as bright as the passage is loud (the exposure does the rest), none
-          // for a figure collapsed to a dot (silence), a little more on a kick (scaled by the flash
-          // gain), per 60th of a second.
-          u.uDeposit.value = 0.32 * Math.min(1, rms / 0.12) * (1 + 0.5 * m.punch * rr * m.flashGain)
-            * U.uFr.value;
+          // for a figure collapsed to a dot (silence), per 60th of a second; no pump on the kick.
+          u.uDeposit.value = 0.32 * Math.min(1, rms / 0.12) * U.uFr.value;
           decay.u.uPrev.value = a.texture;
           decay.render(b);
           var r = ctx.renderer, clear = r.autoClear;
