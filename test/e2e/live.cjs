@@ -82,7 +82,7 @@ function connections(text) {
 // version (?v=<version>) so a network that cached the card by its URL fetches the new one.
 // The kinds scripts/og.cjs designs a card for, written here so a manifest cannot widen them.
 const CARD_KINDS = ['home', 'track', 'taxonomy', 'term', 'concept', 'yearbook', 'yearbooks', 'archive', 'insights',
-  'welcome', 'author', '404'];
+  'welcome', 'author', 'visualizer', '404'];
 function cardQuery() {
   return `?v=${JSON.parse(fs.readFileSync(path.join(ROOT, 'static/data/images.json'), 'utf8')).social.version}`;
 }
