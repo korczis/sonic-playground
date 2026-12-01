@@ -1,50 +1,47 @@
 +++
 title = "Welcome"
-description = "Why this playground exists: hand-picked music instead of algorithmic noise."
+description = "What Sonic Playground is and how to use it: a hand-picked music journal in English and Czech, where the reviews also teach."
 path = "welcome"
-template = "pages.html"
+template = "welcome.html"
 +++
 
-## Enter Your Sonic Playground!
+## What this is
 
-In a world flooded with **AI-generated playlists** and **algorithmic suggestions**, 
-where content is churned out faster than you can hit “skip,” finding genuine, 
-hand-crafted music has become both a **treasure hunt** and a **thrilling adventure**. 
-Why settle for the bland recommendations that serve up the same old tunes wrapped 
-in a cozy social bubble?
+Sonic Playground is a music journal kept by one person, its author. Every track here was picked
+by hand, and every one has a review of its own: what the song is, how it is built, where it comes
+from and what it does to a listener. No streaming service's algorithm chooses the music. The only
+suggestions the site computes are the related tracks under each review, and the player's radio
+built from them, scored by the genres, feelings, concepts and instruments two tracks share. There
+are no ads or sign-ups.
 
-{{ <figure src="images/colors_1.png" alt="A serene and peaceful sketched illustration" /> }}
+The reviews are also short lessons. Of the {{ <catalogue_number of="tracks" /> }} reviews,
+{{ <catalogue_number of="concept" /> }} name the musical concepts the song demonstrates and link
+each one to the {{ <term_link kind="concept" text="glossary" /> }}, and
+{{ <catalogue_number of="learning" /> }} carry a listening guide that walks through the song part
+by part; where the time of a part is known, a click on it moves the player there.
+{{ <catalogue_number of="sources" /> }} cite their sources, {{ <catalogue_number of="credits" /> }}
+list the credits and {{ <catalogue_number of="musicbrainz" /> }} link the recording's open
+identifiers.
 
-Here, we dive headfirst into a **kaleidoscope of sound**, where genres collide, 
-and the eclectic spirit thrives. We’re talking about a musical journey that isn’t 
-afraid to ruffle a few feathers—embracing everything from the euphoric highs of
-happy anthems to the brooding depths of melancholic ballads. This is a space 
-for the **audacious**, where your playlists can be as moody and multifaceted 
-as your human experience.
+The journal is bilingual. Every page and every review exists in English and in Czech, and the
+language switch opens the same page in the other language.
 
-Forget about the cookie-cutter playlists designed to **please the masses**—_this is where the magic happens_!
+{{ <figure src="images/colors_1.png" alt="A painting: a person in a white shirt, seen from behind, raises both arms into a swirl of pink, red, blue and gold colour." /> }}
 
-**Every track is meticulously selected**, capturing the **soul** of our shared human experience. **And more than that**, each song has its own **backstory**. Many of these pieces are **iconic milestones**, game changers, or even **winners of audiovisual awards**. Whether it's the **first of its kind**, a **cultural revolution**, or simply **deeper than it appears**, we **dive into the stories behind the music**, giving you the full **context and significance** of each track.
+## How to use it
 
-{{ <figure src="images/girl_1.png" alt="A serene and peaceful sketched illustration" /> }}
-
-### What Do You Want to Feel?
-
-- **Feeling happy? Want to be even more uplifted?** Here we go!
-  
-- **Wanna run until you're breathless?** Listen to this!
-  
-- **Having depression and wanting to shake it off?** Yes, we have the cure for that too!
-  
-- **Just want to be with your inner self?** This is it.
-
-{{ <figure src="images/car_1.png" alt="A serene and peaceful sketched illustration" /> }}
-
-Here, you have the power to filter your listening journey by **sentiment, genre, or year**. 
-Want to bask in nostalgia? Craving something that makes you want to scream into the void? The choice is yours! 
-
-So, let the music flow through you. It’s not just about finding a soundtrack; it’s about discovering the rhythm of your life and allowing it to resonate within.
-
-Welcome to your new **musical sanctuary**—where every note is an invitation to explore, feel, and connect with the heart of sound. 
-
-### Dive in, and let’s turn up the volume on your journey!
+1. **Press play anywhere.** The player at the bottom of the screen keeps going while you browse.
+   Add tracks to its queue from any card, play a whole list at once, or let the random button
+   choose.
+2. **Pick a way in.** Browse by {{ <term_link kind="genre" text="genre family" /> }}, by
+   {{ <term_link kind="sentiment" text="feeling" /> }}, by
+   {{ <term_link kind="concept" text="concept" /> }} or by
+   {{ <term_link kind="instrument" text="instrument" /> }}, or search the full text of every
+   review in the {{ <explorer_link text="explorer on the home page" /> }}.
+3. **Read while you listen.** A review tells the story behind the song, guides your ear through
+   it and points to the tracks it connects with.
+4. **Follow the threads.** Every genre, feeling, concept and instrument has a page with all the
+   tracks that share it, and the [insights](@/pages/insights.md) turn the whole catalogue into
+   charts you can click.
+5. **Watch the music.** The visualiser turns what is playing into moving pictures, full screen if
+   you like: {{ <visualiser_link text="open the visualiser" /> }}.

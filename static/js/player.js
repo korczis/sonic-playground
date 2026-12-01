@@ -20,7 +20,7 @@
 // a smaller video, minimise to a pill, close. Every change is announced in a toast. The queue,
 // the position and the view are kept in localStorage, so a reload offers to resume, paused. The
 // YouTube IFrame API (youtube-nocookie host) is loaded only when something plays; the video stays
-// visible while it plays (small at the least), as YouTube's terms require.
+// visible while it plays and never under 200x200 px (styles/app.css), as YouTube's terms require.
 //
 // The URL names what is playing: ?play=<track>&t=<seconds> (a catalogue track by its file name,
 // a loose video as yt:<id>), so the address bar is always a link to this song at this moment,
@@ -201,49 +201,60 @@
   // The toast sits near the top; where the docked video is there (a phone with the queue or the
   // track menu open, a short landscape screen), it moves below the video, or above it when there
   // is no room below. Measured, not assumed: the video's box depends on the width, the height,
-  // its size and what is open (YouTube's terms: never covered).
+  // its size and what is open (YouTube's terms: never covered). The reader's open panels (the
+  // visualiser's settings sheet, the queue, the track menu) are kept clear the same way: the
+  // queue's header and its Autoplay switch used to sit under it (a review, 2026-12-01). Each
+  // place is tried centred, then at the left and the right edge; over the bar is the last resort.
   function placeToast() {
     var box = el.toast;
     box.style.top = '';
+    box.style.left = '';
+    box.style.transform = '';
     if (box.dataset.shown !== 'true') return;
     var t = box.getBoundingClientRect();
     var h = t.height;
-    var across = function (r) { return r.right > t.left && r.left < t.right; };
+    var w = t.width;
     // Over the open visualiser it keeps below its controls (the button row and the mode's name)
     // where it would cross them: centred, it crossed them on phones only (a review, 2026-11-22).
     var floor = 8;
+    var across = function (r, x) { return r.right > x && r.left < x + w; };
+    // A toolbar pinned under the navbar (static/js/facets.js, [data-stuck]) is the reader's work:
+    // the toast comes below it.
+    document.querySelectorAll('[data-stuck]').forEach(function (r) {
+      var b = r.getBoundingClientRect();
+      if (b.height && across(b, t.left)) floor = Math.max(floor, b.bottom + 8);
+    });
     if (html.dataset.visualizer === 'open') {
       document.querySelectorAll('[data-viz-cluster] > :not(#visualizer-settings)').forEach(function (r) {
         var b = r.getBoundingClientRect();
-        if (b.height && across(b)) floor = Math.max(floor, b.bottom + 8);
+        if (b.height && across(b, t.left)) floor = Math.max(floor, b.bottom + 8);
       });
     }
-    var top = Math.max(t.top, floor);
     var bar = el.bar.hidden ? window.innerHeight : el.bar.getBoundingClientRect().top;
-    /** @type {DOMRect | null} */
-    var v = null;
-    var onVideo = function (y) { return !!v && across(v) && y + h > v.top && y < v.bottom; };
-    if (!el.panel.hidden) {
-      // The video's own box (in cinema the panel fills the screen and only its child is the video).
-      v = (el.panel.firstElementChild || el.panel).getBoundingClientRect();
-      if (onVideo(top)) {
-        if (v.bottom + 8 + h <= bar - 8) top = v.bottom + 8;          // below the video
-        else if (v.top - 8 - h >= floor) top = v.top - 8 - h;          // above it
-        else top = Math.max(floor, bar - h - 8 > v.bottom ? bar - h - 8 : bar + 4); // over the bar, never the video
+    /** @type {DOMRect[]} */
+    var avoid = [];
+    // The video's own box (in cinema the panel fills the screen and only its child is the video).
+    if (!el.panel.hidden) avoid.push((el.panel.firstElementChild || el.panel).getBoundingClientRect());
+    var sheet = html.dataset.vizSettings === 'open' ? document.getElementById('visualizer-settings') : null;
+    [sheet, el.queuePanel, document.getElementById('track-menu')].forEach(function (p) {
+      if (p && !p.hidden) avoid.push(p.getBoundingClientRect());
+    });
+    var clear = function (x, y) {
+      return y >= floor && y + h <= bar - 8 && avoid.every(function (r) { return !(across(r, x) && y + h > r.top && y < r.bottom); });
+    };
+    var ys = [Math.max(t.top, floor)];
+    avoid.forEach(function (r) { ys.push(r.bottom + 8, r.top - 8 - h); });
+    ys.push(floor);
+    var xs = [t.left, 16, window.innerWidth - 16 - w];
+    for (var i = 0; i < ys.length; i++) {
+      for (var j = 0; j < xs.length; j++) {
+        if (!clear(xs[j], ys[i])) continue;
+        if (ys[i] !== t.top) box.style.top = ys[i] + 'px';
+        if (j > 0) { box.style.left = xs[j] + 'px'; box.style.transform = 'none'; }
+        return;
       }
     }
-    // The visualiser's open settings sheet is the reader's work, so the toast keeps off it too:
-    // below it or above it where it fits clear of the video, else over the bar (on phones the
-    // sheet fills the space above the bar; it used to hide the cinema switch and the first
-    // device for the toast's few seconds, a review, 2026-11-23).
-    var sheet = html.dataset.vizSettings === 'open' ? document.getElementById('visualizer-settings') : null;
-    var sb = sheet && !sheet.hidden ? sheet.getBoundingClientRect() : null;
-    var onSheet = function (y) { return !!sb && across(sb) && y + h > sb.top && y < sb.bottom; };
-    if (sb && onSheet(top)) {
-      var fits = function (y) { return y >= floor && y + h <= bar - 8 && !onVideo(y) && !onSheet(y); };
-      top = fits(sb.bottom + 8) ? sb.bottom + 8 : fits(sb.top - 8 - h) ? sb.top - 8 - h : bar + 4;
-    }
-    if (top !== t.top) box.style.top = top + 'px';
+    box.style.top = (bar + 4) + 'px'; // over the bar, never the video or an open panel
   }
 
   function snapshot() {
@@ -306,8 +317,11 @@
       .slice(state.index, state.index + 50).map(function (q) { return q.youtube; }).join(',');
     var playing = isPlaying();
     el.toggle.setAttribute('aria-label', playing ? Sonic.t('player.pause') : Sonic.t('player.play'));
-    /** @type {HTMLElement} */ (el.toggle.querySelector('[data-icon-play]')).hidden = playing;
-    /** @type {HTMLElement} */ (el.toggle.querySelector('[data-icon-pause]')).hidden = !playing;
+    // The icons are <svg> elements, which have no `hidden` property: the attribute is what the
+    // stylesheet hides (setting .hidden made a plain JS property and the bar showed play while
+    // music played; the evolution audit, 2026-11-30).
+    el.toggle.querySelector('[data-icon-play]').toggleAttribute('hidden', playing);
+    el.toggle.querySelector('[data-icon-pause]').toggleAttribute('hidden', !playing);
     html.dataset.playerState = playing ? 'playing' : 'paused';
     markCards();
     paintQueue();
@@ -818,7 +832,7 @@
     if (d.playerRemove) { remove(Number(d.playerRemove)); return; }
     if (d.playerUp) { move(Number(d.playerUp), -1); return; }
     if (d.playerDown) { move(Number(d.playerDown), 1); return; }
-    if (d.playVideo && !d.playOf) { playNow(version(d.playVideo, d.playTitle, d.playBy, null)); return; }
+    if (d.playVideo && !d.playOf) { playNow(version(d.playVideo, d.playTitle, d.playBy, null)); reveal(target); return; }
     var epoch = closeEpoch;
     Sonic.playIndex().then(function (c) {
       if (epoch !== closeEpoch) return; // closed while the index was on its way
@@ -854,8 +868,24 @@
         var box = document.getElementById(d.playAll);
         if (box) playList(listOf(box).map(function (s) { return bySource[s]; }), 0);
       }
-    });
+    }).then(function () { reveal(target); });
   });
+  // The control just pressed stays in sight (WCAG 2.2 2.4.11): where the bar or the video that
+  // has just appeared lies over it, the page scrolls it clear (styles/app.css scroll-padding).
+  /** @param {HTMLElement} control */
+  function reveal(control) {
+    if (!control.isConnected || control.closest('#player, #player-panel, #player-queue, #track-menu')
+      || html.dataset.visualizer === 'open') return;
+    requestAnimationFrame(function () {
+      var r = control.getBoundingClientRect();
+      var covered = [el.panel.firstElementChild || el.panel, el.bar].some(function (box) {
+        if (/** @type {HTMLElement} */ (box).closest('[hidden]')) return false;
+        var c = box.getBoundingClientRect();
+        return r.bottom > c.top && r.top < c.bottom && r.right > c.left && r.left < c.right;
+      });
+      if (covered) control.scrollIntoView({ block: 'nearest' });
+    });
+  }
 
   el.toggle.addEventListener('click', toggle);
   // A skip the reader asked for (button or Shift+N/P) is announced; an automatic advance shows
@@ -1003,4 +1033,13 @@
     link: function () { if (yt && ready && yt.getCurrentTime) urlTime = yt.getCurrentTime() || 0; syncUrl(); return location.href; },
     queue: function (open) { setQueueOpen(!!open); },
     state: function () { return JSON.parse(JSON.stringify(state)); } };
+  // The taps made before this script ran (templates/base.html keeps them in order, marked busy)
+  // are honoured now, in that order, as if they came this moment: Play plays, a queue toggle
+  // queues.
+  var early = window.SonicEarlyTaps || [];
+  window.SonicEarlyTaps = [];
+  early.forEach(function (t) {
+    t.removeAttribute('aria-busy');
+    if (t.isConnected) t.click();
+  });
 })();

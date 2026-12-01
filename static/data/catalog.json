@@ -4,7 +4,7 @@
  "contract": "data/track.schema.json",
  "stats": {
   "tracks": 1331,
-  "artists": 916,
+  "artists": 1104,
   "videos": 1308,
   "videos_gone": 0,
   "versions": 11,
@@ -18813,29 +18813,44 @@
  ],
  "artists": [
   {
-   "term": "Gin Wigmore",
-   "slug": "gin-wigmore",
-   "count": 16
-  },
-  {
    "term": "Gorillaz",
    "slug": "gorillaz",
-   "count": 16
+   "count": 27
   },
   {
-   "term": "Say Yes Dog",
-   "slug": "say-yes-dog",
-   "count": 16
+   "term": "Pilocka Krach",
+   "slug": "pilocka-krach",
+   "count": 23
   },
   {
-   "term": "D12",
-   "slug": "d12",
-   "count": 15
+   "term": "K.Flay",
+   "slug": "k-flay",
+   "count": 18
+  },
+  {
+   "term": "Mount Sims",
+   "slug": "mount-sims",
+   "count": 18
   },
   {
    "term": "Belleruche",
    "slug": "belleruche",
-   "count": 13
+   "count": 17
+  },
+  {
+   "term": "Gin Wigmore",
+   "slug": "gin-wigmore",
+   "count": 17
+  },
+  {
+   "term": "Say Yes Dog",
+   "slug": "say-yes-dog",
+   "count": 17
+  },
+  {
+   "term": "D12",
+   "slug": "d12",
+   "count": 16
   },
   {
    "term": "Daft Punk",
@@ -18848,8 +18863,18 @@
    "count": 13
   },
   {
+   "term": "Gorgon City",
+   "slug": "gorgon-city",
+   "count": 13
+  },
+  {
    "term": "Ben Khan",
    "slug": "ben-khan",
+   "count": 12
+  },
+  {
+   "term": "Bronski Beat",
+   "slug": "bronski-beat",
    "count": 12
   },
   {
@@ -18873,13 +18898,13 @@
    "count": 11
   },
   {
-   "term": "Mount Sims",
-   "slug": "mount-sims",
+   "term": "Emika",
+   "slug": "emika",
    "count": 11
   },
   {
-   "term": "Pilocka Krach",
-   "slug": "pilocka-krach",
+   "term": "Rachel K Collier",
+   "slug": "rachel-k-collier",
    "count": 11
   },
   {
@@ -18888,18 +18913,8 @@
    "count": 10
   },
   {
-   "term": "Emika",
-   "slug": "emika",
-   "count": 10
-  },
-  {
    "term": "Florence + The Machine",
    "slug": "florence-the-machine",
-   "count": 10
-  },
-  {
-   "term": "K.Flay",
-   "slug": "k-flay",
    "count": 10
   },
   {
@@ -18913,23 +18928,48 @@
    "count": 9
   },
   {
-   "term": "Bronski Beat",
-   "slug": "bronski-beat",
-   "count": 8
-  },
-  {
    "term": "Marbert Rocel",
    "slug": "marbert-rocel",
    "count": 8
   },
   {
-   "term": "Jan Blomqvist",
-   "slug": "jan-blomqvist",
+   "term": "Her",
+   "slug": "her",
+   "count": 7
+  },
+  {
+   "term": "Kelis",
+   "slug": "kelis",
+   "count": 7
+  },
+  {
+   "term": "Klangkuenstler",
+   "slug": "klangkuenstler",
+   "count": 7
+  },
+  {
+   "term": "Oliver Koletzki",
+   "slug": "oliver-koletzki",
+   "count": 7
+  },
+  {
+   "term": "Basement Jaxx",
+   "slug": "basement-jaxx",
    "count": 6
   },
   {
-   "term": "Rachel K Collier",
-   "slug": "rachel-k-collier",
+   "term": "DJ Fresh",
+   "slug": "dj-fresh",
+   "count": 6
+  },
+  {
+   "term": "Flume",
+   "slug": "flume",
+   "count": 6
+  },
+  {
+   "term": "Jan Blomqvist",
+   "slug": "jan-blomqvist",
    "count": 6
   },
   {
@@ -18938,13 +18978,13 @@
    "count": 5
   },
   {
-   "term": "Basement Jaxx",
-   "slug": "basement-jaxx",
+   "term": "Bakermat",
+   "slug": "bakermat",
    "count": 5
   },
   {
-   "term": "Her",
-   "slug": "her",
+   "term": "Fran",
+   "slug": "fran",
    "count": 5
   },
   {
@@ -18953,8 +18993,18 @@
    "count": 5
   },
   {
-   "term": "Kelis",
-   "slug": "kelis",
+   "term": "John Newman",
+   "slug": "john-newman",
+   "count": 5
+  },
+  {
+   "term": "Louisahhh",
+   "slug": "louisahhh",
+   "count": 5
+  },
+  {
+   "term": "Solomun",
+   "slug": "solomun",
    "count": 5
   },
   {
@@ -18963,8 +19013,38 @@
    "count": 5
   },
   {
+   "term": "AYYBO",
+   "slug": "ayybo",
+   "count": 4
+  },
+  {
+   "term": "Acid Pauli",
+   "slug": "acid-pauli",
+   "count": 4
+  },
+  {
    "term": "Amy Winehouse",
    "slug": "amy-winehouse",
+   "count": 4
+  },
+  {
+   "term": "Be Svendsen",
+   "slug": "be-svendsen",
+   "count": 4
+  },
+  {
+   "term": "Busta Rhymes",
+   "slug": "busta-rhymes",
+   "count": 4
+  },
+  {
+   "term": "Chase & Status",
+   "slug": "chase-status",
+   "count": 4
+  },
+  {
+   "term": "Chet Faker",
+   "slug": "chet-faker",
    "count": 4
   },
   {
@@ -18973,8 +19053,8 @@
    "count": 4
   },
   {
-   "term": "Flume",
-   "slug": "flume",
+   "term": "GABRIEL VITEL",
+   "slug": "gabriel-vitel",
    "count": 4
   },
   {
@@ -18988,8 +19068,8 @@
    "count": 4
   },
   {
-   "term": "Klangkuenstler",
-   "slug": "klangkuenstler",
+   "term": "Kalabrese",
+   "slug": "kalabrese",
    "count": 4
   },
   {
@@ -19018,8 +19098,33 @@
    "count": 4
   },
   {
-   "term": "Oliver Koletzki, Fran",
-   "slug": "oliver-koletzki-fran",
+   "term": "Nôze",
+   "slug": "noze",
+   "count": 4
+  },
+  {
+   "term": "Purple Disco Machine",
+   "slug": "purple-disco-machine",
+   "count": 4
+  },
+  {
+   "term": "Rebeka Warrior",
+   "slug": "rebeka-warrior",
+   "count": 4
+  },
+  {
+   "term": "Roderic",
+   "slug": "roderic",
+   "count": 4
+  },
+  {
+   "term": "The Chemical Brothers",
+   "slug": "the-chemical-brothers",
+   "count": 4
+  },
+  {
+   "term": "The Lost Amigos",
+   "slug": "the-lost-amigos",
    "count": 4
   },
   {
@@ -19028,8 +19133,18 @@
    "count": 4
   },
   {
-   "term": "Alec Troniq, GABRIEL VITEL",
-   "slug": "alec-troniq-gabriel-vitel",
+   "term": "The Supermen Lovers",
+   "slug": "the-supermen-lovers",
+   "count": 4
+  },
+  {
+   "term": "Alec Troniq",
+   "slug": "alec-troniq",
+   "count": 3
+  },
+  {
+   "term": "Aloe Blacc",
+   "slug": "aloe-blacc",
    "count": 3
   },
   {
@@ -19038,13 +19153,48 @@
    "count": 3
   },
   {
+   "term": "Ane Brun",
+   "slug": "ane-brun",
+   "count": 3
+  },
+  {
+   "term": "Anna Naklab",
+   "slug": "anna-naklab",
+   "count": 3
+  },
+  {
+   "term": "Booka Shade",
+   "slug": "booka-shade",
+   "count": 3
+  },
+  {
+   "term": "Calvin Harris",
+   "slug": "calvin-harris",
+   "count": 3
+  },
+  {
    "term": "Caravan Palace",
    "slug": "caravan-palace",
    "count": 3
   },
   {
-   "term": "Chase & Status",
-   "slug": "chase-status",
+   "term": "Cardi B",
+   "slug": "cardi-b",
+   "count": 3
+  },
+  {
+   "term": "Carla Pallone",
+   "slug": "carla-pallone",
+   "count": 3
+  },
+  {
+   "term": "Chicks On Speed",
+   "slug": "chicks-on-speed",
+   "count": 3
+  },
+  {
+   "term": "Crookers",
+   "slug": "crookers",
    "count": 3
   },
   {
@@ -19058,13 +19208,18 @@
    "count": 3
   },
   {
-   "term": "Future Forward Society, Mount Sims",
-   "slug": "future-forward-society-mount-sims",
+   "term": "Future Forward Society",
+   "slug": "future-forward-society",
    "count": 3
   },
   {
-   "term": "Gorgon City",
-   "slug": "gorgon-city",
+   "term": "Jennifer Hudson",
+   "slug": "jennifer-hudson",
+   "count": 3
+  },
+  {
+   "term": "Joe Goddard",
+   "slug": "joe-goddard",
    "count": 3
   },
   {
@@ -19073,18 +19228,28 @@
    "count": 3
   },
   {
+   "term": "Kygo",
+   "slug": "kygo",
+   "count": 3
+  },
+  {
    "term": "Kylie Minogue",
    "slug": "kylie-minogue",
    "count": 3
   },
   {
-   "term": "MC Lars, K.Flay",
-   "slug": "mc-lars-k-flay",
+   "term": "MC Lars",
+   "slug": "mc-lars",
    "count": 3
   },
   {
-   "term": "Mansfield.TYA, Rebeka Warrior, Carla Pallone",
-   "slug": "mansfield-tya-rebeka-warrior-carla-pallone",
+   "term": "Mansfield.TYA",
+   "slug": "mansfield-tya",
+   "count": 3
+  },
+  {
+   "term": "Miss Kittin",
+   "slug": "miss-kittin",
    "count": 3
   },
   {
@@ -19098,13 +19263,38 @@
    "count": 3
   },
   {
-   "term": "Parra for Cuva, Anna Naklab",
-   "slug": "parra-for-cuva-anna-naklab",
+   "term": "Nu",
+   "slug": "nu",
    "count": 3
   },
   {
-   "term": "The Chemical Brothers",
-   "slug": "the-chemical-brothers",
+   "term": "Parra for Cuva",
+   "slug": "parra-for-cuva",
+   "count": 3
+  },
+  {
+   "term": "Pharrell Williams",
+   "slug": "pharrell-williams",
+   "count": 3
+  },
+  {
+   "term": "Portugal. The Man",
+   "slug": "portugal-the-man",
+   "count": 3
+  },
+  {
+   "term": "Spada",
+   "slug": "spada",
+   "count": 3
+  },
+  {
+   "term": "Stimming",
+   "slug": "stimming",
+   "count": 3
+  },
+  {
+   "term": "Synapson",
+   "slug": "synapson",
    "count": 3
   },
   {
@@ -19113,18 +19303,33 @@
    "count": 3
   },
   {
+   "term": "Waldeck",
+   "slug": "waldeck",
+   "count": 3
+  },
+  {
    "term": "Zwicker",
    "slug": "zwicker",
    "count": 3
   },
   {
-   "term": "AYYBO",
-   "slug": "ayybo",
+   "term": "dOP",
+   "slug": "dop",
+   "count": 3
+  },
+  {
+   "term": "Alex Gopher",
+   "slug": "alex-gopher",
    "count": 2
   },
   {
-   "term": "Aloe Blacc",
-   "slug": "aloe-blacc",
+   "term": "Alice Francis",
+   "slug": "alice-francis",
+   "count": 2
+  },
+  {
+   "term": "Alice Phoebe Lou",
+   "slug": "alice-phoebe-lou",
    "count": 2
   },
   {
@@ -19138,6 +19343,16 @@
    "count": 2
   },
   {
+   "term": "Arnaud Rebotini",
+   "slug": "arnaud-rebotini",
+   "count": 2
+  },
+  {
+   "term": "Asaf Avidan & the Mojos",
+   "slug": "asaf-avidan-the-mojos",
+   "count": 2
+  },
+  {
    "term": "Avenue D",
    "slug": "avenue-d",
    "count": 2
@@ -19148,8 +19363,13 @@
    "count": 2
   },
   {
-   "term": "Be Svendsen",
-   "slug": "be-svendsen",
+   "term": "Axwell",
+   "slug": "axwell",
+   "count": 2
+  },
+  {
+   "term": "Bajka",
+   "slug": "bajka",
    "count": 2
   },
   {
@@ -19163,8 +19383,13 @@
    "count": 2
   },
   {
-   "term": "Busta Rhymes",
-   "slug": "busta-rhymes",
+   "term": "Bonobo",
+   "slug": "bonobo",
+   "count": 2
+  },
+  {
+   "term": "Bou",
+   "slug": "bou",
    "count": 2
   },
   {
@@ -19173,23 +19398,38 @@
    "count": 2
   },
   {
-   "term": "Cardi B",
-   "slug": "cardi-b",
+   "term": "Cari Golden",
+   "slug": "cari-golden",
    "count": 2
   },
   {
-   "term": "Chet Faker",
-   "slug": "chet-faker",
+   "term": "Caribou",
+   "slug": "caribou",
    "count": 2
   },
   {
-   "term": "Chicks On Speed",
-   "slug": "chicks-on-speed",
+   "term": "Caro",
+   "slug": "caro",
+   "count": 2
+  },
+  {
+   "term": "Christopher Schwarzwälder",
+   "slug": "christopher-schwarzwalder",
+   "count": 2
+  },
+  {
+   "term": "Claptone",
+   "slug": "claptone",
    "count": 2
   },
   {
    "term": "Codec & Flexor",
    "slug": "codec-flexor",
+   "count": 2
+  },
+  {
+   "term": "Compuphonic",
+   "slug": "compuphonic",
    "count": 2
   },
   {
@@ -19203,6 +19443,26 @@
    "count": 2
   },
   {
+   "term": "Dapayk & Padberg",
+   "slug": "dapayk-padberg",
+   "count": 2
+  },
+  {
+   "term": "David Guetta",
+   "slug": "david-guetta",
+   "count": 2
+  },
+  {
+   "term": "David Keno",
+   "slug": "david-keno",
+   "count": 2
+  },
+  {
+   "term": "De La Soul",
+   "slug": "de-la-soul",
+   "count": 2
+  },
+  {
    "term": "Deluxe",
    "slug": "deluxe",
    "count": 2
@@ -19213,8 +19473,38 @@
    "count": 2
   },
   {
+   "term": "Dirty Doering",
+   "slug": "dirty-doering",
+   "count": 2
+  },
+  {
+   "term": "Drake",
+   "slug": "drake",
+   "count": 2
+  },
+  {
    "term": "Dusty Kid",
    "slug": "dusty-kid",
+   "count": 2
+  },
+  {
+   "term": "Elderbrook",
+   "slug": "elderbrook",
+   "count": 2
+  },
+  {
+   "term": "Electrocute",
+   "slug": "electrocute",
+   "count": 2
+  },
+  {
+   "term": "Etienne de Crécy",
+   "slug": "etienne-de-crecy",
+   "count": 2
+  },
+  {
+   "term": "Eurythmics",
+   "slug": "eurythmics",
    "count": 2
   },
   {
@@ -19223,13 +19513,13 @@
    "count": 2
   },
   {
-   "term": "Faul & Wad, PNAU",
-   "slug": "faul-wad-pnau",
+   "term": "Faul & Wad",
+   "slug": "faul-wad",
    "count": 2
   },
   {
-   "term": "Flume, Chet Faker",
-   "slug": "flume-chet-faker",
+   "term": "Format:B",
+   "slug": "format-b",
    "count": 2
   },
   {
@@ -19238,8 +19528,23 @@
    "count": 2
   },
   {
+   "term": "Gabry Ponte",
+   "slug": "gabry-ponte",
+   "count": 2
+  },
+  {
    "term": "General Elektriks",
    "slug": "general-elektriks",
+   "count": 2
+  },
+  {
+   "term": "Gigi D'Agostino",
+   "slug": "gigi-d-agostino",
+   "count": 2
+  },
+  {
+   "term": "Glass Animals",
+   "slug": "glass-animals",
    "count": 2
   },
   {
@@ -19248,8 +19553,18 @@
    "count": 2
   },
   {
+   "term": "Groove Armada",
+   "slug": "groove-armada",
+   "count": 2
+  },
+  {
    "term": "GusGus",
    "slug": "gusgus",
+   "count": 2
+  },
+  {
+   "term": "Guts",
+   "slug": "guts",
    "count": 2
   },
   {
@@ -19258,13 +19573,28 @@
    "count": 2
   },
   {
+   "term": "Him_Self_Her",
+   "slug": "him-self-her",
+   "count": 2
+  },
+  {
    "term": "Hooverphonic",
    "slug": "hooverphonic",
    "count": 2
   },
   {
-   "term": "JPOLND, Rachel K Collier",
-   "slug": "jpolnd-rachel-k-collier",
+   "term": "Hosie Neal",
+   "slug": "hosie-neal",
+   "count": 2
+  },
+  {
+   "term": "Indiana",
+   "slug": "indiana",
+   "count": 2
+  },
+  {
+   "term": "JPOLND",
+   "slug": "jpolnd",
    "count": 2
   },
   {
@@ -19273,8 +19603,18 @@
    "count": 2
   },
   {
-   "term": "James Newton Howard, Jennifer Lawrence",
-   "slug": "james-newton-howard-jennifer-lawrence",
+   "term": "James Newton Howard",
+   "slug": "james-newton-howard",
+   "count": 2
+  },
+  {
+   "term": "Jennifer Lawrence",
+   "slug": "jennifer-lawrence",
+   "count": 2
+  },
+  {
+   "term": "Jo.Ke",
+   "slug": "jo-ke",
    "count": 2
   },
   {
@@ -19288,8 +19628,8 @@
    "count": 2
   },
   {
-   "term": "Kalabrese, Sarah Palin",
-   "slug": "kalabrese-sarah-palin",
+   "term": "Joris Delacroix",
+   "slug": "joris-delacroix",
    "count": 2
   },
   {
@@ -19298,18 +19638,38 @@
    "count": 2
   },
   {
+   "term": "Katy Menditta",
+   "slug": "katy-menditta",
+   "count": 2
+  },
+  {
+   "term": "Kid Francescoli",
+   "slug": "kid-francescoli",
+   "count": 2
+  },
+  {
+   "term": "Kieran Fowkes",
+   "slug": "kieran-fowkes",
+   "count": 2
+  },
+  {
    "term": "Klangkarussell",
    "slug": "klangkarussell",
    "count": 2
   },
   {
-   "term": "Klangkuenstler, Alice Phoebe Lou",
-   "slug": "klangkuenstler-alice-phoebe-lou",
+   "term": "Kosheen",
+   "slug": "kosheen",
    "count": 2
   },
   {
-   "term": "Kosheen",
-   "slug": "kosheen",
+   "term": "Kungs",
+   "slug": "kungs",
+   "count": 2
+  },
+  {
+   "term": "Kutiman",
+   "slug": "kutiman",
    "count": 2
   },
   {
@@ -19328,18 +19688,28 @@
    "count": 2
   },
   {
+   "term": "Laid Back",
+   "slug": "laid-back",
+   "count": 2
+  },
+  {
+   "term": "Lana Del Rey",
+   "slug": "lana-del-rey",
+   "count": 2
+  },
+  {
    "term": "Lipka",
    "slug": "lipka",
    "count": 2
   },
   {
-   "term": "Louie Austen",
-   "slug": "louie-austen",
+   "term": "Little Dragon",
+   "slug": "little-dragon",
    "count": 2
   },
   {
-   "term": "Louisahhh",
-   "slug": "louisahhh",
+   "term": "Louie Austen",
+   "slug": "louie-austen",
    "count": 2
   },
   {
@@ -19378,6 +19748,26 @@
    "count": 2
   },
   {
+   "term": "Maroon 5",
+   "slug": "maroon-5",
+   "count": 2
+  },
+  {
+   "term": "Martina Topley-Bird",
+   "slug": "martina-topley-bird",
+   "count": 2
+  },
+  {
+   "term": "Mary J. Blige",
+   "slug": "mary-j-blige",
+   "count": 2
+  },
+  {
+   "term": "Massive Attack",
+   "slug": "massive-attack",
+   "count": 2
+  },
+  {
    "term": "Metronomy",
    "slug": "metronomy",
    "count": 2
@@ -19398,18 +19788,23 @@
    "count": 2
   },
   {
-   "term": "Miss Kittin",
-   "slug": "miss-kittin",
-   "count": 2
-  },
-  {
    "term": "Moderat",
    "slug": "moderat",
    "count": 2
   },
   {
-   "term": "Oliver Koletzki",
-   "slug": "oliver-koletzki",
+   "term": "Nereo II",
+   "slug": "nereo-ii",
+   "count": 2
+  },
+  {
+   "term": "PNAU",
+   "slug": "pnau",
+   "count": 2
+  },
+  {
+   "term": "Parov Stelar",
+   "slug": "parov-stelar",
    "count": 2
   },
   {
@@ -19418,8 +19813,58 @@
    "count": 2
   },
   {
-   "term": "Pilocka Krach, The Lost Amigos",
-   "slug": "pilocka-krach-the-lost-amigos",
+   "term": "Pigeon John",
+   "slug": "pigeon-john",
+   "count": 2
+  },
+  {
+   "term": "Pitto",
+   "slug": "pitto",
+   "count": 2
+  },
+  {
+   "term": "Poni Hoax",
+   "slug": "poni-hoax",
+   "count": 2
+  },
+  {
+   "term": "Q-Tip",
+   "slug": "q-tip",
+   "count": 2
+  },
+  {
+   "term": "Queen",
+   "slug": "queen",
+   "count": 2
+  },
+  {
+   "term": "RAC",
+   "slug": "rac",
+   "count": 2
+  },
+  {
+   "term": "Red Axes",
+   "slug": "red-axes",
+   "count": 2
+  },
+  {
+   "term": "Robin Schulz",
+   "slug": "robin-schulz",
+   "count": 2
+  },
+  {
+   "term": "Roseaux",
+   "slug": "roseaux",
+   "count": 2
+  },
+  {
+   "term": "Róisín Murphy",
+   "slug": "roisin-murphy",
+   "count": 2
+  },
+  {
+   "term": "Sarah Palin",
+   "slug": "sarah-palin",
    "count": 2
   },
   {
@@ -19433,8 +19878,23 @@
    "count": 2
   },
   {
-   "term": "The Avener, Ane Brun",
-   "slug": "the-avener-ane-brun",
+   "term": "Solee",
+   "slug": "solee",
+   "count": 2
+  },
+  {
+   "term": "Stee Downes",
+   "slug": "stee-downes",
+   "count": 2
+  },
+  {
+   "term": "Sunru",
+   "slug": "sunru",
+   "count": 2
+  },
+  {
+   "term": "The Avener",
+   "slug": "the-avener",
    "count": 2
   },
   {
@@ -19448,8 +19908,8 @@
    "count": 2
   },
   {
-   "term": "The Supermen Lovers",
-   "slug": "the-supermen-lovers",
+   "term": "The Roots",
+   "slug": "the-roots",
    "count": 2
   },
   {
@@ -19458,8 +19918,18 @@
    "count": 2
   },
   {
+   "term": "Timmy Trumpet",
+   "slug": "timmy-trumpet",
+   "count": 2
+  },
+  {
    "term": "Tinush",
    "slug": "tinush",
+   "count": 2
+  },
+  {
+   "term": "Tiësto",
+   "slug": "tiesto",
    "count": 2
   },
   {
@@ -19468,13 +19938,33 @@
    "count": 2
   },
   {
-   "term": "Waldeck",
-   "slug": "waldeck",
+   "term": "Tricky",
+   "slug": "tricky",
    "count": 2
   },
   {
-   "term": "dOP",
-   "slug": "dop",
+   "term": "Wamdue Project",
+   "slug": "wamdue-project",
+   "count": 2
+  },
+  {
+   "term": "Wax Tailor",
+   "slug": "wax-tailor",
+   "count": 2
+  },
+  {
+   "term": "Yeah Yeah Yeahs",
+   "slug": "yeah-yeah-yeahs",
+   "count": 2
+  },
+  {
+   "term": "You Man",
+   "slug": "you-man",
+   "count": 2
+  },
+  {
+   "term": "ero808",
+   "slug": "ero808",
    "count": 2
   },
   {
@@ -19483,18 +19973,28 @@
    "count": 1
   },
   {
+   "term": "50 Cent",
+   "slug": "50-cent",
+   "count": 1
+  },
+  {
+   "term": "A-Trak",
+   "slug": "a-trak",
+   "count": 1
+  },
+  {
    "term": "ACRAZE",
    "slug": "acraze",
    "count": 1
   },
   {
-   "term": "AFAR, Roe Deers",
-   "slug": "afar-roe-deers",
+   "term": "AFAR",
+   "slug": "afar",
    "count": 1
   },
   {
-   "term": "AKA AKA, Umami, Thalstroem",
-   "slug": "aka-aka-umami-thalstroem",
+   "term": "AKA AKA",
+   "slug": "aka-aka",
    "count": 1
   },
   {
@@ -19508,23 +20008,8 @@
    "count": 1
   },
   {
-   "term": "AYYBO, Preme",
-   "slug": "ayybo-preme",
-   "count": 1
-  },
-  {
-   "term": "AYYBO, ero808",
-   "slug": "ayybo-ero808",
-   "count": 1
-  },
-  {
    "term": "Aaron Ahrends",
    "slug": "aaron-ahrends",
-   "count": 1
-  },
-  {
-   "term": "Acid Pauli, Be Svendsen",
-   "slug": "acid-pauli-be-svendsen",
    "count": 1
   },
   {
@@ -19533,28 +20018,48 @@
    "count": 1
   },
   {
-   "term": "Agoria, NOEMIE",
-   "slug": "agoria-noemie",
+   "term": "Adi Scotheque",
+   "slug": "adi-scotheque",
    "count": 1
   },
   {
-   "term": "Alibi, Sub Criminal",
-   "slug": "alibi-sub-criminal",
+   "term": "Agoria",
+   "slug": "agoria",
+   "count": 1
+  },
+  {
+   "term": "Aire Atlantica",
+   "slug": "aire-atlantica",
+   "count": 1
+  },
+  {
+   "term": "Alcemist",
+   "slug": "alcemist",
+   "count": 1
+  },
+  {
+   "term": "Alex Clare",
+   "slug": "alex-clare",
+   "count": 1
+  },
+  {
+   "term": "Alexis Taylor",
+   "slug": "alexis-taylor",
+   "count": 1
+  },
+  {
+   "term": "Alfie Templeman",
+   "slug": "alfie-templeman",
+   "count": 1
+  },
+  {
+   "term": "Alibi",
+   "slug": "alibi",
    "count": 1
   },
   {
    "term": "Alic",
    "slug": "alic",
-   "count": 1
-  },
-  {
-   "term": "Alice Francis",
-   "slug": "alice-francis",
-   "count": 1
-  },
-  {
-   "term": "Alice Francis, Parov Stelar",
-   "slug": "alice-francis-parov-stelar",
    "count": 1
   },
   {
@@ -19573,8 +20078,8 @@
    "count": 1
   },
   {
-   "term": "Alle Farben, Graham Candy",
-   "slug": "alle-farben-graham-candy",
+   "term": "Alle Farben",
+   "slug": "alle-farben",
    "count": 1
   },
   {
@@ -19583,8 +20088,8 @@
    "count": 1
   },
   {
-   "term": "Alok, Zeeba, Bruno Martini",
-   "slug": "alok-zeeba-bruno-martini",
+   "term": "Alok",
+   "slug": "alok",
    "count": 1
   },
   {
@@ -19598,13 +20103,18 @@
    "count": 1
   },
   {
-   "term": "Andy Bey",
-   "slug": "andy-bey",
+   "term": "Andreya Triana",
+   "slug": "andreya-triana",
    "count": 1
   },
   {
-   "term": "Ane Brun",
-   "slug": "ane-brun",
+   "term": "André 3000",
+   "slug": "andre-3000",
+   "count": 1
+  },
+  {
+   "term": "Andy Bey",
+   "slug": "andy-bey",
    "count": 1
   },
   {
@@ -19618,8 +20128,43 @@
    "count": 1
   },
   {
+   "term": "Anna Kova",
+   "slug": "anna-kova",
+   "count": 1
+  },
+  {
+   "term": "Anna Leyne",
+   "slug": "anna-leyne",
+   "count": 1
+  },
+  {
    "term": "Anna Lunoe",
    "slug": "anna-lunoe",
+   "count": 1
+  },
+  {
+   "term": "Anna Majidson",
+   "slug": "anna-majidson",
+   "count": 1
+  },
+  {
+   "term": "Anna of the North",
+   "slug": "anna-of-the-north",
+   "count": 1
+  },
+  {
+   "term": "Anne Eck",
+   "slug": "anne-eck",
+   "count": 1
+  },
+  {
+   "term": "Anne-Marie",
+   "slug": "anne-marie",
+   "count": 1
+  },
+  {
+   "term": "AnnenMayKantereit",
+   "slug": "annenmaykantereit",
    "count": 1
   },
   {
@@ -19628,8 +20173,18 @@
    "count": 1
   },
   {
+   "term": "Annie Lennox",
+   "slug": "annie-lennox",
+   "count": 1
+  },
+  {
    "term": "Antiloop",
    "slug": "antiloop",
+   "count": 1
+  },
+  {
+   "term": "Antonia Vai",
+   "slug": "antonia-vai",
    "count": 1
   },
   {
@@ -19643,8 +20198,8 @@
    "count": 1
   },
   {
-   "term": "Arigato Massaï, Anna Majidson",
-   "slug": "arigato-massai-anna-majidson",
+   "term": "Arigato Massaï",
+   "slug": "arigato-massai",
    "count": 1
   },
   {
@@ -19658,13 +20213,8 @@
    "count": 1
   },
   {
-   "term": "Arnaud Rebotini",
-   "slug": "arnaud-rebotini",
-   "count": 1
-  },
-  {
-   "term": "AronChupa, Little Sis Nora",
-   "slug": "aronchupa-little-sis-nora",
+   "term": "AronChupa",
+   "slug": "aronchupa",
    "count": 1
   },
   {
@@ -19673,23 +20223,18 @@
    "count": 1
   },
   {
-   "term": "Artenvielfalt, The Project, Miss NatNat",
-   "slug": "artenvielfalt-the-project-miss-natnat",
+   "term": "Artenvielfalt",
+   "slug": "artenvielfalt",
    "count": 1
   },
   {
-   "term": "Asaf Avidan & the Mojos",
-   "slug": "asaf-avidan-the-mojos",
+   "term": "Ash",
+   "slug": "ash",
    "count": 1
   },
   {
-   "term": "Asaf Avidan & the Mojos, Wankelmut",
-   "slug": "asaf-avidan-the-mojos-wankelmut",
-   "count": 1
-  },
-  {
-   "term": "Ash, Naila",
-   "slug": "ash-naila",
+   "term": "Asher Roth",
+   "slug": "asher-roth",
    "count": 1
   },
   {
@@ -19703,23 +20248,13 @@
    "count": 1
   },
   {
-   "term": "Axwell",
-   "slug": "axwell",
-   "count": 1
-  },
-  {
-   "term": "Axwell, Max C",
-   "slug": "axwell-max-c",
-   "count": 1
-  },
-  {
    "term": "Ayọ",
    "slug": "ayo",
    "count": 1
   },
   {
-   "term": "Azealia Banks, Lazy Jay",
-   "slug": "azealia-banks-lazy-jay",
+   "term": "Azealia Banks",
+   "slug": "azealia-banks",
    "count": 1
   },
   {
@@ -19728,23 +20263,28 @@
    "count": 1
   },
   {
-   "term": "Bakermat",
-   "slug": "bakermat",
+   "term": "Babs",
+   "slug": "babs",
    "count": 1
   },
   {
-   "term": "Bakermat, Alex Clare",
-   "slug": "bakermat-alex-clare",
+   "term": "Badness",
+   "slug": "badness",
    "count": 1
   },
   {
-   "term": "Bakermat, GoldFish, Marie Plassard",
-   "slug": "bakermat-goldfish-marie-plassard",
+   "term": "Bam Bam Sound",
+   "slug": "bam-bam-sound",
    "count": 1
   },
   {
-   "term": "Bambook, Mennie, Cari Golden",
-   "slug": "bambook-mennie-cari-golden",
+   "term": "Bambook",
+   "slug": "bambook",
+   "count": 1
+  },
+  {
+   "term": "Banket",
+   "slug": "banket",
    "count": 1
   },
   {
@@ -19753,23 +20293,23 @@
    "count": 1
   },
   {
-   "term": "Basement Jaxx, Siouxsie Sioux",
-   "slug": "basement-jaxx-siouxsie-sioux",
-   "count": 1
-  },
-  {
    "term": "Bass Astral x Igo",
    "slug": "bass-astral-x-igo",
    "count": 1
   },
   {
-   "term": "Beauty Freak, Malee",
-   "slug": "beauty-freak-malee",
+   "term": "Beauty Freak",
+   "slug": "beauty-freak",
    "count": 1
   },
   {
-   "term": "Becky Hill, Chase & Status",
-   "slug": "becky-hill-chase-status",
+   "term": "Bebe Rexha",
+   "slug": "bebe-rexha",
+   "count": 1
+  },
+  {
+   "term": "Becky Hill",
+   "slug": "becky-hill",
    "count": 1
   },
   {
@@ -19780,26 +20320,6 @@
   {
    "term": "Belako",
    "slug": "belako",
-   "count": 1
-  },
-  {
-   "term": "Belleruche, Bam Bam Sound",
-   "slug": "belleruche-bam-bam-sound",
-   "count": 1
-  },
-  {
-   "term": "Belleruche, Kidkanevil",
-   "slug": "belleruche-kidkanevil",
-   "count": 1
-  },
-  {
-   "term": "Belleruche, Natural Self",
-   "slug": "belleruche-natural-self",
-   "count": 1
-  },
-  {
-   "term": "Belleruche, Yam Who?",
-   "slug": "belleruche-yam-who",
    "count": 1
   },
   {
@@ -19818,28 +20338,33 @@
    "count": 1
   },
   {
-   "term": "Benin City, Rachel K Collier, Jo Goes Hunting",
-   "slug": "benin-city-rachel-k-collier-jo-goes-hunting",
+   "term": "Benin City",
+   "slug": "benin-city",
    "count": 1
   },
   {
-   "term": "Big Data, Joywave",
-   "slug": "big-data-joywave",
+   "term": "Bernd Ruf",
+   "slug": "bernd-ruf",
    "count": 1
   },
   {
-   "term": "Billy Kenny, Kyle Watson",
-   "slug": "billy-kenny-kyle-watson",
+   "term": "Big Data",
+   "slug": "big-data",
    "count": 1
   },
   {
-   "term": "Björk Guðmundsdóttir, Trio Gudmundar Ingólfssonar",
-   "slug": "bjork-gudmundsdottir-trio-gudmundar-ingolfssonar",
+   "term": "Billy Kenny",
+   "slug": "billy-kenny",
    "count": 1
   },
   {
-   "term": "Black Rose, Luisa Gerstein",
-   "slug": "black-rose-luisa-gerstein",
+   "term": "Björk Guðmundsdóttir",
+   "slug": "bjork-gudmundsdottir",
+   "count": 1
+  },
+  {
+   "term": "Black Rose",
+   "slug": "black-rose",
    "count": 1
   },
   {
@@ -19873,8 +20398,8 @@
    "count": 1
   },
   {
-   "term": "Blue Monday, Stahsi",
-   "slug": "blue-monday-stahsi",
+   "term": "Blue Monday",
+   "slug": "blue-monday",
    "count": 1
   },
   {
@@ -19908,8 +20433,8 @@
    "count": 1
   },
   {
-   "term": "Bonaparte, Acid Pauli",
-   "slug": "bonaparte-acid-pauli",
+   "term": "Bonaparte",
+   "slug": "bonaparte",
    "count": 1
   },
   {
@@ -19918,33 +20443,23 @@
    "count": 1
   },
   {
-   "term": "Bonobo, Andreya Triana",
-   "slug": "bonobo-andreya-triana",
-   "count": 1
-  },
-  {
-   "term": "Bonobo, Bajka",
-   "slug": "bonobo-bajka",
-   "count": 1
-  },
-  {
    "term": "Boogie Belgique",
    "slug": "boogie-belgique",
    "count": 1
   },
   {
-   "term": "Booka Shade",
-   "slug": "booka-shade",
+   "term": "Boosin",
+   "slug": "boosin",
    "count": 1
   },
   {
-   "term": "Bou",
-   "slug": "bou",
+   "term": "Bootie Brown",
+   "slug": "bootie-brown",
    "count": 1
   },
   {
-   "term": "Bou, Inja",
-   "slug": "bou-inja",
+   "term": "Boris Dlugosch",
+   "slug": "boris-dlugosch",
    "count": 1
   },
   {
@@ -19953,13 +20468,13 @@
    "count": 1
   },
   {
-   "term": "Brandt Brauer Frick, Emika",
-   "slug": "brandt-brauer-frick-emika",
+   "term": "Brandt Brauer Frick",
+   "slug": "brandt-brauer-frick",
    "count": 1
   },
   {
-   "term": "Branko, SKIP&DIE, Fellow",
-   "slug": "branko-skip-die-fellow",
+   "term": "Branko",
+   "slug": "branko",
    "count": 1
   },
   {
@@ -19983,13 +20498,18 @@
    "count": 1
   },
   {
-   "term": "Brodinski, Louisahhh",
-   "slug": "brodinski-louisahhh",
+   "term": "Brodanse",
+   "slug": "brodanse",
    "count": 1
   },
   {
-   "term": "Brodka, Kamp!",
-   "slug": "brodka-kamp",
+   "term": "Brodinski",
+   "slug": "brodinski",
+   "count": 1
+  },
+  {
+   "term": "Brodka",
+   "slug": "brodka",
    "count": 1
   },
   {
@@ -19998,28 +20518,23 @@
    "count": 1
   },
   {
-   "term": "Bronski Beat, Arnaud Rebotini",
-   "slug": "bronski-beat-arnaud-rebotini",
+   "term": "Brolin",
+   "slug": "brolin",
    "count": 1
   },
   {
-   "term": "Bronski Beat, People Theatre",
-   "slug": "bronski-beat-people-theatre",
+   "term": "Bru-C",
+   "slug": "bru-c",
    "count": 1
   },
   {
-   "term": "Bronski Beat, Rose McDowall, Rick Cross",
-   "slug": "bronski-beat-rose-mcdowall-rick-cross",
+   "term": "Bruno Mars",
+   "slug": "bruno-mars",
    "count": 1
   },
   {
-   "term": "Bronski Beat, Space City",
-   "slug": "bronski-beat-space-city",
-   "count": 1
-  },
-  {
-   "term": "Bru-C, Mr Traumatik, Tsuki",
-   "slug": "bru-c-mr-traumatik-tsuki",
+   "term": "Bruno Martini",
+   "slug": "bruno-martini",
    "count": 1
   },
   {
@@ -20033,13 +20548,8 @@
    "count": 1
   },
   {
-   "term": "Busta Rhymes, Jamal",
-   "slug": "busta-rhymes-jamal",
-   "count": 1
-  },
-  {
-   "term": "Busta Rhymes, Mariah Carey, Flipmode Squad",
-   "slug": "busta-rhymes-mariah-carey-flipmode-squad",
+   "term": "BullySongs",
+   "slug": "bullysongs",
    "count": 1
   },
   {
@@ -20048,33 +20558,33 @@
    "count": 1
   },
   {
-   "term": "C2C, Pigeon John",
-   "slug": "c2c-pigeon-john",
+   "term": "C2C",
+   "slug": "c2c",
    "count": 1
   },
   {
-   "term": "CAITLIN, Thomas Schumacher, Elektrochemie",
-   "slug": "caitlin-thomas-schumacher-elektrochemie",
+   "term": "CAITLIN",
+   "slug": "caitlin",
    "count": 1
   },
   {
-   "term": "CAMELPHAT, Elderbrook",
-   "slug": "camelphat-elderbrook",
+   "term": "CAMELPHAT",
+   "slug": "camelphat",
    "count": 1
   },
   {
-   "term": "CLAAP!, S.A.N.T.A.N.A.",
-   "slug": "claap-s-a-n-t-a-n-a",
+   "term": "CLAAP!",
+   "slug": "claap",
    "count": 1
   },
   {
-   "term": "Calvin Harris, Disciples",
-   "slug": "calvin-harris-disciples",
+   "term": "Cab Canavaral",
+   "slug": "cab-canavaral",
    "count": 1
   },
   {
-   "term": "Calvin Harris, Rag'n'Bone Man",
-   "slug": "calvin-harris-rag-n-bone-man",
+   "term": "Cadre",
+   "slug": "cadre",
    "count": 1
   },
   {
@@ -20083,28 +20593,43 @@
    "count": 1
   },
   {
+   "term": "Camille",
+   "slug": "camille",
+   "count": 1
+  },
+  {
+   "term": "Camille Després",
+   "slug": "camille-despres",
+   "count": 1
+  },
+  {
    "term": "Camille Yarbrough",
    "slug": "camille-yarbrough",
    "count": 1
   },
   {
-   "term": "Campbell, Alcemist",
-   "slug": "campbell-alcemist",
+   "term": "Campbell",
+   "slug": "campbell",
    "count": 1
   },
   {
-   "term": "Caribou",
-   "slug": "caribou",
+   "term": "Candi Staton",
+   "slug": "candi-staton",
    "count": 1
   },
   {
-   "term": "Caribou, Junior Boys",
-   "slug": "caribou-junior-boys",
+   "term": "Carl Cox",
+   "slug": "carl-cox",
    "count": 1
   },
   {
    "term": "Carolina Marquez",
    "slug": "carolina-marquez",
+   "count": 1
+  },
+  {
+   "term": "Caron Wheeler",
+   "slug": "caron-wheeler",
    "count": 1
   },
   {
@@ -20123,8 +20648,8 @@
    "count": 1
   },
   {
-   "term": "Chaim, Meital De Razon",
-   "slug": "chaim-meital-de-razon",
+   "term": "Chaim",
+   "slug": "chaim",
    "count": 1
   },
   {
@@ -20143,6 +20668,16 @@
    "count": 1
   },
   {
+   "term": "Charlotte Savary",
+   "slug": "charlotte-savary",
+   "count": 1
+  },
+  {
+   "term": "Chesty Morganstein",
+   "slug": "chesty-morganstein",
+   "count": 1
+  },
+  {
    "term": "Cheval Sombre",
    "slug": "cheval-sombre",
    "count": 1
@@ -20153,18 +20688,13 @@
    "count": 1
   },
   {
-   "term": "Chicco Secci, Cristian Marchi",
-   "slug": "chicco-secci-cristian-marchi",
+   "term": "Chicco Secci",
+   "slug": "chicco-secci",
    "count": 1
   },
   {
    "term": "Chicken Lips",
    "slug": "chicken-lips",
-   "count": 1
-  },
-  {
-   "term": "Chicks On Speed, Ted Gaier, Mense Reents",
-   "slug": "chicks-on-speed-ted-gaier-mense-reents",
    "count": 1
   },
   {
@@ -20178,18 +20708,13 @@
    "count": 1
   },
   {
+   "term": "Chris Lake",
+   "slug": "chris-lake",
+   "count": 1
+  },
+  {
    "term": "Chris Lorenzo & The Streets",
    "slug": "chris-lorenzo-the-streets",
-   "count": 1
-  },
-  {
-   "term": "Christopher Schwarzwälder",
-   "slug": "christopher-schwarzwalder",
-   "count": 1
-  },
-  {
-   "term": "Christopher Schwarzwälder, Iannis Ritter",
-   "slug": "christopher-schwarzwalder-iannis-ritter",
    "count": 1
   },
   {
@@ -20198,13 +20723,8 @@
    "count": 1
   },
   {
-   "term": "Claptone, Clap Your Hands Say Yeah",
-   "slug": "claptone-clap-your-hands-say-yeah",
-   "count": 1
-  },
-  {
-   "term": "Claptone, Say Yes Dog",
-   "slug": "claptone-say-yes-dog",
+   "term": "Clap Your Hands Say Yeah",
+   "slug": "clap-your-hands-say-yeah",
    "count": 1
   },
   {
@@ -20228,6 +20748,11 @@
    "count": 1
   },
   {
+   "term": "Clipse",
+   "slug": "clipse",
+   "count": 1
+  },
+  {
    "term": "Clyde P",
    "slug": "clyde-p",
    "count": 1
@@ -20243,13 +20768,23 @@
    "count": 1
   },
   {
-   "term": "Compuphonic, Marques Toliver",
-   "slug": "compuphonic-marques-toliver",
+   "term": "Cold Specks",
+   "slug": "cold-specks",
    "count": 1
   },
   {
-   "term": "Connor Price, Nic D",
-   "slug": "connor-price-nic-d",
+   "term": "Coldabank",
+   "slug": "coldabank",
+   "count": 1
+  },
+  {
+   "term": "Connor Price",
+   "slug": "connor-price",
+   "count": 1
+  },
+  {
+   "term": "Conrad Sewell",
+   "slug": "conrad-sewell",
    "count": 1
   },
   {
@@ -20263,6 +20798,11 @@
    "count": 1
   },
   {
+   "term": "Cookin' on 3 Burners",
+   "slug": "cookin-on-3-burners",
+   "count": 1
+  },
+  {
    "term": "Corinne Bailey Rae",
    "slug": "corinne-bailey-rae",
    "count": 1
@@ -20273,18 +20813,48 @@
    "count": 1
   },
   {
+   "term": "Courtney Gray",
+   "slug": "courtney-gray",
+   "count": 1
+  },
+  {
+   "term": "Cristian Marchi",
+   "slug": "cristian-marchi",
+   "count": 1
+  },
+  {
+   "term": "Cristine",
+   "slug": "cristine",
+   "count": 1
+  },
+  {
    "term": "Croatia Squad",
    "slug": "croatia-squad",
    "count": 1
   },
   {
-   "term": "Crookers",
-   "slug": "crookers",
+   "term": "Croquet Club",
+   "slug": "croquet-club",
    "count": 1
   },
   {
-   "term": "Crookers, Róisín Murphy",
-   "slug": "crookers-roisin-murphy",
+   "term": "Crossy",
+   "slug": "crossy",
+   "count": 1
+  },
+  {
+   "term": "Crush Club",
+   "slug": "crush-club",
+   "count": 1
+  },
+  {
+   "term": "Crussen",
+   "slug": "crussen",
+   "count": 1
+  },
+  {
+   "term": "Cuban Linx",
+   "slug": "cuban-linx",
    "count": 1
   },
   {
@@ -20313,43 +20883,18 @@
    "count": 1
   },
   {
-   "term": "DJ Disse, Will Buhrkall",
-   "slug": "dj-disse-will-buhrkall",
+   "term": "DJ Delicious",
+   "slug": "dj-delicious",
    "count": 1
   },
   {
-   "term": "DJ Fitchie, Joe Dukie",
-   "slug": "dj-fitchie-joe-dukie",
+   "term": "DJ Disse",
+   "slug": "dj-disse",
    "count": 1
   },
   {
-   "term": "DJ Fresh, Kutz",
-   "slug": "dj-fresh-kutz",
-   "count": 1
-  },
-  {
-   "term": "DJ Fresh, Max Polyphonic",
-   "slug": "dj-fresh-max-polyphonic",
-   "count": 1
-  },
-  {
-   "term": "DJ Fresh, Riddim Commission",
-   "slug": "dj-fresh-riddim-commission",
-   "count": 1
-  },
-  {
-   "term": "DJ Fresh, SHY FX",
-   "slug": "dj-fresh-shy-fx",
-   "count": 1
-  },
-  {
-   "term": "DJ Fresh, TC",
-   "slug": "dj-fresh-tc",
-   "count": 1
-  },
-  {
-   "term": "DJ Fresh, WestFunk, Steve Smart",
-   "slug": "dj-fresh-westfunk-steve-smart",
+   "term": "DJ Fitchie",
+   "slug": "dj-fitchie",
    "count": 1
   },
   {
@@ -20358,13 +20903,13 @@
    "count": 1
   },
   {
-   "term": "DJ Ino, MC Johnny Def",
-   "slug": "dj-ino-mc-johnny-def",
+   "term": "DJ Ino",
+   "slug": "dj-ino",
    "count": 1
   },
   {
-   "term": "DJ Marky, Stamina MC, XRS, Stamina MC Carol Carolina Bela",
-   "slug": "dj-marky-stamina-mc-xrs-stamina-mc-carol-carolina-bela",
+   "term": "DJ Marky",
+   "slug": "dj-marky",
    "count": 1
   },
   {
@@ -20383,6 +20928,16 @@
    "count": 1
   },
   {
+   "term": "Da Fonz",
+   "slug": "da-fonz",
+   "count": 1
+  },
+  {
+   "term": "Daddy G",
+   "slug": "daddy-g",
+   "count": 1
+  },
+  {
    "term": "Dan Kanvis",
    "slug": "dan-kanvis",
    "count": 1
@@ -20398,18 +20953,18 @@
    "count": 1
   },
   {
-   "term": "Daniele Di Martino, TYLR",
-   "slug": "daniele-di-martino-tylr",
+   "term": "Daniele Di Martino",
+   "slug": "daniele-di-martino",
    "count": 1
   },
   {
-   "term": "Dapayk & Padberg, Caro",
-   "slug": "dapayk-padberg-caro",
+   "term": "Danny Tenaglia",
+   "slug": "danny-tenaglia",
    "count": 1
   },
   {
-   "term": "Dapayk & Padberg, Caro, Nôze",
-   "slug": "dapayk-padberg-caro-noze",
+   "term": "Darkovski",
+   "slug": "darkovski",
    "count": 1
   },
   {
@@ -20428,18 +20983,23 @@
    "count": 1
   },
   {
-   "term": "David Guetta, Bebe Rexha, J Balvin",
-   "slug": "david-guetta-bebe-rexha-j-balvin",
+   "term": "Dave Stewart",
+   "slug": "dave-stewart",
    "count": 1
   },
   {
-   "term": "David Hasert, Francesco Mami, Jewls",
-   "slug": "david-hasert-francesco-mami-jewls",
+   "term": "David Christensen",
+   "slug": "david-christensen",
    "count": 1
   },
   {
-   "term": "David Lynch, Karen O",
-   "slug": "david-lynch-karen-o",
+   "term": "David Hasert",
+   "slug": "david-hasert",
+   "count": 1
+  },
+  {
+   "term": "David Lynch",
+   "slug": "david-lynch",
    "count": 1
   },
   {
@@ -20458,6 +21018,11 @@
    "count": 1
   },
   {
+   "term": "Del The Funky Homosapien",
+   "slug": "del-the-funky-homosapien",
+   "count": 1
+  },
+  {
    "term": "Dennis Ferrer",
    "slug": "dennis-ferrer",
    "count": 1
@@ -20473,23 +21038,23 @@
    "count": 1
   },
   {
-   "term": "Devilman, Badness",
-   "slug": "devilman-badness",
+   "term": "Devilman",
+   "slug": "devilman",
    "count": 1
   },
   {
-   "term": "Dina Summer, Kalipo, Local Suicide",
-   "slug": "dina-summer-kalipo-local-suicide",
+   "term": "Dials",
+   "slug": "dials",
    "count": 1
   },
   {
-   "term": "Dirty Doering",
-   "slug": "dirty-doering",
+   "term": "Dina Summer",
+   "slug": "dina-summer",
    "count": 1
   },
   {
-   "term": "Dirty Doering, Sascha Cawa",
-   "slug": "dirty-doering-sascha-cawa",
+   "term": "Disciples",
+   "slug": "disciples",
    "count": 1
   },
   {
@@ -20498,13 +21063,18 @@
    "count": 1
   },
   {
+   "term": "Dj Anna",
+   "slug": "dj-anna",
+   "count": 1
+  },
+  {
    "term": "Doechii",
    "slug": "doechii",
    "count": 1
   },
   {
-   "term": "Dom Valentino, Alfie Templeman, Anna of the North",
-   "slug": "dom-valentino-alfie-templeman-anna-of-the-north",
+   "term": "Dom Valentino",
+   "slug": "dom-valentino",
    "count": 1
   },
   {
@@ -20523,18 +21093,8 @@
    "count": 1
   },
   {
-   "term": "Drake, The Throne",
-   "slug": "drake-the-throne",
-   "count": 1
-  },
-  {
-   "term": "Drake, Wizkid, Kyla",
-   "slug": "drake-wizkid-kyla",
-   "count": 1
-  },
-  {
-   "term": "Dynoro, Gigi D'Agostino",
-   "slug": "dynoro-gigi-d-agostino",
+   "term": "Dynoro",
+   "slug": "dynoro",
    "count": 1
   },
   {
@@ -20568,6 +21128,11 @@
    "count": 1
   },
   {
+   "term": "Ejeca",
+   "slug": "ejeca",
+   "count": 1
+  },
+  {
    "term": "Ela Minus",
    "slug": "ela-minus",
    "count": 1
@@ -20578,28 +21143,18 @@
    "count": 1
   },
   {
-   "term": "Elderbrook",
-   "slug": "elderbrook",
-   "count": 1
-  },
-  {
    "term": "Electric Guest",
    "slug": "electric-guest",
    "count": 1
   },
   {
-   "term": "Electrocute",
-   "slug": "electrocute",
-   "count": 1
-  },
-  {
-   "term": "Electrocute, Paul Pm",
-   "slug": "electrocute-paul-pm",
-   "count": 1
-  },
-  {
    "term": "Elektrisk Gønner",
    "slug": "elektrisk-gonner",
+   "count": 1
+  },
+  {
+   "term": "Elektrochemie",
+   "slug": "elektrochemie",
    "count": 1
   },
   {
@@ -20613,8 +21168,8 @@
    "count": 1
   },
   {
-   "term": "Eliza Rose, Calvin Harris",
-   "slug": "eliza-rose-calvin-harris",
+   "term": "Eliza Rose",
+   "slug": "eliza-rose",
    "count": 1
   },
   {
@@ -20623,13 +21178,18 @@
    "count": 1
   },
   {
+   "term": "Elle Valenci",
+   "slug": "elle-valenci",
+   "count": 1
+  },
+  {
    "term": "Ely Oaks",
    "slug": "ely-oaks",
    "count": 1
   },
   {
-   "term": "Em Harriss, Dials",
-   "slug": "em-harriss-dials",
+   "term": "Em Harriss",
+   "slug": "em-harriss",
    "count": 1
   },
   {
@@ -20638,13 +21198,23 @@
    "count": 1
   },
   {
+   "term": "Emilíana Torrini",
+   "slug": "emiliana-torrini",
+   "count": 1
+  },
+  {
+   "term": "Emma Stone",
+   "slug": "emma-stone",
+   "count": 1
+  },
+  {
    "term": "Emmit Fenn",
    "slug": "emmit-fenn",
    "count": 1
   },
   {
-   "term": "Ephemerals, Wolfgang Valbrun",
-   "slug": "ephemerals-wolfgang-valbrun",
+   "term": "Ephemerals",
+   "slug": "ephemerals",
    "count": 1
   },
   {
@@ -20653,38 +21223,28 @@
    "count": 1
   },
   {
+   "term": "Erik Hassle",
+   "slug": "erik-hassle",
+   "count": 1
+  },
+  {
    "term": "Erolflynn",
    "slug": "erolflynn",
    "count": 1
   },
   {
-   "term": "Estelle, Kanye West",
-   "slug": "estelle-kanye-west",
+   "term": "Erykah Badu",
+   "slug": "erykah-badu",
    "count": 1
   },
   {
-   "term": "Etienne de Crécy, Alex Gopher, Asher Roth",
-   "slug": "etienne-de-crecy-alex-gopher-asher-roth",
+   "term": "Estelle",
+   "slug": "estelle",
    "count": 1
   },
   {
-   "term": "Etienne de Crécy, Julien Delfaud, Alex Gopher, Camille",
-   "slug": "etienne-de-crecy-julien-delfaud-alex-gopher-camille",
-   "count": 1
-  },
-  {
-   "term": "Eurythmics",
-   "slug": "eurythmics",
-   "count": 1
-  },
-  {
-   "term": "Eurythmics, Annie Lennox, Dave Stewart",
-   "slug": "eurythmics-annie-lennox-dave-stewart",
-   "count": 1
-  },
-  {
-   "term": "Eve, Gwen Stefani",
-   "slug": "eve-gwen-stefani",
+   "term": "Eve",
+   "slug": "eve",
    "count": 1
   },
   {
@@ -20713,6 +21273,11 @@
    "count": 1
   },
   {
+   "term": "Fake Blood",
+   "slug": "fake-blood",
+   "count": 1
+  },
+  {
    "term": "Farolfi & Gambafreaks vs Moloko",
    "slug": "farolfi-gambafreaks-vs-moloko",
    "count": 1
@@ -20728,13 +21293,23 @@
    "count": 1
   },
   {
-   "term": "Fergie, Q-Tip, GoonRock",
-   "slug": "fergie-q-tip-goonrock",
+   "term": "Fellow",
+   "slug": "fellow",
+   "count": 1
+  },
+  {
+   "term": "Fergie",
+   "slug": "fergie",
    "count": 1
   },
   {
    "term": "Fernanda Porto",
    "slug": "fernanda-porto",
+   "count": 1
+  },
+  {
+   "term": "Filatov & Karas",
+   "slug": "filatov-karas",
    "count": 1
   },
   {
@@ -20748,8 +21323,23 @@
    "count": 1
   },
   {
+   "term": "Fiona Daniel",
+   "slug": "fiona-daniel",
+   "count": 1
+  },
+  {
    "term": "Flava D",
    "slug": "flava-d",
+   "count": 1
+  },
+  {
+   "term": "Flavien Berger",
+   "slug": "flavien-berger",
+   "count": 1
+  },
+  {
+   "term": "Flipmode Squad",
+   "slug": "flipmode-squad",
    "count": 1
   },
   {
@@ -20763,13 +21353,8 @@
    "count": 1
   },
   {
-   "term": "Format:B",
-   "slug": "format-b",
-   "count": 1
-  },
-  {
-   "term": "Format:B, Fran",
-   "slug": "format-b-fran",
+   "term": "Forensic",
+   "slug": "forensic",
    "count": 1
   },
   {
@@ -20780,6 +21365,16 @@
   {
    "term": "Foster The People",
    "slug": "foster-the-people",
+   "count": 1
+  },
+  {
+   "term": "Francesca Belmonte",
+   "slug": "francesca-belmonte",
+   "count": 1
+  },
+  {
+   "term": "Francesco Mami",
+   "slug": "francesco-mami",
    "count": 1
   },
   {
@@ -20818,8 +21413,13 @@
    "count": 1
   },
   {
-   "term": "Future Forward, Mount Sims",
-   "slug": "future-forward-mount-sims",
+   "term": "Future Forward",
+   "slug": "future-forward",
+   "count": 1
+  },
+  {
+   "term": "Future Islands",
+   "slug": "future-islands",
    "count": 1
   },
   {
@@ -20828,23 +21428,18 @@
    "count": 1
   },
   {
+   "term": "Gabe",
+   "slug": "gabe",
+   "count": 1
+  },
+  {
    "term": "Gabin",
    "slug": "gabin",
    "count": 1
   },
   {
-   "term": "Gabriel Vitel",
-   "slug": "gabriel-vitel",
-   "count": 1
-  },
-  {
-   "term": "Gabry Ponte, LUM!X",
-   "slug": "gabry-ponte-lum-x",
-   "count": 1
-  },
-  {
-   "term": "Gak, Babs, Mysonne, Lord Tariq, Cuban Linx",
-   "slug": "gak-babs-mysonne-lord-tariq-cuban-linx",
+   "term": "Gak",
+   "slug": "gak",
    "count": 1
   },
   {
@@ -20858,13 +21453,18 @@
    "count": 1
   },
   {
-   "term": "Gater, Chesty Morganstein",
-   "slug": "gater-chesty-morganstein",
+   "term": "Gater",
+   "slug": "gater",
    "count": 1
   },
   {
-   "term": "Gaullin, Julian Perretta",
-   "slug": "gaullin-julian-perretta",
+   "term": "Gaullin",
+   "slug": "gaullin",
+   "count": 1
+  },
+  {
+   "term": "Gemini",
+   "slug": "gemini",
    "count": 1
   },
   {
@@ -20873,8 +21473,13 @@
    "count": 1
   },
   {
-   "term": "Gigi D'Agostino",
-   "slug": "gigi-d-agostino",
+   "term": "Ghost Loft",
+   "slug": "ghost-loft",
+   "count": 1
+  },
+  {
+   "term": "Gigamesh",
+   "slug": "gigamesh",
    "count": 1
   },
   {
@@ -20883,13 +21488,13 @@
    "count": 1
   },
   {
-   "term": "Giles Lamb, Mairi Campbell, Peter Nicholson, Guido De Groot",
-   "slug": "giles-lamb-mairi-campbell-peter-nicholson-guido-de-groot",
+   "term": "Giles Lamb",
+   "slug": "giles-lamb",
    "count": 1
   },
   {
-   "term": "Gin Wigmore, Suffa, Logic",
-   "slug": "gin-wigmore-suffa-logic",
+   "term": "Gilligan Moss",
+   "slug": "gilligan-moss",
    "count": 1
   },
   {
@@ -20898,123 +21503,28 @@
    "count": 1
   },
   {
-   "term": "Glass Animals",
-   "slug": "glass-animals",
-   "count": 1
-  },
-  {
-   "term": "Glass Animals, Gilligan Moss",
-   "slug": "glass-animals-gilligan-moss",
-   "count": 1
-  },
-  {
    "term": "Glass Candy",
    "slug": "glass-candy",
    "count": 1
   },
   {
-   "term": "Gorgon City, Anne-Marie",
-   "slug": "gorgon-city-anne-marie",
+   "term": "GoldFish",
+   "slug": "goldfish",
    "count": 1
   },
   {
-   "term": "Gorgon City, Erik Hassle",
-   "slug": "gorgon-city-erik-hassle",
+   "term": "GoonRock",
+   "slug": "goonrock",
    "count": 1
   },
   {
-   "term": "Gorgon City, Jennifer Hudson",
-   "slug": "gorgon-city-jennifer-hudson",
+   "term": "Gotye",
+   "slug": "gotye",
    "count": 1
   },
   {
-   "term": "Gorgon City, Jennifer Hudson, Booka Shade",
-   "slug": "gorgon-city-jennifer-hudson-booka-shade",
-   "count": 1
-  },
-  {
-   "term": "Gorgon City, Jennifer Hudson, Michelle Drew, Philip Hill",
-   "slug": "gorgon-city-jennifer-hudson-michelle-drew-philip-hill",
-   "count": 1
-  },
-  {
-   "term": "Gorgon City, Katy Menditta",
-   "slug": "gorgon-city-katy-menditta",
-   "count": 1
-  },
-  {
-   "term": "Gorgon City, Katy Menditta, WEISS",
-   "slug": "gorgon-city-katy-menditta-weiss",
-   "count": 1
-  },
-  {
-   "term": "Gorgon City, Tish Hyman",
-   "slug": "gorgon-city-tish-hyman",
-   "count": 1
-  },
-  {
-   "term": "Gorgon City, Zak Abel, Dj Anna",
-   "slug": "gorgon-city-zak-abel-dj-anna",
-   "count": 1
-  },
-  {
-   "term": "Gorillaz, Bootie Brown",
-   "slug": "gorillaz-bootie-brown",
-   "count": 1
-  },
-  {
-   "term": "Gorillaz, D12",
-   "slug": "gorillaz-d12",
-   "count": 1
-  },
-  {
-   "term": "Gorillaz, De La Soul",
-   "slug": "gorillaz-de-la-soul",
-   "count": 1
-  },
-  {
-   "term": "Gorillaz, Del The Funky Homosapien",
-   "slug": "gorillaz-del-the-funky-homosapien",
-   "count": 1
-  },
-  {
-   "term": "Gorillaz, Hot Chip",
-   "slug": "gorillaz-hot-chip",
-   "count": 1
-  },
-  {
-   "term": "Gorillaz, Little Dragon",
-   "slug": "gorillaz-little-dragon",
-   "count": 1
-  },
-  {
-   "term": "Gorillaz, Lou Reed",
-   "slug": "gorillaz-lou-reed",
-   "count": 1
-  },
-  {
-   "term": "Gorillaz, Martina Topley-Bird, Roots Manuva",
-   "slug": "gorillaz-martina-topley-bird-roots-manuva",
-   "count": 1
-  },
-  {
-   "term": "Gorillaz, Neneh Cherry",
-   "slug": "gorillaz-neneh-cherry",
-   "count": 1
-  },
-  {
-   "term": "Gorillaz, Shaun Ryder, Roses Gabor",
-   "slug": "gorillaz-shaun-ryder-roses-gabor",
-   "count": 1
-  },
-  {
-   "term": "Gorillaz, Space Monkeyz",
-   "slug": "gorillaz-space-monkeyz",
-   "count": 1
-  },
-  {
-   "term": "Gotye, Kimbra",
-   "slug": "gotye-kimbra",
+   "term": "Graham Candy",
+   "slug": "graham-candy",
    "count": 1
   },
   {
@@ -21038,23 +21548,23 @@
    "count": 1
   },
   {
-   "term": "Groove Armada",
-   "slug": "groove-armada",
-   "count": 1
-  },
-  {
-   "term": "Groove Armada, Brodanse, Cari Golden, Darkovski",
-   "slug": "groove-armada-brodanse-cari-golden-darkovski",
-   "count": 1
-  },
-  {
    "term": "Groovejuice",
    "slug": "groovejuice",
    "count": 1
   },
   {
-   "term": "Gucci Mane, Bruno Mars, Kodak Black",
-   "slug": "gucci-mane-bruno-mars-kodak-black",
+   "term": "Gucci Mane",
+   "slug": "gucci-mane",
+   "count": 1
+  },
+  {
+   "term": "Gui Boratto",
+   "slug": "gui-boratto",
+   "count": 1
+  },
+  {
+   "term": "Guido De Groot",
+   "slug": "guido-de-groot",
    "count": 1
   },
   {
@@ -21063,18 +21573,13 @@
    "count": 1
   },
   {
-   "term": "Guts",
-   "slug": "guts",
+   "term": "Gwen Stefani",
+   "slug": "gwen-stefani",
    "count": 1
   },
   {
-   "term": "Guts, Patrice, The Studio School Voices NYC",
-   "slug": "guts-patrice-the-studio-school-voices-nyc",
-   "count": 1
-  },
-  {
-   "term": "Habstrakt, Unlovable",
-   "slug": "habstrakt-unlovable",
+   "term": "Habstrakt",
+   "slug": "habstrakt",
    "count": 1
   },
   {
@@ -21083,8 +21588,8 @@
    "count": 1
   },
   {
-   "term": "Hana Hegerová, Karel Gott, Waldemar Matuška",
-   "slug": "hana-hegerova-karel-gott-waldemar-matuska",
+   "term": "Hana Hegerová",
+   "slug": "hana-hegerova",
    "count": 1
   },
   {
@@ -21103,8 +21608,18 @@
    "count": 1
   },
   {
+   "term": "Haze",
+   "slug": "haze",
+   "count": 1
+  },
+  {
    "term": "Headman",
    "slug": "headman",
+   "count": 1
+  },
+  {
+   "term": "Heartbeat",
+   "slug": "heartbeat",
    "count": 1
   },
   {
@@ -21113,8 +21628,13 @@
    "count": 1
   },
   {
-   "term": "Henri-Pierre Noel, The Reflex",
-   "slug": "henri-pierre-noel-the-reflex",
+   "term": "Helsmoortel",
+   "slug": "helsmoortel",
+   "count": 1
+  },
+  {
+   "term": "Henri-Pierre Noel",
+   "slug": "henri-pierre-noel",
    "count": 1
   },
   {
@@ -21123,18 +21643,13 @@
    "count": 1
   },
   {
-   "term": "Her, AnnenMayKantereit, Roméo Elvis",
-   "slug": "her-annenmaykantereit-romeo-elvis",
+   "term": "Hermanos Inglesos",
+   "slug": "hermanos-inglesos",
    "count": 1
   },
   {
-   "term": "Her, Zefire",
-   "slug": "her-zefire",
-   "count": 1
-  },
-  {
-   "term": "Hermanos Inglesos, meme",
-   "slug": "hermanos-inglesos-meme",
+   "term": "Herr Styler",
+   "slug": "herr-styler",
    "count": 1
   },
   {
@@ -21153,23 +21668,23 @@
    "count": 1
   },
   {
-   "term": "Him_Self_Her, Kieran Fowkes",
-   "slug": "him-self-her-kieran-fowkes",
-   "count": 1
-  },
-  {
-   "term": "Him_Self_Her, Kieran Fowkes, Compuphonic",
-   "slug": "him-self-her-kieran-fowkes-compuphonic",
-   "count": 1
-  },
-  {
    "term": "HollySiz",
    "slug": "hollysiz",
    "count": 1
   },
   {
-   "term": "Hot Toddy, Ron Basejam",
-   "slug": "hot-toddy-ron-basejam",
+   "term": "Horace Andy",
+   "slug": "horace-andy",
+   "count": 1
+  },
+  {
+   "term": "Hot Chip",
+   "slug": "hot-chip",
+   "count": 1
+  },
+  {
+   "term": "Hot Toddy",
+   "slug": "hot-toddy",
    "count": 1
   },
   {
@@ -21203,6 +21718,11 @@
    "count": 1
   },
   {
+   "term": "Iannis Ritter",
+   "slug": "iannis-ritter",
+   "count": 1
+  },
+  {
    "term": "Icare Sandilas",
    "slug": "icare-sandilas",
    "count": 1
@@ -21233,13 +21753,13 @@
    "count": 1
   },
   {
-   "term": "Imany, Filatov & Karas",
-   "slug": "imany-filatov-karas",
+   "term": "Imanbek",
+   "slug": "imanbek",
    "count": 1
   },
   {
-   "term": "Indiana",
-   "slug": "indiana",
+   "term": "Imany",
+   "slug": "imany",
    "count": 1
   },
   {
@@ -21258,13 +21778,23 @@
    "count": 1
   },
   {
+   "term": "Inja",
+   "slug": "inja",
+   "count": 1
+  },
+  {
    "term": "Israel Kamakawiwo'ole",
    "slug": "israel-kamakawiwo-ole",
    "count": 1
   },
   {
-   "term": "Ivy Levan, Cadre",
-   "slug": "ivy-levan-cadre",
+   "term": "Ivy Levan",
+   "slug": "ivy-levan",
+   "count": 1
+  },
+  {
+   "term": "J Balvin",
+   "slug": "j-balvin",
    "count": 1
   },
   {
@@ -21273,13 +21803,13 @@
    "count": 1
   },
   {
-   "term": "JAY-Z, Linkin Park",
-   "slug": "jay-z-linkin-park",
+   "term": "JAY-Z",
+   "slug": "jay-z",
    "count": 1
   },
   {
-   "term": "Jackname Trouble, Kink",
-   "slug": "jackname-trouble-kink",
+   "term": "Jackname Trouble",
+   "slug": "jackname-trouble",
    "count": 1
   },
   {
@@ -21293,13 +21823,28 @@
    "count": 1
   },
   {
+   "term": "Jamal",
+   "slug": "jamal",
+   "count": 1
+  },
+  {
    "term": "James Brown & The Famous Flames",
    "slug": "james-brown-the-famous-flames",
    "count": 1
   },
   {
+   "term": "Janine Delon",
+   "slug": "janine-delon",
+   "count": 1
+  },
+  {
    "term": "Jason Mraz",
    "slug": "jason-mraz",
+   "count": 1
+  },
+  {
+   "term": "Jay Lamar",
+   "slug": "jay-lamar",
    "count": 1
   },
   {
@@ -21318,8 +21863,38 @@
    "count": 1
   },
   {
-   "term": "Jessie Ware, Gorgon City",
-   "slug": "jessie-ware-gorgon-city",
+   "term": "Jennie A.",
+   "slug": "jennie-a",
+   "count": 1
+  },
+  {
+   "term": "Jesse Oliver",
+   "slug": "jesse-oliver",
+   "count": 1
+  },
+  {
+   "term": "Jessie Evans",
+   "slug": "jessie-evans",
+   "count": 1
+  },
+  {
+   "term": "Jessie Ware",
+   "slug": "jessie-ware",
+   "count": 1
+  },
+  {
+   "term": "Jewls",
+   "slug": "jewls",
+   "count": 1
+  },
+  {
+   "term": "Jill Scott",
+   "slug": "jill-scott",
+   "count": 1
+  },
+  {
+   "term": "Jo Goes Hunting",
+   "slug": "jo-goes-hunting",
    "count": 1
   },
   {
@@ -21328,38 +21903,13 @@
    "count": 1
   },
   {
-   "term": "Joe Goddard",
-   "slug": "joe-goddard",
+   "term": "Joakim",
+   "slug": "joakim",
    "count": 1
   },
   {
-   "term": "Joe Goddard, Mara Carlyle",
-   "slug": "joe-goddard-mara-carlyle",
-   "count": 1
-  },
-  {
-   "term": "John Newman",
-   "slug": "john-newman",
-   "count": 1
-  },
-  {
-   "term": "John Newman, Ejeca",
-   "slug": "john-newman-ejeca",
-   "count": 1
-  },
-  {
-   "term": "John Newman, Gemini",
-   "slug": "john-newman-gemini",
-   "count": 1
-  },
-  {
-   "term": "John Newman, Kove",
-   "slug": "john-newman-kove",
-   "count": 1
-  },
-  {
-   "term": "John Newman, Love Thy Brother",
-   "slug": "john-newman-love-thy-brother",
+   "term": "Joe Dukie",
+   "slug": "joe-dukie",
    "count": 1
   },
   {
@@ -21368,8 +21918,13 @@
    "count": 1
   },
   {
-   "term": "Johnny Mikes, Michael B",
-   "slug": "johnny-mikes-michael-b",
+   "term": "Johnny Mikes",
+   "slug": "johnny-mikes",
+   "count": 1
+  },
+  {
+   "term": "Joie Tan",
+   "slug": "joie-tan",
    "count": 1
   },
   {
@@ -21378,13 +21933,8 @@
    "count": 1
   },
   {
-   "term": "Joris Delacroix",
-   "slug": "joris-delacroix",
-   "count": 1
-  },
-  {
-   "term": "Joris Delacroix, Synapson, Schérazade",
-   "slug": "joris-delacroix-synapson-scherazade",
+   "term": "Jonathan Mendelsohn",
+   "slug": "jonathan-mendelsohn",
    "count": 1
   },
   {
@@ -21398,6 +21948,26 @@
    "count": 1
   },
   {
+   "term": "Joywave",
+   "slug": "joywave",
+   "count": 1
+  },
+  {
+   "term": "Julia Minkin",
+   "slug": "julia-minkin",
+   "count": 1
+  },
+  {
+   "term": "Julian Perretta",
+   "slug": "julian-perretta",
+   "count": 1
+  },
+  {
+   "term": "Julien Delfaud",
+   "slug": "julien-delfaud",
+   "count": 1
+  },
+  {
    "term": "Juliet",
    "slug": "juliet",
    "count": 1
@@ -21405,6 +21975,11 @@
   {
    "term": "Junior",
    "slug": "junior",
+   "count": 1
+  },
+  {
+   "term": "Junior Boys",
+   "slug": "junior-boys",
    "count": 1
   },
   {
@@ -21418,23 +21993,23 @@
    "count": 1
   },
   {
-   "term": "K Jah, Crossy, Daddy G, Natty D",
-   "slug": "k-jah-crossy-daddy-g-natty-d",
+   "term": "Jérôme Voisin",
+   "slug": "jerome-voisin",
    "count": 1
   },
   {
-   "term": "K.Flay, Aire Atlantica",
-   "slug": "k-flay-aire-atlantica",
-   "count": 1
-  },
-  {
-   "term": "K.Flay, RAC",
-   "slug": "k-flay-rac",
+   "term": "K Jah",
+   "slug": "k-jah",
    "count": 1
   },
   {
    "term": "KANT",
    "slug": "kant",
+   "count": 1
+  },
+  {
+   "term": "KENTON",
+   "slug": "kenton",
    "count": 1
   },
   {
@@ -21448,23 +22023,58 @@
    "count": 1
   },
   {
-   "term": "Kalabrese",
-   "slug": "kalabrese",
+   "term": "Kalipo",
+   "slug": "kalipo",
    "count": 1
   },
   {
-   "term": "Kalabrese, Khan",
-   "slug": "kalabrese-khan",
+   "term": "Kamp!",
+   "slug": "kamp",
    "count": 1
   },
   {
-   "term": "Katalyst, Stephanie McKay",
-   "slug": "katalyst-stephanie-mckay",
+   "term": "Kanye West",
+   "slug": "kanye-west",
    "count": 1
   },
   {
-   "term": "Kav Verhouzer, BullySongs",
-   "slug": "kav-verhouzer-bullysongs",
+   "term": "Karel Gott",
+   "slug": "karel-gott",
+   "count": 1
+  },
+  {
+   "term": "Karen Harding",
+   "slug": "karen-harding",
+   "count": 1
+  },
+  {
+   "term": "Karen O",
+   "slug": "karen-o",
+   "count": 1
+  },
+  {
+   "term": "Kaskade",
+   "slug": "kaskade",
+   "count": 1
+  },
+  {
+   "term": "Kasper Bjørke",
+   "slug": "kasper-bjorke",
+   "count": 1
+  },
+  {
+   "term": "Katalyst",
+   "slug": "katalyst",
+   "count": 1
+  },
+  {
+   "term": "Katy B",
+   "slug": "katy-b",
+   "count": 1
+  },
+  {
+   "term": "Kav Verhouzer",
+   "slug": "kav-verhouzer",
    "count": 1
   },
   {
@@ -21478,16 +22088,6 @@
    "count": 1
   },
   {
-   "term": "Kelis, André 3000",
-   "slug": "kelis-andre-3000",
-   "count": 1
-  },
-  {
-   "term": "Kelis, Terrar",
-   "slug": "kelis-terrar",
-   "count": 1
-  },
-  {
    "term": "Kellerkind",
    "slug": "kellerkind",
    "count": 1
@@ -21498,18 +22098,18 @@
    "count": 1
   },
   {
-   "term": "Kid Francescoli",
-   "slug": "kid-francescoli",
-   "count": 1
-  },
-  {
-   "term": "Kid Francescoli, Julia Minkin",
-   "slug": "kid-francescoli-julia-minkin",
+   "term": "Khan",
+   "slug": "khan",
    "count": 1
   },
   {
    "term": "Kideko",
    "slug": "kideko",
+   "count": 1
+  },
+  {
+   "term": "Kidkanevil",
+   "slug": "kidkanevil",
    "count": 1
   },
   {
@@ -21520,6 +22120,11 @@
   {
    "term": "Kilian & Finn",
    "slug": "kilian-finn",
+   "count": 1
+  },
+  {
+   "term": "Kimbra",
+   "slug": "kimbra",
    "count": 1
   },
   {
@@ -21538,18 +22143,23 @@
    "count": 1
   },
   {
-   "term": "Klaas, Michael Roman",
-   "slug": "klaas-michael-roman",
+   "term": "Kink",
+   "slug": "kink",
    "count": 1
   },
   {
-   "term": "KlangKuenstler",
-   "slug": "klangkuenstler",
+   "term": "Klaas",
+   "slug": "klaas",
    "count": 1
   },
   {
-   "term": "KlangTherapeuten, Melokind",
-   "slug": "klangtherapeuten-melokind",
+   "term": "KlangTherapeuten",
+   "slug": "klangtherapeuten",
+   "count": 1
+  },
+  {
+   "term": "Kodak Black",
+   "slug": "kodak-black",
    "count": 1
   },
   {
@@ -21578,48 +22188,33 @@
    "count": 1
   },
   {
+   "term": "Kove",
+   "slug": "kove",
+   "count": 1
+  },
+  {
    "term": "Kruder & Dorfmeister",
    "slug": "kruder-dorfmeister",
    "count": 1
   },
   {
-   "term": "Kruse & Nuernberg, Brolin",
-   "slug": "kruse-nuernberg-brolin",
+   "term": "Kruse & Nuernberg",
+   "slug": "kruse-nuernberg",
    "count": 1
   },
   {
-   "term": "Kungs, Cookin' on 3 Burners",
-   "slug": "kungs-cookin-on-3-burners",
+   "term": "Kutz",
+   "slug": "kutz",
    "count": 1
   },
   {
-   "term": "Kungs, Luke Pritchard",
-   "slug": "kungs-luke-pritchard",
+   "term": "Kyla",
+   "slug": "kyla",
    "count": 1
   },
   {
-   "term": "Kutiman",
-   "slug": "kutiman",
-   "count": 1
-  },
-  {
-   "term": "Kutiman, Spada",
-   "slug": "kutiman-spada",
-   "count": 1
-  },
-  {
-   "term": "Kygo, Conrad Sewell",
-   "slug": "kygo-conrad-sewell",
-   "count": 1
-  },
-  {
-   "term": "Kygo, Maty Noyes",
-   "slug": "kygo-maty-noyes",
-   "count": 1
-  },
-  {
-   "term": "Kygo, Parson James",
-   "slug": "kygo-parson-james",
+   "term": "Kyle Watson",
+   "slug": "kyle-watson",
    "count": 1
   },
   {
@@ -21628,8 +22223,13 @@
    "count": 1
   },
   {
-   "term": "La Fleur, Spencer Parker",
-   "slug": "la-fleur-spencer-parker",
+   "term": "LUM!X",
+   "slug": "lum-x",
+   "count": 1
+  },
+  {
+   "term": "La Fleur",
+   "slug": "la-fleur",
    "count": 1
   },
   {
@@ -21643,38 +22243,18 @@
    "count": 1
   },
   {
-   "term": "Laid Back, Kasper Bjørke",
-   "slug": "laid-back-kasper-bjorke",
-   "count": 1
-  },
-  {
-   "term": "Laidback",
-   "slug": "laidback",
-   "count": 1
-  },
-  {
    "term": "Lamomali",
    "slug": "lamomali",
    "count": 1
   },
   {
-   "term": "Lana Del Rey",
-   "slug": "lana-del-rey",
+   "term": "Landhouse",
+   "slug": "landhouse",
    "count": 1
   },
   {
-   "term": "Lana Del Rey, Solomun",
-   "slug": "lana-del-rey-solomun",
-   "count": 1
-  },
-  {
-   "term": "Landhouse, Raddantze",
-   "slug": "landhouse-raddantze",
-   "count": 1
-  },
-  {
-   "term": "Langoth, Da Fonz",
-   "slug": "langoth-da-fonz",
+   "term": "Langoth",
+   "slug": "langoth",
    "count": 1
   },
   {
@@ -21693,13 +22273,18 @@
    "count": 1
   },
   {
+   "term": "Lazy Jay",
+   "slug": "lazy-jay",
+   "count": 1
+  },
+  {
    "term": "Le Tigre",
    "slug": "le-tigre",
    "count": 1
   },
   {
-   "term": "Lecomte De Brégeot, Elle Valenci",
-   "slug": "lecomte-de-bregeot-elle-valenci",
+   "term": "Lecomte De Brégeot",
+   "slug": "lecomte-de-bregeot",
    "count": 1
   },
   {
@@ -21713,8 +22298,8 @@
    "count": 1
   },
   {
-   "term": "Lemaitre, Jennie A.",
-   "slug": "lemaitre-jennie-a",
+   "term": "Lemaitre",
+   "slug": "lemaitre",
    "count": 1
   },
   {
@@ -21733,18 +22318,53 @@
    "count": 1
   },
   {
-   "term": "Lilja Bloom, Parov Stelar",
-   "slug": "lilja-bloom-parov-stelar",
+   "term": "Lian Ferdinand",
+   "slug": "lian-ferdinand",
    "count": 1
   },
   {
-   "term": "Lilly Wood and The Prick, Robin Schulz",
-   "slug": "lilly-wood-and-the-prick-robin-schulz",
+   "term": "Lilja Bloom",
+   "slug": "lilja-bloom",
    "count": 1
   },
   {
-   "term": "Little Boots, Fake Blood",
-   "slug": "little-boots-fake-blood",
+   "term": "Lilly Wood and The Prick",
+   "slug": "lilly-wood-and-the-prick",
+   "count": 1
+  },
+  {
+   "term": "Linkin Park",
+   "slug": "linkin-park",
+   "count": 1
+  },
+  {
+   "term": "Linval Thompson",
+   "slug": "linval-thompson",
+   "count": 1
+  },
+  {
+   "term": "LissA",
+   "slug": "lissa",
+   "count": 1
+  },
+  {
+   "term": "Little Boots",
+   "slug": "little-boots",
+   "count": 1
+  },
+  {
+   "term": "Little Sis Nora",
+   "slug": "little-sis-nora",
+   "count": 1
+  },
+  {
+   "term": "Local Suicide",
+   "slug": "local-suicide",
+   "count": 1
+  },
+  {
+   "term": "Logic",
+   "slug": "logic",
    "count": 1
   },
   {
@@ -21753,13 +22373,33 @@
    "count": 1
   },
   {
-   "term": "Louisahhh, Helsmoortel",
-   "slug": "louisahhh-helsmoortel",
+   "term": "Lord Tariq",
+   "slug": "lord-tariq",
    "count": 1
   },
   {
-   "term": "Lucian, Makaw",
-   "slug": "lucian-makaw",
+   "term": "Lorenz Rhode",
+   "slug": "lorenz-rhode",
+   "count": 1
+  },
+  {
+   "term": "Lou Reed",
+   "slug": "lou-reed",
+   "count": 1
+  },
+  {
+   "term": "Love Thy Brother",
+   "slug": "love-thy-brother",
+   "count": 1
+  },
+  {
+   "term": "Lucian",
+   "slug": "lucian",
+   "count": 1
+  },
+  {
+   "term": "Luisa Gerstein",
+   "slug": "luisa-gerstein",
    "count": 1
   },
   {
@@ -21768,13 +22408,18 @@
    "count": 1
   },
   {
-   "term": "Luke Garcia, Th3 Oth3r",
-   "slug": "luke-garcia-th3-oth3r",
+   "term": "Luke Garcia",
+   "slug": "luke-garcia",
    "count": 1
   },
   {
-   "term": "M.A.N.D.Y., Booka Shade",
-   "slug": "m-a-n-d-y-booka-shade",
+   "term": "Luke Pritchard",
+   "slug": "luke-pritchard",
+   "count": 1
+  },
+  {
+   "term": "M.A.N.D.Y.",
+   "slug": "m-a-n-d-y",
    "count": 1
   },
   {
@@ -21783,28 +22428,33 @@
    "count": 1
   },
   {
-   "term": "MAMA, Tiefschwarz, Solomun",
-   "slug": "mama-tiefschwarz-solomun",
+   "term": "MAMA",
+   "slug": "mama",
    "count": 1
   },
   {
-   "term": "MARUV, Boosin",
-   "slug": "maruv-boosin",
+   "term": "MARUV",
+   "slug": "maruv",
    "count": 1
   },
   {
-   "term": "MBNN, Rowald Steyn",
-   "slug": "mbnn-rowald-steyn",
+   "term": "MBNN",
+   "slug": "mbnn",
    "count": 1
   },
   {
-   "term": "ME & her, David Keno",
-   "slug": "me-her-david-keno",
+   "term": "MC Johnny Def",
+   "slug": "mc-johnny-def",
    "count": 1
   },
   {
-   "term": "MEUTE, pølaroit",
-   "slug": "meute-polaroit",
+   "term": "ME & her",
+   "slug": "me-her",
+   "count": 1
+  },
+  {
+   "term": "MEUTE",
+   "slug": "meute",
    "count": 1
   },
   {
@@ -21828,8 +22478,8 @@
    "count": 1
   },
   {
-   "term": "Maelstrom, Louisahhh",
-   "slug": "maelstrom-louisahhh",
+   "term": "Maelstrom",
+   "slug": "maelstrom",
    "count": 1
   },
   {
@@ -21838,8 +22488,18 @@
    "count": 1
   },
   {
-   "term": "Magnetic Man, Katy B",
-   "slug": "magnetic-man-katy-b",
+   "term": "Magnetic Man",
+   "slug": "magnetic-man",
+   "count": 1
+  },
+  {
+   "term": "Mairi Campbell",
+   "slug": "mairi-campbell",
+   "count": 1
+  },
+  {
+   "term": "Makaw",
+   "slug": "makaw",
    "count": 1
   },
   {
@@ -21848,13 +22508,28 @@
    "count": 1
   },
   {
+   "term": "Malee",
+   "slug": "malee",
+   "count": 1
+  },
+  {
    "term": "Mandalay",
    "slug": "mandalay",
    "count": 1
   },
   {
-   "term": "Marc Houle, Miss Kittin",
-   "slug": "marc-houle-miss-kittin",
+   "term": "Mani Obeya",
+   "slug": "mani-obeya",
+   "count": 1
+  },
+  {
+   "term": "Mara Carlyle",
+   "slug": "mara-carlyle",
+   "count": 1
+  },
+  {
+   "term": "Marc Houle",
+   "slug": "marc-houle",
    "count": 1
   },
   {
@@ -21868,18 +22543,18 @@
    "count": 1
   },
   {
-   "term": "Marcus Layton, Indiana",
-   "slug": "marcus-layton-indiana",
+   "term": "Marcus Layton",
+   "slug": "marcus-layton",
+   "count": 1
+  },
+  {
+   "term": "Marcus Marr",
+   "slug": "marcus-marr",
    "count": 1
   },
   {
    "term": "Marcus Marr & Chet Faker",
    "slug": "marcus-marr-chet-faker",
-   "count": 1
-  },
-  {
-   "term": "Marcus Marr, Nick Murphy",
-   "slug": "marcus-marr-nick-murphy",
    "count": 1
   },
   {
@@ -21893,6 +22568,11 @@
    "count": 1
   },
   {
+   "term": "Mariah Carey",
+   "slug": "mariah-carey",
+   "count": 1
+  },
+  {
    "term": "Marian",
    "slug": "marian",
    "count": 1
@@ -21903,13 +22583,18 @@
    "count": 1
   },
   {
+   "term": "Marie Plassard",
+   "slug": "marie-plassard",
+   "count": 1
+  },
+  {
    "term": "Mario Basanov",
    "slug": "mario-basanov",
    "count": 1
   },
   {
-   "term": "Mark Farina, Kaskade",
-   "slug": "mark-farina-kaskade",
+   "term": "Mark Farina",
+   "slug": "mark-farina",
    "count": 1
   },
   {
@@ -21918,13 +22603,18 @@
    "count": 1
   },
   {
-   "term": "Maroon 5",
-   "slug": "maroon-5",
+   "term": "Mark Lanegan",
+   "slug": "mark-lanegan",
    "count": 1
   },
   {
-   "term": "Maroon 5, Cardi B",
-   "slug": "maroon-5-cardi-b",
+   "term": "Marlène Saldana",
+   "slug": "marlene-saldana",
+   "count": 1
+  },
+  {
+   "term": "Marques Toliver",
+   "slug": "marques-toliver",
    "count": 1
   },
   {
@@ -21938,38 +22628,18 @@
    "count": 1
   },
   {
-   "term": "Martina Topley-Bird, Mark Lanegan, Warpaint",
-   "slug": "martina-topley-bird-mark-lanegan-warpaint",
-   "count": 1
-  },
-  {
-   "term": "Mary J. Blige",
-   "slug": "mary-j-blige",
-   "count": 1
-  },
-  {
    "term": "Masomenos",
    "slug": "masomenos",
    "count": 1
   },
   {
-   "term": "Massive Attack, Gui Boratto",
-   "slug": "massive-attack-gui-boratto",
+   "term": "Mat Zo",
+   "slug": "mat-zo",
    "count": 1
   },
   {
-   "term": "Massive Attack, Horace Andy",
-   "slug": "massive-attack-horace-andy",
-   "count": 1
-  },
-  {
-   "term": "Mat Zo, Rachel K Collier, Croquet Club",
-   "slug": "mat-zo-rachel-k-collier-croquet-club",
-   "count": 1
-  },
-  {
-   "term": "Mat.Joe, David Keno, Shamoozey",
-   "slug": "mat-joe-david-keno-shamoozey",
+   "term": "Mat.Joe",
+   "slug": "mat-joe",
    "count": 1
   },
   {
@@ -21988,23 +22658,38 @@
    "count": 1
   },
   {
-   "term": "Matzak, Forensic",
-   "slug": "matzak-forensic",
+   "term": "Maty Noyes",
+   "slug": "maty-noyes",
    "count": 1
   },
   {
-   "term": "Maud Geffray, Flavien Berger",
-   "slug": "maud-geffray-flavien-berger",
+   "term": "Matzak",
+   "slug": "matzak",
    "count": 1
   },
   {
-   "term": "Max Berlin, Joakim",
-   "slug": "max-berlin-joakim",
+   "term": "Maud Geffray",
+   "slug": "maud-geffray",
+   "count": 1
+  },
+  {
+   "term": "Max Berlin",
+   "slug": "max-berlin",
+   "count": 1
+  },
+  {
+   "term": "Max C",
+   "slug": "max-c",
    "count": 1
   },
   {
    "term": "Max Manie",
    "slug": "max-manie",
+   "count": 1
+  },
+  {
+   "term": "Max Polyphonic",
+   "slug": "max-polyphonic",
    "count": 1
   },
   {
@@ -22023,13 +22708,33 @@
    "count": 1
   },
   {
-   "term": "Melody Gardot, Bakermat",
-   "slug": "melody-gardot-bakermat",
+   "term": "Meital De Razon",
+   "slug": "meital-de-razon",
    "count": 1
   },
   {
-   "term": "Method Man, Mary J. Blige",
-   "slug": "method-man-mary-j-blige",
+   "term": "Melody Gardot",
+   "slug": "melody-gardot",
+   "count": 1
+  },
+  {
+   "term": "Melokind",
+   "slug": "melokind",
+   "count": 1
+  },
+  {
+   "term": "Mennie",
+   "slug": "mennie",
+   "count": 1
+  },
+  {
+   "term": "Mense Reents",
+   "slug": "mense-reents",
+   "count": 1
+  },
+  {
+   "term": "Method Man",
+   "slug": "method-man",
    "count": 1
   },
   {
@@ -22038,8 +22743,18 @@
    "count": 1
   },
   {
+   "term": "Michael B",
+   "slug": "michael-b",
+   "count": 1
+  },
+  {
    "term": "Michael Jackson",
    "slug": "michael-jackson",
+   "count": 1
+  },
+  {
+   "term": "Michael Roman",
+   "slug": "michael-roman",
    "count": 1
   },
   {
@@ -22053,8 +22768,13 @@
    "count": 1
   },
   {
-   "term": "Mike Posner, Gigamesh",
-   "slug": "mike-posner-gigamesh",
+   "term": "Michelle Drew",
+   "slug": "michelle-drew",
+   "count": 1
+  },
+  {
+   "term": "Mike Posner",
+   "slug": "mike-posner",
    "count": 1
   },
   {
@@ -22073,13 +22793,28 @@
    "count": 1
   },
   {
-   "term": "Mista Trick, Spencer Ramsay",
-   "slug": "mista-trick-spencer-ramsay",
+   "term": "Miou Amadee",
+   "slug": "miou-amadee",
    "count": 1
   },
   {
-   "term": "Moby, Cold Specks",
-   "slug": "moby-cold-specks",
+   "term": "Miss NatNat",
+   "slug": "miss-natnat",
+   "count": 1
+  },
+  {
+   "term": "Mista Trick",
+   "slug": "mista-trick",
+   "count": 1
+  },
+  {
+   "term": "Moby",
+   "slug": "moby",
+   "count": 1
+  },
+  {
+   "term": "Modus",
+   "slug": "modus",
    "count": 1
   },
   {
@@ -22108,13 +22843,8 @@
    "count": 1
   },
   {
-   "term": "Mount Sims, Jessie Evans",
-   "slug": "mount-sims-jessie-evans",
-   "count": 1
-  },
-  {
-   "term": "Mount Sims, Toby Dammit",
-   "slug": "mount-sims-toby-dammit",
+   "term": "Mr Traumatik",
+   "slug": "mr-traumatik",
    "count": 1
   },
   {
@@ -22148,13 +22878,18 @@
    "count": 1
   },
   {
+   "term": "Mysonne",
+   "slug": "mysonne",
+   "count": 1
+  },
+  {
    "term": "Måneskin",
    "slug": "maneskin",
    "count": 1
   },
   {
-   "term": "N.E.R.D, Clipse",
-   "slug": "n-e-r-d-clipse",
+   "term": "N.E.R.D",
+   "slug": "n-e-r-d",
    "count": 1
   },
   {
@@ -22163,18 +22898,28 @@
    "count": 1
   },
   {
+   "term": "NOEMIE",
+   "slug": "noemie",
+   "count": 1
+  },
+  {
    "term": "NOVEMBER KID",
    "slug": "november-kid",
    "count": 1
   },
   {
-   "term": "NTEIBINT, Σtella",
-   "slug": "nteibint-tella",
+   "term": "NTEIBINT",
+   "slug": "nteibint",
    "count": 1
   },
   {
    "term": "NTO",
    "slug": "nto",
+   "count": 1
+  },
+  {
+   "term": "Naila",
+   "slug": "naila",
    "count": 1
   },
   {
@@ -22193,13 +22938,43 @@
    "count": 1
   },
   {
+   "term": "Natty D",
+   "slug": "natty-d",
+   "count": 1
+  },
+  {
+   "term": "Natural Self",
+   "slug": "natural-self",
+   "count": 1
+  },
+  {
+   "term": "Neneh Cherry",
+   "slug": "neneh-cherry",
+   "count": 1
+  },
+  {
    "term": "New Young Pony Club",
    "slug": "new-young-pony-club",
    "count": 1
   },
   {
+   "term": "Nic D",
+   "slug": "nic-d",
+   "count": 1
+  },
+  {
+   "term": "Nick D-Lite",
+   "slug": "nick-d-lite",
+   "count": 1
+  },
+  {
    "term": "Nick Monaco & David Marston",
    "slug": "nick-monaco-david-marston",
+   "count": 1
+  },
+  {
+   "term": "Nick Murphy",
+   "slug": "nick-murphy",
    "count": 1
   },
   {
@@ -22223,8 +22998,18 @@
    "count": 1
   },
   {
-   "term": "Nicole Moudaber, Carl Cox, Danny Tenaglia",
-   "slug": "nicole-moudaber-carl-cox-danny-tenaglia",
+   "term": "Nicole Moudaber",
+   "slug": "nicole-moudaber",
+   "count": 1
+  },
+  {
+   "term": "Nicolette Krebitz",
+   "slug": "nicolette-krebitz",
+   "count": 1
+  },
+  {
+   "term": "NightFunk",
+   "slug": "nightfunk",
    "count": 1
   },
   {
@@ -22233,8 +23018,8 @@
    "count": 1
   },
   {
-   "term": "Niko Schwind, Heartbeat",
-   "slug": "niko-schwind-heartbeat",
+   "term": "Niko Schwind",
+   "slug": "niko-schwind",
    "count": 1
   },
   {
@@ -22248,13 +23033,23 @@
    "count": 1
   },
   {
-   "term": "Noir & Haze",
-   "slug": "noir-haze",
+   "term": "Nina K Lucas",
+   "slug": "nina-k-lucas",
    "count": 1
   },
   {
-   "term": "Noir, Haze, Solomun",
-   "slug": "noir-haze-solomun",
+   "term": "Nina K Lucas & Cab Canavaral",
+   "slug": "nina-k-lucas-cab-canavaral",
+   "count": 1
+  },
+  {
+   "term": "Noir",
+   "slug": "noir",
+   "count": 1
+  },
+  {
+   "term": "Noir & Haze",
+   "slug": "noir-haze",
    "count": 1
   },
   {
@@ -22273,33 +23068,13 @@
    "count": 1
   },
   {
-   "term": "Nu",
-   "slug": "nu",
-   "count": 1
-  },
-  {
-   "term": "Nu, Jo.Ke",
-   "slug": "nu-jo-ke",
-   "count": 1
-  },
-  {
-   "term": "Nu, Jo.Ke, Acid Pauli",
-   "slug": "nu-jo-ke-acid-pauli",
-   "count": 1
-  },
-  {
    "term": "Nuclear Cowboy",
    "slug": "nuclear-cowboy",
    "count": 1
   },
   {
-   "term": "Nôze, Wareika",
-   "slug": "noze-wareika",
-   "count": 1
-  },
-  {
-   "term": "Nôze, dOP",
-   "slug": "noze-dop",
+   "term": "Nörd",
+   "slug": "nord",
    "count": 1
   },
   {
@@ -22313,8 +23088,8 @@
    "count": 1
   },
   {
-   "term": "Oliver Koletzki, Nörd",
-   "slug": "oliver-koletzki-nord",
+   "term": "Olga Kouklaki",
+   "slug": "olga-kouklaki",
    "count": 1
   },
   {
@@ -22328,13 +23103,23 @@
    "count": 1
   },
   {
+   "term": "One Fine Day Kids",
+   "slug": "one-fine-day-kids",
+   "count": 1
+  },
+  {
    "term": "Orange Blossom",
    "slug": "orange-blossom",
    "count": 1
   },
   {
-   "term": "Ornette, Nôze",
-   "slug": "ornette-noze",
+   "term": "Orlando",
+   "slug": "orlando",
+   "count": 1
+  },
+  {
+   "term": "Ornette",
+   "slug": "ornette",
    "count": 1
   },
   {
@@ -22343,13 +23128,13 @@
    "count": 1
   },
   {
-   "term": "PRADA MEINHOFF, Pilocka Krach",
-   "slug": "prada-meinhoff-pilocka-krach",
+   "term": "PRADA MEINHOFF",
+   "slug": "prada-meinhoff",
    "count": 1
   },
   {
-   "term": "Pablo Nouvelle, Fiona Daniel",
-   "slug": "pablo-nouvelle-fiona-daniel",
+   "term": "Pablo Nouvelle",
+   "slug": "pablo-nouvelle",
    "count": 1
   },
   {
@@ -22368,8 +23153,23 @@
    "count": 1
   },
   {
+   "term": "Parson James",
+   "slug": "parson-james",
+   "count": 1
+  },
+  {
    "term": "Parson Jones",
    "slug": "parson-jones",
+   "count": 1
+  },
+  {
+   "term": "Patrice",
+   "slug": "patrice",
+   "count": 1
+  },
+  {
+   "term": "Patrizia Ferrara",
+   "slug": "patrizia-ferrara",
    "count": 1
   },
   {
@@ -22378,18 +23178,28 @@
    "count": 1
   },
   {
-   "term": "Paul Oakenfold feat. Pharrell Williams",
-   "slug": "paul-oakenfold-feat-pharrell-williams",
+   "term": "Paul Oakenfold",
+   "slug": "paul-oakenfold",
    "count": 1
   },
   {
-   "term": "Peace Division, Pleasant Gehman",
-   "slug": "peace-division-pleasant-gehman",
+   "term": "Paul Pm",
+   "slug": "paul-pm",
+   "count": 1
+  },
+  {
+   "term": "Peace Division",
+   "slug": "peace-division",
    "count": 1
   },
   {
    "term": "Peggy Gou",
    "slug": "peggy-gou",
+   "count": 1
+  },
+  {
+   "term": "People Theatre",
+   "slug": "people-theatre",
    "count": 1
   },
   {
@@ -22403,13 +23213,13 @@
    "count": 1
   },
   {
-   "term": "Phantogram, Future Islands",
-   "slug": "phantogram-future-islands",
+   "term": "Peter Nicholson",
+   "slug": "peter-nicholson",
    "count": 1
   },
   {
-   "term": "Pharrell Williams",
-   "slug": "pharrell-williams",
+   "term": "Phantogram",
+   "slug": "phantogram",
    "count": 1
   },
   {
@@ -22418,48 +23228,13 @@
    "count": 1
   },
   {
-   "term": "Phonique, Antonia Vai",
-   "slug": "phonique-antonia-vai",
+   "term": "Philip Hill",
+   "slug": "philip-hill",
    "count": 1
   },
   {
-   "term": "Pigeon John",
-   "slug": "pigeon-john",
-   "count": 1
-  },
-  {
-   "term": "Pilocka Krach, Acid Pauli",
-   "slug": "pilocka-krach-acid-pauli",
-   "count": 1
-  },
-  {
-   "term": "Pilocka Krach, Be Svendsen",
-   "slug": "pilocka-krach-be-svendsen",
-   "count": 1
-  },
-  {
-   "term": "Pilocka Krach, Lian Ferdinand",
-   "slug": "pilocka-krach-lian-ferdinand",
-   "count": 1
-  },
-  {
-   "term": "Pilocka Krach, One Fine Day Kids",
-   "slug": "pilocka-krach-one-fine-day-kids",
-   "count": 1
-  },
-  {
-   "term": "Pilocka Krach, Roderic",
-   "slug": "pilocka-krach-roderic",
-   "count": 1
-  },
-  {
-   "term": "Pilocka Krach, The Lost Amigos, Sunru, Nereo II",
-   "slug": "pilocka-krach-the-lost-amigos-sunru-nereo-ii",
-   "count": 1
-  },
-  {
-   "term": "Pilocka Krach, The Lost Amigos, Sunru, Nereo II, Roderic",
-   "slug": "pilocka-krach-the-lost-amigos-sunru-nereo-ii-roderic",
+   "term": "Phonique",
+   "slug": "phonique",
    "count": 1
   },
   {
@@ -22468,18 +23243,8 @@
    "count": 1
   },
   {
-   "term": "Pischinger & Dermota, Anne Eck",
-   "slug": "pischinger-dermota-anne-eck",
-   "count": 1
-  },
-  {
-   "term": "Pitto",
-   "slug": "pitto",
-   "count": 1
-  },
-  {
-   "term": "Pitto, Woodie S",
-   "slug": "pitto-woodie-s",
+   "term": "Pischinger & Dermota",
+   "slug": "pischinger-dermota",
    "count": 1
   },
   {
@@ -22490,6 +23255,11 @@
   {
    "term": "Platinum Doug",
    "slug": "platinum-doug",
+   "count": 1
+  },
+  {
+   "term": "Pleasant Gehman",
+   "slug": "pleasant-gehman",
    "count": 1
   },
   {
@@ -22508,33 +23278,8 @@
    "count": 1
   },
   {
-   "term": "Poni Hoax",
-   "slug": "poni-hoax",
-   "count": 1
-  },
-  {
-   "term": "Poni Hoax, Olga Kouklaki",
-   "slug": "poni-hoax-olga-kouklaki",
-   "count": 1
-  },
-  {
-   "term": "Portugal. The Man",
-   "slug": "portugal-the-man",
-   "count": 1
-  },
-  {
-   "term": "Portugal. The Man, Chris Lake",
-   "slug": "portugal-the-man-chris-lake",
-   "count": 1
-  },
-  {
-   "term": "Portugal. The Man, Coldabank",
-   "slug": "portugal-the-man-coldabank",
-   "count": 1
-  },
-  {
-   "term": "Postmodern Jukebox, KENTON",
-   "slug": "postmodern-jukebox-kenton",
+   "term": "Postmodern Jukebox",
+   "slug": "postmodern-jukebox",
    "count": 1
   },
   {
@@ -22543,28 +23288,18 @@
    "count": 1
   },
   {
+   "term": "Preme",
+   "slug": "preme",
+   "count": 1
+  },
+  {
+   "term": "Pupajim",
+   "slug": "pupajim",
+   "count": 1
+  },
+  {
    "term": "Pupkulies & Rebecca",
    "slug": "pupkulies-rebecca",
-   "count": 1
-  },
-  {
-   "term": "Purple Disco Machine",
-   "slug": "purple-disco-machine",
-   "count": 1
-  },
-  {
-   "term": "Purple Disco Machine, Boris Dlugosch, Karen Harding",
-   "slug": "purple-disco-machine-boris-dlugosch-karen-harding",
-   "count": 1
-  },
-  {
-   "term": "Purple Disco Machine, Crush Club",
-   "slug": "purple-disco-machine-crush-club",
-   "count": 1
-  },
-  {
-   "term": "Purple Disco Machine, Lorenz Rhode",
-   "slug": "purple-disco-machine-lorenz-rhode",
    "count": 1
   },
   {
@@ -22573,48 +23308,33 @@
    "count": 1
   },
   {
-   "term": "Queen",
-   "slug": "queen",
+   "term": "Quinn XCII",
+   "slug": "quinn-xcii",
    "count": 1
   },
   {
-   "term": "Queen, The Miami Project",
-   "slug": "queen-the-miami-project",
+   "term": "Rachel Chinouriri",
+   "slug": "rachel-chinouriri",
    "count": 1
   },
   {
-   "term": "RAC, K.Flay",
-   "slug": "rac-k-flay",
+   "term": "Raddantze",
+   "slug": "raddantze",
    "count": 1
   },
   {
-   "term": "Rachel Chinouriri, Joe Goddard",
-   "slug": "rachel-chinouriri-joe-goddard",
+   "term": "Radio Citizen",
+   "slug": "radio-citizen",
    "count": 1
   },
   {
-   "term": "Radio Citizen, Bajka",
-   "slug": "radio-citizen-bajka",
-   "count": 1
-  },
-  {
-   "term": "Rebeka Warrior, Marlène Saldana",
-   "slug": "rebeka-warrior-marlene-saldana",
+   "term": "Rag'n'Bone Man",
+   "slug": "rag-n-bone-man",
    "count": 1
   },
   {
    "term": "Recable",
    "slug": "recable",
-   "count": 1
-  },
-  {
-   "term": "Red Axes",
-   "slug": "red-axes",
-   "count": 1
-  },
-  {
-   "term": "Red Axes, Adi Scotheque",
-   "slug": "red-axes-adi-scotheque",
    "count": 1
   },
   {
@@ -22628,8 +23348,28 @@
    "count": 1
   },
   {
-   "term": "Richard Muller, Banket",
-   "slug": "richard-muller-banket",
+   "term": "Richard Judge",
+   "slug": "richard-judge",
+   "count": 1
+  },
+  {
+   "term": "Richard Muller",
+   "slug": "richard-muller",
+   "count": 1
+  },
+  {
+   "term": "Rick Cross",
+   "slug": "rick-cross",
+   "count": 1
+  },
+  {
+   "term": "Riddim Commission",
+   "slug": "riddim-commission",
+   "count": 1
+  },
+  {
+   "term": "Rituals of Mine",
+   "slug": "rituals-of-mine",
    "count": 1
   },
   {
@@ -22643,23 +23383,8 @@
    "count": 1
   },
   {
-   "term": "Robin Schulz",
-   "slug": "robin-schulz",
-   "count": 1
-  },
-  {
-   "term": "Robin Thicke, T.I., Pharrell Williams",
-   "slug": "robin-thicke-t-i-pharrell-williams",
-   "count": 1
-  },
-  {
-   "term": "Roderic, Pilocka Krach",
-   "slug": "roderic-pilocka-krach",
-   "count": 1
-  },
-  {
-   "term": "Roderic, Pilocka Krach, matt.i",
-   "slug": "roderic-pilocka-krach-matt-i",
+   "term": "Robin Thicke",
+   "slug": "robin-thicke",
    "count": 1
   },
   {
@@ -22668,28 +23393,63 @@
    "count": 1
   },
   {
+   "term": "Roe Deers",
+   "slug": "roe-deers",
+   "count": 1
+  },
+  {
+   "term": "Roland Clark",
+   "slug": "roland-clark",
+   "count": 1
+  },
+  {
    "term": "Romare",
    "slug": "romare",
    "count": 1
   },
   {
-   "term": "Ron Flatter, Nick D-Lite",
-   "slug": "ron-flatter-nick-d-lite",
+   "term": "Roméo Elvis",
+   "slug": "romeo-elvis",
    "count": 1
   },
   {
-   "term": "Ronald Christoph, Orlando",
-   "slug": "ronald-christoph-orlando",
+   "term": "Ron Basejam",
+   "slug": "ron-basejam",
    "count": 1
   },
   {
-   "term": "Roseaux",
-   "slug": "roseaux",
+   "term": "Ron Flatter",
+   "slug": "ron-flatter",
    "count": 1
   },
   {
-   "term": "Roseaux, Aloe Blacc",
-   "slug": "roseaux-aloe-blacc",
+   "term": "Ronald Christoph",
+   "slug": "ronald-christoph",
+   "count": 1
+  },
+  {
+   "term": "Roots Manuva",
+   "slug": "roots-manuva",
+   "count": 1
+  },
+  {
+   "term": "Rose McDowall",
+   "slug": "rose-mcdowall",
+   "count": 1
+  },
+  {
+   "term": "Roses Gabor",
+   "slug": "roses-gabor",
+   "count": 1
+  },
+  {
+   "term": "Rowald Steyn",
+   "slug": "rowald-steyn",
+   "count": 1
+  },
+  {
+   "term": "Roy Malone",
+   "slug": "roy-malone",
    "count": 1
   },
   {
@@ -22698,28 +23458,38 @@
    "count": 1
   },
   {
-   "term": "Ryan Gosling, Emma Stone",
-   "slug": "ryan-gosling-emma-stone",
+   "term": "Ryan Gosling",
+   "slug": "ryan-gosling",
    "count": 1
   },
   {
-   "term": "Róisín Murphy",
-   "slug": "roisin-murphy",
+   "term": "Røse",
+   "slug": "rose",
    "count": 1
   },
   {
-   "term": "Røse, Rachel K Collier",
-   "slug": "rose-rachel-k-collier",
+   "term": "S.A.N.T.A.N.A.",
+   "slug": "s-a-n-t-a-n-a",
    "count": 1
   },
   {
-   "term": "SAINt JHN, Imanbek",
-   "slug": "saint-jhn-imanbek",
+   "term": "SAINt JHN",
+   "slug": "saint-jhn",
    "count": 1
   },
   {
-   "term": "SBTRKT, Little Dragon",
-   "slug": "sbtrkt-little-dragon",
+   "term": "SBTRKT",
+   "slug": "sbtrkt",
+   "count": 1
+  },
+  {
+   "term": "SHY FX",
+   "slug": "shy-fx",
+   "count": 1
+  },
+  {
+   "term": "SKIP&DIE",
+   "slug": "skip-die",
    "count": 1
   },
   {
@@ -22728,8 +23498,13 @@
    "count": 1
   },
   {
-   "term": "Santé, Richard Judge",
-   "slug": "sante-richard-judge",
+   "term": "Santé",
+   "slug": "sante",
+   "count": 1
+  },
+  {
+   "term": "Sarah Rebecca",
+   "slug": "sarah-rebecca",
    "count": 1
   },
   {
@@ -22738,18 +23513,28 @@
    "count": 1
   },
   {
+   "term": "Sascha Cawa",
+   "slug": "sascha-cawa",
+   "count": 1
+  },
+  {
    "term": "Saschienne",
    "slug": "saschienne",
    "count": 1
   },
   {
-   "term": "Satori, Miou Amadee, Crussen",
-   "slug": "satori-miou-amadee-crussen",
+   "term": "Satori",
+   "slug": "satori",
    "count": 1
   },
   {
    "term": "Scarlet Pleasure",
    "slug": "scarlet-pleasure",
+   "count": 1
+  },
+  {
+   "term": "Schérazade",
+   "slug": "scherazade",
    "count": 1
   },
   {
@@ -22768,33 +23553,48 @@
    "count": 1
   },
   {
-   "term": "Shit Robot, Alexis Taylor",
-   "slug": "shit-robot-alexis-taylor",
+   "term": "Shamoozey",
+   "slug": "shamoozey",
    "count": 1
   },
   {
-   "term": "Shouse, David Guetta",
-   "slug": "shouse-david-guetta",
+   "term": "Shaun Ryder",
+   "slug": "shaun-ryder",
    "count": 1
   },
   {
-   "term": "Sie, Courtney Gray",
-   "slug": "sie-courtney-gray",
+   "term": "Shit Robot",
+   "slug": "shit-robot",
    "count": 1
   },
   {
-   "term": "Simion, Roland Clark",
-   "slug": "simion-roland-clark",
+   "term": "Shouse",
+   "slug": "shouse",
    "count": 1
   },
   {
-   "term": "Sir Sly, K.Flay",
-   "slug": "sir-sly-k-flay",
+   "term": "Sie",
+   "slug": "sie",
    "count": 1
   },
   {
-   "term": "Slackwax, Anna Leyne",
-   "slug": "slackwax-anna-leyne",
+   "term": "Simion",
+   "slug": "simion",
+   "count": 1
+  },
+  {
+   "term": "Siouxsie Sioux",
+   "slug": "siouxsie-sioux",
+   "count": 1
+  },
+  {
+   "term": "Sir Sly",
+   "slug": "sir-sly",
+   "count": 1
+  },
+  {
+   "term": "Slackwax",
+   "slug": "slackwax",
    "count": 1
   },
   {
@@ -22803,8 +23603,8 @@
    "count": 1
   },
   {
-   "term": "Slove, Sarah Rebecca",
-   "slug": "slove-sarah-rebecca",
+   "term": "Slove",
+   "slug": "slove",
    "count": 1
   },
   {
@@ -22813,33 +23613,18 @@
    "count": 1
   },
   {
-   "term": "Soeren Lindberg, Janine Delon",
-   "slug": "soeren-lindberg-janine-delon",
+   "term": "Soeren Lindberg",
+   "slug": "soeren-lindberg",
    "count": 1
   },
   {
-   "term": "Sofa Surfers, Mani Obeya",
-   "slug": "sofa-surfers-mani-obeya",
+   "term": "Sofa Surfers",
+   "slug": "sofa-surfers",
    "count": 1
   },
   {
    "term": "Solange",
    "slug": "solange",
-   "count": 1
-  },
-  {
-   "term": "Solee",
-   "slug": "solee",
-   "count": 1
-  },
-  {
-   "term": "Solee, Unique Repeat",
-   "slug": "solee-unique-repeat",
-   "count": 1
-  },
-  {
-   "term": "Solomun",
-   "slug": "solomun",
    "count": 1
   },
   {
@@ -22853,8 +23638,8 @@
    "count": 1
   },
   {
-   "term": "Soul II Soul, Caron Wheeler",
-   "slug": "soul-ii-soul-caron-wheeler",
+   "term": "Soul II Soul",
+   "slug": "soul-ii-soul",
    "count": 1
   },
   {
@@ -22863,13 +23648,38 @@
    "count": 1
   },
   {
-   "term": "Spada, Hosie Neal",
-   "slug": "spada-hosie-neal",
+   "term": "Space City",
+   "slug": "space-city",
    "count": 1
   },
   {
-   "term": "Spada, Hosie Neal, Bakermat",
-   "slug": "spada-hosie-neal-bakermat",
+   "term": "Space Monkeyz",
+   "slug": "space-monkeyz",
+   "count": 1
+  },
+  {
+   "term": "Spencer Parker",
+   "slug": "spencer-parker",
+   "count": 1
+  },
+  {
+   "term": "Spencer Ramsay",
+   "slug": "spencer-ramsay",
+   "count": 1
+  },
+  {
+   "term": "Stahsi",
+   "slug": "stahsi",
+   "count": 1
+  },
+  {
+   "term": "Stamina MC",
+   "slug": "stamina-mc",
+   "count": 1
+  },
+  {
+   "term": "Stamina MC Carol Carolina Bela",
+   "slug": "stamina-mc-carol-carolina-bela",
    "count": 1
   },
   {
@@ -22878,23 +23688,18 @@
    "count": 1
   },
   {
-   "term": "Stee Downes",
-   "slug": "stee-downes",
-   "count": 1
-  },
-  {
-   "term": "Stee Downes, Gabe",
-   "slug": "stee-downes-gabe",
-   "count": 1
-  },
-  {
    "term": "Stella",
    "slug": "stella",
    "count": 1
   },
   {
-   "term": "Stepart, Pupajim",
-   "slug": "stepart-pupajim",
+   "term": "Stepart",
+   "slug": "stepart",
+   "count": 1
+  },
+  {
+   "term": "Stephanie McKay",
+   "slug": "stephanie-mckay",
    "count": 1
   },
   {
@@ -22908,23 +23713,28 @@
    "count": 1
   },
   {
-   "term": "Stimming",
-   "slug": "stimming",
+   "term": "Steve Smart",
+   "slug": "steve-smart",
    "count": 1
   },
   {
-   "term": "Stimming, David Christensen, Bernd Ruf",
-   "slug": "stimming-david-christensen-bernd-ruf",
+   "term": "Sub Criminal",
+   "slug": "sub-criminal",
    "count": 1
   },
   {
-   "term": "Super Flu, Solomun",
-   "slug": "super-flu-solomun",
+   "term": "Suffa",
+   "slug": "suffa",
    "count": 1
   },
   {
-   "term": "Swing Republic, The Mills Brothers",
-   "slug": "swing-republic-the-mills-brothers",
+   "term": "Super Flu",
+   "slug": "super-flu",
+   "count": 1
+  },
+  {
+   "term": "Swing Republic",
+   "slug": "swing-republic",
    "count": 1
   },
   {
@@ -22933,18 +23743,23 @@
    "count": 1
   },
   {
-   "term": "Synapson",
-   "slug": "synapson",
+   "term": "T.I.",
+   "slug": "t-i",
    "count": 1
   },
   {
-   "term": "Synapson, Anna Kova",
-   "slug": "synapson-anna-kova",
+   "term": "TC",
+   "slug": "tc",
    "count": 1
   },
   {
-   "term": "TEEMID, Joie Tan",
-   "slug": "teemid-joie-tan",
+   "term": "TEEMID",
+   "slug": "teemid",
+   "count": 1
+  },
+  {
+   "term": "TYLR",
+   "slug": "tylr",
    "count": 1
   },
   {
@@ -22968,8 +23783,13 @@
    "count": 1
   },
   {
-   "term": "Technotronic, NightFunk",
-   "slug": "technotronic-nightfunk",
+   "term": "Technotronic",
+   "slug": "technotronic",
+   "count": 1
+  },
+  {
+   "term": "Ted Gaier",
+   "slug": "ted-gaier",
    "count": 1
   },
   {
@@ -22978,13 +23798,33 @@
    "count": 1
   },
   {
-   "term": "Terranova, Nicolette Krebitz, Udo Kier",
-   "slug": "terranova-nicolette-krebitz-udo-kier",
+   "term": "Terra Lopez",
+   "slug": "terra-lopez",
    "count": 1
   },
   {
-   "term": "Tez Cadey feat. Nina K Lucas & Cab Canavaral, Nina K Lucas, Cab Canavaral",
-   "slug": "tez-cadey-feat-nina-k-lucas-cab-canavaral-nina-k-lucas-cab-canavaral",
+   "term": "Terranova",
+   "slug": "terranova",
+   "count": 1
+  },
+  {
+   "term": "Terrar",
+   "slug": "terrar",
+   "count": 1
+  },
+  {
+   "term": "Tez Cadey",
+   "slug": "tez-cadey",
+   "count": 1
+  },
+  {
+   "term": "Th3 Oth3r",
+   "slug": "th3-oth3r",
+   "count": 1
+  },
+  {
+   "term": "Thalstroem",
+   "slug": "thalstroem",
    "count": 1
   },
   {
@@ -22993,13 +23833,13 @@
    "count": 1
   },
   {
-   "term": "The Chemical Brothers, Q-Tip",
-   "slug": "the-chemical-brothers-q-tip",
+   "term": "The Chainsmokers",
+   "slug": "the-chainsmokers",
    "count": 1
   },
   {
-   "term": "The Colorist Orchestra, Emilíana Torrini",
-   "slug": "the-colorist-orchestra-emiliana-torrini",
+   "term": "The Colorist Orchestra",
+   "slug": "the-colorist-orchestra",
    "count": 1
   },
   {
@@ -23008,13 +23848,13 @@
    "count": 1
   },
   {
-   "term": "The Game, 50 Cent",
-   "slug": "the-game-50-cent",
+   "term": "The Game",
+   "slug": "the-game",
    "count": 1
   },
   {
-   "term": "The Hacker, Mount Sims",
-   "slug": "the-hacker-mount-sims",
+   "term": "The Hacker",
+   "slug": "the-hacker",
    "count": 1
   },
   {
@@ -23048,6 +23888,21 @@
    "count": 1
   },
   {
+   "term": "The Macarons Project",
+   "slug": "the-macarons-project",
+   "count": 1
+  },
+  {
+   "term": "The Miami Project",
+   "slug": "the-miami-project",
+   "count": 1
+  },
+  {
+   "term": "The Mills Brothers",
+   "slug": "the-mills-brothers",
+   "count": 1
+  },
+  {
    "term": "The Police",
    "slug": "the-police",
    "count": 1
@@ -23058,33 +23913,38 @@
    "count": 1
   },
   {
+   "term": "The Project",
+   "slug": "the-project",
+   "count": 1
+  },
+  {
+   "term": "The Reflex",
+   "slug": "the-reflex",
+   "count": 1
+  },
+  {
    "term": "The Retrosettes Sister Band",
    "slug": "the-retrosettes-sister-band",
    "count": 1
   },
   {
-   "term": "The Roots, Erykah Badu",
-   "slug": "the-roots-erykah-badu",
+   "term": "The Rhythm Masters for Seven Music Promotions",
+   "slug": "the-rhythm-masters-for-seven-music-promotions",
    "count": 1
   },
   {
-   "term": "The Roots, Jill Scott",
-   "slug": "the-roots-jill-scott",
+   "term": "The Source",
+   "slug": "the-source",
    "count": 1
   },
   {
-   "term": "The Source, Candi Staton, The Rhythm Masters for Seven Music Promotions",
-   "slug": "the-source-candi-staton-the-rhythm-masters-for-seven-music-promotions",
+   "term": "The Studio School Voices NYC",
+   "slug": "the-studio-school-voices-nyc",
    "count": 1
   },
   {
-   "term": "The Supermen Lovers, Herr Styler, Cristine",
-   "slug": "the-supermen-lovers-herr-styler-cristine",
-   "count": 1
-  },
-  {
-   "term": "The Supermen Lovers, Jay Lamar, Jesse Oliver",
-   "slug": "the-supermen-lovers-jay-lamar-jesse-oliver",
+   "term": "The Throne",
+   "slug": "the-throne",
    "count": 1
   },
   {
@@ -23098,8 +23958,8 @@
    "count": 1
   },
   {
-   "term": "The Whip, Crookers",
-   "slug": "the-whip-crookers",
+   "term": "The Whip",
+   "slug": "the-whip",
    "count": 1
   },
   {
@@ -23108,8 +23968,18 @@
    "count": 1
   },
   {
-   "term": "Thylacine, Camille Després",
-   "slug": "thylacine-camille-despres",
+   "term": "Thomas Schumacher",
+   "slug": "thomas-schumacher",
+   "count": 1
+  },
+  {
+   "term": "Thylacine",
+   "slug": "thylacine",
+   "count": 1
+  },
+  {
+   "term": "Tiefschwarz",
+   "slug": "tiefschwarz",
    "count": 1
   },
   {
@@ -23118,8 +23988,8 @@
    "count": 1
   },
   {
-   "term": "Till West, DJ Delicious",
-   "slug": "till-west-dj-delicious",
+   "term": "Till West",
+   "slug": "till-west",
    "count": 1
   },
   {
@@ -23133,38 +24003,28 @@
    "count": 1
   },
   {
-   "term": "Timmy Trumpet, Gabry Ponte",
-   "slug": "timmy-trumpet-gabry-ponte",
-   "count": 1
-  },
-  {
-   "term": "Timmy Trumpet, Vini Vici",
-   "slug": "timmy-trumpet-vini-vici",
-   "count": 1
-  },
-  {
    "term": "Timo Maas",
    "slug": "timo-maas",
    "count": 1
   },
   {
-   "term": "Tiësto",
-   "slug": "tiesto",
+   "term": "Tish Hyman",
+   "slug": "tish-hyman",
    "count": 1
   },
   {
-   "term": "Tiësto, The Chainsmokers",
-   "slug": "tiesto-the-chainsmokers",
+   "term": "Toby Dammit",
+   "slug": "toby-dammit",
    "count": 1
   },
   {
-   "term": "Tom Fire, Linval Thompson",
-   "slug": "tom-fire-linval-thompson",
+   "term": "Tom Fire",
+   "slug": "tom-fire",
    "count": 1
   },
   {
-   "term": "Tom Misch, De La Soul",
-   "slug": "tom-misch-de-la-soul",
+   "term": "Tom Misch",
+   "slug": "tom-misch",
    "count": 1
   },
   {
@@ -23193,23 +24053,23 @@
    "count": 1
   },
   {
-   "term": "Tricky, Francesca Belmonte",
-   "slug": "tricky-francesca-belmonte",
-   "count": 1
-  },
-  {
-   "term": "Tricky, Terra Lopez, Rituals of Mine",
-   "slug": "tricky-terra-lopez-rituals-of-mine",
-   "count": 1
-  },
-  {
    "term": "Trinidad Senolia",
    "slug": "trinidad-senolia",
    "count": 1
   },
   {
-   "term": "Trinix, The Macarons Project",
-   "slug": "trinix-the-macarons-project",
+   "term": "Trinix",
+   "slug": "trinix",
+   "count": 1
+  },
+  {
+   "term": "Trio Gudmundar Ingólfssonar",
+   "slug": "trio-gudmundar-ingolfssonar",
+   "count": 1
+  },
+  {
+   "term": "Tsuki",
+   "slug": "tsuki",
    "count": 1
   },
   {
@@ -23218,8 +24078,8 @@
    "count": 1
   },
   {
-   "term": "Tube & Berger, Ghost Loft",
-   "slug": "tube-berger-ghost-loft",
+   "term": "Tube & Berger",
+   "slug": "tube-berger",
    "count": 1
   },
   {
@@ -23228,8 +24088,28 @@
    "count": 1
   },
   {
+   "term": "Udo Kier",
+   "slug": "udo-kier",
+   "count": 1
+  },
+  {
    "term": "Ultraísta",
    "slug": "ultraista",
+   "count": 1
+  },
+  {
+   "term": "Umami",
+   "slug": "umami",
+   "count": 1
+  },
+  {
+   "term": "Unique Repeat",
+   "slug": "unique-repeat",
+   "count": 1
+  },
+  {
+   "term": "Unlovable",
+   "slug": "unlovable",
    "count": 1
   },
   {
@@ -23248,6 +24128,16 @@
    "count": 1
   },
   {
+   "term": "Vini Vici",
+   "slug": "vini-vici",
+   "count": 1
+  },
+  {
+   "term": "WEISS",
+   "slug": "weiss",
+   "count": 1
+  },
+  {
    "term": "WHTKD",
    "slug": "whtkd",
    "count": 1
@@ -23258,18 +24148,18 @@
    "count": 1
   },
   {
-   "term": "Waldeck, Patrizia Ferrara",
-   "slug": "waldeck-patrizia-ferrara",
+   "term": "Waldemar Matuška",
+   "slug": "waldemar-matuska",
    "count": 1
   },
   {
-   "term": "Wamdue Project, Jonathan Mendelsohn",
-   "slug": "wamdue-project-jonathan-mendelsohn",
+   "term": "Wankelmut",
+   "slug": "wankelmut",
    "count": 1
   },
   {
-   "term": "Wamdue Project, Roy Malone",
-   "slug": "wamdue-project-roy-malone",
+   "term": "Wareika",
+   "slug": "wareika",
    "count": 1
   },
   {
@@ -23278,18 +24168,18 @@
    "count": 1
   },
   {
-   "term": "Wax Tailor",
-   "slug": "wax-tailor",
-   "count": 1
-  },
-  {
-   "term": "Wax Tailor, Charlotte Savary",
-   "slug": "wax-tailor-charlotte-savary",
+   "term": "Warpaint",
+   "slug": "warpaint",
    "count": 1
   },
   {
    "term": "We Are Enfant Terrible",
    "slug": "we-are-enfant-terrible",
+   "count": 1
+  },
+  {
+   "term": "WestFunk",
+   "slug": "westfunk",
    "count": 1
   },
   {
@@ -23308,8 +24198,33 @@
    "count": 1
   },
   {
-   "term": "X Ambassadors, K.Flay, grandson",
-   "slug": "x-ambassadors-k-flay-grandson",
+   "term": "Will Buhrkall",
+   "slug": "will-buhrkall",
+   "count": 1
+  },
+  {
+   "term": "Wizkid",
+   "slug": "wizkid",
+   "count": 1
+  },
+  {
+   "term": "Wolfgang Valbrun",
+   "slug": "wolfgang-valbrun",
+   "count": 1
+  },
+  {
+   "term": "Woodie S",
+   "slug": "woodie-s",
+   "count": 1
+  },
+  {
+   "term": "X Ambassadors",
+   "slug": "x-ambassadors",
+   "count": 1
+  },
+  {
+   "term": "XRS",
+   "slug": "xrs",
    "count": 1
   },
   {
@@ -23323,33 +24238,33 @@
    "count": 1
   },
   {
-   "term": "Yeah Yeah Yeahs",
-   "slug": "yeah-yeah-yeahs",
+   "term": "Yam Who?",
+   "slug": "yam-who",
    "count": 1
   },
   {
-   "term": "Yeah Yeah Yeahs, A-Trak",
-   "slug": "yeah-yeah-yeahs-a-trak",
+   "term": "Yoko Duo",
+   "slug": "yoko-duo",
    "count": 1
   },
   {
-   "term": "Yoko Duo, Stimming",
-   "slug": "yoko-duo-stimming",
+   "term": "Zak Abel",
+   "slug": "zak-abel",
    "count": 1
   },
   {
-   "term": "You Man",
-   "slug": "you-man",
+   "term": "Zeeba",
+   "slug": "zeeba",
    "count": 1
   },
   {
-   "term": "You Man, Jérôme Voisin",
-   "slug": "you-man-jerome-voisin",
+   "term": "Zefire",
+   "slug": "zefire",
    "count": 1
   },
   {
-   "term": "adaolisa, madL",
-   "slug": "adaolisa-madl",
+   "term": "adaolisa",
+   "slug": "adaolisa",
    "count": 1
   },
   {
@@ -23358,18 +24273,38 @@
    "count": 1
   },
   {
-   "term": "ayokay, Quinn XCII",
-   "slug": "ayokay-quinn-xcii",
+   "term": "ayokay",
+   "slug": "ayokay",
    "count": 1
   },
   {
-   "term": "ero808",
-   "slug": "ero808",
+   "term": "filous",
+   "slug": "filous",
    "count": 1
   },
   {
-   "term": "filous, LissA",
-   "slug": "filous-lissa",
+   "term": "grandson",
+   "slug": "grandson",
+   "count": 1
+  },
+  {
+   "term": "madL",
+   "slug": "madl",
+   "count": 1
+  },
+  {
+   "term": "matt.i",
+   "slug": "matt-i",
+   "count": 1
+  },
+  {
+   "term": "meme",
+   "slug": "meme",
+   "count": 1
+  },
+  {
+   "term": "pølaroit",
+   "slug": "polaroit",
    "count": 1
   },
   {
@@ -23388,8 +24323,13 @@
    "count": 1
   },
   {
-   "term": "Ľubomír Stankovský, Modus",
-   "slug": "lubomir-stankovsky-modus",
+   "term": "Ľubomír Stankovský",
+   "slug": "lubomir-stankovsky",
+   "count": 1
+  },
+  {
+   "term": "Σtella",
+   "slug": "tella",
    "count": 1
   }
  ],
@@ -24906,7 +25846,8 @@
      ]
     ]
    }
-  }
+  },
+  "credit": ",\\s+|\\s+(?:feat\\.?|ft\\.?|featuring)\\s+"
  },
  "tracks": [
   {
@@ -176030,5 +176971,26 @@
     }
    }
   }
- ]
+ ],
+ "first_listen": {
+  "source": "joe-goddard-mara-carlyle-she-burns.md",
+  "rule": "on-repeat",
+  "ready": [
+   "video",
+   "still",
+   "description",
+   "learning"
+  ],
+  "languages": [
+   "en",
+   "cs"
+  ],
+  "inputs": {
+   "top": "data/spotify/index.json",
+   "range": "month",
+   "read": "2026-11-14",
+   "rank": 1,
+   "skipped": []
+  }
+ }
 }

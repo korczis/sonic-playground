@@ -64,7 +64,8 @@
         {%- for group in vz.groups %}
         <p id="viz-group-{{ group }}" class="mb-1.5 mt-3 text-[11px] font-medium uppercase tracking-wider text-gray-400" data-i18n="viz.group.{{ group }}">{{ l["viz.group." ~ group] }}</p>
         <div role="radiogroup" aria-labelledby="viz-modes-label viz-group-{{ group }}" class="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-          {%- for m in vz.modes %}{% if m.group == group %}
+          {#- A mode withheld for photosensitivity (data/visualizer.json "safety") is not offered. -#}
+          {%- for m in vz.modes %}{% if m.group == group and m.id not in vz.safety.withheld %}
           <button type="button" role="radio" data-viz-mode="{{ m.id }}" data-viz-engine="{{ m.engine }}" aria-checked="false" class="{{ chip }}">
             <span class="block text-sm font-medium" data-i18n="viz.mode.{{ m.id }}">{{ l["viz.mode." ~ m.id] }}</span>
             <span class="mt-0.5 line-clamp-2 block text-[11px] leading-snug opacity-80 [@media(max-height:720px)]:hidden" data-i18n="viz.hint.{{ m.id }}">{{ l["viz.hint." ~ m.id] }}</span>
@@ -85,7 +86,7 @@
               inside the label is labelable too and took the name (an independent review, 2026-11-22). -#}
           <div data-viz-param-row="{{ name }}">
             <div class="flex items-baseline justify-between text-sm text-gray-200"><label for="viz-param-{{ name }}" data-i18n="viz.param.{{ name }}">{{ l["viz.param." ~ name] }}</label><output id="viz-param-{{ name }}-value" for="viz-param-{{ name }}" data-viz-param-value="{{ name }}" class="text-xs tabular-nums text-gray-300">{{ p.default }}</output></div>
-            <input type="range" id="viz-param-{{ name }}" aria-describedby="viz-param-{{ name }}-value" data-viz-param="{{ name }}" min="{{ p.min }}" max="{{ p.max }}" step="{{ p.step }}" value="{{ p.default }}" class="block h-10 w-full cursor-pointer accent-primary-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400">
+            <input type="range" id="viz-param-{{ name }}" aria-describedby="viz-param-{{ name }}-value" data-viz-param="{{ name }}" min="{{ p.min }}" {%- set cap = vz.safety[name ~ "_max"] | default(value=p.max) %} max="{% if cap < p.max %}{{ cap }}{% else %}{{ p.max }}{% endif %}" step="{{ p.step }}" value="{{ p.default }}" class="block h-10 w-full cursor-pointer accent-primary-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400">
           </div>
           {%- endfor %}
         </div>
