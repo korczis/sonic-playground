@@ -41,7 +41,7 @@ visualizer-docs.html). This note keeps what the reference does not say: why it i
   bindings(); the uniform objects are made before the mode builds, because material() copies
   ctx.U's objects by reference).
 - Words: every name and description is an interface key derived from the data
-  (scripts/i18n.py DYNAMIC); keys composed in browser code go through a named(prefix, id) helper,
+  (scripts/i18n.py DYNAMIC); keys composed in browser code go through a composed(prefix, id) helper,
   because the i18n scanner reads only literal t('...') calls.
 
 ## Choices that are easy to undo by accident

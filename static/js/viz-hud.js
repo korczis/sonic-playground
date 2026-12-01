@@ -21,7 +21,7 @@
 (function () {
   'use strict';
   /** An interface string whose key is composed from data (scripts/i18n.py derives the keys). */
-  function named(prefix, id) { var key = prefix + id; return window.Sonic.t(key); }
+  function composed(prefix, id) { var key = prefix + id; return window.Sonic.t(key); }
   var Sonic = window.Sonic;
   var V = window.SonicVisualizer;
   var SA = window.SonicAudio;
@@ -58,11 +58,11 @@
     var m = CONF.modes.filter(function (x) { return x.id === id; })[0];
     dl.textContent = '';
     if (!m) return; // untested: the HUD shows only while a picture is open
-    pair(dl, Sonic.t('viz.hud_mode'), named('viz.mode.', id), 'mode');
-    pair(dl, Sonic.t('viz.hud_engine'), named('viz.engine.', (V.engine() || m.engine)), 'engine');
-    pair(dl, Sonic.t('viz.hud_family'), named('viz.group.', m.group) + (m.pack ? ' / ' + m.pack : ''), 'family');
+    pair(dl, Sonic.t('viz.hud_mode'), composed('viz.mode.', id), 'mode');
+    pair(dl, Sonic.t('viz.hud_engine'), composed('viz.engine.', (V.engine() || m.engine)), 'engine');
+    pair(dl, Sonic.t('viz.hud_family'), composed('viz.group.', m.group) + (m.pack ? ' / ' + m.pack : ''), 'family');
     var shown = V.shown();
-    pair(dl, Sonic.t('viz.hud_fallback'), m.fallback ? named('viz.mode.', m.fallback) + (shown !== id ? ' *' : '') : '-', 'fallback');
+    pair(dl, Sonic.t('viz.hud_fallback'), m.fallback ? composed('viz.mode.', m.fallback) + (shown !== id ? ' *' : '') : '-', 'fallback');
   }
 
   // ---- The parameters. -------------------------------------------------------------------------
@@ -82,7 +82,7 @@
       var lab = document.createElement('label');
       lab.htmlFor = 'viz-hud-param-' + k;
       lab.setAttribute('data-i18n', 'viz.param.' + k);
-      lab.textContent = named('viz.param.', k);
+      lab.textContent = composed('viz.param.', k);
       var out = document.createElement('output');
       out.id = 'viz-hud-param-' + k + '-value';
       out.className = 'font-mono tabular-nums text-gray-300';
@@ -122,7 +122,7 @@
 
   function keyName(a) {
     if (!a.keyStrength) return '-';
-    var note = { note: named('viz.note.', a.key) };
+    var note = { note: composed('viz.note.', a.key) };
     return (a.minor ? Sonic.t('viz.key_minor', note) : Sonic.t('viz.key_major', note)) + ' ' + fixed(a.keyStrength, 2);
   }
   function renderReadouts() {
@@ -139,7 +139,7 @@
     }
     var mem = V.memory();
     dl.textContent = '';
-    pair(dl, Sonic.t('viz.hud_source'), named('viz.hud_source_', a.source), 'source');
+    pair(dl, Sonic.t('viz.hud_source'), composed('viz.hud_source_', a.source), 'source');
     pair(dl, Sonic.t('viz.hud_tempo'), a.bpm ? Sonic.t('viz.hud_bpm', { bpm: String(a.bpm), conf: fixed(a.tempoConf, 2) }) : '-', 'tempo');
     pair(dl, Sonic.t('viz.hud_phase'), fixed(a.phase, 2), 'phase');
     pair(dl, Sonic.t('viz.hud_bar'), String(Math.floor(a.bar * 4) + 1) + '/4', 'bar');
@@ -165,8 +165,8 @@
     toggle.setAttribute('aria-pressed', String(!!st));
     var cue = $('[data-viz-hud-cue]');
     var mode = V.mode() || '';
-    cue.textContent = st ? Sonic.t('viz.hud_cue', { at: String(st.index + 1), total: String(st.cues), name: named('viz.mode.', mode),
-      bars: String(st.bars), length: st.length.bars ? String(st.length.bars) : st.length.until ? named('viz.until.', st.length.until) : st.length.seconds + ' s' }) : '';
+    cue.textContent = st ? Sonic.t('viz.hud_cue', { at: String(st.index + 1), total: String(st.cues), name: composed('viz.mode.', mode),
+      bars: String(st.bars), length: st.length.bars ? String(st.length.bars) : st.length.until ? composed('viz.until.', st.length.until) : st.length.seconds + ' s' }) : '';
     var shown = V.overlays();
     panel.querySelectorAll('[data-viz-hud-overlay]').forEach(function (b) {
       b.setAttribute('aria-pressed', String(shown.indexOf(b.getAttribute('data-viz-hud-overlay')) >= 0));
@@ -185,7 +185,7 @@
       var dd = document.createElement('dd');
       dd.className = 'text-gray-200';
       dd.setAttribute('data-viz-hud-key', k.action);
-      dd.textContent = over ? Sonic.t('viz.key.overlay', { name: named('viz.overlay.', k.action.slice(8)) }) : named('viz.key.', k.action);
+      dd.textContent = over ? Sonic.t('viz.key.overlay', { name: composed('viz.overlay.', k.action.slice(8)) }) : composed('viz.key.', k.action);
       dl.appendChild(dt);
       dl.appendChild(dd);
     });

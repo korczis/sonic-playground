@@ -100,6 +100,9 @@ link. Not for bulk imports (run the engine in a loop and review each article).
      the version's own page. The tool never writes a note; a note is translated (step 9).
    - `python3 scripts/track.py versions content/<file>.md --verify` re-reads every listed
      version from YouTube; it must report 0 diffs (title, by, duration, date) before the commit.
+   - The tool reads YouTube's public pages by script, an owner-accepted risk within ADR 0010's
+     bounds (rule `project.provider-policy`): metadata only, never media, at its own rate. Do not
+     loop it, parallelise it or work around a block; a refusal from YouTube goes to the owner.
 9. **Translate (ADR 0006).** Every page is bilingual: write the Czech counterpart through the
    skill `translate` (`python3 scripts/translate.py scaffold content/<file>.md`, translate in
    place, `python3 scripts/translate.py check content/<file>.cs.md`). The contract refuses a
@@ -124,7 +127,10 @@ link. Not for bulk imports (run the engine in a loop and review each article).
    `npm run live -- <slug> --expect <sha>` (`test/e2e/live.cjs`) passes, in English and Czech,
    on a desktop and a phone. It derives what to expect from the checkout's catalogue (path,
    video, concepts, connections and backlinks, versions with their stills, the social image,
-   the search indexes) and writes screenshots to `--out`; read them. Until it passes, report
+   the search indexes) and writes screenshots to `--out`; read them. The social card is checked
+   in both languages against production's `og/manifest.json`: each language's card must be the
+   track card of this song in that language, with its still (rule `project.social-preview`
+   v2); open `og/<slug>.jpg` and `og/cs-<slug>.jpg` and look at both. Until it passes, report
    the song as delivered but not done, with the failing lines.
 
 # Consult

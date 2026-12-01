@@ -28,7 +28,7 @@ English at the root and in Czech under `/cs/`; the language switch opens a page'
 | `data/i18n/<locale>.toml`, `data/i18n/terms/<locale>.toml` | `scripts/i18n.py` | `static/data/i18n.json`: every interface key in every locale and every use, and `term.<facet>.<term>`, every term in use labelled; a count string is a table of the locale's CLDR plural forms (`locale.plural`), filled by one formatter (`tr`, `Sonic.t`) |
 | `content/<name>.cs.md` (the Czech translation beside each page) | `scripts/catalog.py` through `scripts/translation.py` | each review's `langs` and Czech `i18n` layer in the catalogue, `search.cs.json`, Czech JSON-LD; a translation stale, structurally different or not Czech is refused |
 | every local image the content shows (`figure`, `extra.cover_image`) and `data/media.toml` | `scripts/images.py` | `static/images/derived/` AVIF and WebP at each width, `static/data/images.json`; figures render a sized `<picture>`, cards the smallest variant; YouTube stills are one `srcset` of `[youtube] stills` through the `still` component (rule `project.media-budget`) |
-| every built page | `scripts/og.cjs` (Playwright) | `og/<slug>.png`, the 1200x630 card its Open Graph / X tags name |
+| every built page, in every language | `scripts/og.cjs` (Playwright) | `og/<slug>.jpg`, the 1200x630 card of the page's own kind its Open Graph / X tags name; `og/manifest.json`, what each card shows |
 | `package.json` pins, `data/echarts.json` | `scripts/vendor.mjs`, `npm run css` | self-hosted Flowbite JS and p5; ECharts built (esbuild) from only the declared chart types, components and renderer, checked against what `static/js/charts.js` uses; three.js built from exactly the `THREE.<Name>`s `static/js/viz-gl.js` uses; `static/css/app.css` |
 | `data/visualizer.json` | `templates/partials/visualizer.html`, `static/js/visualizer.js`, `scripts/i18n.py` | the visualiser's modes (engine, fallback, live controls), the settings' mode cards and sliders, the interface keys each one needs |
 | `templates/components.html` | Zola 0.23 (Tera 2) | every page: explorer, track, archive, insights, taxonomies, 404 |
@@ -107,6 +107,7 @@ can all parse it. The repository is public, so the split is strict:
 
 ```sh
 # scripts/spotify-web-crawl.js in the logged-in web player: SonicCrawl.run(), then download()
+# (by hand, in the owner's own session: an owner-accepted risk, ADR 0007, rule project.provider-policy)
 python3 scripts/spotify_history.py ingest-snapshot ~/Downloads/<snapshot>.json   # private store
 python3 scripts/spotify_history.py import-export <unpacked export folder>          # private store
 npm run derive           # the records and yearbooks (where the private store exists), then the catalogue
@@ -165,9 +166,10 @@ three.js (`static/js/viz-gl.js`: MilkDrop-style feedback, fragment shaders, a re
 shown, and the render scale adapts so phones keep their frame rate. Every mode reads one analysis
 of the sound per frame (bands with automatic gain, waveform, kick/snare/hat onsets, flux,
 centroid, tempo; stereo balance and width, chroma and key, flatness, rolloff, brightness,
-K-weighted loudness and dynamics, the bar and its downbeat, sections) from the shared tab or the
-microphone ("Follow the music"); without either it
-follows the player's clock and says so, since a YouTube frame's audio cannot be read. Each mode
+K-weighted loudness and dynamics, the bar and its downbeat, sections) from a loopback input or the
+microphone ("Follow the music"), or from this tab's audio when the reader picks it by name (analysis
+only, nothing recorded or kept; ADR 0009, rule `project.provider-policy`); without any it follows
+the player's clock and says so, since a YouTube frame's audio cannot be read. Each mode
 has live controls (speed, reaction, colour, trails, symmetry, ...); cinema puts the video across
 the screen with the picture around it, never over it. Everything is in the URL: `viz=<mode>`,
 `viz.<control>=<value>`, `viz.video=cinema` beside the player's `play` and `t`. Keys: arrows

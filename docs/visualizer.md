@@ -15,29 +15,34 @@ Each an original picture in homage to one visualisation of the Winamp era. A Web
 |---|---|---|---|---|---|---|
 | Liquid Mirror | `liquid` | Plugins | WebGL (three.js) | Ribbon Flux | `warp`, `trails`, `react`, `hue` | After MilkDrop 1 (Ryan Geiss, 2001) |
 | Patchbay | `patchbay` | Plugins | WebGL (three.js) | Kaleido | `symmetry`, `trails`, `react`, `speed` | After Advanced Visualization Studio (Nullsoft, 1999) |
-| Prism Bloom | `prism` | Plugins | WebGL (three.js) | Kaleido | `warp`, `glow`, `react`, `hue` | After MilkDrop 2 (Ryan Geiss, 2007) |
+| Prism Bloom | `prism` | Plugins | WebGL (three.js) | Withheld (it flashes): plays Kaleido | `warp`, `glow`, `react`, `hue` | After MilkDrop 2 (Ryan Geiss, 2007) |
 | Ember Drift | `ember` | Plugins | WebGL (three.js) | Firefly Swarm | `trails`, `speed`, `react`, `hue` | After Geiss (Ryan Geiss, 1998) |
-| Ribbon Flux | `flux` | Plugins | 2D canvas (p5.js) |  | `trails`, `warp`, `react`, `hue` | After G-Force (Andy O'Meara, SoundSpectrum) |
+| Ribbon Flux | `flux` | Plugins | 2D canvas (p5.js) | Withheld (it flashes): plays Kaleido | `trails`, `warp`, `react`, `hue` | After G-Force (Andy O'Meara, SoundSpectrum) |
 | Tidal Grid | `tidal` | Plugins | WebGL (three.js) | Signal Tower | `speed`, `zoom`, `react`, `hue` | After WhiteCap (SoundSpectrum) |
-| Signal Tower | `tower` | Plugins | 2D canvas (p5.js) |  | `react`, `detail`, `glow` | After Winamp's own spectrum analyser and oscilloscope (1997) |
-| Hyperloop | `hyperloop` | Plugins | WebGL (three.js) | Starlane | `speed`, `warp`, `react`, `hue` | After Tripex (Ben Marsh) |
-| Chrome Heart | `chrome` | Plugins | WebGL (three.js) | Ripple Pulse | `warp`, `speed`, `react`, `glow` | After Morphyre (Gordon Williams) |
-| Pocket Scope | `pocket` | Plugins | 2D canvas (p5.js) |  | `react`, `detail`, `hue` | After Nullsoft Tiny Fullscreen |
+| Signal Tower | `tower` | Plugins | 2D canvas (p5.js) | Withheld (it flashes): plays Kaleido | `react`, `detail`, `glow` | After Winamp's own spectrum analyser and oscilloscope (1997) |
+| Hyperloop | `hyperloop` | Plugins | WebGL (three.js) | Withheld (it flashes): plays Starlane | `speed`, `warp`, `react`, `hue` | After Tripex (Ben Marsh) |
+| Chrome Heart | `chrome` | Plugins | WebGL (three.js) | Withheld (it flashes): plays Northern Veil | `warp`, `speed`, `react`, `glow` | After Morphyre (Gordon Williams) |
+| Pocket Scope | `pocket` | Plugins | 2D canvas (p5.js) | Withheld (it flashes): plays Kaleido | `react`, `detail`, `hue` | After Nullsoft Tiny Fullscreen |
 | Whirlpool | `whirlpool` | Plugins | WebGL (three.js) | Ribbon Flux | `warp`, `trails`, `react`, `hue` | After Goom (Jean-Christophe Hoelt) |
-| Point Choir | `choir` | Presets | WebGL (three.js) | Starlane | `density`, `speed`, `react`, `hue` | After UnConeD's Whacko AVS presets |
+| Point Choir | `choir` | Presets | WebGL (three.js) | Withheld (it flashes): plays Firefly Swarm | `density`, `speed`, `react`, `hue` | After UnConeD's Whacko AVS presets |
 | Equation Garden | `garden` | Presets | WebGL (three.js) | Kaleido | `detail`, `speed`, `react`, `hue` | After Jheriko's scripted AVS presets |
 | Kaleido | `kaleido` | Presets | 2D canvas (p5.js) |  | `symmetry`, `speed`, `react`, `hue` | After Tuggummi's AVS compositions |
 | Starlane | `starlane` | Presets | 2D canvas (p5.js) |  | `speed`, `density`, `react`, `hue` | After the AVS presets Winamp 5 shipped with |
 | Silk Current | `silk` | Presets | WebGL (three.js) | Northern Veil | `warp`, `trails`, `react`, `hue` | After Krash's MilkDrop presets |
 | Fractal Cathedral | `cathedral` | Presets | WebGL (three.js) | Kaleido | `symmetry`, `zoom`, `react`, `hue`, `rays` | After Rovastar's fractal MilkDrop presets |
 | Polygon Rave | `rave` | Presets | 2D canvas (p5.js) |  | `symmetry`, `trails`, `react`, `hue` | After Unchained's geometric MilkDrop presets |
-| Ripple Pulse | `ripple` | Presets | 2D canvas (p5.js) |  | `speed`, `detail`, `react`, `hue` | After Zylot's rhythmic MilkDrop presets |
+| Ripple Pulse | `ripple` | Presets | 2D canvas (p5.js) | Withheld (it flashes): plays Moiré Engine | `speed`, `detail`, `react`, `hue` | After Zylot's rhythmic MilkDrop presets |
 | Northern Veil | `veil` | Presets | 2D canvas (p5.js) |  | `speed`, `glow`, `react`, `hue` | After Aderrasi's atmospheric MilkDrop presets |
 | Turing Reef | `reef` | Presets | WebGL (three.js) | Ripple Pulse | `speed`, `detail`, `react`, `hue` | After Ryan Geiss's reaction-diffusion presets for MilkDrop 2 |
 | Firefly Swarm | `swarm` | Presets | 2D canvas (p5.js) |  | `density`, `speed`, `react`, `hue` | After Eo.S. and Phat's MilkDrop presets |
 | Mercury Lava | `mercury` | Presets | WebGL (three.js) | Northern Veil | `detail`, `glow`, `react`, `hue` | After Flexi's shader presets for MilkDrop 2 |
-| Infinite Fold | `fold` | Presets | WebGL (three.js) | Kaleido | `detail`, `speed`, `react`, `hue` | After Martin's fractal shader presets for MilkDrop 2 |
+| Infinite Fold | `fold` | Presets | WebGL (three.js) | Withheld (it flashes): plays Kaleido | `detail`, `speed`, `react`, `hue` | After Martin's fractal shader presets for MilkDrop 2 |
 | Moiré Engine | `moire` | Presets | 2D canvas (p5.js) |  | `detail`, `speed`, `react`, `hue` | After Telek's hypnotic MilkDrop presets |
+| Laser Fans | `lasers` | Club | WebGL (three.js) (`viz-stage.js`) | Starlane | `density`, `speed`, `react`, `hue` | Laser fans, beams and tunnels through haze, after the laser shows of festival main stages |
+| Moving Heads | `beams` | Club | WebGL (three.js) (`viz-stage.js`) | Polygon Rave | `density`, `speed`, `react`, `hue` | Moving-head beams from an overhead truss in haze, after the lighting rigs of festival main stages |
+| LED Wall | `ledwall` | Club | WebGL (three.js) (`viz-stage.js`) | Signal Tower | `detail`, `speed`, `react`, `hue` | An LED wall whose pixels show, after the LED pyramid of Daft Punk's Alive 2006/2007 tour |
+| Colour Fields | `chroma` | Club | WebGL (three.js) (`viz-stage.js`) | Moiré Engine | `symmetry`, `speed`, `react`, `hue` | Hard-edged colour fields recomposed on the bar, after the colour-blocked visuals of Bicep's live shows |
+| Hologram Stage | `holo` | Club | WebGL (three.js) (`viz-stage.js`) | Kaleido | `zoom`, `glow`, `react`, `hue` | Three layers in depth: an LED wall, a wireframe on gauze, an LED mesh, after holographic festival productions |
 
 ## Parameters
 
@@ -45,16 +50,16 @@ The live controls: one vocabulary every mode draws from, and a mode's own. Each 
 
 | Parameter | URL key | Range / step | Default | What it does | Modes |
 |---|---|---|---|---|---|
-| Speed | `viz.speed` | 0.25 - 3 / 0.05 | 1 | How fast the picture's own time runs. | patchbay, ember, tidal, hyperloop, chrome, choir, garden, kaleido, starlane, ripple, veil, reef, swarm, fold, moire |
-| Reacts to the music | `viz.react` | 0 - 3 / 0.05 | 1 | How strongly it follows the music; 0 is a resting picture. | liquid, patchbay, prism, ember, flux, tidal, tower, hyperloop, chrome, pocket, whirlpool, choir, garden, kaleido, starlane, silk, cathedral, rave, ripple, veil, reef, swarm, mercury, fold, moire |
-| Colour shift | `viz.hue` | 0 - 360 / 1 | 0 | Turns the whole palette round the colour wheel, in degrees. | liquid, prism, ember, flux, tidal, hyperloop, pocket, whirlpool, choir, garden, kaleido, starlane, silk, cathedral, rave, ripple, veil, reef, swarm, mercury, fold, moire |
+| Speed | `viz.speed` | 0.25 - 3 / 0.05 | 1 | How fast the picture's own time runs. | patchbay, ember, tidal, hyperloop, chrome, choir, garden, kaleido, starlane, ripple, veil, reef, swarm, fold, moire, lasers, beams, ledwall, chroma |
+| Reacts to the music | `viz.react` | 0 - 3 / 0.05 (capped at 1 for the reader) | 1 | How strongly it follows the music; 0 is a resting picture. | liquid, patchbay, prism, ember, flux, tidal, tower, hyperloop, chrome, pocket, whirlpool, choir, garden, kaleido, starlane, silk, cathedral, rave, ripple, veil, reef, swarm, mercury, fold, moire, lasers, beams, ledwall, chroma, holo |
+| Colour shift | `viz.hue` | 0 - 360 / 1 | 0 | Turns the whole palette round the colour wheel, in degrees. | liquid, prism, ember, flux, tidal, hyperloop, pocket, whirlpool, choir, garden, kaleido, starlane, silk, cathedral, rave, ripple, veil, reef, swarm, mercury, fold, moire, lasers, beams, ledwall, chroma, holo |
 | Trails | `viz.trails` | 0 - 1 / 0.01 | 0.85 | How long the last frames linger. | liquid, patchbay, ember, flux, whirlpool, silk, rave |
 | Warp | `viz.warp` | 0 - 2 / 0.01 | 1 | How far the space bends. | liquid, prism, flux, hyperloop, chrome, whirlpool, silk |
-| Zoom | `viz.zoom` | 0.5 - 2 / 0.01 | 1 | How close the camera is. | tidal, cathedral |
-| Symmetry | `viz.symmetry` | 2 - 12 / 1 | 6 | How many mirrored parts. | patchbay, kaleido, cathedral, rave |
-| Detail | `viz.detail` | 0.25 - 2 / 0.05 | 1 | How fine the shapes are. | tower, pocket, garden, ripple, reef, mercury, fold, moire |
-| Density | `viz.density` | 0.25 - 2 / 0.05 | 1 | How many things are drawn. | choir, starlane, swarm |
-| Glow | `viz.glow` | 0 - 2 / 0.05 | 1 | How strongly the light blooms. | prism, tower, chrome, veil, mercury |
+| Zoom | `viz.zoom` | 0.5 - 2 / 0.01 | 1 | How close the camera is. | tidal, cathedral, holo |
+| Symmetry | `viz.symmetry` | 2 - 12 / 1 | 6 | How many mirrored parts. | patchbay, kaleido, cathedral, rave, chroma |
+| Detail | `viz.detail` | 0.25 - 2 / 0.05 | 1 | How fine the shapes are. | tower, pocket, garden, ripple, reef, mercury, fold, moire, ledwall |
+| Density | `viz.density` | 0.25 - 2 / 0.05 (capped at 1 for the reader) | 1 | How many things are drawn. | choir, starlane, swarm, lasers, beams |
+| Glow | `viz.glow` | 0 - 2 / 0.05 | 1 | How strongly the light blooms. | prism, tower, chrome, veil, mercury, holo |
 | Rays | `viz.rays` | 1 - 4 / 0.5 | 2 | Fractal Cathedral's own: rays per mirrored part. | cathedral |
 
 ## Keys
@@ -208,3 +213,28 @@ Every concept has one place; the rest is derived from it, this page included.
   `viz.param_doc.<name>`, `viz.key.<action>`, `viz.overlay.<id>`, `viz.overlay_doc.<id>`,
   `viz.set.<id>`, `viz.transition.<kind>`, `viz.transition_doc.<kind>`, `viz.url.<id>`, in
   `data/i18n/en.toml` and every other locale (`scripts/i18n.py` derives the keys from the data).
+
+## Other sections
+
+Sections of the registry this page has no table for yet, as data.
+
+### `safety`
+
+```json
+{
+  "$comment": "Photosensitivity (WCAG 2.3.1, at most 3 flashes in any second). On 2026-11-30 a measurement of main (e6532cc9) at the default setting with music (124 bpm, react 1) found these modes over the limit: hyperloop 8, flux 6.5, choir 5.5, ripple 4.5, tower 4 (field), pocket 3.5 (field), chrome 3.5. The owner ordered them withheld at once (owner-answers-2026-11-30): they are offered nowhere (settings, cycle, random) and a link or saved choice naming one opens the safe mode it maps to, a p5 mode under the limit, so it also serves as a WebGL fallback. react is capped at react_max, because the measured extremes rose with react. A second measurement (main c09ca903, the safety on, 175 bpm, react 1, density 2: the worst a reader could still set) found prism 5, fold 3.5 and swarm 3.5 (field) over the limit, every mode at or below 3 at density 1: prism and fold are withheld too, and density is capped at density_max (swarm is a background mode, which a cap keeps safe where withholding cannot). A mode returns here only when it reads at most 3 flashes a second at every setting (SMOKE_FLASH_ALL).",
+  "react_max": 1,
+  "density_max": 1,
+  "withheld": {
+    "hyperloop": "starlane",
+    "flux": "kaleido",
+    "choir": "swarm",
+    "ripple": "moire",
+    "tower": "kaleido",
+    "pocket": "kaleido",
+    "chrome": "veil",
+    "prism": "kaleido",
+    "fold": "kaleido"
+  }
+}
+```

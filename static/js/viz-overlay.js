@@ -16,7 +16,7 @@
 (function () {
   'use strict';
   /** An interface string whose key is composed from data (scripts/i18n.py derives the keys). */
-  function named(prefix, id) { var key = prefix + id; return window.Sonic.t(key); }
+  function composed(prefix, id) { var key = prefix + id; return window.Sonic.t(key); }
   var Sonic = window.Sonic;
   var V = window.SonicVisualizer;
   var SA = window.SonicAudio;
@@ -102,7 +102,7 @@
       var wide = o.draw === 'bands' || o.draw === 'timeline';
       var pw = Math.max(170 * dpr, u * (wide ? 44 : 26)), ph = Math.max(100 * dpr, u * 16);
       var b = place(o.at, W, H - bottom, pw, ph, u * 3);
-      plate(ctx, b, line, u, named('viz.overlay.', o.id));
+      plate(ctx, b, line, u, composed('viz.overlay.', o.id));
       DRAW[o.draw](ctx, { x: b.x + u * 1.6, y: b.y + u * 4.2, w: b.w - u * 3.2, h: b.h - u * 5.6 }, line, u);
       drawn.push(o.id);
     });
@@ -184,7 +184,7 @@
           ctx.beginPath(); ctx.arc(x, y, u * 2.4, 0, Math.PI * 2); ctx.stroke();
         }
       }
-      var note = { note: named('viz.note.', A.key) };
+      var note = { note: composed('viz.note.', A.key) };
       var name = !A.keyStrength ? '-' : A.minor ? Sonic.t('viz.key_minor', note) : Sonic.t('viz.key_major', note);
       text(ctx, name, cx, cy, u * 2.2, 0.95, 'center');
     },
@@ -201,7 +201,7 @@
     onsets: function (ctx, b, line, u) {
       ['kick', 'snare', 'hat'].forEach(function (k, i) {
         var y = b.y + i * b.h / 3 + b.h / 6;
-        text(ctx, named('viz.onset.', k), b.x, y, u * 1.8, 0.8);
+        text(ctx, composed('viz.onset.', k), b.x, y, u * 1.8, 0.8);
         meter(ctx, b.x + u * 9, y - u * 0.8, b.w - u * 9, u * 1.6, Math.min(1, A[k] * look.gain), line);
       });
     },

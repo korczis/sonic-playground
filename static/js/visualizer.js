@@ -9,8 +9,9 @@
 //
 // The sound, where it comes from and what is heard in it, is static/js/viz-audio.js
 // (window.SonicAudio); the controls always say which source is active. Nothing asks for a
-// permission by itself: the reader presses "Follow the music" (the tab on a computer that can
-// share one, the microphone elsewhere) or chooses a source in the settings.
+// permission by itself: the reader presses "Follow the music" (a loopback input the browser
+// already lists, else the microphone) or chooses a source in the settings. This tab or the screen
+// is shared only when the reader picks it there, and it is said as analysis (ADR 0009).
 //
 // Fullscreen: SonicVisualizer.open() lays the picture over the page below the player (z 35,
 // under the queue and panels at 40 and the bar at 50), with no chrome; it closes the queue and
@@ -29,7 +30,7 @@
 (function () {
   'use strict';
   /** An interface string whose key is composed from data (scripts/i18n.py derives the keys). */
-  function named(prefix, id) { var key = prefix + id; return window.Sonic.t(key); }
+  function composed(prefix, id) { var key = prefix + id; return window.Sonic.t(key); }
   var Sonic = window.Sonic;
   var body = document.body;
   var html = document.documentElement;
@@ -44,11 +45,24 @@
       return p.name;
     });
   });
-  var MODES = CONF.modes.map(function (m) { return m.id; });
+  // Photosensitivity (data/visualizer.json "safety"): the modes over WCAG 2.3.1's three flashes a
+  // second are withheld - offered nowhere, and a link or saved choice naming one opens its safe
+  // mode - and react is capped. The smoke test lifts both (window.__vizSafetyOff, set before the
+  // page loads) to keep measuring the withheld modes; nothing a reader can do sets it.
+  var SAFETY = /** @type {any} */ (window).__vizSafetyOff ? {} : CONF.safety || {};
+  /** @type {Record<string, string>} */
+  var WITHHELD = SAFETY.withheld || {};
+  var MODES = CONF.modes.map(function (m) { return m.id; }).filter(function (id) { return !WITHHELD[id]; });
   /** @type {Record<string, {id: string, engine: string, group: string, params: string[], fallback?: string, pack?: string, needs?: string[], defaults?: Record<string, number>}>} */
   var BY = {};
-  CONF.modes.forEach(function (m) { BY[m.id] = m; });
+  CONF.modes.forEach(function (m) { if (!WITHHELD[m.id]) BY[m.id] = m; });
   var PARAMS = CONF.params;
+  // Every <name>_max of "safety" caps that parameter (react, density, a mode's own) for every way
+  // in: sliders, the HUD's keys and randomise, sets and URL keys all clamp to PARAMS's range.
+  Object.keys(SAFETY).forEach(function (key) {
+    var k = key.slice(0, -4);
+    if (key.slice(-4) === '_max' && PARAMS[k] && SAFETY[key] != null) PARAMS[k].max = Math.min(PARAMS[k].max, SAFETY[key]);
+  });
   var CALM = CONF.calm;
   var STORE = 'sonic.visualizer';
   // A projector's output window (static/js/viz-projector.js): the picture alone.
@@ -67,7 +81,7 @@
   /** A mode's id, an old id (?viz=tunnel) mapped to its successor, or null. */
   function resolve(id) {
     if (!id) return null;
-    var m = CONF.aliases[id] || id;
+    var m = CONF.aliases[id] || WITHHELD[id] || id;
     return BY[m] ? m : null;
   }
 
@@ -210,9 +224,10 @@
    */
   function effective(mode) {
     var m = BY[mode];
+    // A fallback that is withheld (data/visualizer.json "safety") draws its safe mode instead.
     var lacks = (m.needs || []).some(function (n) { return n === 'float' && !floatState; });
     var broken = !glOk() || lacks || (!!m.pack && packFailed[m.pack]);
-    return m.engine === 'gl' && broken && m.fallback ? m.fallback : mode;
+    return m.engine === 'gl' && broken && m.fallback ? WITHHELD[m.fallback] || m.fallback : mode;
   }
 
   /**
@@ -902,7 +917,7 @@
       var lab = /** @type {HTMLElement} */ (row.querySelector('label'));
       lab.setAttribute('for', 'viz-param-' + k);
       lab.setAttribute('data-i18n', 'viz.param.' + k);
-      lab.textContent = named('viz.param.', k);
+      lab.textContent = composed('viz.param.', k);
       var out = /** @type {HTMLElement} */ (row.querySelector('output'));
       out.id = 'viz-param-' + k + '-value';
       out.setAttribute('for', 'viz-param-' + k);
@@ -930,14 +945,15 @@
       else if (source === 'clock') SA.stop();
       else if (device) {
         SA.listen('device', device).then(function () { rememberDevice(device); }, function () { refused(false); });
-      } else if (source === 'tab' || source === 'system' || source === 'mic' || source === 'connect') {
-        var kind = source === 'connect' ? SA.bestSource() : source;
+      } else if (source === 'connect') {
+        // The line-in or the microphone, never a shared tab (ADR 0009); a refusal is a toast.
+        SA.devices().then(function (list) {
+          var best = SA.bestSource(list);
+          return SA.listen(best.kind, best.id);
+        }).catch(function () { refused(true); });
+      } else if (source === 'tab' || source === 'system' || source === 'mic') {
         // A refusal is said beside the buttons that asked, not in a toast over them.
-        SA.listen(/** @type {'tab' | 'system' | 'mic'} */ (kind)).catch(function (err) {
-          // A shared tab without its audio is not a refusal: follow the room instead.
-          if (source === 'connect' && kind === 'tab' && err && err.message === 'no-audio') return SA.listen('mic');
-          throw err;
-        }).catch(function () { refused(source === 'connect'); });
+        SA.listen(source).catch(function () { refused(false); });
       } else if (btn.hasAttribute('data-viz-settings')) { toggleSettings(); return; }
       else if (btn.hasAttribute('data-viz-cinema')) setCinema(!cinema, false);
       else if (btn.hasAttribute('data-viz-share')) share();

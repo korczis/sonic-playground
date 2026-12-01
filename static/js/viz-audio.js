@@ -4,7 +4,8 @@
 // Where the sound comes from. The player is a YouTube iframe on another origin, so the page
 // cannot read its audio; the browser hands it over only when the reader agrees:
 //   tab    the reader shares this tab with its audio (getDisplayMedia); the picture follows the
-//          music exactly. Chrome and Edge on a computer.
+//          music exactly. Chrome and Edge on a computer. Only when the reader picks it by name:
+//          never the default, never from a link or a remembered state (ADR 0009).
 //   system the reader shares the whole screen with the computer's sound (getDisplayMedia with
 //          systemAudio), where the browser offers it (Chromium on Windows and ChromeOS, on macOS
 //          from 14.2): the picture follows everything the computer plays.
@@ -15,6 +16,9 @@
 //   mic    the microphone (getUserMedia); the picture follows the sound in the room. Phones too.
 //   clock  no audio: the picture follows the player's state and time only (moving at 120 bpm
 //          while it plays, resting while it is paused), and says so.
+//
+// Whatever the source, only its analysis exists: nothing is recorded, stored or sent anywhere, the
+// sound is never played back, and a shared screen's picture is stopped as it arrives (ADR 0009).
 //
 // What is heard: 48 log-spaced bands in dB with automatic gain, the waveform, the level and three
 // ranges, onsets of the kick, snare and hi-hat ranges (the rise of each range's level over an
@@ -328,8 +332,17 @@
     var chromium = brands.some(function (b) { return /Chromium/.test(b.brand); });
     return !!(md && md.getDisplayMedia && !phone && chromium);
   }
-  /** The source "Follow the music" asks for: the tab where a computer can share one, else the mic. */
-  function bestSource() { return canShare() ? 'tab' : 'mic'; }
+  /**
+   * The source "Follow the music" asks for (the owner, 2026-11-30, ADR 0009): a loopback input the
+   * browser already lists (the line-in: what the computer plays), else the microphone. A tab or
+   * the screen is shared only when the reader picks it by name, never chosen for them.
+   * @param {SonicAudioDevice[]} list the inputs, as devices() gives them
+   * @returns {{kind: 'device' | 'mic', id: string}}
+   */
+  function bestSource(list) {
+    var line = list.filter(function (d) { return d.loopback; })[0];
+    return line ? { kind: 'device', id: line.id } : { kind: 'mic', id: '' };
+  }
 
   // A loopback device is a virtual input that carries what the computer plays: BlackHole,
   // Loopback and Soundflower on a Mac, VB-Cable ("CABLE Output") and Stereo Mix on Windows, the
