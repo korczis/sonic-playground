@@ -60,6 +60,9 @@ class VisualizerTechnicalPages(unittest.TestCase):
             self.assertNotIn(marker, withheld)
             self.assertIn(marker, offered)
         self.assertIn("data-safe-mode", withheld)
+        # A fallback that is withheld is named as the safe mode it draws.
+        for template in (detail, landing):
+            self.assertIn("{% set fallback = vz.safety.withheld[mode.fallback] %}", template)
 
     def test_no_mode_count_is_typed_by_hand(self):
         # The counts come from the registry ({total}); a number in the copy goes stale with it.

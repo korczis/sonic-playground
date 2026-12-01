@@ -8,6 +8,8 @@
     named instead; the peer list holds only the offered modes. -#}
 {% set vz = load_data(path="data/visualizer.json") %}
 {% set withheld = mode.id in vz.safety.withheld %}
+{#- The WebGL fallback a browser without WebGL 2 draws: a withheld fallback draws its safe mode. -#}
+{% if mode.fallback in vz.safety.withheld %}{% set fallback = vz.safety.withheld[mode.fallback] %}{% else %}{% set fallback = mode.fallback %}{% endif %}
 <div class="{{ <layout part="body" /> }}"><article id="visualizer-tech" data-mode="{{ mode.id }}" class="vt-shell">
   <header class="vt-heading"><a class="vt-back" href="{{ get_url(path='@/visualizations/_index.md', lang=lang) }}">← {{ <tx key="viztech.back" l={l} /> }}</a><p class="vt-eyebrow">Sonic Playground · {{ <tx key="viztech.brand_lab" l={l} /> }}</p><h1>{{ page.title }}</h1><p>{% if lang == "cs" %}{{ mode.concept_cs }}{% else %}{{ mode.concept }}{% endif %}</p></header>
   {%- if withheld %}
@@ -63,7 +65,7 @@
   <section class="vt-section" aria-labelledby="vt-explain-title">
     <h2 id="vt-explain-title">{{ <tx key="viztech.explain" l={l} /> }}</h2>
     <p>{% if lang == "cs" %}{{ mode.concept_cs }}{% else %}{{ mode.concept }}{% endif %}</p>
-    <p><strong>{{ <tx key="viztech.engine" l={l} /> }}</strong> {{ mode.engine }}{% if mode.fallback != "none" %}; {{ <tx key="viztech.fallback" l={l} /> }} {{ mode.fallback }}{% endif %}. <strong>{{ <tx key="viztech.controls" l={l} /> }}</strong> {{ mode.controls | join(sep=", ") }}.</p>
+    <p><strong>{{ <tx key="viztech.engine" l={l} /> }}</strong> {{ mode.engine }}{% if fallback != "none" %}; {{ <tx key="viztech.fallback" l={l} /> }} <span data-fallback="{{ fallback }}">{{ fallback }}</span>{% endif %}. <strong>{{ <tx key="viztech.controls" l={l} /> }}</strong> {{ mode.controls | join(sep=", ") }}.</p>
     <h3>{{ <tx key="viztech.meters" l={l} /> }}</h3>
     <div class="vt-meters">{% for key in ["bass", "mid", "high", "flux"] %}<div class="vt-meter"><span>{% if key == "bass" %}{{ <tx key="viztech.meter.bass" l={l} /> }}{% elif key == "mid" %}{{ <tx key="viztech.meter.mid" l={l} /> }}{% elif key == "high" %}{{ <tx key="viztech.meter.high" l={l} /> }}{% else %}{{ <tx key="viztech.meter.flux" l={l} /> }}{% endif %}</span><meter min="0" max="2" value="0" data-tech-meter="{{ key }}">0</meter><output data-tech-value="{{ key }}">0.00</output></div>{% endfor %}</div>
   </section>

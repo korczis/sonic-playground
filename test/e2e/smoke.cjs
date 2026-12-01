@@ -7086,6 +7086,10 @@ async function shot(page, name) {
     check(!cardIds.some((id) => withheldIds.includes(id))
       && listed.length === withheldIds.length && withheldIds.every((id) => listed.includes(id)),
       `visualizer lab: no withheld mode is a card; all ${withheldIds.length} are in the marked list`);
+    // A WebGL fallback that is withheld draws its safe mode, and the copy names that one.
+    const fallbacks = await page.locator('#visualizer-directory [data-fallback]').evaluateAll((es) => es.map((e) => e.getAttribute('data-fallback')));
+    check(fallbacks.length > 0 && !fallbacks.some((id) => withheldIds.includes(id)),
+      `visualizer lab: no card names a withheld fallback (${[...new Set(fallbacks)].join(', ')})`);
     check((await page.locator('#vt-modes-title').textContent()).includes(String(offeredIds.length)),
       'visualizer lab: the heading counts the offered modes');
     check(await page.locator('aside [data-i18n="menu.visualizations"]').isVisible(),
@@ -7214,6 +7218,8 @@ async function shot(page, name) {
       safe: (document.querySelector('[data-safe-mode]') || {}).getAttribute
         ? document.querySelector('[data-safe-mode]').getAttribute('data-safe-mode') : '',
     }));
+    heldPage.fallback = await page.evaluate(() => (document.querySelector('[data-fallback]') || { getAttribute: () => '' }).getAttribute('data-fallback'));
+    check(!withheldIds.includes(heldPage.fallback), `visualizer guide (${held}): its fallback is an offered mode (${heldPage.fallback})`);
     check(heldPage.marked && !heldPage.preview && !heldPage.open && !heldPage.form
       && heldPage.safe === registry.safety.withheld[held],
       `visualizer guide (${held}, withheld): marked, no preview, open button or form; names ${heldPage.safe} (${JSON.stringify(heldPage)})`);
