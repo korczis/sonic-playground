@@ -1494,7 +1494,7 @@
   function define(id, spec) {
     if (MODES[id]) throw new Error('viz-gl: ' + id + ' is defined twice');
     if (!spec || typeof spec.build !== 'function' || !Array.isArray(spec.palette)) {
-      throw new Error('viz-gl: ' + id + ' needs a build and a palette');
+      throw new Error('viz-gl: ' + id + ' needs a build and a palette'); // untested: a family file's programming error; the smoke loads every shipped family, each with both
     }
     MODES[id] = spec.build;
     PALETTE[id] = spec.palette;

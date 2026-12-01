@@ -833,5 +833,49 @@ class Repository(unittest.TestCase):
                          "static/data/catalog.json is stale; run npm run derive")
 
 
+
+class TrackStructuredData(unittest.TestCase):
+    """The review's JSON-LD (data/derived/jsonld.json): the recording's duration where the front
+    matter knows the video's length; the Article's image (its page's card), author and publisher (the site's author), and its site by @id."""
+
+    @staticmethod
+    def t(source, extra=None):
+        return catalog.Track(source=source, path=source.replace(".md", "/"), title="A - B", artist="A",
+                             track="B", inferred="", date="2026-11-28", description="d", youtube_id=None,
+                             thumbnail="", thumbnail_local=False, words=600,
+                             facets={"genre": ["techno"], "sentiment": [], "mood": [], "concept": []},
+                             full_extra=extra or {})
+
+    def test_an_iso_8601_duration(self):
+        self.assertEqual([catalog.iso_duration(d) for d in ("2:45", "1:02:05", "4:00", "0:00")],
+                         ["PT2M45S", "PT1H2M5S", "PT4M", "PT0S"])
+
+    def test_the_author_is_the_person_every_page_names(self):
+        self.assertEqual(catalog.author_id("https://x.org/site"), "https://x.org/site/author/#person")
+
+    def test_the_card_is_the_page_path_slugified(self):
+        self.assertTrue(catalog.card_url("https://x.org", "cs/a-b/").startswith("https://x.org/og/cs-a-b.jpg"))
+        self.assertTrue(catalog.card_url("https://x.org", "").startswith("https://x.org/og/home.jpg"))
+
+    def test_the_recording_and_the_article(self):
+        tracks = [self.t("a-b.md", {"video_duration": "2:45"}), self.t("c-d.md")]
+        translated = {"cs": {"a-b.md": {"path": "cs/a-b/", "title": "A - B", "description": "d", "words": 600}}}
+        ld = catalog.jsonld(tracks, translated)
+        recording, article = ld["en"]["a-b.md"]["@graph"]
+        self.assertEqual(recording["duration"], "PT2M45S")
+        self.assertTrue(article["image"].split("?")[0].endswith("/og/a-b.jpg"))
+        self.assertEqual(article["datePublished"], "2026-11-28")
+        self.assertNotIn("dateModified", article)
+        self.assertEqual(article["publisher"], article["author"])
+        self.assertTrue(article["author"]["@id"].endswith("/author/#person"))
+        self.assertTrue(article["isPartOf"]["@id"].endswith("/#website"))
+        local = ld["cs"]["a-b.md"]["@graph"][1]
+        self.assertNotIn("dateModified", local)
+        self.assertTrue(local["image"].split("?")[0].endswith("/og/cs-a-b.jpg"))
+        other_recording, other = ld["en"]["c-d.md"]["@graph"]
+        self.assertNotIn("duration", other_recording)
+        self.assertNotIn("dateModified", other)
+        self.assertNotIn("dateModified", catalog.jsonld([self.t("e-f.md")])["en"]["e-f.md"]["@graph"][1])
+
 if __name__ == "__main__":
     unittest.main()
