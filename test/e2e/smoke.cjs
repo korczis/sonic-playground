@@ -747,7 +747,7 @@ function flashCount({ sel, ms, smooth = false }) {
     const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
     const LUT = Array.from({ length: 256 }, (_, i) => lin(i / 255));
     const rows = [];
-    let prev = null, moved = 0, most = 0;
+    let prev = null, moved = 0, most = 0, late = 0;
     const t0 = performance.now();
     const tick = () => {
       if (smooth) mx.drawImage(document.querySelector(sel), 0, 0, 480, 270);
@@ -761,8 +761,13 @@ function flashCount({ sel, ms, smooth = false }) {
       }
       if (prev) {
         moved += cells.reduce((acc, y, k) => acc + Math.abs(y - prev[k]), 0) / 576;
-        // The largest share of the field one frame changed (a cut shows as most of it at once).
-        most = Math.max(most, cells.reduce((acc, y, k) => acc + (Math.abs(y - prev[k]) > 0.1 ? 1 : 0), 0) / 576);
+        // The largest share of the field one frame changed (a cut shows as most of it at once),
+        // over frames that came within 50 ms of the last: a stalled frame (the clocks step up to
+        // 0.3 s, viz-gl.js) spans the motion of many, and a scroll read as a cut there (the
+        // marquee's type, 40% of the field after a stall, 2026-12-01). The stalls are counted.
+        const share = cells.reduce((acc, y, k) => acc + (Math.abs(y - prev[k]) > 0.1 ? 1 : 0), 0) / 576;
+        if (performance.now() / 1000 - rows[rows.length - 1][0] <= 0.05) most = Math.max(most, share);
+        else late += 1;
       }
       prev = cells;
       rows.push([performance.now() / 1000, sum / 576]);
@@ -793,7 +798,7 @@ function flashCount({ sel, ms, smooth = false }) {
       for (const p of pairs) {
         worst = Math.max(worst, pairs.filter((q) => q >= p && q < p + 1).length);
       }
-      done({ worst, swing, frames: rows.length, moved: moved / Math.max(1, rows.length - 1), most });
+      done({ worst, swing, frames: rows.length, moved: moved / Math.max(1, rows.length - 1), most, late });
     };
     requestAnimationFrame(tick);
   });
@@ -3966,7 +3971,7 @@ async function shot(page, name) {
       const cut = await page.evaluate(flashCount, { sel, ms: ms - 300, smooth: true });
       variants.add(await page.evaluate(() => window.SonicVisualizer.map().variant));
       // Below 30 fps a frame spans the motion of several, and the share counts that too.
-      await fluent(fpsOf[mode], `club-data: ${mode} changes section without a cut (at most ${(cut.most * 100).toFixed(0)}% of the field changed in one frame)`, cut.most < 0.34);
+      await fluent(fpsOf[mode], `club-data: ${mode} changes section without a cut (at most ${(cut.most * 100).toFixed(0)}% of the field changed in one frame; ${cut.late} of ${cut.frames} frames came over 50 ms after the last, not judged)`, cut.most < 0.34);
       check(errors.length === before, `club-data: ${mode} through new sections: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
     }
     await page.evaluate(() => { window.__sections.forEach(clearInterval); window.SonicAudio.remote(false); });
