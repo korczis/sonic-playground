@@ -1,18 +1,23 @@
 {#- A track (Flowbite Pro Publisher "background image" article): the hero with the track's still,
     the article card overlapping it with the byline, share row, video and review, a sidebar of
     what the catalogue derives (facets, listen, details, how the artist was inferred), then the
-    related tracks with the terms they share (Publisher "related articles"), its neighbourhood
-    graph, and the neighbours in time. A page outside the catalogue falls back to the plain page
-    header. Strings: data/i18n/. -#}
+    educational parts and its Connections (the curated links both ways, the mentions and the
+    related tracks with the terms they share, with their map; ADR 0008), and the neighbours in
+    time. A page outside the catalogue falls back to the plain page header. Strings: data/i18n/. -#}
 {% extends "base.html" %}
 {%- block content %}
 {%- if page.description %}{% set lead = page.description %}{% else %}{% set lead = "" %}{% endif %}
 {%- set home = get_url(path="@/_index.md", lang=lang) %}
 {%- set card = "rounded-lg border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800" %}
+{%- set island = {"rows": [], "groups": {"related": 0}} %}{% set has_conn = false %}
 {%- if track %}
 {#- What the owner's Spotify history says about this song (data/spotify/index.json, ADR 0007). -#}
 {%- set sp_index = load_data(path="data/spotify/index.json", required=false) -%}
 {%- set sp = false %}{% set sp_track = "" %}
+{#- Its relations (ADR 0008): the island of data/derived/graph.json, the reasons in this language. -#}
+{%- set graph = load_data(path="data/derived/graph.json") -%}
+{%- set island = graph.islands[track.source | replace(from=".md", to="")] -%}
+{%- set has_conn = island.rows | length > island.groups.related -%}
 {%- if sp_index and track.source in sp_index.reviews %}{% set sp = sp_index.reviews[track.source] %}{% if sp.track %}{% set sp_track = sp.track %}{% endif %}{% endif %}
 {{ <track_hero t={track} home={home} l={l} lead={lead} /> }}
 {%- else %}
@@ -38,15 +43,15 @@
           parts of the educational article the page has; derived, never written. -#}
       {%- set has_learn = track and page.extra.learning %}
       {%- set has_questions = has_learn and page.extra.learning.questions %}
-      {%- set extras = [track and track.versions, has_learn, track and page.taxonomies.concept, track and page.extra.connections, has_questions, track and facts.extra.sources, track and track.related | length > 0] %}
+      {%- set extras = [track and track.versions, has_learn, track and page.taxonomies.concept, has_questions, track and facts.extra.sources, track and has_conn, track and island.groups.related > 0] %}
       {%- set_global nparts = page.toc | length %}
       {%- for x in extras %}{% if x %}{% set_global nparts = nparts + 1 %}{% endif %}{% endfor %}
       {%- if nparts > 2 %}
       {%- set chip = "shrink-0 rounded-full border border-gray-200 bg-gray-50 px-3 py-1 font-medium text-gray-700 hover:border-primary-300 hover:bg-primary-50 hover:text-primary-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600 dark:hover:text-white" %}
       <nav aria-label="{{ <tr key="track.contents" l={l} /> }}" data-i18n-aria-label="track.contents" data-contents class="-mx-1 mb-6 flex gap-2 overflow-x-auto px-1 pb-1 text-sm">
         {%- for h in page.toc %}<a href="{{ h.permalink }}" class="{{ chip }}">{{ h.title }}</a>{% endfor %}
-        {%- set anchors = ["versions-title", "learn-title", "concepts-title", "connections-title", "discuss-title", "refs-title", "related-title"] %}
-        {%- set keys = ["versions.title", "learn.title", "learn.concepts", "learn.connections", "learn.questions", "learn.references", "track.more_like"] %}
+        {%- set anchors = ["versions-title", "learn-title", "concepts-title", "discuss-title", "refs-title", "connections-title", "related-title"] %}
+        {%- set keys = ["versions.title", "learn.title", "learn.concepts", "learn.questions", "learn.references", "conn.title", "track.more_like"] %}
         {%- for x in extras %}{% if x %}<a href="#{{ anchors[loop.index0] }}" class="{{ chip }}" data-i18n="{{ keys[loop.index0] }}">{{ l[keys[loop.index0]] }}</a>{% endif %}{% endfor %}
       </nav>
       {%- endif %}
@@ -85,14 +90,6 @@
       <div class="grid grid-cols-1 gap-4 md:grid-cols-2">{% for x in catalog.concepts %}{% if x.term in page.taxonomies.concept %}{{ <concept_card c={x} l={l} /> }}{% endif %}{% endfor %}</div>
     </section>
     {%- endif %}
-    {%- if track and page.extra.connections %}
-    <section aria-labelledby="connections-title" class="space-y-3">
-      <h2 id="connections-title" class="text-lg font-semibold text-gray-900 dark:text-white">{{ <tx key="learn.connections" l={l} /> }}</h2>
-      <div class="grid grid-cols-1 gap-3 md:grid-cols-2" id="connections-list" data-playlist>
-        {%- for c in page.extra.connections %}{% if c.source in catalog.lookup %}{{ <connection_card t={catalog.tracks[catalog.lookup[c.source]]} why={c.why} l={l} /> }}{% endif %}{% endfor %}
-      </div>
-    </section>
-    {%- endif %}
     {%- if track and page.extra.learning and page.extra.learning.questions %}
     {{ <discussion questions={page.extra.learning.questions} l={l} /> }}
     {%- endif %}
@@ -100,27 +97,9 @@
     {{ <references sources={facts.extra.sources} l={l} /> }}
     {%- endif %}
 
-    {%- if track and track.related | length > 0 %}
-    <section aria-labelledby="related-title" class="{{ card }} p-4 sm:p-6 xl:p-8">
-      <div class="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 id="related-title" class="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">{{ <tx key="track.more_like" l={l} /> }}</h2>
-          <p class="text-sm text-gray-500 dark:text-gray-400">{{ <tx key="track.more_like_caption" l={l} /> }}</p>
-        </div>
-        {%- if track.youtube %}
-        {{ <play_all target="related-list" l={l} lkey="track.play_related" vars={ {"n": track.related | length} } /> }}
-        {%- endif %}
-      </div>
-      <div id="related-list" data-playlist class="grid gap-6 md:grid-cols-2">
-        {%- for r in track.related %}
-        {%- set rt = catalog.tracks[catalog.lookup[r.source]] %}
-        {%- set_global shared = "" %}
-        {%- for x in r.shared %}{% set k = "term." ~ x | replace(from=":", to=".") %}{% if k in l %}{% set lab = l[k] %}{% else %}{% set lab = x | split(pat=":") | last %}{% endif %}{% if loop.first %}{% set_global shared = lab %}{% else %}{% set_global shared = shared ~ ", " ~ lab %}{% endif %}{% endfor %}
-        {{ <related_card t={rt} shared={shared} score={r.score} l={l} /> }}
-        {%- endfor %}
-      </div>
-    </section>
-    {{ <chart_card id="chart-neighbourhood" chart="graph" ckey="track.neighbourhood_chart" l={l} height="h-[28rem]" focus={track.source} /> }}
+    {#- Its connections (ADR 0008): curated both ways, mentions, and the most alike, with the map. -#}
+    {%- if track and island.rows | length > 0 %}
+    {{ <connections island={island} reasons={graph.reasons[lang]} fallback={graph.reasons[config.default_language]} rules={graph.rules} l={l} /> }}
     {%- endif %}
 
     {%- if page.lower or page.higher %}
@@ -151,7 +130,7 @@
       <div class="mb-4 flex flex-wrap gap-2">{{ <facet_badges terms={track.facets[kind]} kind={kind} l={l} size="sm" /> }}</div>
       {%- endif %}
       {%- endfor %}
-      <a href="{{ home }}?genre={{ track.facets.genre | first | urlencode }}" class="inline-flex items-center text-sm font-medium text-primary-700 hover:underline dark:text-primary-400">{%- set gk = "term.genre." ~ track.facets.genre | first %}{% if gk in l %}{% set glabel = l[gk] %}{% else %}{% set glabel = track.facets.genre | first %}{% endif %}{{ <tx key="track.explore_more" l={l} vars={ {"genre": glabel} } /> }}{{ <icon name="arrow-right" cls="ml-1.5 h-4 w-4" /> }}</a>
+      <a href="{{ home }}?genre={{ track.facets.genre | first | urlencode }}#explorer-title" class="inline-flex items-center text-sm font-medium text-primary-700 hover:underline dark:text-primary-400">{%- set gk = "term.genre." ~ track.facets.genre | first %}{% if gk in l %}{% set glabel = l[gk] %}{% else %}{% set glabel = track.facets.genre | first %}{% endif %}{{ <tx key="track.explore_more" l={l} vars={ {"genre": glabel} } /> }}{{ <icon name="arrow-right" cls="ml-1.5 h-4 w-4" /> }}</a>
     </div>
     <div class="{{ card }} p-4 sm:p-6">
       <h2 class="mb-1 text-lg font-semibold text-gray-900 dark:text-white">{{ <tx key="track.listen" l={l} /> }}</h2>

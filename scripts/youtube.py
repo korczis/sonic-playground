@@ -41,6 +41,9 @@ from pathlib import Path
 from typing import Any
 
 PAGES = ("https://www.youtube.com/results?", "https://www.youtube.com/watch?")
+# The browser User-Agent and the consent cookie make the page answer as it does a reader; reading
+# it by script is an owner-accepted risk within ADR 0010's bounds (tooling only, INTERVAL apart,
+# metadata only, never media), never a way around a block (rule project.provider-policy).
 HEADERS = {
     "Cookie": "CONSENT=YES+1; SOCS=CAI",
     "Accept-Language": "en",

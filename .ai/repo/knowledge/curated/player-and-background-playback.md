@@ -7,7 +7,7 @@ title: "The bottom-bar player keeps playing across pages; a locked phone stops a
 description: "When changing the player, the router, playlists or anything about playback on phones."
 status: verified
 epistemics: observed
-date: 2026-11-22
+date: 2026-11-30
 tags:
   - player
   - youtube
@@ -36,7 +36,7 @@ provenance:
   written.
 - The bar: previous (restarts past 3 s), next, repeat (off, all, one), the queue panel (now
   playing, up next with reorder and remove, played; shuffle, clear, Escape closes it), the video
-  small (default, and always on a phone) or large, minimise to a corner pill, close. State flags
+  at its default size (always on a phone) or large, minimise to a corner pill, close. State flags
   on `<html>`: `data-player-state`, `-view-state`, `-video-state`, `-queue-state`
   (knowledge html-state-flags-never-collide).
 - Destructive actions (clear, remove, close, Play all or Radio over a queue) offer Undo in the
@@ -56,6 +56,29 @@ provenance:
   time survive a reload (localStorage; nothing third-party loads until play is pressed again);
   lock-screen and hardware media keys work through the Media Session API while the page is
   active; the video stays visible while it plays (YouTube's API terms require a visible player).
+- Never under 200x200 px (2026-11-30). YouTube's Required Minimum Functionality: "Embedded
+  players must have a viewport that is at least 200px by 200px". The old default measured 224x126;
+  the owner chose to comply by default ([[owner-answers-2026-11-30]]). `styles/app.css` sizes the
+  box by `--player-video-w` / `--player-video-h`: 356x200 on desktop (16:9 at 200 px), 480x270
+  large (capped by a short screen, never under the default), on a phone the screen's width less
+  the gutters at 16:9 and at least 200 px tall; beside an open queue on a narrow screen the box
+  keeps 200 px of height and YouTube letterboxes the picture; minimised it keeps its size. The
+  page's end, the phone's queue and track menu are bounded by `--player-video-h`. The smoke part
+  `first listen` measures the frame at 320 to 2560 px, portrait and landscape, playing, with the
+  queue and the menu open, large and minimised, and hit-tests it each time.
+- A tap is never lost (2026-11-30). On a throttled phone the landing is parsed for seconds with
+  its Play already on screen, and the deferred scripts run only after that: a tap in that window
+  did nothing (the Product Evolution audit: never played within 60 s on a slow profile). An
+  inline listener in `templates/base.html` keeps every tap on a player control in order
+  (`window.SonicEarlyTaps`, each marked `aria-busy`, shown dimmed; a repeated tap on the same
+  control is one tap, so a double tap never pauses what it started) and `player.js` replays them
+  once it listens. If the player never comes (its script failed), a tapped link (the video's
+  still) still leads to YouTube once the page has loaded.
+- Focus is never hidden by the player (WCAG 2.2 2.4.11, a review of 2026-12-01). While the bar
+  shows, `scroll-padding-bottom` on the document and `#main-content` is the bar's height, plus
+  `--player-video-h` with the video docked, so a focused element scrolls clear of both; the
+  control that started playback is scrolled clear if the new video lies over it. The toast keeps
+  off the open queue and track menu as it keeps off the video.
 
 ## The URL is the state (2026-11-22)
 
@@ -96,6 +119,12 @@ to keep playing would break YouTube's terms. So the site does not try. Instead:
   background for Premium members;
 - every track page has a "Listen" card with search links (derived from artist and track) to
   YouTube Music, Spotify, Apple Music and Discogs, whose apps play in the background.
+
+The visualiser's tab capture is not extraction: the browser hands the page the tab's mixed
+output only after the reader picks "Analyse this tab's audio" in its settings, and the page keeps
+features, never sound. The owner accepted that reading of YouTube's policies (III.I.7) on
+2026-11-30, with four requirements the smoke test proves (ADR 0009, rule
+`project.provider-policy`).
 
 ## How to apply
 

@@ -8,15 +8,12 @@
 // ECharts and the catalogue only when a chart comes within NEAR of the viewport (a track page's
 // graph sits below the review: a reader who never reaches it never pays ~380 kB gzip for it),
 // and disposes its charts when the router leaves.
-window.Sonic.module('charts', function mount() {
+// The layer's shared parts (window.SonicChartKit): the validated palettes, the tooltip frame and
+// the option of the review's constellation map (static/js/constellation.js draws it from the
+// page's island, ADR 0008). Every ECharts option lives in this file, which scripts/vendor.mjs
+// reads to build exactly the modules the site uses.
+window.SonicChartKit = (function () {
   'use strict';
-  var holders = Array.prototype.slice.call(document.querySelectorAll('[data-chart]'));
-  if (!holders.length) return null;
-  var body = document.body;
-  var base = window.Sonic.base;
-  var t = function (key, vars) { return window.Sonic.t(key, vars); };
-  var alive = true;
-
   // Validated palettes (dataviz validator, 2026-11-12): categorical first three slots pass
   // all-pairs in both modes on white / gray-800; single-series violet >= 3:1 on both surfaces.
   var PALETTE = {
@@ -34,6 +31,87 @@ window.Sonic.module('charts', function mount() {
   function theme() {
     return document.documentElement.classList.contains('dark') ? PALETTE.dark : PALETTE.light;
   }
+  function tooltip(p) {
+    return {
+      backgroundColor: p.surface, borderColor: p.grid, borderWidth: 1,
+      textStyle: { color: p.ink, fontSize: 13 }, extraCssText: 'border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.12)',
+    };
+  }
+
+  // The constellation of one review (ADR 0008): its neighbours on rings by relation (curated
+  // inside, mentioned, then the most alike), each ring ordered as the ledger lists it, so the same
+  // island always gives the same picture (no physics). One link per visible ledger row: curated
+  // solid with an arrow in the authored direction (both ends when it goes both ways), a mention
+  // dotted, the most alike dashed. A mark's data carries its neighbour (peer) and its row's group.
+  var RINGS = { mutual: 0, out: 0, in: 0, mention: 1, related: 2 };
+  var STYLE = { connection: 'solid', mention: 'dotted', related: 'dashed' };
+  /**
+   * @param {{island: any, rows: Array<{group: string, peer: string, edges: string[]}>, selected: string,
+   *   p: any, reduced: boolean, roam: boolean, label: string, what: (row: any) => string}} m
+   */
+  function constellation(m) {
+    var island = m.island;
+    var p = m.p;
+    var ring = {};
+    m.rows.forEach(function (r) {
+      if (!(r.peer in ring) || RINGS[r.group] < ring[r.peer]) ring[r.peer] = RINGS[r.group];
+    });
+    var byRing = [[], [], []];
+    m.rows.forEach(function (r) { if (ring[r.peer] === RINGS[r.group] && byRing[ring[r.peer]].indexOf(r.peer) < 0) byRing[ring[r.peer]].push(r.peer); });
+    var at = {};
+    at[island.focus] = [0, 0];
+    byRing.forEach(function (peers, k) {
+      var radius = 120 + k * 90;
+      peers.forEach(function (peer, i) {
+        var angle = -Math.PI / 2 + (2 * Math.PI * (i + (k % 2) / 2)) / peers.length;
+        at[peer] = [Math.round(radius * Math.cos(angle)), Math.round(radius * Math.sin(angle))];
+      });
+    });
+    var colour = { 0: p.categorical[0], 1: p.categorical[1], 2: p.categorical[2] };
+    var nodes = Object.keys(at).map(function (id) {
+      var n = island.nodes[id];
+      var focus = id === island.focus;
+      var chosen = id === m.selected;
+      return { id: id, name: n.artist + ' – ' + n.track, peer: focus ? '' : id, x: at[id][0], y: at[id][1],
+        symbolSize: focus ? 30 : chosen ? 22 : 14,
+        itemStyle: { color: focus ? p.single : colour[ring[id]], borderColor: chosen ? p.ink : p.surface, borderWidth: chosen ? 3 : 1.5 },
+        label: { show: focus || chosen, color: p.ink, fontSize: 12, position: 'right' } };
+    });
+    var links = m.rows.map(function (r) {
+      var e = island.edges[r.edges[0]];
+      var both = r.group === 'mutual';
+      var out = both || e.from === island.focus;
+      return { source: out ? island.focus : r.peer, target: out ? r.peer : island.focus, peer: r.peer, group: r.group,
+        what: m.what(r), symbol: both ? ['arrow', 'arrow'] : ['none', 'arrow'],
+        lineStyle: { type: STYLE[e.type], color: colour[RINGS[r.group]], width: r.peer === m.selected ? 3 : 1.5,
+          curveness: r.group === 'related' ? 0.2 : r.group === 'mention' ? 0.1 : 0 } };
+    });
+    return {
+      animation: !m.reduced,
+      aria: { enabled: true, label: { description: m.label } },
+      backgroundColor: 'transparent',
+      textStyle: { fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif' },
+      tooltip: Object.assign(tooltip(p), { formatter: function (e) {
+        return e.dataType === 'edge' ? e.data.what : '<b>' + e.data.name + '</b>';
+      } }),
+      series: [{ type: 'graph', layout: 'none', roam: m.roam, draggable: false, data: nodes, links: links,
+        edgeSymbol: ['none', 'arrow'], edgeSymbolSize: 8, left: 24, right: 24, top: 24, bottom: 24,
+        emphasis: { focus: 'adjacency', label: { show: true, color: p.ink } } }],
+    };
+  }
+  return { theme: theme, tooltip: tooltip, constellation: constellation };
+})();
+
+window.Sonic.module('charts', function mount() {
+  'use strict';
+  var holders = Array.prototype.slice.call(document.querySelectorAll('[data-chart]'));
+  if (!holders.length) return null;
+  var body = document.body;
+  var base = window.Sonic.base;
+  var t = function (key, vars) { return window.Sonic.t(key, vars); };
+  var alive = true;
+
+  var theme = window.SonicChartKit.theme;
   function label(kind, term) { return window.Sonic.term(kind, term); }
   // Through the router, so the player keeps playing (rule project.navigation-integrity).
   function go(url) { if (window.SonicRouter) window.SonicRouter.go(url); else window.location.href = url; }
@@ -46,12 +124,7 @@ window.Sonic.module('charts', function mount() {
       splitLine: { lineStyle: { color: p.grid } },
     };
   }
-  function tooltip(p) {
-    return {
-      backgroundColor: p.surface, borderColor: p.grid, borderWidth: 1,
-      textStyle: { color: p.ink, fontSize: 13 }, extraCssText: 'border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.12)',
-    };
-  }
+  var tooltip = window.SonicChartKit.tooltip;
 
   // --- The chart forms. Each returns {option, rows, onClick}. --------------------------------
   var FORMS = {

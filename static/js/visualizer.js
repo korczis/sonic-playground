@@ -9,8 +9,9 @@
 //
 // The sound, where it comes from and what is heard in it, is static/js/viz-audio.js
 // (window.SonicAudio); the controls always say which source is active. Nothing asks for a
-// permission by itself: the reader presses "Follow the music" (the tab on a computer that can
-// share one, the microphone elsewhere) or chooses a source in the settings.
+// permission by itself: the reader presses "Follow the music" (a loopback input the browser
+// already lists, else the microphone) or chooses a source in the settings. This tab or the screen
+// is shared only when the reader picks it there, and it is said as analysis (ADR 0009).
 //
 // Fullscreen: SonicVisualizer.open() lays the picture over the page below the player (z 35,
 // under the queue and panels at 40 and the bar at 50), with no chrome; it closes the queue and
@@ -32,11 +33,22 @@
   var body = document.body;
   var html = document.documentElement;
   var CONF = readConf();
-  var MODES = CONF.modes.map(function (m) { return m.id; });
+  // Photosensitivity (data/visualizer.json "safety"): the modes over WCAG 2.3.1's three flashes a
+  // second are withheld - offered nowhere, and a link or saved choice naming one opens its safe
+  // mode - and react is capped. The smoke test lifts both (window.__vizSafetyOff, set before the
+  // page loads) to keep measuring the withheld modes; nothing a reader can do sets it.
+  var SAFETY = /** @type {any} */ (window).__vizSafetyOff ? {} : CONF.safety || {};
+  /** @type {Record<string, string>} */
+  var WITHHELD = SAFETY.withheld || {};
+  var MODES = CONF.modes.map(function (m) { return m.id; }).filter(function (id) { return !WITHHELD[id]; });
   /** @type {Record<string, {id: string, engine: string, group: string, params: string[], fallback?: string, pack?: string, needs?: string[], defaults?: Record<string, number>}>} */
   var BY = {};
-  CONF.modes.forEach(function (m) { BY[m.id] = m; });
+  CONF.modes.forEach(function (m) { if (!WITHHELD[m.id]) BY[m.id] = m; });
   var PARAMS = CONF.params;
+  ['react', 'density'].forEach(function (k) {
+    var cap = SAFETY[k + '_max'];
+    if (cap != null && PARAMS[k]) PARAMS[k].max = Math.min(PARAMS[k].max, cap);
+  });
   var CALM = CONF.calm;
   var STORE = 'sonic.visualizer';
   // A projector's output window (static/js/viz-projector.js): the picture alone.
@@ -55,7 +67,7 @@
   /** A mode's id, an old id (?viz=tunnel) mapped to its successor, or null. */
   function resolve(id) {
     if (!id) return null;
-    var m = CONF.aliases[id] || id;
+    var m = CONF.aliases[id] || WITHHELD[id] || id;
     return BY[m] ? m : null;
   }
 
@@ -189,9 +201,10 @@
    */
   function effective(mode) {
     var m = BY[mode];
+    // A fallback that is withheld (data/visualizer.json "safety") draws its safe mode instead.
     var lacks = (m.needs || []).some(function (n) { return n === 'float' && !floatState; });
     var broken = !glOk() || lacks || (!!m.pack && packFailed[m.pack]);
-    return m.engine === 'gl' && broken && m.fallback ? m.fallback : mode;
+    return m.engine === 'gl' && broken && m.fallback ? WITHHELD[m.fallback] || m.fallback : mode;
   }
 
   /**
@@ -208,6 +221,8 @@
       params: opt.params || paramsFor(opt.mode) };
     // The grammar's signals for this picture, with its own envelopes (static/js/viz-map.js).
     var mapper = window.SonicVizMap.create();
+    // Its own reader of the analysis: its own step and its own beats.
+    var who = SA.reader();
     /** @type {SonicVizScratch} */
     var scratch = { t: 0, params: st.params, m: mapper.map };
     /** @type {{engine: string, set: (id: string) => void, remove: () => void, resize: () => void, memory?: () => {textures: number, geometries: number, scale: number}} | null} */
@@ -237,19 +252,24 @@
     }) : null;
     if (seen) seen.observe(el);
     var size = el.clientWidth + 'x' + el.clientHeight;
+    // Its size in CSS pixels, read on a resize only (the flash meter's grid follows it).
+    var dims = [el.clientWidth || 1, el.clientHeight || 1];
     var sized = 'ResizeObserver' in window ? new ResizeObserver(function () {
       var now = el.clientWidth + 'x' + el.clientHeight;
       if (now === size) return;
       size = now;
+      dims = [el.clientWidth || 1, el.clientHeight || 1];
       scratch = { t: scratch.t, params: st.params, m: mapper.map };
       if (runner) runner.resize();
     }) : null;
     if (sized) sized.observe(el);
 
+    /** @type {Record<string, number>} */
+    var held = {};
     /** One frame's bookkeeping, shared by both engines: null when nothing should be drawn. */
     function step() {
       if (gone || document.hidden || !st.visible) return null;
-      var a = analyse();
+      var a = analyse(who);
       var age = (performance.now() - st.started) / 1000;
       if (st.cycle && age > 40 && !cycling) {
         cycling = true;
@@ -263,11 +283,104 @@
         }, 0);
       }
       scratch.t = age * (opt.slow || 1);
-      scratch.params = st.params;
       scratch.m = mapper.frame(a, st.params);
+      // The flash governor holds back the react control the modes read, so every mode's own
+      // reaction to the music (its waveform, its bars, its terrain) falls with the depth; react
+      // 0 is each mode's calm picture. The controls themselves stay as the reader set them.
+      var depth = mapper.depth();
+      if (depth < 1) {
+        for (var k in held) if (!(k in st.params)) delete held[k];
+        Object.assign(held, st.params);
+        held.react = st.params.react * depth;
+        // And the pace: what still moves at react 0 (a cloud's turn, a tunnel's travel) moves
+        // at half the speed, so bright structures sweep a field less often.
+        if (typeof st.params.speed === 'number') {
+          held.speed = st.params.speed * (0.5 + 0.5 * depth);
+        }
+      }
+      scratch.params = depth < 1 ? held : st.params;
       st.frames += 1;
       el.setAttribute('data-visualizer-frame', String(st.frames));
-      return a;
+      return mapper.picture(a);
+    }
+
+    // The flash meter's eye on a p5 picture (static/js/viz-map.js): at the start of the next
+    // frame (its last frame still on the canvas) the canvas is drawn on the GPU at 4 px a cell
+    // into one half of a small atlas, and every second frame both halves are read at once and
+    // box-filtered by the meter. Any read of a canvas waits for the GPU to finish what it draws:
+    // read straight after drawing, flux's cost 2.5 ms a frame on Metal, a frame later and half
+    // as often far less (measured 2026-11-25). Shrunk straight to the grid, the canvas aliased
+    // fine light into swings of whole cells: tower read 3 flashes a second, its box filter 1.
+    var atlas = document.createElement('canvas');
+    var ag = /** @type {CanvasRenderingContext2D} */ (atlas.getContext('2d'));
+    var small = document.createElement('canvas');
+    var sg = /** @type {CanvasRenderingContext2D} */ (
+      small.getContext('2d', { willReadFrequently: true }));
+    var half = 0, halves = [0, 0];
+    /** @param {HTMLCanvasElement} src */
+    function look2d(src) {
+      var t0 = performance.now();
+      var g = mapper.meter.layout(dims[0], dims[1]);
+      var w = g[0] * 4, h = g[1] * 4;
+      if (small.width !== w * 2 || small.height !== h) {
+        atlas.width = small.width = w * 2;
+        atlas.height = small.height = h;
+        half = 0;
+      }
+      ag.imageSmoothingQuality = 'high';
+      ag.drawImage(src, half * w, 0, w, h);
+      halves[half] = t0 / 1000;
+      half ^= 1;
+      if (half === 0) {
+        sg.globalCompositeOperation = 'copy';
+        sg.drawImage(atlas, 0, 0);
+        var px = sg.getImageData(0, 0, w * 2, h).data;
+        mapper.meter.feed(px, halves[0], 0, w * 2, 4);
+        mapper.meter.feed(px, halves[1], w, w * 2, 4);
+      }
+      mapper.meter.cost(performance.now() - t0);
+    }
+
+    // The flash governor's output gain on a p5 picture (static/js/viz-map.js): black over the
+    // frame drawn. A mode that draws on its last frame (trails, feedback) would darken it again
+    // every frame, so the next frame first takes the dimming back off (the canvas added to itself,
+    // 1/gain over all); flux went black under a gain of 0.41 without it.
+    var dimmed = 1, lift = /** @type {HTMLCanvasElement | null} */ (null);
+    /** @param {any} p @param {number} gain */
+    function dim(p, gain) {
+      dimmed = gain;
+      if (gain >= 0.999) return;
+      var g = p.drawingContext;
+      g.save();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalCompositeOperation = 'source-over';
+      g.globalAlpha = 1;
+      g.fillStyle = 'rgba(0,0,0,' + (1 - gain).toFixed(4) + ')';
+      g.fillRect(0, 0, p.canvas.width, p.canvas.height);
+      g.restore();
+    }
+    /** @param {any} p */
+    function undim(p) {
+      if (dimmed >= 0.999) return;
+      var c = p.canvas;
+      if (!lift || lift.width !== c.width || lift.height !== c.height) {
+        lift = document.createElement('canvas');
+        lift.width = c.width;
+        lift.height = c.height;
+      }
+      var lg = /** @type {CanvasRenderingContext2D} */ (lift.getContext('2d'));
+      lg.globalCompositeOperation = 'copy';
+      lg.drawImage(c, 0, 0);
+      var g = p.drawingContext;
+      g.save();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalCompositeOperation = 'lighter';
+      for (var more = 1 / dimmed - 1; more > 1e-3; more -= 1) {
+        g.globalAlpha = Math.min(1, more);
+        g.drawImage(lift, 0, 0);
+      }
+      g.restore();
+      dimmed = 1;
     }
 
     function p5Runner(id) {
@@ -286,7 +399,12 @@
         p.draw = function () {
           var a = step();
           var draw = window.SonicViz2D && window.SonicViz2D[cur];
-          if (a && draw) draw(p, a, scratch);
+          if (a && draw) {
+            look2d(p.canvas);
+            undim(p);
+            draw(p, a, scratch);
+            dim(p, scratch.m.gain);
+          }
         };
       }, el);
       return {
@@ -313,7 +431,11 @@
         if (now - last < gap) return;
         last = now;
         var a = step();
-        if (a) h.frame(a, scratch);
+        if (a) {
+          mapper.meter.layout(dims[0], dims[1]);
+          h.look(mapper.meter);
+          h.frame(a, scratch);
+        }
       }
       raf = requestAnimationFrame(loop);
       return {
@@ -368,6 +490,9 @@
         st.started = performance.now();
         st.params = paramsFor(id);
         scratch = { t: 0, params: st.params, m: mapper.map };
+        // The new picture is metered afresh (the switch is no flash of the music's), and the
+        // governor holds it only for its own flashes.
+        mapper.restart();
         el.setAttribute('data-visualizer-mode', id);
         flash();
         mount();
@@ -377,6 +502,14 @@
       cycle: function (on) { st.cycle = on; st.started = performance.now(); },
       params: function () { return st.params; },
       map: function () { return mapper.map; },
+      /** The flash meter's reading and the governor's depth; reset forgets the peaks. */
+      flashes: function (/** @type {boolean | undefined} */ reset) {
+        var r = Object.assign({ depth: mapper.depth() }, mapper.meter.reading);
+        if (reset) mapper.meter.reset();
+        return r;
+      },
+      /** The flash meter itself (a test feeds it a flashing picture). */
+      meter: function () { return mapper.meter; },
       /** The WebGL renderer's GPU holdings, or null for a p5 picture. */
       memory: function () { return runner && runner.memory ? runner.memory() : null; },
       /** @param {string} k @param {number} v */
@@ -867,14 +1000,15 @@
       else if (source === 'clock') SA.stop();
       else if (device) {
         SA.listen('device', device).then(function () { rememberDevice(device); }, function () { refused(false); });
-      } else if (source === 'tab' || source === 'system' || source === 'mic' || source === 'connect') {
-        var kind = source === 'connect' ? SA.bestSource() : source;
+      } else if (source === 'connect') {
+        // The line-in or the microphone, never a shared tab (ADR 0009); a refusal is a toast.
+        SA.devices().then(function (list) {
+          var best = SA.bestSource(list);
+          return SA.listen(best.kind, best.id);
+        }).catch(function () { refused(true); });
+      } else if (source === 'tab' || source === 'system' || source === 'mic') {
         // A refusal is said beside the buttons that asked, not in a toast over them.
-        SA.listen(/** @type {'tab' | 'system' | 'mic'} */ (kind)).catch(function (err) {
-          // A shared tab without its audio is not a refusal: follow the room instead.
-          if (source === 'connect' && kind === 'tab' && err && err.message === 'no-audio') return SA.listen('mic');
-          throw err;
-        }).catch(function () { refused(source === 'connect'); });
+        SA.listen(source).catch(function () { refused(false); });
       } else if (btn.hasAttribute('data-viz-settings')) { toggleSettings(); return; }
       else if (btn.hasAttribute('data-viz-cinema')) setCinema(!cinema, false);
       else if (btn.hasAttribute('data-viz-share')) share();
@@ -942,6 +1076,9 @@
       showControls();
       return;
     }
+    // A held arrow steps once: the key's repeat (about ten a second) switched the mode, and
+    // snapped the black veil over it, at that rate, a flash of its own (a review, 2026-12-01).
+    if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && e.repeat) { e.preventDefault(); return; }
     if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
     else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); toggleFullscreen(); }
@@ -1070,6 +1207,12 @@
     set: choose,
     params: function () { return full ? Object.assign({}, full.params()) : null; },
     map: function () { return full ? JSON.parse(JSON.stringify(full.map())) : null; },
+    /** The full screen's flash meter (WCAG 2.3.1) and governor; reset forgets the peaks. */
+    flashes: function (/** @type {boolean | undefined} */ reset) {
+      return full ? JSON.parse(JSON.stringify(full.flashes(reset))) : null;
+    },
+    /** The full screen's flash meter (null while closed): a test feeds it to hold the picture. */
+    meter: function () { return full ? full.meter() : null; },
     memory: function () { return full ? full.memory() : null; },
     param: function (k, v) {
       var s = shell();

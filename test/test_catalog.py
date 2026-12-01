@@ -7,6 +7,7 @@ import json
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from types import SimpleNamespace
 from typing import Any
 from pathlib import Path
@@ -368,6 +369,86 @@ class GenreFamilies(unittest.TestCase):
         self.assertEqual({f["id"] for f in data["genre_families"]} - {f["id"] for f in families}, set())
 
 
+class FacetStats(unittest.TestCase):
+    """static/data/facets.json: the groups and the per-term statistics of the facet list pages."""
+
+    @staticmethod
+    def t(source, artist, date, genre, thumbnail="still", gone=False, concept=()):
+        return catalog.Track(source=source, path=source, title=source, artist=artist, track=source,
+                             inferred="", date=date, description="", youtube_id=None,
+                             thumbnail=thumbnail, thumbnail_local=False, words=1, video_gone=gone,
+                             facets={"genre": genre, "sentiment": [], "mood": [], "concept": list(concept),
+                                     "instrument": []})
+
+    def test_term_statistics(self):
+        # Newest first, as the catalogue orders its tracks.
+        tracks = [self.t("d", "B feat. Céline", "2026-03-01", ["house"], gone=True),
+                  self.t("c", "A, B", "2025-06-01", ["house", "techno"]),
+                  self.t("b", "celine", "2025-01-01", ["house"], thumbnail=""),
+                  self.t("a", "A", "2024-10-01", ["house"])]
+        groups = {"genre": [{"id": "house", "terms": ["house"]}]}
+        terms = catalog.facet_stats(tracks, groups)["genre"]["terms"]
+        self.assertEqual([x["term"] for x in terms], ["house", "techno"])  # most used first
+        house = terms[0]
+        self.assertEqual((house["n"], house["share"], house["first"], house["newest"], house["latest"]),
+                         (4, 1.0, "2024-10-01", "2026-03-01", 0))
+        # Credits are cut into names ("A, B", "B feat. Céline"), compared as the explorer does
+        # ("Céline" is "celine"): A, B and Céline have two tracks each; the one reviewed most
+        # recently wins the tie, spelled as it first appears.
+        self.assertEqual((house["artists"], house["top"], house["top_n"]), (3, "B", 2))
+        # Stills: newest first, without a gone video or a track with no picture.
+        self.assertEqual(house["stills"], [1, 3])
+        self.assertEqual(house["family"], "house")
+        techno = terms[1]
+        self.assertEqual((techno["share"], techno["family"], techno["top"], techno["artists"]), (0.25, "", "A", 2))
+        self.assertEqual(catalog.facet_stats([], {})["genre"], {"terms": []})
+
+    def test_credit_names(self):
+        self.assertEqual(catalog.artist_names("Oliver Koletzki, Fran"), ["Oliver Koletzki", "Fran"])
+        self.assertEqual(catalog.artist_names("Bakermat Feat. Alex Clare, Bakermat"), ["Bakermat", "Alex Clare"])
+        self.assertEqual(catalog.artist_names("Simon & Garfunkel"), ["Simon & Garfunkel"])
+        self.assertEqual(catalog.name_key("Céline Dion"), catalog.name_key("celine dion"))
+
+    def test_an_unused_concept_is_listed_with_no_tracks(self):
+        tracks = [self.t("a", "A", "2024-10-01", [], concept=["swing"])]
+        concepts = [{"term": "swing", "slug": "swing", "category": "rhythm", "tracks": ["a"]},
+                    {"term": "zz unused", "slug": "zz-unused", "category": "culture", "tracks": []}]
+        terms = catalog.facet_stats(tracks, {}, concepts)["concept"]["terms"]
+        self.assertEqual([(x["term"], x["n"], x["family"]) for x in terms], [("swing", 1, ""), ("zz unused", 0, "culture")])
+        self.assertNotIn("labels", terms[1])
+
+    def test_groups_are_the_genre_families_and_the_concept_categories(self):
+        families = [{"id": "house", "count": 3, "umbrella": False, "names": ["house", "deep house"]}]
+        concepts = [{"term": "swing", "category": "rhythm", "tracks": ["a", "b"]},
+                    {"term": "groove", "category": "rhythm", "tracks": ["b", "c"]},
+                    {"term": "unused", "category": "culture", "tracks": []},
+                    {"term": "chord", "category": "harmony", "tracks": ["a"]}]
+        groups = catalog.facet_families(families, concepts)
+        self.assertEqual(groups["genre"], [{"id": "house", "key": "genre.family.house", "count": 3,
+                                            "umbrella": False, "terms": ["house", "deep house"]}])
+        # Most used first (equal counts by name), a concept no review uses last.
+        self.assertEqual([(g["id"], g["count"], g["terms"], g["cards"]) for g in groups["concept"]],
+                         [("rhythm", 3, ["groove", "swing"], [1, 0]), ("harmony", 1, ["chord"], [3]),
+                          ("culture", 0, [], [2])])
+        self.assertEqual(catalog.facet_families([], []), {})
+
+    def test_the_published_file_is_the_catalogue_s(self):
+        data = catalog.build([])
+        out = json.loads(catalog.render_facets(data))
+        self.assertEqual(out["schema"], "sonic-facets/v1")
+        used = {f: [t for t in v["terms"] if t["n"]] for f, v in out["facets"].items()}
+        self.assertEqual({f: len(v) for f, v in used.items()}, {f: len(data["facets"][f]) for f in data["facets"]})
+        self.assertEqual(len(out["facets"]["concept"]["terms"]), len(data["concepts"]))
+        house = next(t for t in out["facets"]["genre"]["terms"] if t["term"] == "house")
+        self.assertEqual(house["n"], next(x["count"] for x in data["facets"]["genre"] if x["term"] == "house"))
+        self.assertEqual(out["tracks"][str(house["latest"])]["path"], data["tracks"][house["latest"]]["path"])
+        self.assertEqual(data["tracks"][house["latest"]]["date"], house["newest"])
+        self.assertTrue(all(str(i) in out["tracks"] for t in out["facets"]["genre"]["terms"] for i in t["stills"]))
+        self.assertEqual([s["file"] for s in out["stills"]], ["mqdefault", "hqdefault"])
+        # A Czech label of a term, as scripts/i18n.py bundles it.
+        self.assertTrue(any(t.get("labels", {}).get("cs") for t in out["facets"]["genre"]["terms"]))
+
+
 class PublicationOrder(unittest.TestCase):
     LOG = "\x00300\n\ncontent/b.md\ncontent/b.cs.md\n\x00200\n\ncontent/a.md\ncontent/sub/x.md\n" \
           "\x00100\n\ncontent/a.md\nstatic/y.md\n"
@@ -582,13 +663,19 @@ class Versions(unittest.TestCase):
         _, errors = self.load(f"{OWN},\n  {REMIX}", body="\nHear [the remix](https://youtu.be/AAAAAAAAAAA).\n")
         self.assertTrue(any("the prose links versions" in e for e in errors), errors)
 
+    def test_artists_are_credited_names_as_the_explorer_filters_them(self):
+        # "A, B" and "A feat. C" credit A twice; a name is compared as the explorer compares it.
+        tracks = [SimpleNamespace(artist=a) for a in ("Gorillaz, De La Soul", "gorillaz feat. Bootie Brown", "Daft Punk")]
+        self.assertEqual(catalog.artist_counts(tracks),
+                         Counter({"Gorillaz": 2, "De La Soul": 1, "Bootie Brown": 1, "Daft Punk": 1}))
+
     def test_the_own_video_is_the_one_the_front_matter_embeds(self):
         # The body's other checks (a split word, a figure) match after extra.youtube is read;
         # neither may stand in for the page's own video.
         _, errors = self.load(f"{OWN},\n  {REMIX}", body="\nThe track draws t\nhe listener in.\n")
         self.assertTrue(any("split across lines" in e for e in errors), errors)
         self.assertFalse(any("own video" in e for e in errors), errors)
-        _, errors = self.load(f"{OWN},\n  {REMIX}", body='\n{{ <figure src="images/car_1.png" /> }}\n')
+        _, errors = self.load(f"{OWN},\n  {REMIX}", body='\n{{ <figure src="images/colors_1.png" /> }}\n')
         self.assertFalse(any("own video" in e for e in errors), errors)
 
     def test_another_reviews_video_names_that_review(self):
@@ -660,6 +747,83 @@ class Versions(unittest.TestCase):
             self.assertNotIn(t["youtube"], playable)
 
 
+class FirstListen(unittest.TestCase):
+    """The landing's first listen (catalog.first_listen): a declared rule over data alone."""
+
+    LANGS = ["en", "cs"]
+
+    @staticmethod
+    def track(source, **over):
+        t = {"source": source, "youtube": "AJWi_q36STw", "video_gone": False,
+             "thumbnail": "https://i.ytimg.com/vi/AJWi_q36STw/hqdefault.jpg",
+             "description": "One sentence.", "i18n": {"cs": {"description": "Jedna věta."}},
+             "edu": ["concept", "learning", "sources"]}
+        t.update(over)
+        return t
+
+    @staticmethod
+    def top(*reviews):
+        return [{"range": "month", "rank": i + 1, "read": "2026-11-14", "review": r}
+                for i, r in enumerate(reviews)]
+
+    def test_the_owners_most_played_ready_review_wins(self):
+        tracks = [self.track("new.md"), self.track("loved.md")]
+        pick = catalog.first_listen(tracks, self.top("loved.md", "new.md"), self.LANGS)
+        self.assertEqual((pick["source"], pick["rule"]), ("loved.md", "on-repeat"))
+        self.assertEqual(pick["inputs"], {"top": "data/spotify/index.json", "range": "month",
+                                          "read": "2026-11-14", "rank": 1, "skipped": []})
+        self.assertEqual(pick["languages"], self.LANGS)
+
+    def test_changing_the_inputs_changes_the_pick(self):
+        tracks = [self.track("a.md"), self.track("b.md")]
+        self.assertEqual(catalog.first_listen(tracks, self.top("a.md"), self.LANGS)["source"], "a.md")
+        self.assertEqual(catalog.first_listen(tracks, self.top("b.md"), self.LANGS)["source"], "b.md")
+
+    def test_a_review_not_ready_is_passed_over_and_named_with_what_it_lacks(self):
+        tracks = [self.track("gone.md", video_gone=True),
+                  self.track("untranslated.md", i18n={}),
+                  self.track("no-guide.md", edu=["concept"], thumbnail=""),
+                  self.track("ready.md")]
+        pick = catalog.first_listen(tracks, self.top("gone.md", "untranslated.md", "missing.md",
+                                                     "no-guide.md", "ready.md"), self.LANGS)
+        self.assertEqual((pick["source"], pick["inputs"]["rank"]), ("ready.md", 5))
+        self.assertEqual(pick["inputs"]["skipped"], [
+            {"source": "gone.md", "rank": 1, "missing": ["video"]},
+            {"source": "untranslated.md", "rank": 2, "missing": ["description:cs"]},
+            {"source": "no-guide.md", "rank": 4, "missing": ["still", "learning"]}])
+
+    def test_without_a_ready_top_song_the_newest_ready_review(self):
+        tracks = [self.track("newest.md", youtube=""), self.track("next.md", description=" "),
+                  self.track("third.md")]
+        pick = catalog.first_listen(tracks, self.top("newest.md"), self.LANGS)
+        self.assertEqual((pick["source"], pick["rule"]), ("third.md", "newest"))
+        self.assertEqual(pick["inputs"]["position"], 3)
+        self.assertEqual(pick["inputs"]["top"], 1)
+        self.assertEqual([s["missing"] for s in pick["inputs"]["skipped"]],
+                         [["video"], ["video"], ["description:en"]])
+
+    def test_nothing_ready_picks_nothing(self):
+        self.assertIsNone(catalog.first_listen([self.track("a.md", edu=[])], [], self.LANGS))
+
+    def test_the_top_is_the_months_in_rank_order(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "index.json"
+            path.write_text(json.dumps({"top": [
+                {"range": "month", "rank": 2, "review": "b.md"},
+                {"range": "all-time", "rank": 1, "review": "x.md"},
+                {"range": "month", "rank": 1, "review": "a.md"}]}), encoding="utf-8")
+            self.assertEqual([e["review"] for e in catalog.load_top(path)], ["a.md", "b.md"])
+            self.assertEqual(catalog.load_top(Path(d) / "none.json"), [])
+
+    def test_the_catalogue_records_its_pick(self):
+        data = json.loads((ROOT / "static" / "data" / "catalog.json").read_text(encoding="utf-8"))
+        pick = data["first_listen"]
+        self.assertIn(pick["source"], data["lookup"])
+        self.assertIn(pick["rule"], ("on-repeat", "newest"))
+        t = data["tracks"][data["lookup"][pick["source"]]]
+        self.assertEqual(catalog.not_ready(t, data["languages"]), [])
+
+
 class Repository(unittest.TestCase):
     def test_catalogue_is_current(self):
         errors = []
@@ -668,6 +832,50 @@ class Repository(unittest.TestCase):
         self.assertEqual(text, catalog.OUTPUT.read_text(encoding="utf-8"),
                          "static/data/catalog.json is stale; run npm run derive")
 
+
+
+class TrackStructuredData(unittest.TestCase):
+    """The review's JSON-LD (data/derived/jsonld.json): the recording's duration where the front
+    matter knows the video's length; the Article's image (its page's card), author and publisher (the site's author), and its site by @id."""
+
+    @staticmethod
+    def t(source, extra=None):
+        return catalog.Track(source=source, path=source.replace(".md", "/"), title="A - B", artist="A",
+                             track="B", inferred="", date="2026-11-28", description="d", youtube_id=None,
+                             thumbnail="", thumbnail_local=False, words=600,
+                             facets={"genre": ["techno"], "sentiment": [], "mood": [], "concept": []},
+                             full_extra=extra or {})
+
+    def test_an_iso_8601_duration(self):
+        self.assertEqual([catalog.iso_duration(d) for d in ("2:45", "1:02:05", "4:00", "0:00")],
+                         ["PT2M45S", "PT1H2M5S", "PT4M", "PT0S"])
+
+    def test_the_author_is_the_person_every_page_names(self):
+        self.assertEqual(catalog.author_id("https://x.org/site"), "https://x.org/site/author/#person")
+
+    def test_the_card_is_the_page_path_slugified(self):
+        self.assertTrue(catalog.card_url("https://x.org", "cs/a-b/").startswith("https://x.org/og/cs-a-b.jpg"))
+        self.assertTrue(catalog.card_url("https://x.org", "").startswith("https://x.org/og/home.jpg"))
+
+    def test_the_recording_and_the_article(self):
+        tracks = [self.t("a-b.md", {"video_duration": "2:45"}), self.t("c-d.md")]
+        translated = {"cs": {"a-b.md": {"path": "cs/a-b/", "title": "A - B", "description": "d", "words": 600}}}
+        ld = catalog.jsonld(tracks, translated)
+        recording, article = ld["en"]["a-b.md"]["@graph"]
+        self.assertEqual(recording["duration"], "PT2M45S")
+        self.assertTrue(article["image"].split("?")[0].endswith("/og/a-b.jpg"))
+        self.assertEqual(article["datePublished"], "2026-11-28")
+        self.assertNotIn("dateModified", article)
+        self.assertEqual(article["publisher"], article["author"])
+        self.assertTrue(article["author"]["@id"].endswith("/author/#person"))
+        self.assertTrue(article["isPartOf"]["@id"].endswith("/#website"))
+        local = ld["cs"]["a-b.md"]["@graph"][1]
+        self.assertNotIn("dateModified", local)
+        self.assertTrue(local["image"].split("?")[0].endswith("/og/cs-a-b.jpg"))
+        other_recording, other = ld["en"]["c-d.md"]["@graph"]
+        self.assertNotIn("duration", other_recording)
+        self.assertNotIn("dateModified", other)
+        self.assertNotIn("dateModified", catalog.jsonld([self.t("e-f.md")])["en"]["e-f.md"]["@graph"][1])
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,5 @@
-{#- Home: the landing hero (headline, the catalogue in numbers, a mosaic that plays, the deepest
-    dive), the newest track, the catalogue at a glance, charts that filter, and
+{#- Home: the landing hero (headline, the first listen, the catalogue in numbers, a mosaic that
+    plays, the deepest dive), the newest track, the catalogue at a glance, charts that filter, and
     the explorer. Every card is rendered here from the catalogue, so the page is complete without
     JavaScript; static/js/explorer.js adds faceted filtering, text search, sorting, paging and URL
     state (?q=&genre=&sentiment=&mood=&sort=) on top of the same cards. Strings: data/i18n/. -#}
@@ -13,7 +13,10 @@
 {#- The longest review with a video: the hero's "deepest dive". -#}
 {%- set_global deep = false %}
 {%- for t in catalog.tracks %}{% if t.youtube and (not deep or t.words > deep.words) %}{% set_global deep = t %}{% endif %}{% endfor %}
-{{ <site_hero l={l} eyebrow_vars={eyebrow_vars} lead_vars={lead_vars} stats={hero_stats} primary_href="#explorer-title" secondary_href={get_url(path="@/pages/welcome.md", lang=lang)} tracks={catalog.tracks} deep={deep} /> }}
+{#- The first listen: the track scripts/catalog.py chose by its declared rule (catalog.first_listen). -#}
+{%- set_global first = false %}{% set_global first_rule = "" %}{% set_global first_read = "" %}
+{%- if catalog.first_listen %}{% set_global first = catalog.tracks[catalog.lookup[catalog.first_listen.source]] %}{% set_global first_rule = catalog.first_listen.rule %}{% if "read" in catalog.first_listen.inputs %}{% set_global first_read = catalog.first_listen.inputs.read %}{% endif %}{% endif %}
+{{ <site_hero l={l} eyebrow_vars={eyebrow_vars} lead_vars={lead_vars} stats={hero_stats} primary_href="#explorer-title" secondary_href={get_url(path="@/pages/welcome.md", lang=lang)} tracks={catalog.tracks} deep={deep} first={first} first_rule={first_rule} first_read={first_read} /> }}
 <div class="{{ <layout part="gutter" /> }} relative z-10 -mt-16 space-y-4">
   {#- The newest track with a picture leads; the catalogue is newest first. -#}
   {%- set_global featured = catalog.tracks | first %}
@@ -106,7 +109,7 @@
     {#- How the explorer reads a word (catalog.json `search`, scripts/catalog.py): the fold table
         and this language's word forms, the rules the review index was cut with. -#}
     {%- if lang in catalog.search.forms %}{% set forms = catalog.search.forms[lang] %}{% else %}{% set forms = {} %}{% endif %}
-    <form data-explorer data-search-rules="{{ {"fold": catalog.search.fold, "forms": forms} | json_encode }}" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6" action="{{ get_url(path='@/_index.md', lang=lang) }}" method="get">
+    <form data-explorer data-search-rules="{{ {"fold": catalog.search.fold, "forms": forms, "credit": catalog.search.credit} | json_encode }}" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6" action="{{ get_url(path='@/_index.md', lang=lang) }}" method="get">
       <div class="sm:col-span-2 lg:col-span-3 2xl:col-span-2">
         <label for="explorer-q" class="{{ lbl }}" data-i18n="explorer.search">{{ l["explorer.search"] }}</label>
         <div class="relative">
@@ -142,14 +145,21 @@
           {%- endfor %}
         </select>
       </div>
-      <div class="flex items-end gap-2 sm:col-span-2 lg:col-span-3 2xl:col-span-6">
+      <div class="flex flex-wrap items-end gap-2 sm:col-span-2 lg:col-span-3 2xl:col-span-6">
         <button type="submit" class="inline-flex items-center rounded-lg bg-primary-700 px-5 py-2.5 text-center text-sm font-medium text-white hover:bg-primary-800 focus:outline-none focus:ring-4 focus:ring-primary-300 dark:bg-primary-600 dark:hover:bg-primary-700 dark:focus:ring-primary-800" data-explorer-submit data-i18n="explorer.apply">{{ l["explorer.apply"] }}</button>
         <a href="{{ get_url(path='@/_index.md', lang=lang) }}" data-explorer-reset class="inline-flex items-center rounded-lg border border-gray-200 bg-white px-5 py-2.5 text-sm font-medium text-gray-900 hover:bg-gray-100 hover:text-primary-700 focus:outline-none focus:ring-4 focus:ring-gray-100 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white dark:focus:ring-gray-700" data-i18n="explorer.reset">{{ l["explorer.reset"] }}</a>
+        {#- An artist the facet list pages link to (?artist=, a name of a card's credit), shown above
+            the results while it filters, removable on its own. -#}
+        <input type="hidden" name="artist" value="">
       </div>
     </form>
   </section>
 
   <section aria-label="{{ <tr key="landmark.track_list" l={l} /> }}" data-i18n-aria-label="landmark.track_list">
+    {#- The results: a link that filters them lands here (#explorer-results), the artist it filters
+        on shown above them; the form above can be taller than a phone's screen. -#}
+    <div id="explorer-results" class="scroll-mt-20"></div>
+    <span data-explorer-artist hidden class="mb-4 inline-flex items-center gap-1 rounded-md bg-primary-100 py-1 pl-2.5 pr-1 text-sm font-medium text-primary-800 dark:bg-primary-900 dark:text-primary-300"><span data-explorer-artist-label></span><button type="button" data-explorer-artist-clear class="inline-flex h-10 w-10 shrink-0 items-center sm:h-6 sm:w-6 justify-center rounded-sm hover:bg-primary-200 focus:outline-none focus:ring-2 focus:ring-primary-300 dark:hover:bg-primary-800" title="{{ l["explorer.artist_clear"] }}" aria-label="{{ l["explorer.artist_clear"] }}" data-i18n-title="explorer.artist_clear" data-i18n-aria-label="explorer.artist_clear">{{ <icon name="close" cls="h-3.5 w-3.5" /> }}</button></span>
     <div id="explorer-grid" data-explorer-grid data-playlist class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
       {%- for t in catalog.tracks %}
       {{ <track_card t={t} l={l} heading="h3" /> }}

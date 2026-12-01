@@ -40,7 +40,11 @@ data export arrives, and to refresh the records after the library changes.
    - it never reads the session's credentials and never calls Spotify's API (tested in
      `test/test_spotify_history.py` `Crawl`);
    - it carries the lessons of the first crawl: skeleton rows, restored scroll positions,
-     trimmed names, top tracks without links, empty playlists.
+     trimmed names, top tracks without links, empty playlists;
+   - Spotify's User Guidelines forbid crawling: the owner accepted that risk on 2026-11-30
+     (ADR 0007, rule `project.provider-policy`). Run it by hand in the owner's own session
+     only; never schedule it, speed it up, or add anything that hides it from Spotify or
+     defeats its limits. A block or a notice from Spotify stops it and goes to the owner.
 
    The snapshot goes to the origin's localStorage. Chrome allows one automatic download per
    tab, so open a fresh tab at https://open.spotify.com/robots.txt, inject the script again and

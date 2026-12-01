@@ -23,12 +23,13 @@ English at the root and in Czech under `/cs/`; the language switch opens a page'
 | the owner's Spotify web player or data export, kept in `data/spotify/private/` | `scripts/spotify_history.py` | one record per song and playlist in `data/spotify/`, `index.json`, the yearbooks (ADR 0007) |
 | `data/concepts/<slug>.toml` | `scripts/catalog.py`, templates | the glossary, one page per concept with the tracks that demonstrate it (ADR 0004) |
 | the educational front matter of a review | templates, `scripts/catalog.py` | the learning guide (seeking the player), references, connections, credits; `data/derived/jsonld.json` (Article + LearningResource + MusicRecording) |
+| `extra.connections` (with their reasons, in every language), `track_link`s in prose, the related tracks | `scripts/catalog.py` | `data/derived/graph.json` (`sonic-graph/v1`, contract `data/graph.schema.json`, build-only): typed edges with provenance (curated and mentioned: explicit; most alike: derived, with its rule) and each review's 1-hop island, which its page renders as the Connections card and draws as its map without loading the catalogue (ADR 0008) |
 | MusicBrainz | `scripts/track.py enrich` | recording, artist and release ids, ISRC, country, missing years in `[extra]` |
 | `data/videos.json` (written by `scripts/probe-videos.py`) | `scripts/catalog.py` | videos gone from YouTube: no still, no player, the derived artwork |
 | `data/i18n/<locale>.toml`, `data/i18n/terms/<locale>.toml` | `scripts/i18n.py` | `static/data/i18n.json`: every interface key in every locale and every use, and `term.<facet>.<term>`, every term in use labelled; a count string is a table of the locale's CLDR plural forms (`locale.plural`), filled by one formatter (`tr`, `Sonic.t`) |
 | `content/<name>.cs.md` (the Czech translation beside each page) | `scripts/catalog.py` through `scripts/translation.py` | each review's `langs` and Czech `i18n` layer in the catalogue, `search.cs.json`, Czech JSON-LD; a translation stale, structurally different or not Czech is refused |
 | every local image the content shows (`figure`, `extra.cover_image`) and `data/media.toml` | `scripts/images.py` | `static/images/derived/` AVIF and WebP at each width, `static/data/images.json`; figures render a sized `<picture>`, cards the smallest variant; YouTube stills are one `srcset` of `[youtube] stills` through the `still` component (rule `project.media-budget`) |
-| every built page | `scripts/og.cjs` (Playwright) | `og/<slug>.png`, the 1200x630 card its Open Graph / X tags name |
+| every built page, in every language | `scripts/og.cjs` (Playwright) | `og/<slug>.jpg`, the 1200x630 card of the page's own kind its Open Graph / X tags name; `og/manifest.json`, what each card shows |
 | `package.json` pins, `data/echarts.json` | `scripts/vendor.mjs`, `npm run css` | self-hosted Flowbite JS and p5; ECharts built (esbuild) from only the declared chart types, components and renderer, checked against what `static/js/charts.js` uses; three.js built from exactly the `THREE.<Name>`s `static/js/viz-gl.js` uses; `static/css/app.css` |
 | `data/visualizer.json` | `templates/partials/visualizer.html`, `static/js/visualizer.js`, `scripts/i18n.py` | the visualiser's modes (engine, fallback, live controls), the settings' mode cards and sliders, the interface keys each one needs |
 | `templates/components.html` | Zola 0.23 (Tera 2) | every page: explorer, track, archive, insights, taxonomies, 404 |
@@ -107,6 +108,7 @@ can all parse it. The repository is public, so the split is strict:
 
 ```sh
 # scripts/spotify-web-crawl.js in the logged-in web player: SonicCrawl.run(), then download()
+# (by hand, in the owner's own session: an owner-accepted risk, ADR 0007, rule project.provider-policy)
 python3 scripts/spotify_history.py ingest-snapshot ~/Downloads/<snapshot>.json   # private store
 python3 scripts/spotify_history.py import-export <unpacked export folder>          # private store
 npm run derive           # the records and yearbooks (where the private store exists), then the catalogue
@@ -165,9 +167,10 @@ three.js (`static/js/viz-gl.js`: MilkDrop-style feedback, fragment shaders, a re
 shown, and the render scale adapts so phones keep their frame rate. Every mode reads one analysis
 of the sound per frame (bands with automatic gain, waveform, kick/snare/hat onsets, flux,
 centroid, tempo; stereo balance and width, chroma and key, flatness, rolloff, brightness,
-K-weighted loudness and dynamics, the bar and its downbeat, sections) from the shared tab or the
-microphone ("Follow the music"); without either it
-follows the player's clock and says so, since a YouTube frame's audio cannot be read. Each mode
+K-weighted loudness and dynamics, the bar and its downbeat, sections) from a loopback input or the
+microphone ("Follow the music"), or from this tab's audio when the reader picks it by name (analysis
+only, nothing recorded or kept; ADR 0009, rule `project.provider-policy`); without any it follows
+the player's clock and says so, since a YouTube frame's audio cannot be read. Each mode
 has live controls (speed, reaction, colour, trails, symmetry, ...); cinema puts the video across
 the screen with the picture around it, never over it. Everything is in the URL: `viz=<mode>`,
 `viz.<control>=<value>`, `viz.video=cinema` beside the player's `play` and `t`. Keys: arrows
@@ -250,7 +253,8 @@ content/            reviews (front matter = the database) and pages/ (welcome, a
 data/               track.schema.json (contract), review.toml, i18n/, backlog/, videos.json
 archetypes/         track.md, the template of a new review
 templates/          components.html (UI components), partials/ (shell, player), page templates
-static/js/          core (modules), router, player, track-menu, explorer, charts, i18n, site (shell)
+static/js/          core (modules), router, player, track-menu, explorer, charts, constellation (a
+                    review's Connections), i18n, site (shell)
 static/data/        catalog.json, search.json, i18n.json (derived, committed), vendor.json
 scripts/            catalog, track, backlog, i18n, og, check-built, check-components, probes, verify,
                     dev, serve and port (the local servers)
