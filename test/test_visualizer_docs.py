@@ -47,6 +47,33 @@ class VisualizerTechnicalPages(unittest.TestCase):
         self.assertRegex(source, r"\^\[A-Za-z0-9_-\]\{11\}\$")
         self.assertNotIn("getAudioTracks", source)
 
+    def test_withheld_modes_are_documented_but_never_offered(self):
+        # rule project.viz-flash-safe: a withheld mode is in no menu. The directory's cards and a
+        # guide's peer list take the registry less safety.withheld; a withheld guide has no preview,
+        # open button or YouTube form, only its safe mode named.
+        detail = (ROOT / "templates/visualizer-tech.html").read_text(encoding="utf-8")
+        landing = (ROOT / "templates/visualizer-directory.html").read_text(encoding="utf-8")
+        self.assertIn("mode.id not in vz.safety.withheld", landing)
+        self.assertIn("other.id not in vz.safety.withheld", detail)
+        withheld, offered = detail.split("{%- if withheld %}", 1)[1].split("{%- else %}", 1)
+        for marker in ("data-visualizer=", "data-visualizer-open", "data-youtube-form"):
+            self.assertNotIn(marker, withheld)
+            self.assertIn(marker, offered)
+        self.assertIn("data-safe-mode", withheld)
+
+    def test_no_mode_count_is_typed_by_hand(self):
+        # The counts come from the registry ({total}); a number in the copy goes stale with it.
+        counts = {str(len(REGISTRY["modes"])), str(len(REGISTRY["modes"]) - len(REGISTRY["safety"]["withheld"])), "25"}
+        for locale in ("en", "cs"):
+            strings = (ROOT / "data/i18n" / f"{locale}.toml").read_text(encoding="utf-8")
+            for line in strings.splitlines():
+                if line.startswith('"viztech.landing_') and "research" not in line:
+                    self.assertFalse(set(re.findall(r"\d+", line.split("=", 1)[1])) & counts, line)
+            self.assertRegex(strings, r'"viztech\.landing_modes" = "[^"]*\{total\}')
+        for page in ("_index.md", "_index.cs.md"):
+            text = (ROOT / "content/visualizations" / page).read_text(encoding="utf-8")
+            self.assertFalse(set(re.findall(r"\b\d+\b", text.split("[extra", 1)[0])) & counts, page)
+
     def test_directory_has_bilingual_navigation_labels(self):
         config = (ROOT / "config.toml").read_text(encoding="utf-8")
         self.assertIn('path = "@/visualizations/_index.md"', config)

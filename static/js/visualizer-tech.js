@@ -58,7 +58,7 @@
         say('viztech.player_not_ready');
         return;
       }
-      window.SonicPlayer.playNow({ youtube: id, track: 'YouTube video' });
+      window.SonicPlayer.playNow({ youtube: id, track: Sonic.t('viztech.youtube_track') });
       window.SonicVisualizer.open(root.getAttribute('data-mode'));
       window.SonicVisualizer.listen(source).then(function () {
         say('viztech.capture_connected');

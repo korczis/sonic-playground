@@ -3,8 +3,22 @@
 {%- block content %}
 {% set techdata = load_data(path="data/visualizer-tech.json") %}
 {% set mode = techdata.by_id[page.extra.visualizer_mode] %}
+{#- A mode withheld for flash safety (data/visualizer.json "safety", rule project.viz-flash-safe)
+    is documented but offered nowhere: no preview, no open button, no YouTube form, its safe mode
+    named instead; the peer list holds only the offered modes. -#}
+{% set vz = load_data(path="data/visualizer.json") %}
+{% set withheld = mode.id in vz.safety.withheld %}
 <div class="{{ <layout part="body" /> }}"><article id="visualizer-tech" data-mode="{{ mode.id }}" class="vt-shell">
   <header class="vt-heading"><a class="vt-back" href="{{ get_url(path='@/visualizations/_index.md', lang=lang) }}">← {{ <tx key="viztech.back" l={l} /> }}</a><p class="vt-eyebrow">Sonic Playground · {{ <tx key="viztech.brand_lab" l={l} /> }}</p><h1>{{ page.title }}</h1><p>{% if lang == "cs" %}{{ mode.concept_cs }}{% else %}{{ mode.concept }}{% endif %}</p></header>
+  {%- if withheld %}
+  {%- set safe = techdata.by_id[vz.safety.withheld[mode.id]] %}
+  <section class="vt-section vt-withheld" id="vt-withheld" aria-labelledby="vt-withheld-title" data-withheld="{{ mode.id }}">
+    <h2 id="vt-withheld-title">{{ <tx key="viztech.withheld_title" l={l} /> }}</h2>
+    {%- if lang == "cs" %}{% set safe_title = safe.title_cs %}{% else %}{% set safe_title = safe.title %}{% endif %}
+    <p>{{ <tx key="viztech.withheld_body" l={l} vars={ {"safe": safe_title} } /> }}</p>
+    <p><a href="{{ get_url(path='@/visualizations/' ~ safe.id ~ '.md', lang=lang) }}" data-safe-mode="{{ safe.id }}">{{ safe_title }} →</a></p>
+  </section>
+  {%- else %}
   <section class="vt-section" aria-labelledby="vt-preview-title">
     <h2 id="vt-preview-title">{{ <tx key="viztech.preview" l={l} /> }}</h2>
     <div class="vt-preview" data-visualizer="{{ mode.id }}" role="img" aria-label="{{ <tr key="viztech.preview_aria" l={l} /> }}"></div>
@@ -23,6 +37,7 @@
     </form>
     <div hidden aria-hidden="true"><span data-i18n="viztech.invalid_url" data-tech-message="viztech.invalid_url"></span><span data-i18n="viztech.player_not_ready" data-tech-message="viztech.player_not_ready"></span><span data-i18n="viztech.capture_connected" data-tech-message="viztech.capture_connected"></span><span data-i18n="viztech.capture_no_audio" data-tech-message="viztech.capture_no_audio"></span><span data-i18n="viztech.capture_failed" data-tech-message="viztech.capture_failed"></span></div>
   </section>
+  {%- endif %}
   <section class="vt-section" aria-labelledby="vt-graph-title">
     <h2 id="vt-graph-title">{{ <tx key="viztech.graph_title" l={l} /> }}</h2>
     <p>{{ <tx key="viztech.graph_help" l={l} /> }}</p>
@@ -61,7 +76,7 @@
   <section class="vt-section" aria-labelledby="vt-inspiration-title">
     <h2 id="vt-inspiration-title">{{ <tx key="viztech.lineage" l={l} /> }}</h2>
     <p>{{ <tx key="viztech.lineage_body" l={l} /> }}</p>
-    <ul>{% for other in techdata.modes %}<li><a href="{{ get_url(path='@/visualizations/' ~ other.id ~ '.md', lang=lang) }}">{% if lang == "cs" %}{{ other.title_cs }}{% else %}{{ other.title }}{% endif %}</a></li>{% endfor %}</ul>
+    <ul class="vt-peers">{% for other in techdata.modes %}{% if other.id not in vz.safety.withheld %}<li><a href="{{ get_url(path='@/visualizations/' ~ other.id ~ '.md', lang=lang) }}">{% if lang == "cs" %}{{ other.title_cs }}{% else %}{{ other.title }}{% endif %}</a></li>{% endif %}{% endfor %}</ul>
   </section>
 </article></div>
 {%- endblock content %}

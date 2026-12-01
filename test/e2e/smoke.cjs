@@ -7064,11 +7064,22 @@ async function shot(page, name) {
   if (part('viz tech')) {
     const { context, page, errors } = await open(browser, at('visualizations/'), desktop);
     await page.waitForSelector('#visualizer-directory');
-    // Every mode of the registry has its card (data/visualizer.json, the one list of modes).
+    // The offered modes are the registry's less those withheld for flash safety (data/visualizer.json
+    // "safety", rule project.viz-flash-safe): each offered mode is a card, no withheld one is; the
+    // withheld are a marked list of their own, and the heading counts the offered.
     const registry = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'data', 'visualizer.json'), 'utf8'));
-    const cards = await page.locator('#visualizer-directory .vt-mode-card').count();
-    check(cards === registry.modes.length,
-      `visualizer lab: every registered mode is listed on the landing (${cards} of ${registry.modes.length})`);
+    const withheldIds = Object.keys(registry.safety.withheld);
+    const offeredIds = registry.modes.map((m) => m.id).filter((id) => !withheldIds.includes(id));
+    const slugOf = (href) => (/\/visualizations\/([a-z0-9-]+)\/$/.exec(new URL(href, base).pathname) || [])[1];
+    const cardIds = (await page.locator('#visualizer-directory .vt-mode-card h3 a').evaluateAll((as) => as.map((a) => a.href))).map(slugOf);
+    check(cardIds.length === offeredIds.length && offeredIds.every((id) => cardIds.includes(id)),
+      `visualizer lab: every offered mode is a card (${cardIds.length} of ${offeredIds.length})`);
+    const listed = (await page.locator('#vt-withheld a').evaluateAll((as) => as.map((a) => a.href))).map(slugOf);
+    check(!cardIds.some((id) => withheldIds.includes(id))
+      && listed.length === withheldIds.length && withheldIds.every((id) => listed.includes(id)),
+      `visualizer lab: no withheld mode is a card; all ${withheldIds.length} are in the marked list`);
+    check((await page.locator('#vt-modes-title').textContent()).includes(String(offeredIds.length)),
+      'visualizer lab: the heading counts the offered modes');
     check(await page.locator('aside [data-i18n="menu.visualizations"]').isVisible(),
       'visualizer lab: bilingual navigation entry is visible');
     await page.locator('#visualizer-directory a[href*="/visualizations/liquid/"]').first().click();
@@ -7081,6 +7092,9 @@ async function shot(page, name) {
       'visualizer guide: real preview, flowchart and mode-specific pseudocode render');
     check(new URL(await page.locator('.vt-back').getAttribute('href')).pathname.endsWith('/visualizations/'),
       'visualizer guide: back link returns to the landing');
+    const peers = (await page.locator('.vt-peers a').evaluateAll((as) => as.map((a) => a.href))).map(slugOf);
+    check(peers.length === offeredIds.length && !peers.some((id) => withheldIds.includes(id)),
+      `visualizer guide: the peer list links the ${offeredIds.length} offered modes, no withheld one`);
 
     await page.evaluate(() => {
       window.__techPlayed = null; window.__techOpened = null; window.__techSource = null;
@@ -7104,7 +7118,8 @@ async function shot(page, name) {
       await page.waitForFunction((expected) => window.__techPlayed && window.__techPlayed.youtube === expected
         && window.__techSource === 'system', id);
       const connected = await page.evaluate(() => ({ played: window.__techPlayed, mode: window.__techOpened, source: window.__techSource }));
-      accepted = accepted && connected.played.youtube === id && connected.mode === 'liquid' && connected.source === 'system';
+      accepted = accepted && connected.played.youtube === id && connected.mode === 'liquid' && connected.source === 'system'
+        && connected.played.track === 'YouTube video';
     }
     check(accepted, 'visualizer YouTube: watch, youtu.be, embed, shorts, live and music URLs reach player and explicit capture source');
     check((await page.locator('[data-youtube-status]').textContent()).includes('Audio capture is connected'),
@@ -7146,8 +7161,17 @@ async function shot(page, name) {
     check((await failure('no-audio')) === await message('viztech.capture_no_audio')
       && (await failure('NotAllowedError')) === await message('viztech.capture_failed'),
       'visualizer YouTube: an input with no sound and a refused capture are told apart');
-    check(/^\d+\.\d\d$/.test(await page.locator('[data-tech-value="bass"]').textContent()),
-      'visualizer guide: the meters read the live analysis');
+    // The meters follow the live analysis: the template renders 0.00, so within 8 s (time, never
+    // frames) they must read at least three different states of the four bands.
+    await page.waitForFunction(() => {
+      const w = /** @type {any} */ (window);
+      w.__meters = w.__meters || new Set();
+      w.__meters.add([...document.querySelectorAll('[data-tech-value]')].map((o) => o.textContent).join(' '));
+      return w.__meters.size >= 3;
+    }, null, { timeout: 8000, polling: 100 }).catch(() => {});
+    const readings = await page.evaluate(() => [...(/** @type {any} */ (window).__meters || [])]);
+    check(readings.length >= 3 && readings.some((r) => r.split(' ').some((v) => Number(v) > 0)),
+      `visualizer guide: the meters follow the live analysis (${readings.length} readings in 8 s: ${readings.slice(0, 3).join(' / ')})`);
 
     await page.goto(at('cs/visualizations/liquid/'), { waitUntil: 'load' });
     await page.waitForSelector('#visualizer-tech');
@@ -7155,6 +7179,36 @@ async function shot(page, name) {
       && (await page.locator('#vt-youtube-title').textContent()).includes('YouTube')
       && (await page.locator('#vt-explain-title').textContent()).includes('funguje'),
       'visualizer guide: Czech counterpart and controls render in Czech');
+    // The track the form plays is named in the page's language.
+    await page.evaluate(() => {
+      window.__techPlayed = null;
+      window.SonicPlayer.playNow = (item) => { window.__techPlayed = item; };
+      window.SonicVisualizer.open = () => {};
+      window.SonicVisualizer.listen = () => Promise.resolve();
+    });
+    await page.waitForFunction(() => document.documentElement.dataset.i18nState === 'ready', null, { timeout: 10000 }).catch(() => {});
+    await page.locator('[name="youtube"]').fill('https://youtu.be/ZaYxWvUtSrQ');
+    await page.locator('[data-youtube-form] button[type="submit"]').click();
+    await page.waitForFunction(() => window.__techPlayed !== null, null, { timeout: 5000 }).catch(() => {});
+    check(await page.evaluate(() => window.__techPlayed && window.__techPlayed.track === 'Video z YouTube'),
+      'visualizer YouTube: the played track is named in Czech on a Czech page');
+
+    // A withheld mode's guide documents it and offers nothing: no preview, no open button, no
+    // YouTube form; it names its safe mode, which is a guide of its own.
+    const held = withheldIds.find((id) => id === 'hyperloop') || withheldIds[0];
+    await page.goto(at(`visualizations/${held}/`), { waitUntil: 'load' });
+    await page.waitForSelector('#visualizer-tech');
+    const heldPage = await page.evaluate(() => ({
+      marked: !!document.querySelector('#vt-withheld[data-withheld]'),
+      preview: document.querySelectorAll('#visualizer-tech [data-visualizer]').length,
+      open: document.querySelectorAll('#visualizer-tech [data-visualizer-open]').length,
+      form: document.querySelectorAll('#visualizer-tech [data-youtube-form]').length,
+      safe: (document.querySelector('[data-safe-mode]') || {}).getAttribute
+        ? document.querySelector('[data-safe-mode]').getAttribute('data-safe-mode') : '',
+    }));
+    check(heldPage.marked && !heldPage.preview && !heldPage.open && !heldPage.form
+      && heldPage.safe === registry.safety.withheld[held],
+      `visualizer guide (${held}, withheld): marked, no preview, open button or form; names ${heldPage.safe} (${JSON.stringify(heldPage)})`);
     check(errors.length === 0, `visualizer pages: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
     await context.close();
   }
