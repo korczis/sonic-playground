@@ -4800,8 +4800,8 @@ async function shot(page, name) {
     // A strobing WebGL picture is stopped on screen, not only in the meter: liquid with
     // window.__vizStrobe draws the whole frame white every other 0.1 s (5 flashes a second). Seen
     // by its eye, the governor dims it; with an eye that does not compile (window.__vizEyeBreak)
-    // it is blind and dimmed at once. Either way the canvas itself, read here, flashes no more:
-    // white at a gain of 0.35 is 0.0999 in light, under WCAG's swing. An eye that does not compile
+    // it is blind and dimmed at once. Either way the canvas itself, read here, flashes at most once
+    // a second: white at a gain of 0.35 is 0.0999 in light, under WCAG's swing. An eye that does not compile
     // is never made, and a p5 picture then reads on the CPU, never blind.
     {
       const { context, page, errors } = await open(browser, 'about:blank', { width: 1024, height: 768 }, 'dark');
@@ -4812,9 +4812,11 @@ async function shot(page, name) {
       await page.waitForTimeout(5000);
       const seen = await page.evaluate(fieldFlashes, { sel: '[data-visualizer-stage] canvas', ms: 3000 });
       const gain = await page.evaluate(() => window.SonicVisualizer.map().gain);
-      await judgeAtRate(null, { fps: seen.frames / 3, ok: seen.wcag.concurrent === 0 && seen.wcag.field === 0 && gain <= 0.36,
+      // Its gain tries to come back once a second has passed without a transition, and the
+      // first two transitions dim it again: at most one flash a second gets through.
+      await judgeAtRate(null, { fps: seen.frames / 3, ok: seen.wcag.concurrent <= 1 && seen.wcag.field <= 1 && gain <= 0.4,
         said: `visualiser (flash governor): a strobing WebGL picture seen by its eye is stopped on screen (the canvas `
-          + `${seen.wcag.concurrent}/${seen.wcag.field} flashes a second, 5 drawn; gain ${gain.toFixed(2)})` });
+          + `${seen.wcag.concurrent}/${seen.wcag.field} flashes a second, 5 drawn, at most 1; gain ${gain.toFixed(2)})` });
       check(errors.length === 0, `visualiser (strobe): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }

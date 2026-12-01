@@ -294,7 +294,7 @@
       section: -1, variant: 0, prevVariant: 0,
       glints: /** @type {number[]} */ ([]), shimGain: 1, rate: 1, lastPunch: 0,
       heard: 0, silent: 0, peak: 0, depth: 1, shown: 0.4, easing: false, gain: 1, cutFor: 0, low: 0, share: 1,
-      watch: -1, drawnAt: -1, blind: false,
+      watch: -1, drawnAt: -1, blind: false, wary: 0,
       bands: /** @type {Float32Array | null} */ (null),
     };
     var gauge = meter();
@@ -381,8 +381,16 @@
         st.cutFor += dt;
       } else st.cutFor = 0;
       var still = st.cutFor > 0 && n >= 6 && (n > st.low || st.cutFor > 1);
-      if (still) st.gain = Math.max(0.35, st.gain - 0.6 * dt);
-      else if (n <= 4) st.gain = Math.min(1, st.gain + 0.15 * dt);
+      // Wary for 10 s after a picture still flashed through the cut: its gain comes back only
+      // after a second with no transition at all, and the first two transitions on the way back
+      // dim it again. Coming back as soon as four or fewer remained, a strobing picture dimmed
+      // to 0.35 climbed straight back over WCAG's swing and the canvas read 4 flashes a second
+      // at a gain of 0.35-0.4 (liquid with a 5 Hz strobe, 2026-12-01).
+      if (still) st.wary = 10;
+      else st.wary = Math.max(0, st.wary - dt);
+      var again = st.wary > 0 && st.gain < 1 && n >= 2;
+      if (still || again) st.gain = Math.max(0.35, st.gain - 0.6 * dt);
+      else if (n <= (st.wary > 0 ? 0 : 4)) st.gain = Math.min(1, st.gain + 0.15 * dt);
       M.gain = st.gain;
       var D = st.depth;
       REL.forEach(function (r) {
@@ -555,7 +563,7 @@
         // A blind picture keeps its cut through a change of mode (the auto-cycle's too) until
         // reads come again.
         if (st.blind) return;
-        st.depth = 1; st.gain = 1; st.cutFor = 0; st.share = 1; st.watch = -1;
+        st.depth = 1; st.gain = 1; st.cutFor = 0; st.share = 1; st.watch = -1; st.wary = 0;
       },
     };
   }

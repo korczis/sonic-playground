@@ -1681,7 +1681,9 @@
         specTex.dispose();
         ctx.quad.dispose();
         renderer.dispose();
-        renderer.forceContextLoss();
+        // A context already lost has nothing to give back (three.js warns that the extension is
+        // missing when asked).
+        if (!gl.isContextLost()) renderer.forceContextLoss();
         canvas.remove();
       },
     };
