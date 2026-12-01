@@ -40,7 +40,7 @@
 "home.latest" = "Nejnovější skladba"
 "home.words" = { one = "{n} slovo", few = "{n} slova", other = "{n} slov" }
 "home.read" = "Číst recenzi"
-"home.first_listen_on_repeat" = "Začněte tady: tento měsíc ji poslouchám nejčastěji"
+"home.first_listen_on_repeat" = "Začněte tady: moje nejposlouchanější píseň {month} {y}"
 "home.first_listen_newest" = "Začněte tady: nejnovější recenze"
 "home.all_yearbooks" = { one = "{n} ročenka →", few = "Všechny {n} ročenky →", other = "Všech {n} ročenek →" }
 "home.learn_title" = "Učte se při poslechu"

@@ -839,8 +839,15 @@ async function shot(page, name) {
       && pickTrack.youtube && pickTrack.thumbnail,
       `first listen: the catalogue names its track by a declared rule (${pick && pick.source}, ${pick && pick.rule})`);
     const axe = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
-    for (const [vp, lang, scheme] of [[desktop, '', 'light'], [desktop, 'cs/', 'dark'], [phone, '', 'dark'], [phone, 'cs/', 'light']]) {
+    const bundle = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/i18n.json'), 'utf8'))
+      : await (await get(at('data/i18n.json'))).json();
+    const shortScreens = [[{ width: 320, height: 568 }, '', 'light'], [{ width: 320, height: 568 }, 'cs/', 'dark'],
+      [{ width: 375, height: 667 }, '', 'dark'], [{ width: 375, height: 667 }, 'cs/', 'light'],
+      [{ width: 667, height: 375 }, '', 'light'], [{ width: 667, height: 375 }, 'cs/', 'dark'],
+      [{ width: 844, height: 390 }, '', 'dark'], [{ width: 844, height: 390 }, 'cs/', 'light']];
+    for (const [vp, lang, scheme] of [[desktop, '', 'light'], [desktop, 'cs/', 'dark'], [phone, '', 'dark'], [phone, 'cs/', 'light'], ...shortScreens]) {
       const name = `${vp.width}x${vp.height} ${lang ? 'cs' : 'en'}`;
+      const strings = bundle.locales[lang ? 'cs' : 'en'].strings;
       const context = await landing(vp, lang, scheme);
       const page = await context.newPage();
       const errors = watch(page);
@@ -870,6 +877,33 @@ async function shot(page, name) {
       check(seen.name.includes(pickTrack.artist) && seen.name.includes(pickTrack.track) && seen.href === href && seen.plays === 1,
         `first listen (${name}): one Play, named with artist and title; the title links to the review (${seen.href})`);
       check(seen.first, `first listen (${name}): Play the newest and the mosaic come after it`);
+      // The kicker names the month the owner's history was read in, never a bare "this month".
+      const kicker = (await page.textContent('#first-listen-kicker')).trim();
+      const [readY, readM] = (pick.inputs.read || '').split('-');
+      const month = pick.rule === 'on-repeat' ? `${strings['date.month.' + Number(readM)]} ${readY}` : '';
+      check(kicker.length > 0 && kicker.includes(month), `first listen (${name}): the kicker names the history's month ("${kicker}")`);
+      const parts = await page.evaluate(() => {
+        const s = document.getElementById('first-listen');
+        const read = s.querySelector('[data-first-listen-text] + div a').getBoundingClientRect();
+        const artist = s.querySelector('h2').previousElementSibling;
+        return { read: Math.round(read.height), wraps: getComputedStyle(artist).whiteSpace !== 'nowrap' && getComputedStyle(artist).textOverflow !== 'ellipsis' };
+      });
+      check(parts.read >= 40 && parts.wraps, `first listen (${name}): Read the review is a 40 px target (${parts.read}) and the artist wraps, never cut`);
+      // A light focus ring on the dark glass (WCAG 1.4.11, at least 3:1 against the card).
+      await page.focus('[data-first-listen] [data-play]');
+      const ring = await page.evaluate(() => {
+        const lum = (c) => { const v = c.map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+        const rgba = (t) => { const m = t.match(/[\d.]+/g).map(Number); return [m[0], m[1], m[2], m.length > 3 ? m[3] : 1]; };
+        const over = (top, under) => top.slice(0, 3).map((x, i) => x * top[3] + under[i] * (1 - top[3]));
+        const card = over(rgba(getComputedStyle(document.getElementById('first-listen')).backgroundColor), [3, 7, 18]);
+        const shadow = getComputedStyle(document.activeElement).boxShadow;
+        const rings = [...shadow.matchAll(/(rgba?\([^)]*\)) 0px 0px 0px (\d+(?:\.\d+)?)px/g)].filter((m) => Number(m[2]) > 0).map((m) => over(rgba(m[1]), card));
+        if (!rings.length) return 0;
+        const a = lum(rings[rings.length - 1]); const b = lum(card);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      });
+      check(ring >= 3, `first listen (${name}): its Play's focus ring stands out on the dark card (${ring.toFixed(1)}:1)`);
+      await page.evaluate(() => document.activeElement.blur());
       await page.waitForTimeout(1200);
       const cls = await page.evaluate(() => window.__cls);
       check(cls < 0.05, `first listen (${name}): no layout shift (CLS ${cls.toFixed(4)})`);
@@ -896,7 +930,17 @@ async function shot(page, name) {
       check(await page.evaluate(() => getComputedStyle(document.querySelector('[data-first-listen] [data-icon-pause]')).display !== 'none'
         && getComputedStyle(document.querySelector('[data-first-listen] [data-icon-play]')).display === 'none'),
       `first listen (${name}): its Play shows pause while its track plays`);
-      await shot(page, `first-listen-${lang ? 'cs' : 'en'}-${vp.width}`);
+      await page.waitForTimeout(300);
+      const ringed = await page.evaluate(() => {
+        const s = document.getElementById('first-listen');
+        const p = s.querySelector('[data-play]').getBoundingClientRect();
+        const hit = [document.querySelector('#player-panel > div'), document.getElementById('player')].some((e) => {
+          const c = e.getBoundingClientRect(); return p.bottom > c.top && p.top < c.bottom && p.right > c.left && p.left < c.right; });
+        return { ring: s.hasAttribute('data-now-playing') && !s.querySelector('[data-now-playing]') && getComputedStyle(s).borderTopLeftRadius === '16px', hit };
+      });
+      check(ringed.ring, `first listen (${name}): the card itself is ringed while it plays, at its own corners`);
+      check(!ringed.hit, `first listen (${name}): the Play just pressed is not under the video or the bar`);
+      await shot(page, `first-listen-${lang ? 'cs' : 'en'}-${vp.width}x${vp.height}`);
       check(errors.length === 0, `first listen (${name}): no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
       await context.close();
     }
@@ -934,6 +978,93 @@ async function shot(page, name) {
       await context.close();
     }
 
+    // Focus is never hidden by the player (WCAG 2.2 2.4.11): with a track playing, a hundred Tabs
+    // through the landing never leave the focus under the docked video or the bar (a review,
+    // 2026-12-01: 45 of 100 at 390 px, 69 at 320).
+    for (const vp of [{ width: 320, height: 568 }, phone, { width: 667, height: 375 }, desktop]) {
+      const name = `${vp.width}x${vp.height}`;
+      const context = await landing(vp, '');
+      const page = await context.newPage();
+      const errors = watch(page);
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.waitForFunction(() => !!window.SonicPlayer);
+      await page.click('[data-first-listen] [data-play]');
+      await page.waitForSelector('#player-panel iframe', { timeout: 10000 }).catch(() => {});
+      await page.waitForTimeout(400);
+      await page.evaluate(() => { const m = document.getElementById('main-content'); m.scrollTop = 0; window.scrollTo(0, 0); m.tabIndex = -1; m.focus(); });
+      const hidden = [];
+      let stops = 0;
+      for (let i = 0; i < 100; i++) {
+        await page.keyboard.press('Tab');
+        const o = await page.evaluate(() => {
+          const a = document.activeElement;
+          if (!a || a === document.body || a.closest('#player, #player-panel, #player-queue, #track-menu, aside, nav')) return null;
+          const r = a.getBoundingClientRect();
+          if (r.width < 2 || r.height < 2) return null;
+          const covers = ['#player-panel > div', '#player'].map((q) => document.querySelector(q)).filter((e) => e && !e.closest('[hidden]'));
+          const under = covers.some((e) => { const c = e.getBoundingClientRect();
+            return Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top) > 1 && Math.min(r.right, c.right) - Math.max(r.left, c.left) > 1; });
+          return under ? (a.getAttribute('aria-label') || a.textContent).trim().slice(0, 30) || a.tagName : '';
+        });
+        if (o === null) continue;
+        stops++;
+        if (o) hidden.push(o);
+      }
+      check(stops > 20 && hidden.length === 0, `first listen focus (${name}): no tab stop hidden under the video or the bar while playing (${hidden.length} of ${stops}${hidden.length ? ': ' + hidden.slice(0, 4).join(' | ') : ''})`);
+      check(errors.length === 0, `first listen focus (${name}): no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // Early taps are kept in order: Play on the first listen (tapped twice, which is one tap: a
+    // double tap must not pause what it started), then a card's queue toggle; both are honoured
+    // once the player's script runs, each shown dimmed while it waits.
+    {
+      const context = await landing(phone, '', 'light', { isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+      let release;
+      const held = new Promise((ok) => { release = ok; });
+      await context.route((u) => /\/js\/player\.js$/.test(u.pathname), async (r) => { await held; return r.fallback(); });
+      const page = await context.newPage();
+      const errors = watch(page);
+      await page.goto(at(''), { waitUntil: 'commit' });
+      const play = page.locator('[data-first-listen] [data-play]');
+      await play.waitFor({ state: 'visible', timeout: 30000 });
+      await play.tap();
+      await play.tap();
+      const toggle = page.locator(`#explorer-grid [data-track] [data-queue]:not([data-queue="${pick.source}"])`).first();
+      const other = await toggle.getAttribute('data-queue');
+      await toggle.tap();
+      const dim = await page.evaluate(() => [...document.querySelectorAll('[aria-busy="true"]')].map((e) => Number(getComputedStyle(e).opacity)));
+      check(dim.length === 2 && dim.every((o) => o < 1), `first listen (early taps): each waiting control is shown dimmed (${dim.join(', ')})`);
+      release();
+      const done = await page.waitForFunction((n) => window.SonicPlayer && window.SonicPlayer.state().queue.length === n
+        && document.documentElement.dataset.playerState === 'playing', 2, { timeout: 30000 }).then(() => true, () => false);
+      const q = await page.evaluate(() => window.SonicPlayer.state().queue.map((t) => t.source));
+      check(done && q[0] === pick.source && q[1] === other && await page.locator('[aria-busy="true"]').count() === 0,
+        `first listen (early taps): Play, Play again and a queue toggle made before the player ran are honoured in order (${q.join(', ')})`);
+      check(errors.length === 0, `first listen (early taps): no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // Without the player (its script failed to load), an early tap on a review's video still
+    // leads to YouTube once the page has loaded: the kept tap never strands the reader.
+    {
+      const context = await landing(desktop, '');
+      let release;
+      const held = new Promise((ok) => { release = ok; });
+      await context.route((u) => /\/js\/player\.js$/.test(u.pathname), async (r) => { await held; return r.abort(); });
+      await context.route('https://www.youtube.com/watch**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>YouTube</title>' }));
+      const page = await context.newPage();
+      await page.goto(at(sample.path), { waitUntil: 'commit' });
+      const still = page.locator('[data-video] a').first();
+      await still.waitFor({ state: 'visible', timeout: 30000 });
+      const href = await still.getAttribute('href');
+      await still.click();
+      release();
+      const went = await page.waitForURL((u) => u.href === href, { timeout: 30000 }).then(() => true, () => false);
+      check(went, `first listen (no player): an early tap on the video's still falls back to YouTube (${page.url()})`);
+      await context.close();
+    }
+
     // YouTube's minimum (200x200) at every width the layout supports, portrait and landscape, in
     // every state the video can be in: playing, the queue open, the track menu open, large (where
     // the bar offers it), minimised. Never covered, and the page's end clears it.
@@ -955,6 +1086,11 @@ async function shot(page, name) {
         await shot(page, `first-listen-video-${name}-${state.replace(/[ ,]+/g, '-')}`);
       };
       await measure('playing');
+      // The calls to action stack by the hero's width: none wraps onto a second line, even in the
+      // page's narrowed column beside the video (at 667x375 they wrapped onto two or three).
+      const ctas = await page.evaluate(() => [...document.querySelector('[data-play-all="hero-newest"]').parentElement.children]
+        .map((e) => Math.round(e.getBoundingClientRect().height)));
+      check(ctas.every((h) => h > 0 && h < 64), `first listen video (${name}): the hero's calls to action keep one line each (${ctas.join(', ')} px)`);
       const end = await page.evaluate(() => {
         const main = document.getElementById('main-content');
         main.scrollTop = main.scrollHeight;
@@ -992,6 +1128,23 @@ async function shot(page, name) {
       }
       check(queueReach.length === 0, `first listen video (${name}): the open queue's controls and tracks are in reach${queueReach.length ? ' — not ' + queueReach.join(', ') : ''}`);
       await page.evaluate(() => window.SonicPlayer.notify('A toast with the queue open'));
+      const underToast = await page.evaluate(() => {
+        const q = document.getElementById('player-queue');
+        const qb = q.getBoundingClientRect();
+        return [...q.querySelectorAll('button, a[href], label')].filter((e) => {
+          const r = e.getBoundingClientRect();
+          const x = r.left + r.width / 2, y = r.top + r.height / 2;
+          if (r.width < 2 || y < Math.max(0, qb.top) || y > Math.min(innerHeight, qb.bottom)) return false;
+          const hit = document.elementFromPoint(x, y);
+          return !(hit && q.contains(hit));
+        }).map((e) => (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 24));
+      });
+      check(underToast.length === 0, `first listen video (${name}): the toast leaves the open queue's controls uncovered${underToast.length ? ' — under it: ' + underToast.join(', ') : ''}`);
+      if (vp.width < 640) {
+        const scrolls = await page.evaluate(() => getComputedStyle(document.querySelector('#player-queue > div')).overflowY);
+        check(scrolls === (vp.height <= 640 ? 'auto' : 'visible'),
+          `first listen video (${name}): the queue scrolls ${vp.height <= 640 ? 'as one on a short phone' : 'its list alone, the header still'} (${scrolls})`);
+      }
       await measure('queue open');
       await page.keyboard.press('Escape');
       await page.locator('#explorer-grid [data-track] [data-track-menu]').first().click();

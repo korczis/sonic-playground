@@ -14,9 +14,9 @@
 {%- set_global deep = false %}
 {%- for t in catalog.tracks %}{% if t.youtube and (not deep or t.words > deep.words) %}{% set_global deep = t %}{% endif %}{% endfor %}
 {#- The first listen: the track scripts/catalog.py chose by its declared rule (catalog.first_listen). -#}
-{%- set_global first = false %}{% set_global first_rule = "" %}
-{%- if catalog.first_listen %}{% set_global first = catalog.tracks[catalog.lookup[catalog.first_listen.source]] %}{% set_global first_rule = catalog.first_listen.rule %}{% endif %}
-{{ <site_hero l={l} eyebrow_vars={eyebrow_vars} lead_vars={lead_vars} stats={hero_stats} primary_href="#explorer-title" secondary_href={get_url(path="@/pages/welcome.md", lang=lang)} tracks={catalog.tracks} deep={deep} first={first} first_rule={first_rule} /> }}
+{%- set_global first = false %}{% set_global first_rule = "" %}{% set_global first_read = "" %}
+{%- if catalog.first_listen %}{% set_global first = catalog.tracks[catalog.lookup[catalog.first_listen.source]] %}{% set_global first_rule = catalog.first_listen.rule %}{% if "read" in catalog.first_listen.inputs %}{% set_global first_read = catalog.first_listen.inputs.read %}{% endif %}{% endif %}
+{{ <site_hero l={l} eyebrow_vars={eyebrow_vars} lead_vars={lead_vars} stats={hero_stats} primary_href="#explorer-title" secondary_href={get_url(path="@/pages/welcome.md", lang=lang)} tracks={catalog.tracks} deep={deep} first={first} first_rule={first_rule} first_read={first_read} /> }}
 <div class="{{ <layout part="gutter" /> }} relative z-10 -mt-16 space-y-4">
   {#- The newest track with a picture leads; the catalogue is newest first. -#}
   {%- set_global featured = catalog.tracks | first %}

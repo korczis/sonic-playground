@@ -268,8 +268,8 @@ interface SonicQueueItem { source: string; path: string; i18n: Record<string, { 
 interface Window {
   Sonic: SonicApi;
   SonicRouter: { go(href: string): void };
-  /** The last tap on a player control made before static/js/player.js ran (templates/base.html). */
-  SonicEarlyTap: HTMLElement | null;
+  /** The taps on player controls made before static/js/player.js ran, in order (templates/base.html). */
+  SonicEarlyTaps: HTMLElement[];
   SonicPlayer: {
     playNow(track: unknown): void;
     playNext(track: unknown): void;

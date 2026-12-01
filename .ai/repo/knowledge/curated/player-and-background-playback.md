@@ -69,8 +69,16 @@ provenance:
 - A tap is never lost (2026-11-30). On a throttled phone the landing is parsed for seconds with
   its Play already on screen, and the deferred scripts run only after that: a tap in that window
   did nothing (the Product Evolution audit: never played within 60 s on a slow profile). An
-  inline listener in `templates/base.html` keeps the last tap on a player control
-  (`window.SonicEarlyTap`, marked `aria-busy`) and `player.js` replays it once it listens.
+  inline listener in `templates/base.html` keeps every tap on a player control in order
+  (`window.SonicEarlyTaps`, each marked `aria-busy`, shown dimmed; a repeated tap on the same
+  control is one tap, so a double tap never pauses what it started) and `player.js` replays them
+  once it listens. If the player never comes (its script failed), a tapped link (the video's
+  still) still leads to YouTube once the page has loaded.
+- Focus is never hidden by the player (WCAG 2.2 2.4.11, a review of 2026-12-01). While the bar
+  shows, `scroll-padding-bottom` on the document and `#main-content` is the bar's height, plus
+  `--player-video-h` with the video docked, so a focused element scrolls clear of both; the
+  control that started playback is scrolled clear if the new video lies over it. The toast keeps
+  off the open queue and track menu as it keeps off the video.
 
 ## The URL is the state (2026-11-22)
 

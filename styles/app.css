@@ -179,6 +179,19 @@ html[data-track-menu-state="open"] #player-panel .aspect-video {
   }
 }
 
+/* Focus is never hidden under the player (WCAG 2.2 2.4.11 Focus Not Obscured): the browser
+   scrolls a focused or revealed element clear of the bar and the docked video, by the bar's
+   height alone when no video is docked. The page scrolls in #main-content on a desktop and in
+   the document on a phone, so both carry it. */
+html:has(body.has-player),
+body.has-player #main-content {
+  scroll-padding-bottom: 6.25rem;
+}
+html[data-player-panel-state="shown"]:has(body.has-player),
+html[data-player-panel-state="shown"] body.has-player #main-content {
+  scroll-padding-bottom: calc(6.5rem + 1px + var(--player-video-h));
+}
+
 /* With the video docked, the end of every page stays above it, not under it: the bar, the video
    and their gaps. */
 html[data-player-panel-state="shown"] body.has-player #main-content {
@@ -208,6 +221,7 @@ html[data-player-panel-state="shown"] body.has-player #main-content {
 [aria-busy="true"]:is([data-play], [data-play-next], [data-queue], [data-play-radio], [data-play-all],
   [data-play-video], [data-play-versions], [data-seek]) {
   cursor: progress;
+  opacity: 0.6;
 }
 
 /* A card's play button is a pause button while its track plays (a version's too). */
@@ -286,9 +300,10 @@ html[data-player-panel-state="shown"][data-player-view-state="mini"] body.has-pl
   min-height: 0;
   max-height: none;
 }
-@media (max-width: 639.98px) {
-  /* A phone's queue below the 200 px video can be shorter than its own header (320x568: 195 px):
-     there the header and the list scroll as one, so every control and every track stays in reach. */
+@media (max-width: 639.98px) and (max-height: 40rem) {
+  /* A short phone's queue below the 200 px video can be shorter than its own header (320x568:
+     195 px): there the header and the list scroll as one, so every control and every track stays
+     in reach. A taller phone keeps the header still and scrolls the list alone. */
   #player-queue > div {
     overflow-y: auto;
   }
@@ -390,6 +405,10 @@ html[data-track-menu-state="open"] #player-panel {
   outline: 2px solid var(--color-primary-600);
   outline-offset: 2px;
   border-radius: 0.5rem;
+}
+/* The first listen keeps its own rounded corners while it plays (rounded-2xl). */
+#first-listen[data-now-playing] {
+  border-radius: 1rem;
 }
 
 @layer components {
@@ -512,3 +531,27 @@ html[data-viz-output] [data-viz-cluster],
 html[data-viz-bare] [data-viz-cluster] { display: none !important; }
 html[data-viz-output],
 html[data-viz-output] body { background: #000; overflow: hidden; }
+
+/* The landing hero on a short screen (a landscape phone, a small phone): the first listen must
+   be on the first screen, so the eyebrow goes, the headline runs on one line at a smaller size
+   and the spacing tightens. The card itself is unchanged. */
+@media (max-height: 40rem) {
+  .hero-eyebrow {
+    display: none;
+  }
+  .hero-body {
+    padding-top: 1rem;
+  }
+  .hero-title {
+    margin-bottom: 0.75rem;
+    font-size: 1.5rem;
+    line-height: 1.15;
+  }
+  .hero-title > span {
+    display: inline;
+    padding-bottom: 0;
+  }
+  .hero-first {
+    margin-bottom: 1.25rem;
+  }
+}
