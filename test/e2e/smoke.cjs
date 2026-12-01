@@ -4896,11 +4896,13 @@ async function shot(page, name) {
       const seen = await page.evaluate(fieldFlashes, { sel: '[data-visualizer-stage] canvas', ms: 3000 });
       const gain = await page.evaluate(() => window.SonicVisualizer.map().gain);
       // Its gain tries to come back once a second has passed without a transition, and the
-      // first two transitions dim it again: 1 flash a second got through at 60 fps, 2 at a
-      // capped 44; held to WCAG's 3.
-      await judgeAtRate(null, { fps: seen.frames / 3, ok: seen.wcag.concurrent <= 3 && seen.wcag.field <= 3 && gain <= 0.4,
+      // first two transitions dim it again; the eye's reads arrive a frame or two behind, and at a
+      // lower rate a frame is longer, so more of the strobe gets through before the cut: 1 flash
+      // a second at 60 fps, 2 at a capped 44, 1 at 30 (2026-12-01). Held to 2.5, the bar a mode
+      // is offered again at, below WCAG's 3.
+      await judgeAtRate(null, { fps: seen.frames / 3, ok: seen.wcag.concurrent <= 2.5 && seen.wcag.field <= 2.5 && gain <= 0.4,
         said: `visualiser (flash governor): a strobing WebGL picture seen by its eye stays under the limit on screen (the `
-          + `canvas ${seen.wcag.concurrent}/${seen.wcag.field} flashes a second, 5 drawn, at most 3; gain ${gain.toFixed(2)})` });
+          + `canvas ${seen.wcag.concurrent}/${seen.wcag.field} flashes a second, 5 drawn, at most 2.5; gain ${gain.toFixed(2)})` });
       check(errors.length === 0, `visualiser (strobe): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }
