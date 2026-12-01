@@ -57,6 +57,8 @@ interface SonicSearchRules {
   fold: Record<string, string>;
   /** The language's word forms (data/i18n/forms/<lang>.toml). */
   forms: { min_stem: number; suffixes: [string, string][] };
+  /** Where a credit is cut into artists (scripts/catalog.py CREDIT_SPLIT), a RegExp source. */
+  credit?: string;
 }
 
 interface SonicTerm { term: string; slug: string; count: number }
@@ -76,6 +78,15 @@ interface SonicCatalog {
   languages: string[];
   /** Per language besides the default, per facet: the terms it has a page for. */
   lang_terms: Record<string, Record<string, string[]>>;
+  /** The landing's first listen (scripts/catalog.py first_listen): the track, the rule that
+   *  chose it ('on-repeat', else 'newest'), what made it ready and the inputs the rule read. */
+  first_listen: {
+    source: string;
+    rule: 'on-repeat' | 'newest';
+    ready: string[];
+    languages: string[];
+    inputs: Record<string, unknown>;
+  } | null;
 }
 
 interface SonicApi {
@@ -106,7 +117,7 @@ interface SonicVizAnalysis {
   level: number; bass: number; mid: number; high: number;
   /** Onset envelopes: 1 on an onset in that range, decaying. */
   kick: number; snare: number; hat: number;
-  /** True on the frame of a kick onset. */
+  /** True on the reader's first frame since a kick onset (each reader sees every beat once). */
   beat: boolean;
   /** Spectral flux (novelty) and centroid (brightness), 0..1. */
   flux: number; centroid: number;
@@ -114,7 +125,8 @@ interface SonicVizAnalysis {
   bpm: number; phase: number;
   /** Loudness over the last few seconds, 0..1. */
   energy: number;
-  /** Seconds since the page started; the frame's length in seconds (at most 0.1). */
+  /** Seconds since the page started; the time since this reader last read, in seconds (at most
+   *  0.3). The analysis itself steps by the real time passed, up to a second. */
   t: number; dt: number;
   source: SonicAudioSource;
   /** Stereo, over 0.2 s: the balance, -1 (left) .. 1 (right); the width, 0 (mono) .. 1 (out of
@@ -174,9 +186,52 @@ interface SonicVizMap {
   snap: number; shimmer: number;
   /** The scene variant of this section and the last (0..1), and the crossfade into it (0..1). */
   variant: number; prevVariant: number; morph: number;
-  /** An impulse's share of brightness (0.3 after two flashes within a second), the motion cap,
-   *  and whether reduced motion is asked for. */
+  /** An impulse's share of brightness (the flash governor's depth; 0 under reduced motion), the
+   *  motion cap, and whether reduced motion is asked for. */
   flashGain: number; motion: number; reduced: boolean;
+  /** The flash governor's output gain, 0.35..1: what a renderer draws is dimmed by it. */
+  gain: number;
+}
+
+/** One reader of the analysis (static/js/viz-audio.js): when it last read, the kicks it saw. */
+interface SonicAudioReader { at: number; beats: number }
+
+/** The flash meter's reading of a picture (static/js/viz-map.js, WCAG 2.3.1): flashes in the last
+ *  second, the most of any field window, by the field-mean and the concurrent readings; n the most
+ *  transitions of either (swings of 0.1); their peaks since the last reset; the samples read, a
+ *  sample's cost in ms, the time of the last (s), the grid, the field window in cells and the
+ *  cells a quarter of a field takes. */
+interface SonicFlashReading {
+  field: number; concurrent: number; n: number; peakField: number; peakConcurrent: number;
+  samples: number; ms: number; at: number; grid: number[]; window: number[]; need: number;
+}
+
+interface SonicFlashMeter {
+  /** The grid [w, h] a renderer reads for a canvas of that many CSS pixels. */
+  layout(cssW: number, cssH: number): number[];
+  /** One frame as RGBA bytes drawn at t seconds, `cell` pixels a cell side (box-filtered):
+   *  from column x0 of an image stride pixels wide (two frames side by side); by default the
+   *  grid alone. */
+  feed(px: Uint8Array | Uint8ClampedArray, t: number, x0?: number, stride?: number,
+    cell?: number): void;
+  reading: SonicFlashReading;
+  cost(ms: number): void;
+  /** Forgets the peaks. */
+  reset(): void;
+  /** Forgets every signal: a new picture is metered afresh. */
+  restart(): void;
+}
+
+interface SonicVizMapper {
+  frame(a: SonicVizAnalysis, p: Record<string, number>): SonicVizMap;
+  map: SonicVizMap;
+  /** The analysis as the modes see it (tamed while the flash governor holds the picture). */
+  picture(a: SonicVizAnalysis): SonicVizAnalysis;
+  meter: SonicFlashMeter;
+  /** The flash governor's depth of the music's fast swing, 0..1 (1 ungoverned). */
+  depth(): number;
+  /** A new picture: the meter and the governor start afresh. */
+  restart(): void;
 }
 
 /** A mode's own state, fresh at every mode change and resize. */
@@ -248,6 +303,8 @@ interface SonicVizGLHandle {
   memory(): { textures: number; geometries: number; scale: number };
   set(id: string): void;
   frame(a: SonicVizAnalysis, s: SonicVizScratch): void;
+  /** Reads the frame on the canvas for the flash meter, before the next is drawn. */
+  look(meter: SonicFlashMeter): void;
   resize(): void;
   remove(): void;
 }
@@ -257,6 +314,17 @@ interface SonicQueueItem { source: string; path: string; i18n: Record<string, { 
 interface Window {
   Sonic: SonicApi;
   SonicRouter: { go(href: string): void };
+  /** The chart layer's shared parts (static/js/charts.js): palettes, tooltip, the constellation option. */
+  SonicChartKit: {
+    theme(): any;
+    tooltip(p: any): any;
+    constellation(m: {
+      island: any; rows: Array<{ group: string; peer: string; edges: string[] }>; selected: string;
+      p: any; reduced: boolean; roam: boolean; label: string; what: (row: any) => string;
+    }): any;
+  };
+  /** The taps on player controls made before static/js/player.js ran, in order (templates/base.html). */
+  SonicEarlyTaps: HTMLElement[];
   SonicPlayer: {
     playNow(track: unknown): void;
     playNext(track: unknown): void;
@@ -282,10 +350,11 @@ interface Window {
     link?(): string;
     state(): { queue: SonicQueueItem[]; index: number; time: number; repeat: string; view: string; video: string; autoplay: boolean };
   };
-  SonicVizMap: { create(): { frame(a: SonicVizAnalysis, p: Record<string, number>): SonicVizMap; map: SonicVizMap }; fifths(pc: number): number };
+  SonicVizMap: { create(): SonicVizMapper; fifths(pc: number): number };
   /** The sound the visualiser follows (static/js/viz-audio.js). */
   SonicAudio: {
-    analyse(): SonicVizAnalysis;
+    analyse(reader?: SonicAudioReader): SonicVizAnalysis;
+    reader(): SonicAudioReader;
     features: SonicVizAnalysis;
     source(): SonicAudioSource;
     /** The input heard (a device or the microphone), or null. */
@@ -299,7 +368,8 @@ interface Window {
     listening(): boolean;
     listen(kind: 'tab' | 'system' | 'device' | 'mic', id?: string): Promise<void>;
     stop(): void;
-    bestSource(): 'tab' | 'mic';
+    /** "Follow the music": a listed loopback input, else the microphone; never a tab (ADR 0009). */
+    bestSource(list: SonicAudioDevice[]): { kind: 'device' | 'mic'; id: string };
     onChange(fn: () => void): void;
     /** Draw from another window's analysis (a projector's output window). */
     remote(on: boolean): void;
@@ -318,6 +388,10 @@ interface Window {
   SonicVisualizer: {
     /** A copy of the full screen's shared signals, or null while it is closed. */
     map(): SonicVizMap | null;
+    /** The full screen's flash meter and the governor's depth (null while closed). */
+    flashes(reset?: boolean): (SonicFlashReading & { depth: number }) | null;
+    /** The full screen's flash meter (null while closed). */
+    meter(): SonicFlashMeter | null;
     /** The full screen's WebGL renderer holdings; null for a p5 picture or while closed. */
     memory(): { textures: number; geometries: number; scale: number } | null;
     modes(): string[];

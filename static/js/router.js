@@ -96,11 +96,14 @@
     if (main) main.scrollTop = at.main || 0;
     window.scrollTo(at.x || 0, at.y || 0);
   }
-  // A page's own query, without the keys the player (play, t) and the visualiser (viz, viz.*)
-  // keep in every URL: a link to the page on screen is the same page whatever is playing.
+  // A page's own query, without the keys the player (play, t), the visualiser (viz, viz.*) and a
+  // review's Connections card (c, c.*: static/js/constellation.js) keep in the URL: a link to the
+  // page on screen is the same page whatever is playing, shown or selected.
   function own(search) {
     var q = new URLSearchParams(search);
-    Array.from(q.keys()).forEach(function (k) { if (k === 'play' || k === 't' || k === 'viz' || k.indexOf('viz.') === 0) q.delete(k); });
+    Array.from(q.keys()).forEach(function (k) {
+      if (k === 'play' || k === 't' || k === 'viz' || k.indexOf('viz.') === 0 || k === 'c' || k.indexOf('c.') === 0) q.delete(k);
+    });
     return q.toString();
   }
   var inflight = /** @type {AbortController | null} */ (null);
@@ -191,6 +194,25 @@
     url.search = params.toString();
     go(url, true);
   });
+
+  // A direct load of a link with an anchor (a shared link, a new tab: ?genre=…#explorer-title,
+  // /genre/#family-house): the browser's own jump comes before the page's modules have laid the
+  // page out (the explorer renders its results as it mounts) and, with scrolling restored by hand,
+  // it left the reader at the top. The router scrolls to the target once every module has mounted
+  // (DOMContentLoaded follows the deferred scripts), as it does after a navigation, and once more
+  // when the page has loaded if the reader has not moved meanwhile.
+  var moved = false;
+  var anchor = location.hash; // as loaded, before any module rewrites the URL
+  function reader() { moved = true; }
+  function toAnchor() {
+    var target = anchor ? document.getElementById(decodeURIComponent(anchor.slice(1))) : null;
+    if (target && !moved) target.scrollIntoView();
+  }
+  ['wheel', 'touchstart', 'keydown', 'pointerdown'].forEach(function (name) {
+    window.addEventListener(name, reader, { once: true, passive: true });
+  });
+  document.addEventListener('DOMContentLoaded', toAnchor, { once: true });
+  window.addEventListener('load', toAnchor, { once: true });
 
   window.SonicRouter = { go: function (href) { go(new URL(href, location.href), true); } };
 

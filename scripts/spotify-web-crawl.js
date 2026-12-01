@@ -4,6 +4,10 @@
 // the page renders: the library grid, every playlist's rows, the profile's top lists. It never
 // reads the session's credentials and never calls Spotify's API.
 //
+// Spotify's User Guidelines forbid crawling; the owner accepted that risk on 2026-11-30 (ADR 0007,
+// rule project.provider-policy): by hand, in the owner's own session, at a reader's pace, and
+// with nothing that hides it from Spotify or defeats its limits. A block or a notice stops it.
+//
 //   1. In the tab: run this file, then `await SonicCrawl.run()` (an hour or more for a large
 //      library; progress in SonicCrawl.progress, mirrored to localStorage "sonicCrawlProgress"
 //      for any tab of the origin). The result goes to localStorage key "sonicSnapshot".

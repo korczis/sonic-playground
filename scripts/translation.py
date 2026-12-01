@@ -25,6 +25,8 @@ from pathlib import Path
 
 COMPONENT = re.compile(r'\{\{\s*<([a-z_]+)\b([^>]*)/>\s*\}\}')
 COMPONENT_ID = re.compile(r'\b(?:name|source|id|src)="([^"]+)"')
+# The components of content that link a page of the site and so name the content's language.
+CONTENT_LINKS = "concept_link|track_link|term_link|explorer_link"
 HEADING = re.compile(r"^#{2,6}\s", re.M)
 CZECH = re.compile(r"[áčďéěíňóřšťúůýž]", re.I)
 # Letters of another script that look like Latin ones (Cyrillic, Greek): a translation may carry
@@ -77,9 +79,9 @@ def prose_hash(meta: dict, body: str) -> str:
 
 
 def localise_links(body: str, lang: str) -> str:
-    """The content links of a translation, naming its language: concept_link and track_link
-    gain lang="<lang>" as their last attribute."""
-    return re.sub(r'(\{\{\s*<(?:concept_link|track_link)\b(?:(?!\blang=)[^>])*?)\s*/>',
+    """The content links of a translation, naming its language: concept_link, track_link,
+    term_link and explorer_link gain lang="<lang>" as their last attribute."""
+    return re.sub(r'(\{\{\s*<(?:' + CONTENT_LINKS + r')\b(?:(?!\blang=)[^>])*?)\s*/>',
                   rf'\1 lang="{lang}" />', body)
 
 
@@ -152,7 +154,7 @@ def check(rel: str, meta: dict, body: str, english: dict, rules: dict) -> list[s
         problems.append("extra.versions must carry a note for each English version with one, keyed by its "
                         "youtube (or url), in its order (translate.py scaffold writes them)")
     lang = rel.rsplit(".", 2)[-2]
-    for m in re.finditer(r'\{\{\s*<(concept_link|track_link)\b([^>]*)/>\s*\}\}', body):
+    for m in re.finditer(r'\{\{\s*<(' + CONTENT_LINKS + r')\b([^>]*)/>\s*\}\}', body):
         if f'lang="{lang}"' not in m.group(2):
             problems.append(f'{{{{ <{m.group(1)} ... /> }}}} needs lang="{lang}": a component in content sees '
                             f"nothing of its page (python3 scripts/translate.py scaffold writes it)")
