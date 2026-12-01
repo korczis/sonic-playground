@@ -312,7 +312,8 @@ interface Window {
     listening(): boolean;
     listen(kind: 'tab' | 'system' | 'device' | 'mic', id?: string): Promise<void>;
     stop(): void;
-    bestSource(): 'tab' | 'mic';
+    /** "Follow the music": a listed loopback input, else the microphone; never a tab (ADR 0009). */
+    bestSource(list: SonicAudioDevice[]): { kind: 'device' | 'mic'; id: string };
     onChange(fn: () => void): void;
     /** Draw from another window's analysis (a projector's output window). */
     remote(on: boolean): void;

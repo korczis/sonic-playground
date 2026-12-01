@@ -258,8 +258,8 @@ const SHARD = (() => {
 const SWEEP_ONLY = process.env.SMOKE_SWEEP === 'only';
 
 // SMOKE_ONLY=<regex>: only the feature checks whose part's label it matches run (each top-level
-// block is labelled: 'site', 'first listen', 'viz', 'viz projector', 'viz gl-music', 'viz flashes', 'viz safety', 'player viz-reset',
-// 'pages welcome-author', 'facets', 'wcag',
+// block is labelled: 'site', 'first listen', 'viz', 'viz projector', 'viz gl-music', 'viz flashes',
+// 'viz safety', 'viz tab capture', 'player viz-reset', 'pages welcome-author', 'facets', 'wcag',
 // 'sweep'), to iterate on one block in minutes instead of the whole run's half hour. A run that
 // skipped parts says how many and never reads as a full pass.
 const ONLY = process.env.SMOKE_ONLY ? new RegExp(process.env.SMOKE_ONLY) : null;
@@ -1275,6 +1275,11 @@ async function shot(page, name) {
     const react = await page.evaluate(() => (window.SonicVisualizer.params() || {}).react);
     check(Number(max) === conf.safety.react_max && react <= conf.safety.react_max,
       `visualiser safety: react stops at ${conf.safety.react_max} (slider max ${max}, set 3 reads ${react})`);
+    const dmax = await page.evaluate(() => document.getElementById('viz-param-density').max);
+    await page.evaluate(() => window.SonicVisualizer.param('density', 2));
+    const density = await page.evaluate(() => (window.SonicVisualizer.params() || {}).density);
+    check(Number(dmax) === conf.safety.density_max && (density === undefined || density <= conf.safety.density_max),
+      `visualiser safety: density stops at ${conf.safety.density_max} (slider max ${dmax}, set 2 reads ${density})`);
     check(errors.length === 0, `visualiser safety: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -1421,29 +1426,30 @@ async function shot(page, name) {
     check(errors.length === 0, `shared link after play: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
-  // "Follow the music" listens for real (Chrome's fake microphone, a beeping tone). The tab is
-  // asked first on a Chromium computer; a shared tab without its audio (here a video-only stream,
-  // deterministic where headless Chrome would otherwise pick a source itself) falls back to the
-  // microphone. The analysis follows the sound, the button steps aside, "Don't listen" returns to
-  // the clock. A refused microphone is said beside the buttons.
+  // "Follow the music" listens for real (Chrome's fake microphone, a beeping tone). It never asks
+  // to share the tab, even on a Chromium computer that could (ADR 0009; getDisplayMedia here
+  // counts what it is asked): with no loopback input listed it asks the microphone. The analysis
+  // follows the sound, the button steps aside, "Don't listen" returns to the clock. A refused
+  // microphone is said beside the buttons.
   if (part('viz')) {
     const { context, page, errors } = await open(browser, at('404.html'), phone, 'dark');
     await context.grantPermissions(['microphone', 'camera']);
     await page.addInitScript(() => {
       const md = navigator.mediaDevices;
-      if (md) md.getDisplayMedia = () => md.getUserMedia({ video: true });
+      /** @type {any} */ (window).__display = 0;
+      if (md) md.getDisplayMedia = () => { /** @type {any} */ (window).__display += 1; return md.getUserMedia({ video: true }); };
     });
     await page.goto(at(''), { waitUntil: 'load' });
     await page.evaluate(() => window.SonicVisualizer.open('tower'));
     await page.mouse.move(30, 30);
     await showViz(page);
     await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
-    // Two devices start in turn (the fake camera behind the silent tab, then the microphone):
-    // on a loaded machine that took over 10 s, so the wait is long and bounded.
+    // A loaded machine took over 10 s to start a fake device, so the wait is long and bounded.
     await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic', null, { timeout: 30000 }).catch(() => {});
     await page.waitForFunction(() => window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 10000 }).catch(() => {});
     const a = await page.evaluate(() => window.SonicVisualizer.analysis());
-    check(a.source === 'mic' && a.level > 0.01, `visualiser: "Follow the music" falls back from a silent tab to the microphone and follows it (${a.source}, level ${a.level.toFixed(3)})`);
+    const shared = await page.evaluate(() => /** @type {any} */ (window).__display);
+    check(a.source === 'mic' && a.level > 0.01 && shared === 0, `visualiser: "Follow the music" asks the microphone, never the tab, and follows it (${a.source}, level ${a.level.toFixed(3)}, tab asked ${shared} time(s))`);
     check(await page.isHidden('#visualizer-full [data-viz-source="connect"]'), 'visualiser: listening, "Follow the music" steps aside');
     await page.waitForTimeout(1500);
     // The controls fade while the pointer rests; a move shows them, as it does for a reader.
@@ -1643,6 +1649,146 @@ async function shot(page, name) {
       `visualiser sources: without the permission a remembered loopback waits, no device is listed, the hint is shown (${JSON.stringify(before)})`);
     check(second.errors.length === 0, `visualiser sources (not allowed): no console error${second.errors.length ? ': ' + second.errors.join(' | ') : ''}`);
     await second.context.close();
+  }
+  // Tab capture as the owner allowed it (2026-11-30, ADR 0009, knowledge
+  // owner-answers-2026-11-30-providers), each requirement proven where a reader meets it:
+  //   1. only on an explicit gesture: a link carrying the visualiser's state, the reader's first
+  //      click and key, and a reload after the tab was heard never ask to share it;
+  //   2. said as analysis: the chip and the status name the tab's audio as analysed, not recorded;
+  //   3. nothing recorded, stored or sent: no MediaRecorder, the shared picture stopped at once,
+  //      no request with a body and no socket while it is heard, nothing remembered;
+  //   4. the line-in or the microphone by default: "Follow the music" takes a loopback input the
+  //      browser lists, else the microphone, and never the tab, though this browser could share one.
+  // getDisplayMedia and getUserMedia are fakes that count what they are asked (a WebAudio tone; the
+  // tab's stream also carries a picture track); a first share is refused, as a reader may.
+  if (part('viz tab capture')) {
+    const rig = (context, named) => context.addInitScript((named) => {
+      const md = navigator.mediaDevices;
+      if (!md) return;
+      const w = /** @type {any} */ (window);
+      w.__display = 0; w.__user = []; w.__recorders = 0; w.__pictures = []; w.__refuse = 1;
+      const list = [
+        { deviceId: 'mic-1', kind: 'audioinput', label: 'MacBook Pro Microphone', groupId: 'g1' },
+        { deviceId: 'bh-2ch', kind: 'audioinput', label: 'BlackHole 2ch', groupId: 'g2' },
+      ];
+      // Until the microphone was allowed the browser lists its inputs without ids or labels.
+      md.enumerateDevices = async () => list.map((d) => (named ? { ...d } : { ...d, deviceId: '', label: '' }));
+      const query = navigator.permissions.query.bind(navigator.permissions);
+      navigator.permissions.query = (d) => (d && d.name === 'microphone'
+        ? Promise.resolve(/** @type {any} */ ({ state: named ? 'granted' : 'prompt' })) : query(d));
+      const sound = async (picture) => {
+        const ac = new AudioContext();
+        await ac.resume();
+        const osc = ac.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.value = 110;
+        const out = ac.createMediaStreamDestination();
+        osc.connect(out);
+        osc.start();
+        if (picture) {
+          const c = document.createElement('canvas');
+          c.width = c.height = 16;
+          c.getContext('2d').fillRect(0, 0, 16, 16);
+          const v = c.captureStream(5).getVideoTracks()[0];
+          w.__pictures.push(v);
+          out.stream.addTrack(v);
+        }
+        return out.stream;
+      };
+      md.getUserMedia = async (c) => {
+        w.__user.push(c.audio && c.audio.deviceId ? c.audio.deviceId.exact : 'mic');
+        return sound(false);
+      };
+      md.getDisplayMedia = async () => {
+        w.__display += 1;
+        if (w.__refuse-- > 0) throw new DOMException('denied', 'NotAllowedError');
+        return sound(true);
+      };
+      const MR = window.MediaRecorder;
+      if (MR) window.MediaRecorder = /** @type {any} */ (function (...a) { w.__recorders += 1; return new MR(...a); });
+    }, named);
+    const state = (page) => page.evaluate(() => {
+      const w = /** @type {any} */ (window);
+      const status = document.querySelector('#visualizer-full [data-viz-status]');
+      const prefs = JSON.parse(localStorage.getItem('sonic.visualizer') || '{}');
+      return { display: w.__display, user: w.__user, recorders: w.__recorders, source: window.SonicVisualizer.source(),
+        key: status && status.getAttribute('data-i18n'), said: status && status.textContent, device: prefs.device || '',
+        pictures: w.__pictures.map((v) => v.readyState), shareable: window.SonicAudio.canShare() };
+    });
+    const sheet = async (page) => {
+      await showViz(page);
+      if (await page.isHidden('#visualizer-settings')) await vizClick(page, '#visualizer-full [data-viz-settings]');
+    };
+    // A reader's first click on the picture and a key: what a remembered state would wait for.
+    const act = async (page) => {
+      await vizClick(page, '#visualizer-full [data-visualizer-stage]');
+      await page.keyboard.press('Shift');
+      await page.waitForTimeout(1200);
+    };
+
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
+    await rig(context, false);
+    await page.goto(at('?viz=tower&viz.source=tab'), { waitUntil: 'load' });
+    await page.waitForFunction(() => window.SonicVisualizer.mode() === 'tower', null, { timeout: 10000 }).catch(() => {});
+    await act(page);
+    let s = await state(page);
+    check(s.display === 0 && s.source === 'clock',
+      `tab capture: a link with the visualiser's state and the reader's first click and key never ask to share the tab (${JSON.stringify(s)})`);
+
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic', null, { timeout: 15000 }).catch(() => {});
+    s = await state(page);
+    check(s.shareable && s.display === 0 && s.user.join() === 'mic' && s.source === 'mic' && /^viz\.status_mic/.test(s.key),
+      `tab capture: "Follow the music" asks the microphone, never the tab, where the browser could share one (${JSON.stringify(s)})`);
+
+    // The reader picks the tab; the first share is refused in the browser's dialog.
+    await sheet(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="tab"]');
+    await page.waitForFunction(() => document.querySelector('#visualizer-full [data-viz-status]').getAttribute('data-i18n') === 'viz.denied', null, { timeout: 5000 }).catch(() => {});
+    s = await state(page);
+    check(s.display === 1 && s.key === 'viz.denied',
+      `tab capture: a share the reader refuses is said beside the buttons (${JSON.stringify(s)})`);
+
+    // Picked again and allowed: everything that leaves the page while it is heard is watched.
+    const sent = [];
+    page.on('request', (r) => { if (!['GET', 'HEAD', 'OPTIONS'].includes(r.method())) sent.push(`${r.method()} ${r.url()}`); });
+    page.on('websocket', (ws) => sent.push(`websocket ${ws.url()}`));
+    await sheet(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="tab"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'tab' && window.SonicVisualizer.analysis().level > 0, null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(2500);
+    s = await state(page);
+    const chip = (await page.textContent('#visualizer-full [data-viz-source="tab"]')).trim();
+    check(s.display === 2 && s.source === 'tab' && s.key === 'viz.status_tab'
+      && /^Analysing this tab's audio\b/.test(s.said) && /Nothing is recorded/.test(s.said) && chip === 'Analyse this tab\'s audio',
+      `tab capture: picked by name, the tab's audio is said as analysed, not recorded ("${chip}"; "${s.said}")`);
+    check(s.recorders === 0 && s.pictures.length === 1 && s.pictures[0] === 'ended' && sent.length === 0 && s.device === '',
+      `tab capture: nothing records, keeps or sends it: no recorder, the shared picture stopped, no request with a body, nothing remembered (${JSON.stringify({ ...s, sent })})`);
+
+    // A reload after the tab was heard takes nothing up again, whatever the reader does first.
+    await page.reload({ waitUntil: 'load' });
+    await page.evaluate(() => window.SonicVisualizer.open('tower'));
+    await act(page);
+    s = await state(page);
+    check(s.display === 0 && s.user.length === 0 && s.source === 'clock',
+      `tab capture: after a reload nothing resumes the tab (${JSON.stringify(s)})`);
+    check(errors.length === 0, `tab capture: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+
+    // With the microphone allowed and a loopback input listed, "Follow the music" takes the line-in.
+    const line = await open(browser, at('404.html'), desktop, 'dark');
+    await rig(line.context, true);
+    await line.page.goto(at(''), { waitUntil: 'load' });
+    await line.page.evaluate(() => window.SonicVisualizer.open('tower'));
+    await showViz(line.page);
+    await vizClick(line.page, '#visualizer-full [data-viz-source="connect"]');
+    await line.page.waitForFunction(() => window.SonicVisualizer.source() === 'device', null, { timeout: 15000 }).catch(() => {});
+    s = await state(line.page);
+    check(s.display === 0 && s.user.join() === 'bh-2ch' && s.source === 'device' && s.key === 'viz.status_device',
+      `tab capture: "Follow the music" takes the listed loopback input, the line-in, before anything else (${JSON.stringify(s)})`);
+    check(line.errors.length === 0, `tab capture (line-in): no console error${line.errors.length ? ': ' + line.errors.join(' | ') : ''}`);
+    await line.context.close();
   }
   // A GPU mode whose code cannot be loaded (offline, blocked) is drawn by its p5 fallback; when
   // the p5 code cannot be loaded either, the stage says so instead of drawing nothing silently.

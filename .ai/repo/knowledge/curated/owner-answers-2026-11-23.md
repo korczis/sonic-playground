@@ -48,6 +48,9 @@ through `/orchestrate`), not through a question dialog. Quoted as given (Czech, 
   Chromium computer), the whole computer's sound, and an input device such as a loopback
   (BlackHole, Stereo Mix, a PipeWire monitor), remembered and started again without a prompt once
   allowed; the microphone only when picked.
+- Superseded on the default (owner, 2026-11-30, [[owner-answers-2026-11-30-providers]] Q3, ADR
+  0009): "Follow the music" now takes a listed loopback input, else the microphone; the tab is
+  analysed only when the reader picks it by name.
 
 ## A configurable port
 

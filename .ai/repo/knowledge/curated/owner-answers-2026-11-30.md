@@ -49,6 +49,12 @@ mapped to a safe p5 mode, and `react_max`), applied by static/js/visualizer.js a
 template; test_visualizer.py and the smoke part 'viz safety' prove a reader gets neither. A
 withheld mode returns only through fix/visualizer-r2p3, measured at every setting.
 
+A second measurement under the same order (main c09ca903, the safety on, the worst setting a reader
+could still set: 175 bpm, react 1, density 2) found prism 5, fold 3.5 and swarm 3.5 (field) over
+the limit, every offered mode at or below 3 at density 1. Following the answer above ("Hned
+zablokovat, pak opravit"), branch fix/viz-flash-safety-2 withholds prism and fold and caps density
+at 1; swarm is a background mode, which the cap keeps safe where withholding cannot.
+
 ## The Product Evolution pack, YouTube's minimum player size, the first slice
 
 Given in Claude Code session `843f6752-c3de-4083-aaaa-b1d71eb26060`.

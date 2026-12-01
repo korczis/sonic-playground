@@ -120,9 +120,10 @@ class Visualizer(unittest.TestCase):
                 self.assertNotIn(withheld.get(m["fallback"], m["fallback"]), withheld, m["id"])
         self.assertNotIn(CONF["calm"], withheld)
         self.assertFalse(set(CONF["background"]) & set(withheld))
-        react = CONF["params"]["react"]
-        self.assertTrue(react["min"] < safety["react_max"] <= react["max"])
-        self.assertLessEqual(react["default"], safety["react_max"])
+        for name in ("react", "density"):
+            param = CONF["params"][name]
+            self.assertTrue(param["min"] < safety[name + "_max"] <= param["max"], name)
+            self.assertLessEqual(param["default"], safety[name + "_max"], name)
         self.assertIn("m.id not in vz.safety.withheld", SHELL)
 
     def test_the_settings_render_the_one_list(self):
