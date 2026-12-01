@@ -165,6 +165,26 @@
     '  c = pow(max(c, 0.0), vec3(0.4545));',
     '  return c + (hash(uv * uRes + fract(uTime * 7.0) * 91.0) - 0.5) * (0.012 + 0.025 * uRough);',
     '}',
+    // The projector's screen (the club and demo families): a projector shows black as no light, so
+    // black stays exactly black (no grain, no vignette lift on it); the exposure and the filmic
+    // curve as finish(); a static dither, scaled by the light, breaks the bands of 8-bit gradients
+    // without a shimmer.
+    'vec3 club(vec3 c, vec2 uv) {',
+    '  c = aces(max(c, 0.0) * uExpo);',
+    '  vec2 q = uv - 0.5; c *= 1.0 - dot(q, q) * 0.35;',
+    '  c = pow(c, vec3(0.4545));',
+    '  float l = max(c.r, max(c.g, c.b));',
+    // Triangular noise of about 2 steps (two hashes summed) hides 8-bit banding without the
+    // patterned look of a uniform dither; scaled by the light, so black stays exactly black.
+    '  vec2 px = floor(uv * uRes);',
+    '  float tri = hash(px) + hash(px + 17.31) - 1.0;',
+    '  return c + tri * (2.0 / 255.0) * smoothstep(0.0, 0.02, l);',
+    '}',
+    // A line px pixels wide at 1080p, and as wide a share of the screen above it (4 px at 4K): a
+    // hairline vanishes at projection distance (Codex and the club-visuals research, 2026-11-29);
+    // below 1080p it never falls under px pixels. d is a distance in centred units.
+    'float pxw(float px) { return max(px / min(uRes.x, uRes.y), px / 1080.0); }',
+    'float stroke(float d, float px) { float w = pxw(px); return 1.0 - smoothstep(w * 0.5, w * 0.5 + pxw(1.5), abs(d)); }',
     '',
   ].join('\n');
 
@@ -1294,7 +1314,12 @@
       slow = slow ? slow * 0.9 + ms * 0.1 : ms;
       var now = performance.now();
       var budget = Math.max(22, 1000 / (opt.fps || 60) * 1.35);
-      if (slow < budget * 0.7) { if (now - calmSince > 3000 && level > 0 && now - changedAt > 3000) { level -= 1; changedAt = now; size(); } }
+      // Calm is a frame within about a tenth of the target's interval: at 60 Hz the frame itself
+      // is 16.7 ms, and the old 0.7 x 22.5 = 15.75 ms was never reached, so a stall (a shader
+      // compiling at a mode change) lowered the resolution for good (the sdf family's finding,
+      // 2026-11-29; the same threshold as fix/visualizer-r2p3, 18.5 ms).
+      var calm = Math.max(budget * 0.7, 1000 / (opt.fps || 60) * 1.11);
+      if (slow < calm) { if (now - calmSince > 3000 && level > 0 && now - changedAt > 3000) { level -= 1; changedAt = now; size(); } }
       else calmSince = now;
       if (slow > budget && level < SCALES.length - 1 && now - changedAt > 500) {
         level += 1;
@@ -1457,9 +1482,38 @@
     return handle;
   }
 
+  /**
+   * A mode from a family file (static/js/viz-<pack>.js, the mode's "pack" in data/visualizer.json),
+   * loaded after this one, only when one of its modes is shown. spec.palette is the mode's place
+   * on the wheel as PALETTE holds it ([offset in turns, [harmony a, harmony b]]); spec.heavy starts
+   * it at a lower resolution; spec.build(ctx) returns {frame(a, s), resize(W, H), dispose()}, as
+   * every mode here does. A family file builds with SonicVizGL.kit, never its own copy of it.
+   * @param {string} id
+   * @param {{palette: [number, number[]], heavy?: boolean, build: (ctx: any) => {frame: Function, resize: Function, dispose: Function}}} spec
+   */
+  function define(id, spec) {
+    if (MODES[id]) throw new Error('viz-gl: ' + id + ' is defined twice');
+    if (!spec || typeof spec.build !== 'function' || !Array.isArray(spec.palette)) {
+      throw new Error('viz-gl: ' + id + ' needs a build and a palette'); // untested: a family file's programming error; the smoke loads every shipped family, each with both
+    }
+    MODES[id] = spec.build;
+    PALETTE[id] = spec.palette;
+    if (spec.heavy) HEAVY[id] = 1;
+    IDS.push(id);
+  }
+
   window.SonicVizGL = {
     supported: webgl2,
     modes: function () { return IDS.slice(); },
     mount: mount,
+    define: define,
+    // What a family file builds with: the shared GLSL (PRELUDE and its helpers, the feedback
+    // buffer's FEED, the bloom), the passes and targets, the kinds of picture, the harmonies.
+    kit: {
+      PRELUDE: PRELUDE, QUAD_VS: QUAD_VS, FEED: FEED, BLOOM: BLOOM, COMPOSITE: COMPOSITE,
+      ANALOG: ANALOG, COMPL: COMPL, SPLIT: SPLIT, TRIAD: TRIAD,
+      material: material, pass: pass, target: target, feedback: feedback, shader: shader,
+      stage: stage, varied: varied,
+    },
   };
 })();

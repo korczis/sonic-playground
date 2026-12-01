@@ -84,6 +84,13 @@ JSONLD = ROOT / "data" / "derived" / "jsonld.json"
 GRAPH = ROOT / "data" / "derived" / "graph.json"
 GRAPH_CONTRACT = ROOT / "data" / "graph.schema.json"
 GRAPH_SCHEMA = json.loads(GRAPH_CONTRACT.read_text(encoding="utf-8"))
+# Per facet, per term, what the facet list pages show beside the count (templates/components.html
+# facet_views builds the grouped view from it, static/js/facets.js the others): sonic-facets/v1,
+# one file for every facet and language, fetched once and cached, so a list page carries only the
+# grouped view in its HTML.
+FACET_STATS = STATIC / "data" / "facets.json"
+# How many stills a term's preview mosaic shows (its newest playable tracks).
+PREVIEW_STILLS = 4
 # When each review entered the repository (sonic-published/v1): a tracked record, so the
 # catalogue's order derives from the tree alone, never from a history a copy may not carry.
 PUBLISHED = ROOT / "data" / "published.json"
@@ -555,6 +562,135 @@ def genre_families(tracks: list[Track], families: list[dict], notes: list[str]) 
     return sorted(out, key=lambda f: (f["umbrella"], -f["count"], f["id"]))
 
 
+def facet_families(families: list[dict], concepts: list[dict]) -> dict[str, list[dict]]:
+    """The groups each facet's terms fall in, in the order its list page shows them, with the
+    interface string that names each: the genre families (data/genres.toml) and the concept
+    categories (data/concept.schema.json, in the schema's order). A facet with no entry is flat."""
+    out: dict[str, list[dict]] = {}
+    if families:
+        out["genre"] = [{"id": f["id"], "key": f"genre.family.{f['id']}", "count": f["count"],
+                         "umbrella": f["umbrella"], "terms": f["names"]} for f in families]
+    groups: dict[str, list[int]] = defaultdict(list)
+    for i, c in enumerate(concepts):
+        groups[c["category"]].append(i)
+    order = CONCEPT_SCHEMA["properties"]["category"]["enum"] if concepts else []
+    cats = []
+    for cat in order:
+        if cat not in groups:
+            continue
+        # The glossary's cards (indices into catalog.concepts), most used first as every list of
+        # terms is; a concept no review uses yet comes last, as it has no term page.
+        cards = sorted(groups[cat], key=lambda i: (-len(concepts[i]["tracks"]), concepts[i]["term"]))
+        cats.append({"id": cat, "key": f"concept.category.{cat}",
+                     "count": len({s for i in cards for s in concepts[i]["tracks"]}), "umbrella": False,
+                     "terms": [concepts[i]["term"] for i in cards if concepts[i]["tracks"]], "cards": cards})
+    if cats:
+        out["concept"] = cats
+    return out
+
+
+# The names of a credit: "Oliver Koletzki, Fran" and "Bakermat feat. Alex Clare" are two artists
+# each. The explorer cuts a card's credit with the same pattern (catalog.json search.credit), so an
+# artist the facet lists counts exactly the tracks the explorer's artist filter shows.
+CREDIT_SPLIT = r",\s+|\s+(?:feat\.?|ft\.?|featuring)\s+"
+
+
+def artist_names(artist: str) -> list[str]:
+    """Every artist a credit names, in order, each once."""
+    out: list[str] = []
+    for name in re.split(CREDIT_SPLIT, artist, flags=re.I):
+        if name.strip() and name.strip() not in out:
+            out.append(name.strip())
+    return out
+
+
+def name_key(name: str) -> str:
+    """An artist's name as the explorer compares it: its search tokens (no word forms), joined."""
+    return "".join(search_tokens(name, lang=""))
+
+
+def artist_counts(tracks: list) -> Counter:
+    """Every artist the reviews credit, a credit cut into its names (CREDIT_SPLIT) and a name
+    compared as the explorer compares it (name_key), counted once per review and spelled as the
+    first review in the catalogue's order credits it. The catalogue's artists and their number:
+    the explorer's artist filter (?artist=) shows exactly that many reviews of each."""
+    counts: Counter = Counter()
+    spelling: dict[str, str] = {}
+    for t in tracks:
+        for key in dict.fromkeys(name_key(n) for n in artist_names(t.artist)):
+            if key:
+                counts[key] += 1
+        for name in artist_names(t.artist):
+            spelling.setdefault(name_key(name), name)
+    return Counter({spelling[k]: v for k, v in counts.items()})
+
+
+TERM_LABELS = ROOT / "data" / "i18n" / "terms"
+
+
+def term_labels(kind: str, term: str) -> dict[str, str]:
+    """A term's label in every language besides the default (data/i18n/terms/<lang>.toml; a
+    concept's [<lang>] term), as scripts/i18n.py bundles it; the default's label is the term."""
+    out = {}
+    for lang in LANGUAGES:
+        if kind == "concept":
+            label = (KNOWN_CONCEPTS.get(slugify(term), {}).get(lang) or {}).get("term", "")
+        else:
+            path = TERM_LABELS / f"{lang}.toml"
+            table = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+            label = table.get(kind, {}).get(term, "")
+        if label and label != term:
+            out[lang] = label
+    return out
+
+
+def facet_stats(tracks: list[Track], groups: dict[str, list[dict]], concepts: list[dict] | None = None) -> dict:
+    """Per facet, every term, most used first: what a list of terms shows and sorts by beside the
+    count. Its share of the catalogue, the first and the newest review (index into the
+    catalogue's tracks, which come newest first), the artists it spans (credits cut into names)
+    and the one reviewed most under it (ties: the most recent), its group (family), its label in
+    the other languages and the stills of its newest playable tracks. A concept of the glossary
+    no review uses yet is listed with no tracks, so every view counts the same concepts."""
+    total = len(tracks) or 1
+    out: dict[str, dict] = {}
+    for f in FACETS:
+        family = {term: g["id"] for g in groups.get(f, []) for term in g["terms"]}
+        by_term: dict[str, list[int]] = defaultdict(list)
+        for i, t in enumerate(tracks):
+            for term in t.facets.get(f, []):
+                by_term[term].append(i)
+        terms = []
+        for term, idx in sorted(by_term.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+            dates = [tracks[i].date for i in idx]
+            newest = max(idx, key=lambda i: (tracks[i].date, -i))
+            names: Counter = Counter()
+            spelling: dict[str, str] = {}
+            last_seen: dict[str, int] = {}
+            for i in idx:
+                for name in artist_names(tracks[i].artist):
+                    key = name_key(name)
+                    names[key] += 1
+                    spelling.setdefault(key, name)
+                    last_seen.setdefault(key, i)
+            top = min(names, key=lambda k: (-names[k], last_seen[k], k)) if names else ""
+            stills = [i for i in idx if tracks[i].thumbnail and not tracks[i].video_gone][:PREVIEW_STILLS]
+            labels = term_labels(f, term)
+            terms.append({"term": term, "slug": slugify(term), **({"labels": labels} if labels else {}),
+                          "n": len(idx), "share": round(len(idx) / total, 4),
+                          "first": min(dates), "newest": tracks[newest].date, "latest": newest,
+                          "artists": len(names), "top": spelling.get(top, ""), "top_n": names[top] if top else 0,
+                          "family": family.get(term, ""), "stills": stills})
+        if f == "concept":
+            cat = {c["term"]: c["category"] for c in concepts or []}
+            for c in sorted(concepts or [], key=lambda c: c["term"]):
+                if not c["tracks"] and c["term"] not in by_term:
+                    labels = term_labels(f, c["term"])
+                    terms.append({"term": c["term"], "slug": c["slug"], **({"labels": labels} if labels else {}),
+                                  "n": 0, "family": cat[c["term"]]})
+        out[f] = {"terms": terms}
+    return out
+
+
 # --- Concepts (the glossary the articles teach from). ----------------------------------------
 
 def load_concepts(errors: list[str]) -> dict[str, dict]:
@@ -603,6 +739,15 @@ def first_added(log: str) -> dict[str, int]:
         elif line.startswith("content/") and line.count("/") == 1:
             added[line.removeprefix("content/")] = when  # the log runs newest first
     return added
+
+
+def card_url(base: str, path: str) -> str:
+    """The page's own social card, as templates/base.html names it: og/<the page path slugified>
+    in data/media.toml [social] format, with ?v=<its version> when the section has one."""
+    social = tomllib.loads((ROOT / "data" / "media.toml").read_text(encoding="utf-8")).get("social", {})
+    ext = "jpg" if social.get("format", "jpeg") == "jpeg" else social["format"]
+    version = f"?v={social['version']}" if social.get("version") else ""
+    return f"{base}/og/{slugify(path) or 'home'}.{ext}{version}"
 
 
 def publication_order(tracks: list[Track], added: dict[str, int]) -> None:
@@ -1343,9 +1488,11 @@ def build(errors: list[str]) -> dict:
     for t in tracks:
         errors += edu_problems(t)
     facet_counts = {f: Counter(term for t in tracks for term in t.facets[f]) for f in FACETS}
+    concepts = concept_index(tracks)
+    groups = facet_families(families, concepts)
     pairs = Counter((g, s) for t in tracks for g in t.facets["genre"] for s in t.facets["sentiment"])
     months = Counter(t.date[:7] for t in tracks)
-    artists = Counter(t.artist for t in tracks)
+    artists = artist_counts(tracks)
     word_counts = sorted(t.words for t in tracks) or [0]
 
     def ranked(counter: Counter) -> list[dict]:
@@ -1381,7 +1528,7 @@ def build(errors: list[str]) -> dict:
                               for f in FACETS} for lang in LANGUAGES},
         "outline": outline(tracks),
         "facet_names": list(FACETS),
-        "concepts": concept_index(tracks),
+        "concepts": concepts,
         "concept_categories": CONCEPT_SCHEMA["properties"]["category"]["enum"],
         "genre_families": families,
         "yearbooks": books,
@@ -1394,11 +1541,13 @@ def build(errors: list[str]) -> dict:
         "months": [{"month": m, "count": months[m]} for m in sorted(months)],
         "artists": ranked(artists),
         "lookup": {t.source: i for i, t in enumerate(tracks)},
-        "search": {"fold": SEARCH_FOLD, "forms": SEARCH_FORMS},
+        "search": {"fold": SEARCH_FOLD, "forms": SEARCH_FORMS, "credit": CREDIT_SPLIT},
         "_search": {t.source: t.index for t in tracks},
         "_search_i18n": {lang: {s: x["index"] for s, x in translated[lang].items()} for lang in LANGUAGES},
         "_jsonld": jsonld(tracks, translated),
         "_graph": typed,
+        "_facet_groups": groups,
+        "_facets": facet_stats(tracks, groups, concepts),
         "tracks": [
             {
                 "source": t.source, "path": t.path, "title": t.title, "artist": t.artist,
@@ -1464,12 +1613,37 @@ def edu_parts(t: Track) -> list[str]:
             if (t.facets.get("concept") if p == "concept" else t.full_extra.get(p))]
 
 
+def iso_duration(duration: str) -> str:
+    """'2:45' as ISO 8601 'PT2M45S', '1:02:45' as 'PT1H2M45S' (schema.org Duration)."""
+    hours, rest = divmod(seconds(duration), 3600)
+    minutes, secs = divmod(rest, 60)
+    parts = "".join(f"{n}{unit}" for n, unit in ((hours, "H"), (minutes, "M"), (secs, "S")) if n)
+    return "PT" + (parts or "0S")
+
+
+def author_id(base: str) -> str:
+    """The @id of the site's author, the one templates/base.html gives the Person on every page:
+    the author page (content/pages/author.md, its `path`) and #person."""
+    page = CONTENT / "pages" / "author.md"
+    path = "author"
+    if page.is_file():
+        meta = tomllib.loads(page.read_text(encoding="utf-8").split("+++")[1])
+        path = str(meta.get("path", path)).strip("/")
+    return f"{base}/{path}/#person"
+
+
 def jsonld(tracks: list[Track], translated: dict[str, dict[str, dict]] | None = None) -> dict:
-    """schema.org structured data per review: the recording (with its identifiers as sameAs) and
-    the review as an Article that is also a LearningResource (what it teaches, its level, the
-    sources it cites). Keyed by source; templates/base.html prints the entry of its page."""
+    """schema.org structured data per review: the recording (with its identifiers as sameAs and,
+    where the front matter knows it, the length of its video as duration) and the review as an
+    Article that is also a LearningResource (what it teaches, its level, the sources it cites, its
+    image: the page's own social card; its author and publisher: the site's author, by the @id
+    every page gives that Person). No dateModified: a day derived from git history differs in a tree
+    without that history (the commit gate's export, a shallow clone), so the derived file would not
+    reproduce, and datePublished is not a modification date. Keyed by source; templates/base.html
+    prints the entry of its page."""
     base = CONFIG["base_url"].rstrip("/")
-    site = {"@type": "WebSite", "name": CONFIG["title"], "url": base + "/"}
+    site = {"@type": "WebSite", "@id": base + "/#website", "name": CONFIG["title"], "url": base + "/"}
+    person = {"@type": "Person", "@id": author_id(base), "name": CONFIG.get("extra", {}).get("author", CONFIG["title"])}
     out = {}
     for t in tracks:
         x = t.full_extra
@@ -1490,12 +1664,14 @@ def jsonld(tracks: list[Track], translated: dict[str, dict[str, dict]] | None = 
                 recording[prop] = x[key]
         if x.get("album"):
             recording["inAlbum"] = {"@type": "MusicAlbum", "name": x["album"]}
+        if x.get("video_duration"):
+            recording["duration"] = iso_duration(str(x["video_duration"]))
         if same:
             recording["sameAs"] = same
         article = {"@type": ["Article", "LearningResource"], "@id": url + "#review",
                    "headline": t.title, "description": t.description, "url": url,
-                   "datePublished": t.date, "inLanguage": "en", "about": {"@id": url + "#recording"},
-                   "author": {"@type": "Person", "name": CONFIG.get("extra", {}).get("author", CONFIG["title"])},
+                   "datePublished": t.date, "inLanguage": "en", "image": card_url(base, t.path),
+                   "about": {"@id": url + "#recording"}, "author": person, "publisher": person,
                    "isPartOf": site, "wordCount": t.words}
         if t.facets.get("concept"):
             article["teaches"] = [{"@type": "DefinedTerm", "name": c,
@@ -1515,6 +1691,7 @@ def jsonld(tracks: list[Track], translated: dict[str, dict[str, dict]] | None = 
                 x = by_source[t.source]
                 local = {**article, "@id": f"{base}/{x['path']}#review", "headline": x["title"],
                          "description": x["description"], "url": f"{base}/{x['path']}", "inLanguage": lang,
+                         "image": card_url(base, x["path"]),
                          "wordCount": x["words"], "translationOfWork": {"@id": url + "#review"}}
                 if t.facets.get("concept"):
                     local["teaches"] = [{**d, "url": f"{base}/{lang}/concept/{slugify(d['name'])}/"} for d in article["teaches"]]
@@ -1572,6 +1749,33 @@ def render_search(catalog: dict, lang: str = "") -> str:
                        "tracks": index}, ensure_ascii=False, indent=0) + "\n"
 
 
+def render_facets(catalog: dict) -> str:
+    """static/data/facets.json (sonic-facets/v1): every facet's groups and terms with their
+    statistics, and the tracks they name (the newest review, the preview stills) with what a link
+    and a still need: the path in every language, artist, track, the YouTube id or the local
+    cover. The stills' sizes are data/media.toml [youtube] (static/data/images.json), the ones the
+    `still` component offers."""
+    media = json.loads(MEDIA.read_text(encoding="utf-8")) if MEDIA.exists() else {}
+    used = sorted({i for f in catalog["_facets"].values() for t in f["terms"]
+                   for i in ([t["latest"]] if "latest" in t else []) + t.get("stills", [])})
+    tracks = {}
+    for i in used:
+        t = catalog["tracks"][i]
+        tracks[str(i)] = {"path": t["path"], "paths": {lang: v["path"] for lang, v in t["i18n"].items()},
+                          "artist": t["artist"], "track": t["track"],
+                          **({"cover": t["thumbnail"]} if t["thumbnail_local"] else {"youtube": t["youtube"]})}
+    missing = {lang: {f: sorted({t["term"] for t in v["terms"] if t["n"]} - set(catalog["lang_terms"][lang][f]))
+                      for f, v in catalog["_facets"].items()} for lang in catalog["lang_terms"]}
+    return json.dumps({"schema": "sonic-facets/v1", "generated_by": "scripts/catalog.py",
+                       "default": DEFAULT_LANG,
+                       "stills": [{"file": s["file"], "width": s["width"]} for s in media.get("youtube", {}).get("stills", [])],
+                       "families": catalog["_facet_groups"],
+                       # The terms a language has no page for yet (their link goes to the default's).
+                       "missing": {lang: {f: v for f, v in m.items() if v} for lang, m in missing.items()},
+                       "facets": catalog["_facets"], "tracks": tracks},
+                      ensure_ascii=False, separators=(",", ":")) + "\n"
+
+
 def play_track(t: dict) -> dict:
     """One catalogue track projected onto the player's index (PLAY_FIELDS, related sources, paths)."""
     out = {k: t.get(k) for k in PLAY_FIELDS}
@@ -1605,6 +1809,7 @@ def main() -> int:
     outputs = {**pages, OUTPUT: render(catalog), PLAY: render_play(catalog), SEARCH: render_search(catalog),
                **{SEARCH.with_name(f"search.{lang}.json"): render_search(catalog, lang) for lang in LANGUAGES},
                JSONLD: json.dumps(catalog["_jsonld"], ensure_ascii=False, indent=1, sort_keys=True) + "\n",
+               FACET_STATS: render_facets(catalog),
                PUBLISHED: render_published(catalog["_published"]), GRAPH: render_graph(catalog["_graph"])}
     count = catalog["stats"]["tracks"]
     for e in errors:

@@ -22,8 +22,8 @@ this replaced repeated card and badge markup across templates.
 # Required behaviour
 
 - `templates/components.html` holds the components; `templates/partials/` holds the shell parts
-  (navbar, sidebar, footer) that read site context; page templates (`index`, `page`, `pages`,
-  `archive`, `insights`, `taxonomy_*`, `404`) only compose them.
+  (navbar, sidebar, footer) that read site context; page templates (`index`, `page`, `welcome`,
+  `author`, `archive`, `insights`, `yearbook*`, `taxonomy_*`, `404`) only compose them.
 - Each component is adapted from a Flowbite Pro block (product card, list group, stat card, page
   header, empty state, badge) and keeps Pro spacing, radius, colours and dark-mode classes.
 - Data attributes the explorer reads (`data-track`, `data-genre`, ...) are emitted only by

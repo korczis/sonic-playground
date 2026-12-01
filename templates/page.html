@@ -130,7 +130,7 @@
       <div class="mb-4 flex flex-wrap gap-2">{{ <facet_badges terms={track.facets[kind]} kind={kind} l={l} size="sm" /> }}</div>
       {%- endif %}
       {%- endfor %}
-      <a href="{{ home }}?genre={{ track.facets.genre | first | urlencode }}" class="inline-flex items-center text-sm font-medium text-primary-700 hover:underline dark:text-primary-400">{%- set gk = "term.genre." ~ track.facets.genre | first %}{% if gk in l %}{% set glabel = l[gk] %}{% else %}{% set glabel = track.facets.genre | first %}{% endif %}{{ <tx key="track.explore_more" l={l} vars={ {"genre": glabel} } /> }}{{ <icon name="arrow-right" cls="ml-1.5 h-4 w-4" /> }}</a>
+      <a href="{{ home }}?genre={{ track.facets.genre | first | urlencode }}#explorer-title" class="inline-flex items-center text-sm font-medium text-primary-700 hover:underline dark:text-primary-400">{%- set gk = "term.genre." ~ track.facets.genre | first %}{% if gk in l %}{% set glabel = l[gk] %}{% else %}{% set glabel = track.facets.genre | first %}{% endif %}{{ <tx key="track.explore_more" l={l} vars={ {"genre": glabel} } /> }}{{ <icon name="arrow-right" cls="ml-1.5 h-4 w-4" /> }}</a>
     </div>
     <div class="{{ card }} p-4 sm:p-6">
       <h2 class="mb-1 text-lg font-semibold text-gray-900 dark:text-white">{{ <tx key="track.listen" l={l} /> }}</h2>

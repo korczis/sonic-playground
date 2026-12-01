@@ -9,7 +9,8 @@
   <section aria-label="{{ <tr key="landmark.totals" l={l} /> }}" data-i18n-aria-label="landmark.totals" class="grid grid-cols-2 gap-4 xl:grid-cols-4">
     {{ <stat_card value={s.tracks} label={l["stat.tracks"]} lkey="stat.tracks" icon_name="music" href={get_url(path="@/pages/archive.md", lang=lang)} /> }}
     {{ <stat_card value={s.videos} label={l["stat.videos"]} lkey="stat.videos" icon_name="play" /> }}
-    {{ <stat_card value={(s.words / 1000) | round | int ~ "k"} label={l["stat.words"]} lkey="stat.words" icon_name="archive" /> }}
+    {%- set words %}{{ <tr key="number.thousands" l={l} vars={ {"total": (s.words / 1000) | round | int} } /> }}{% endset %}
+    {{ <stat_card value={words} label={l["stat.words"]} lkey="stat.words" icon_name="archive" /> }}
     {{ <stat_card value={s.artists} label={l["stat.artists"]} lkey="stat.artists" icon_name="user" /> }}
   </section>
   {%- if s.yearbooks > 0 %}
@@ -37,7 +38,7 @@
     <p class="mb-4 text-sm text-gray-500 dark:text-gray-400">{{ <tx key="insights.artists_caption" l={l} vars={ {"n": s.artists} } /> }}</p>
     <ul class="flex flex-wrap gap-2">
       {%- for a in catalog.artists %}
-      <li><a href="{{ get_url(path='@/_index.md', lang=lang) }}?q={{ a.term | urlencode }}" class="inline-flex items-center rounded-md bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600">{{ a.term }}{% if a.count > 1 %}<span class="ml-1.5 rounded-full bg-primary-700 px-1.5 text-[10px] text-white">{{ a.count }}</span>{% endif %}</a></li>
+      <li><a href="{{ get_url(path='@/_index.md', lang=lang) }}?artist={{ a.term | urlencode }}#explorer-results" class="inline-flex items-center rounded-md bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600">{{ a.term }}{% if a.count > 1 %}<span class="ml-1.5 rounded-full bg-primary-700 px-1.5 text-[10px] text-white">{{ a.count }}</span>{% endif %}</a></li>
       {%- endfor %}
     </ul>
   </section>
