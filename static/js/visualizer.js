@@ -304,13 +304,25 @@
       return mapper.picture(a);
     }
 
-    // The flash meter's eye on a p5 picture (static/js/viz-map.js): at the start of the next
-    // frame (its last frame still on the canvas) the canvas is drawn on the GPU at 4 px a cell
-    // into one half of a small atlas, and every second frame both halves are read at once and
-    // box-filtered by the meter. Any read of a canvas waits for the GPU to finish what it draws:
-    // read straight after drawing, flux's cost 2.5 ms a frame on Metal, a frame later and half
-    // as often far less (measured 2026-11-25). Shrunk straight to the grid, the canvas aliased
-    // fine light into swings of whole cells: tower read 3 flashes a second, its box filter 1.
+    // The flash meter's eye on a p5 picture (static/js/viz-map.js eye()): at the start of the
+    // next frame (its last frame still on the canvas) the canvas is uploaded whole into a WebGL 2
+    // context of the eye's own, which shrinks it to the meter's grid in linear light and reads it
+    // back without stalling. Where WebGL 2 is missing (a GPU mode's p5 fallback stands in), the
+    // canvas is drawn at 4 px a cell into one half of a small atlas, every second frame both
+    // halves are read at once, and the meter makes each pixel linear before it averages a cell:
+    // the 2D shrink itself still averages encoded bytes, the best a 2D canvas can do. Any read of
+    // a canvas waits for the GPU to finish what it draws: read straight after drawing, flux's
+    // cost 2.5 ms a frame on Metal, a frame later and half as often far less (2026-11-25).
+    // The context is made on the first p5 frame (a GPU mode never needs it) and given back
+    // with the stage: a page holds few WebGL contexts.
+    var glEye = /** @type {{gl: WebGL2RenderingContext, eye: any} | null | undefined} */ (undefined);
+    function eyeOf() {
+      if (glEye !== undefined) return glEye;
+      var gl = /** @type {WebGL2RenderingContext | null} */ (document.createElement('canvas')
+        .getContext('webgl2', { alpha: false, antialias: false, depth: false }));
+      glEye = gl ? { gl: gl, eye: window.SonicVizMap.eye(gl) } : null;
+      return glEye;
+    }
     var atlas = document.createElement('canvas');
     var ag = /** @type {CanvasRenderingContext2D} */ (atlas.getContext('2d'));
     var small = document.createElement('canvas');
@@ -321,6 +333,15 @@
     function look2d(src) {
       var t0 = performance.now();
       var g = mapper.meter.layout(dims[0], dims[1]);
+      var ge = eyeOf();
+      if (ge) {
+        ge.eye.look(mapper.meter, function (/** @type {WebGL2RenderingContext} */ gg,
+          /** @type {WebGLTexture} */ tex) {
+          gg.bindTexture(gg.TEXTURE_2D, tex);
+          gg.texSubImage2D(gg.TEXTURE_2D, 0, 0, 0, gg.RGBA, gg.UNSIGNED_BYTE, src);
+        }, src.width, src.height);
+        return;
+      }
       var w = g[0] * 4, h = g[1] * 4;
       if (small.width !== w * 2 || small.height !== h) {
         atlas.width = small.width = w * 2;
@@ -521,6 +542,12 @@
         if (sized) sized.disconnect();
         if (runner) runner.remove();
         runner = null;
+        if (glEye) {
+          glEye.eye.drop();
+          var lose = glEye.gl.getExtension('WEBGL_lose_context');
+          if (lose) lose.loseContext();
+          glEye = null;
+        }
         veil.remove();
       },
     };

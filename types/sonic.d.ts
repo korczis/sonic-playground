@@ -209,9 +209,9 @@ interface SonicFlashReading {
 interface SonicFlashMeter {
   /** The grid [w, h] a renderer reads for a canvas of that many CSS pixels. */
   layout(cssW: number, cssH: number): number[];
-  /** One frame as RGBA bytes drawn at t seconds, `cell` pixels a cell side (box-filtered):
-   *  from column x0 of an image stride pixels wide (two frames side by side); by default the
-   *  grid alone. */
+  /** One frame as sRGB-encoded RGBA bytes drawn at t seconds, `cell` pixels a cell side (each
+   *  pixel made linear, then box-filtered): from column x0 of an image stride pixels wide (two
+   *  frames side by side); by default the grid alone. */
   feed(px: Uint8Array | Uint8ClampedArray, t: number, x0?: number, stride?: number,
     cell?: number): void;
   reading: SonicFlashReading;
@@ -220,6 +220,16 @@ interface SonicFlashMeter {
   reset(): void;
   /** Forgets every signal: a new picture is metered afresh. */
   restart(): void;
+}
+
+/** The flash meter's eye of one WebGL 2 context (static/js/viz-map.js eye()). */
+interface SonicFlashEye {
+  /** Feeds the meter every finished read and takes the frame `upload` puts into the source
+   *  texture (sw x sh pixels; fb is its framebuffer), shrunk to the grid in linear light. */
+  look(meter: SonicFlashMeter, upload: (gl: WebGL2RenderingContext, tex: WebGLTexture,
+    fb: WebGLFramebuffer) => void, sw: number, sh: number): void;
+  /** Frees its textures, buffers and program. */
+  drop(): void;
 }
 
 interface SonicVizMapper {
@@ -350,7 +360,8 @@ interface Window {
     link?(): string;
     state(): { queue: SonicQueueItem[]; index: number; time: number; repeat: string; view: string; video: string; autoplay: boolean };
   };
-  SonicVizMap: { create(): SonicVizMapper; fifths(pc: number): number };
+  SonicVizMap: { create(): SonicVizMapper; fifths(pc: number): number;
+    eye(gl: WebGL2RenderingContext): SonicFlashEye };
   /** The sound the visualiser follows (static/js/viz-audio.js). */
   SonicAudio: {
     analyse(reader?: SonicAudioReader): SonicVizAnalysis;

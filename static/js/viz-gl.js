@@ -1457,114 +1457,23 @@
       }
     }
 
-    // The flash meter's eye (static/js/viz-map.js, WCAG 2.3.1): every frame shrunk on the GPU to
-    // the meter's grid and read back asynchronously. A synchronous readPixels stalls the GPU and
-    // logs "GPU stall due to ReadPixels" (console-clean-by-construction). So the canvas, at the
-    // start of the next frame (its last frame still on it), is blitted into a texture 16 times
-    // the grid, its mipmaps make level 4 the grid's box filter, and that level goes into one half
-    // of a two-frame atlas (at 8 times the grid, a 1440 px canvas shrunk 2.8x in one linear blit
-    // skipped fine points of light: choir's voices read 0-4 flashes a second where the picture
-    // read 1.5-7, 2026-11-30/12-01); every second frame the atlas is read into a pixel-pack
-    // buffer, a fence marks the copy, and the bytes are taken a frame or two later, once the
-    // fence has passed. getBufferSubData still waits for the GPU process (0.5-1 ms on Metal read straight
-    // after drawing), hence the atlas and the read before this frame's drawing. Four buffers,
-    // each given new storage before it is written again: written again as it was, Chrome warns
-    // "READ-usage buffer was written, then fenced, but written again before being read back"
-    // on every frame, even read back by the book (one buffer, a fence, a flush, read once it has
-    // passed; probed on Metal, 2026-11-25).
+    // The flash meter's eye (static/js/viz-map.js eye(), WCAG 2.3.1): at the start of the next
+    // frame (its last frame still on the canvas) the drawing buffer is blitted whole into the
+    // eye's source texture, which the eye shrinks to the meter's grid in linear light and reads
+    // back without stalling the GPU.
     var gl = /** @type {WebGL2RenderingContext} */ (renderer.getContext());
-    var EYES = 4;
-    /** @typedef {{buf: WebGLBuffer, fence: WebGLSync | null, t: number[], px: Uint8Array}} Slot */
-    /** @type {{w: number, h: number, at: number, half: number, t: number[],
-     *  tex: WebGLTexture | null, pair: WebGLRenderbuffer | null, big: WebGLFramebuffer | null,
-     *  small: WebGLFramebuffer | null, two: WebGLFramebuffer | null, slots: Slot[]}} */
-    var eye = { w: 0, h: 0, at: 0, half: 0, t: [0, 0], tex: null, pair: null, big: null,
-      small: null, two: null, slots: [] };
-    function blind() {
-      eye.slots.forEach(function (sl) {
-        if (sl.fence) gl.deleteSync(sl.fence);
-        gl.deleteBuffer(sl.buf);
-      });
-      if (eye.tex) gl.deleteTexture(eye.tex);
-      if (eye.pair) gl.deleteRenderbuffer(eye.pair);
-      [eye.big, eye.small, eye.two].forEach(function (f) { if (f) gl.deleteFramebuffer(f); });
-      eye.slots = []; eye.tex = eye.pair = eye.big = eye.small = eye.two = null;
-      eye.w = eye.h = eye.at = eye.half = 0;
-    }
-    /** @param {WebGLTexture | WebGLRenderbuffer} what @param {number} level */
-    function target(what, level) {
-      var f = gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, f);
-      if (level < 0) {
-        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, what);
-      } else {
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, what, level);
-      }
-      return f;
-    }
-    /** @param {number} w @param {number} h the meter's grid */
-    function build(w, h) {
-      blind();
-      eye.w = w; eye.h = h;
-      eye.tex = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, eye.tex);
-      gl.texStorage2D(gl.TEXTURE_2D, 5, gl.RGBA8, w * 16, h * 16);
-      eye.pair = gl.createRenderbuffer();
-      gl.bindRenderbuffer(gl.RENDERBUFFER, eye.pair);
-      gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, w * 2, h);
-      eye.big = target(eye.tex, 0);
-      eye.small = target(eye.tex, 4);
-      eye.two = target(eye.pair, -1);
-      for (var i = 0; i < EYES; i++) {
-        var buf = /** @type {WebGLBuffer} */ (gl.createBuffer());
-        eye.slots.push({ buf: buf, fence: null, t: [0, 0], px: new Uint8Array(w * h * 8) });
-      }
+    var eye = window.SonicVizMap.eye(gl);
+    /** @param {WebGL2RenderingContext} g @param {WebGLTexture} tex @param {WebGLFramebuffer} fb */
+    function grab(g, tex, fb) {
+      g.bindFramebuffer(g.READ_FRAMEBUFFER, null);
+      g.bindFramebuffer(g.DRAW_FRAMEBUFFER, fb);
+      g.blitFramebuffer(0, 0, ctx.w, ctx.h, 0, 0, ctx.w, ctx.h, g.COLOR_BUFFER_BIT, g.NEAREST);
     }
     /** Hands the meter every finished read, oldest first, and takes the frame on the canvas. */
     function look(meter) {
-      var t0 = performance.now();
-      // The grid the meter was laid out on for this frame (static/js/visualizer.js).
-      var g = meter.reading.grid;
-      if (!g[0]) return;
-      if (g[0] !== eye.w || g[1] !== eye.h) build(g[0], g[1]);
-      var PACK = gl.PIXEL_PACK_BUFFER, w = eye.w, h = eye.h;
-      for (var i = 0; i < EYES; i++) {
-        var done = eye.slots[(eye.at + i) % EYES];
-        if (!done.fence) continue;
-        if (gl.getSyncParameter(done.fence, gl.SYNC_STATUS) !== gl.SIGNALED) break;
-        gl.bindBuffer(PACK, done.buf);
-        gl.getBufferSubData(PACK, 0, done.px);
-        gl.deleteSync(done.fence);
-        done.fence = null;
-        meter.feed(done.px, done.t[0], 0, w * 2);
-        meter.feed(done.px, done.t[1], w, w * 2);
-      }
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, eye.big);
-      gl.blitFramebuffer(0, 0, ctx.w, ctx.h, 0, 0, w * 16, h * 16, gl.COLOR_BUFFER_BIT, gl.LINEAR);
-      gl.bindTexture(gl.TEXTURE_2D, eye.tex);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, eye.small);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, eye.two);
-      gl.blitFramebuffer(0, 0, w, h, eye.half * w, 0, (eye.half + 1) * w, h, gl.COLOR_BUFFER_BIT,
-        gl.NEAREST);
-      eye.t[eye.half] = t0 / 1000;
-      eye.half ^= 1;
-      var sl = eye.slots[eye.at];
-      // Both halves hold a frame; a slot still in flight (the GPU is behind) skips this pair.
-      if (eye.half === 0 && !sl.fence) {
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, eye.two);
-        gl.bindBuffer(PACK, sl.buf);
-        gl.bufferData(PACK, w * h * 8, gl.STREAM_READ);
-        gl.readPixels(0, 0, w * 2, h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
-        sl.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-        sl.t[0] = eye.t[0]; sl.t[1] = eye.t[1];
-        eye.at = (eye.at + 1) % EYES;
-      }
-      gl.bindBuffer(PACK, null);
-      // three.js caches the bindings it made; this file's own calls changed them.
+      eye.look(meter, grab, ctx.w, ctx.h);
+      // three.js caches the bindings it made; the eye's own calls changed them.
       renderer.resetState();
-      meter.cost(performance.now() - t0);
     }
 
     // The flash governor's output gain (static/js/viz-map.js): black over the frame drawn.
@@ -1750,7 +1659,7 @@
       remove: function () {
         if (mode) { try { mode.dispose(); } catch (e) { console.error('viz-gl: dispose ' + id, e); } }
         mode = null;
-        blind();
+        eye.drop();
         dimMat.dispose();
         specTex.dispose();
         ctx.quad.dispose();

@@ -4407,7 +4407,8 @@ async function shot(page, name) {
   // 175 bpm (a kick on every beat, snares on two and four, hats on every 16th), react 3 and
   // density 2, 16 modes flashed more than three times a second by a reading of the picture
   // itself, and chrome, tidal, tower and pocket under reduced motion too. Each mode is read every
-  // frame as a 64x48 grid of relative luminance (16 px cells at 1024x768) and counted as pass 2's
+  // frame as a 64x48 grid of relative luminance (16 px cells at 1024x768, each the mean of its
+  // pixels' light: every pixel made linear before a cell is averaged) and counted as pass 2's
   // offline method did (round 2 pass 2's, its scripts not kept): a transition is a swing of at
   // least 0.1 whose darker state is below 0.8, a 10-degree field is 21x16 cells; the concurrent
   // reading is a quarter of a field (85 cells) swinging the same way within 50 ms, the
@@ -4420,29 +4421,35 @@ async function shot(page, name) {
     const fieldFlashes = ({ sel, ms }) => new Promise((done) => {
       const GW = 64, GH = 48;
       const g = document.createElement('canvas');
-      g.width = GW * 4; g.height = GH * 4;
       const x = g.getContext('2d', { willReadFrequently: true });
       const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+      const LUT = Array.from({ length: 256 }, (_, i) => lin(i / 255));
       const frames = [], T = [];
+      let top = 0;
       const t0 = performance.now();
-      // A frame's cells: the canvas drawn at 4 px a cell, each 4x4 block's bytes averaged and
-      // then made linear (one sample per 16 px cell aliased the picture's fine light into
-      // swings of a whole cell: flux read 3.5 flashes a second at a mean luminance of 0.002).
+      // A frame's cells in linear light (WCAG's relative luminance is of light): the canvas read
+      // whole, at its own pixels, each pixel made linear, then every pixel of a cell averaged.
+      // Shrunk first (a drawImage at 4 px a cell) and its bytes averaged before they were made
+      // linear, a cell a quarter covered by white read 0.051, not 0.25, and sparse bright detail
+      // a fifth of its light (an independent review, 2026-12-01); one sample per 16 px cell
+      // before that aliased fine light into swings of a whole cell.
       const cells = () => {
+        const src = document.querySelector(sel), W = src.width, H = src.height;
+        if (g.width !== W || g.height !== H) { g.width = W; g.height = H; }
         x.globalCompositeOperation = 'copy';
-        x.drawImage(document.querySelector(sel), 0, 0, GW * 4, GH * 4);
-        const d = x.getImageData(0, 0, GW * 4, GH * 4).data, L = new Float32Array(GW * GH);
-        for (let cy = 0; cy < GH; cy++) {
-          for (let cx = 0; cx < GW; cx++) {
-            const m = [0, 0, 0];
-            for (let y = cy * 4; y < cy * 4 + 4; y++) {
-              for (let xx = cx * 4; xx < cx * 4 + 4; xx++) {
-                for (let c = 0; c < 3; c++) m[c] += d[(y * GW * 4 + xx) * 4 + c] / (16 * 255);
-              }
-            }
-            L[cy * GW + cx] = 0.2126 * lin(m[0]) + 0.7152 * lin(m[1]) + 0.0722 * lin(m[2]);
+        x.drawImage(src, 0, 0);
+        const d = x.getImageData(0, 0, W, H).data, L = new Float32Array(GW * GH);
+        const N = new Float32Array(GW * GH), cx = new Int32Array(W);
+        for (let xx = 0; xx < W; xx++) cx[xx] = Math.floor(xx * GW / W);
+        for (let y = 0, i = 0; y < H; y++) {
+          const row = Math.floor(y * GH / H) * GW;
+          for (let xx = 0; xx < W; xx++, i += 4) {
+            const k = row + cx[xx];
+            L[k] += 0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]];
+            N[k] += 1;
           }
         }
+        for (let k = 0; k < L.length; k++) { L[k] /= N[k] || 1; top = Math.max(top, L[k]); }
         return L;
       };
       // Each signal's counted rises and falls (hysteresis 0.1, the darker state below 0.8).
@@ -4534,10 +4541,64 @@ async function shot(page, name) {
         frames.push(cells());
         T.push(performance.now() / 1000);
         if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
-        done({ frames: frames.length, wcag: readings(GW, GH, 21, 16, 85) });
+        done({ frames: frames.length, top, wcag: readings(GW, GH, 21, 16, 85) });
       };
       requestAnimationFrame(tick);
     });
+    // A negative control of both readers (the independent review of 2026-12-01): every 16 px
+    // cell of a 1024x768 fixture has a quarter of it (8x8 px) white, on 0.2 s and off 0.2 s. In
+    // light that cell is 0.25 and swings by it, 2.5 flashes a second; its encoded bytes averaged
+    // (63.75) and only then made linear read 0.051, a swing under WCAG's 0.1 and no flash at all.
+    // This reader must read 0.25 and the flashes, the page's meter (its eye in linear light) the
+    // flashes, and a meter fed the bytes averaged must read none.
+    {
+      const { context, page, errors } = await open(browser, at('404.html'), { width: 1024, height: 768 }, 'dark');
+      await page.evaluate(() => {
+        const c = document.createElement('canvas');
+        c.id = 'flash-fixture'; c.width = 1024; c.height = 768;
+        document.body.appendChild(c);
+        const g = c.getContext('2d');
+        const draw = (now) => {
+          g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 768);
+          if (Math.floor(now / 200) % 2) {
+            g.fillStyle = '#fff';
+            for (let y = 0; y < 768; y += 16) for (let x = 0; x < 1024; x += 16) g.fillRect(x, y, 8, 8);
+          }
+          requestAnimationFrame(draw);
+        };
+        requestAnimationFrame(draw);
+      });
+      const fixed = await page.evaluate(fieldFlashes, { sel: '#flash-fixture', ms: 3000 });
+      check(fixed.top > 0.24 && fixed.top < 0.26 && fixed.wcag.concurrent >= 2 && fixed.wcag.concurrent <= 3,
+        `visualiser (flash reader): a cell a quarter white reads 0.25 in light, not 0.051 (${fixed.top.toFixed(3)}), `
+        + `and its flashes (${fixed.wcag.concurrent} a second, 2.5 drawn)`);
+      const meters = await page.evaluate(() => new Promise((done) => {
+        const fixture = document.getElementById('flash-fixture');
+        const seen = window.SonicVizMap.create().meter, bytes = window.SonicVizMap.create().meter;
+        seen.layout(1024, 768); bytes.layout(1024, 768);
+        const gl = document.createElement('canvas').getContext('webgl2');
+        const eye = window.SonicVizMap.eye(gl);
+        const lit = new Uint8Array(64 * 48 * 4).fill(64), dark = new Uint8Array(64 * 48 * 4);
+        const t0 = performance.now();
+        const tick = (now) => {
+          eye.look(seen, (g, tex) => {
+            g.bindTexture(g.TEXTURE_2D, tex);
+            g.texSubImage2D(g.TEXTURE_2D, 0, 0, 0, g.RGBA, g.UNSIGNED_BYTE, fixture);
+          }, 1024, 768);
+          bytes.feed(Math.floor(now / 200) % 2 ? lit : dark, now / 1000);
+          if (now - t0 < 3000) { requestAnimationFrame(tick); return; }
+          eye.drop();
+          done({ seen: seen.reading.peakConcurrent, samples: seen.reading.samples,
+            bytes: bytes.reading.peakConcurrent + bytes.reading.peakField });
+        };
+        requestAnimationFrame(tick);
+      }));
+      check(meters.seen >= 2 && meters.seen <= 3 && meters.samples > 20 && meters.bytes === 0,
+        `visualiser (flash meter): its eye reads the quarter-white cells' flashes in light (${meters.seen} a second over `
+        + `${meters.samples} frames); fed their bytes averaged, a meter reads none (${meters.bytes})`);
+      check(errors.length === 0, `visualiser (flash reader): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
     const rows = [];
     // The extreme setting, and the ordinary one (124 bpm, react 1, density 1). SMOKE_FLASH_ALL=1
     // reads every mode at both, under reduced motion too (a measurement, about 8 minutes).

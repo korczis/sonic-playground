@@ -194,9 +194,10 @@
       }
       q.field = most; q.concurrent = mostS;
     }
-    /** One frame drawn at time t (s), as RGBA bytes, rows in either order: `cell` x `cell`
-     *  pixels a cell (their bytes averaged, then made linear: a box filter), from column x0 of
-     *  an image `stride` pixels wide (two frames side by side); by default the grid alone. */
+    /** One frame drawn at time t (s), as sRGB-encoded RGBA bytes, rows in either order: `cell` x
+     *  `cell` pixels a cell (each pixel made linear, then averaged: a box filter of light, as
+     *  eye() below draws a cell), from column x0 of an image `stride` pixels wide (two frames
+     *  side by side); by default the grid alone. */
     function feed(px, t, x0, stride, cell) {
       var s = gw + 1, from = x0 || 0, wide = stride || gw, c = cell || 1, cc = c * c;
       // A frame smaller than the grid is refused, never read past its end (a 32x24 frame fed to
@@ -209,11 +210,10 @@
           var r = 0, g = 0, b = 0;
           for (var yy = y * c; yy < y * c + c; yy++) {
             for (var i = (yy * wide + from + x * c) * 4, e = i + c * 4; i < e; i += 4) {
-              r += px[i]; g += px[i + 1]; b += px[i + 2];
+              r += LIN[px[i]]; g += LIN[px[i + 1]]; b += LIN[px[i + 2]];
             }
           }
-          var v = 0.2126 * LIN[Math.round(r / cc)] + 0.7152 * LIN[Math.round(g / cc)]
-            + 0.0722 * LIN[Math.round(b / cc)];
+          var v = (0.2126 * r + 0.7152 * g + 0.0722 * b) / cc;
           lum[k] = v;
           row += v;
           S[(y + 1) * s + x + 1] = S[y * s + x + 1] + row;
@@ -492,5 +492,162 @@
     };
   }
 
-  window.SonicVizMap = { create: create, fifths: fifths };
+  // ---- The meter's eye (WebGL 2): the frame shrunk to the grid in linear light. ---------------
+  // WCAG's relative luminance is of light, not of encoded bytes: a cell a quarter covered by white
+  // is 0.25 of it. Shrunk by the GPU (a linear blit, mipmaps) or by a 2D canvas, the encoded bytes
+  // were averaged and only the average made linear, and that cell read 0.051: sparse bright detail
+  // (a laser's line, a star, a glint) read a fifth of its light (an independent review,
+  // 2026-12-01). So the source frame is copied whole (a blit of the drawing buffer, or a texture
+  // upload of a 2D canvas), and one pass draws each cell of the grid as the mean of every source
+  // pixel it covers, each made linear first, into an sRGB target: the GPU encodes the mean as it
+  // writes it, the meter decodes it exactly (LIN), and no buffer of any size skips a pixel (a
+  // 16x-grid mip chain of a canvas over 2048 px wide blitted its pixels with gaps). Two frames go
+  // side by side into one target, read into a pixel-pack buffer behind a fence every second
+  // frame and fed a frame or two later: a synchronous readPixels stalls the GPU and logs "GPU stall
+  // due to ReadPixels" (console-clean-by-construction). Four buffers, each given new storage
+  // before it is written again: written again as it was, Chrome warns "READ-usage buffer was
+  // written, then fenced, but written again before being read back" (probed on Metal, 2026-11-25).
+  var EYE_VS = '#version 300 es\nvoid main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), '
+    + 'float(gl_VertexID & 2)); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }';
+  var EYE_FS = [
+    '#version 300 es',
+    'precision highp float; precision highp int;',
+    'uniform sampler2D uSrc; uniform ivec2 uGrid; uniform ivec2 uSize; uniform int uX0;',
+    'out vec4 o;',
+    'vec3 lin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }',
+    'void main() {',
+    '  ivec2 cell = ivec2(gl_FragCoord.xy) - ivec2(uX0, 0);',
+    '  ivec2 a = cell * uSize / uGrid, b = max((cell + 1) * uSize / uGrid, a + 1);',
+    '  vec3 sum = vec3(0.0);',
+    '  for (int y = a.y; y < b.y; y++) {',
+    '    for (int x = a.x; x < b.x; x++) sum += lin(texelFetch(uSrc, ivec2(x, y), 0).rgb);',
+    '  }',
+    '  o = vec4(sum / float((b.x - a.x) * (b.y - a.y)), 1.0);',
+    '}',
+  ].join('\n');
+  var EYES = 4;
+  /**
+   * The eye of one WebGL 2 context. look(meter, upload, w, h) feeds the meter every finished read
+   * and takes the frame `upload(gl, tex, fb)` puts into the source texture (w x h pixels; fb is
+   * that texture's framebuffer, for a blit). Leaves the context's bindings changed: a caller that
+   * caches them (three.js) resets its state after.
+   * @param {WebGL2RenderingContext} gl
+   */
+  function eye(gl) {
+    /** @param {number} kind @param {string} src */
+    function shader(kind, src) {
+      var sh = /** @type {WebGLShader} */ (gl.createShader(kind));
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      return sh;
+    }
+    var prog = /** @type {WebGLProgram} */ (gl.createProgram());
+    var vs = shader(gl.VERTEX_SHADER, EYE_VS), fs = shader(gl.FRAGMENT_SHADER, EYE_FS);
+    gl.attachShader(prog, vs); gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    gl.deleteShader(vs); gl.deleteShader(fs);
+    var U = { src: gl.getUniformLocation(prog, 'uSrc'), grid: gl.getUniformLocation(prog, 'uGrid'),
+      size: gl.getUniformLocation(prog, 'uSize'), x0: gl.getUniformLocation(prog, 'uX0') };
+    /** @type {any} */
+    var E = { w: 0, h: 0, sw: 0, sh: 0, at: 0, half: 0, t: [0, 0], src: null, srcFb: null,
+      pair: null, two: null, slots: [] };
+    function dropSource() {
+      if (E.src) gl.deleteTexture(E.src);
+      if (E.srcFb) gl.deleteFramebuffer(E.srcFb);
+      E.src = E.srcFb = null; E.sw = E.sh = 0;
+    }
+    function dropGrid() {
+      E.slots.forEach(function (/** @type {any} */ sl) {
+        if (sl.fence) gl.deleteSync(sl.fence);
+        gl.deleteBuffer(sl.buf);
+      });
+      if (E.pair) gl.deleteRenderbuffer(E.pair);
+      if (E.two) gl.deleteFramebuffer(E.two);
+      E.slots = []; E.pair = E.two = null; E.w = E.h = E.at = E.half = 0;
+    }
+    /** @param {number} w @param {number} h the source's pixels */
+    function source(w, h) {
+      dropSource();
+      E.sw = w; E.sh = h;
+      E.src = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, E.src);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+      E.srcFb = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, E.srcFb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, E.src, 0);
+    }
+    /** @param {number} w @param {number} h the meter's grid */
+    function grid(w, h) {
+      dropGrid();
+      E.w = w; E.h = h;
+      E.pair = gl.createRenderbuffer();
+      gl.bindRenderbuffer(gl.RENDERBUFFER, E.pair);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.SRGB8_ALPHA8, w * 2, h);
+      E.two = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, E.two);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, E.pair);
+      for (var i = 0; i < EYES; i++) {
+        E.slots.push({ buf: gl.createBuffer(), fence: null, t: [0, 0], px: new Uint8Array(w * h * 8) });
+      }
+    }
+    /** @param {SonicFlashMeter} meter @param {(gl: WebGL2RenderingContext, tex: WebGLTexture,
+     *  fb: WebGLFramebuffer) => void} upload @param {number} sw @param {number} sh */
+    function look(meter, upload, sw, sh) {
+      var t0 = performance.now();
+      var g = meter.reading.grid;
+      if (!g[0] || !sw || !sh) return;
+      if (g[0] !== E.w || g[1] !== E.h) grid(g[0], g[1]);
+      if (sw !== E.sw || sh !== E.sh) source(sw, sh);
+      var PACK = gl.PIXEL_PACK_BUFFER, w = E.w, h = E.h;
+      for (var i = 0; i < EYES; i++) {
+        var done = E.slots[(E.at + i) % EYES];
+        if (!done.fence) continue;
+        if (gl.getSyncParameter(done.fence, gl.SYNC_STATUS) !== gl.SIGNALED) break;
+        gl.bindBuffer(PACK, done.buf);
+        gl.getBufferSubData(PACK, 0, done.px);
+        gl.deleteSync(done.fence);
+        done.fence = null;
+        meter.feed(done.px, done.t[0], 0, w * 2);
+        meter.feed(done.px, done.t[1], w, w * 2);
+      }
+      gl.bindBuffer(PACK, null);
+      upload(gl, E.src, E.srcFb);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, E.two);
+      gl.viewport(E.half * w, 0, w, h);
+      gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.SCISSOR_TEST);
+      gl.disable(gl.CULL_FACE); gl.disable(gl.STENCIL_TEST);
+      gl.colorMask(true, true, true, true);
+      gl.bindVertexArray(null);
+      gl.useProgram(prog);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, E.src);
+      gl.uniform1i(U.src, 0);
+      gl.uniform2i(U.grid, w, h);
+      gl.uniform2i(U.size, E.sw, E.sh);
+      gl.uniform1i(U.x0, E.half * w);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      E.t[E.half] = t0 / 1000;
+      E.half ^= 1;
+      var sl = E.slots[E.at];
+      // Both halves hold a frame; a slot still in flight (the GPU is behind) skips this pair.
+      if (E.half === 0 && !sl.fence) {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, E.two);
+        gl.bindBuffer(PACK, sl.buf);
+        gl.bufferData(PACK, w * h * 8, gl.STREAM_READ);
+        gl.readPixels(0, 0, w * 2, h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        sl.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        sl.t[0] = E.t[0]; sl.t[1] = E.t[1];
+        E.at = (E.at + 1) % EYES;
+        gl.bindBuffer(PACK, null);
+      }
+      meter.cost(performance.now() - t0);
+    }
+    return {
+      look: look,
+      /** Frees the eye's textures, buffers and program. */
+      drop: function () { dropGrid(); dropSource(); gl.deleteProgram(prog); },
+    };
+  }
+
+  window.SonicVizMap = { create: create, fifths: fifths, eye: eye };
 })();
