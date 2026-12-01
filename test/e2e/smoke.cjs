@@ -4418,8 +4418,11 @@ async function shot(page, name) {
   // peaks agree with the readings made here within one flash, and it read something.
   if (part('viz flashes')) {
     // In the page: `ms` of the picture read every frame, and its flashes by both readings.
-    const fieldFlashes = ({ sel, ms }) => new Promise((done) => {
+    // gamma: the same frames also read the old way (each cell's encoded bytes averaged, then made
+    // linear), side by side, for a measurement that compares the two (SMOKE_FLASH_GAMMA=1).
+    const fieldFlashes = ({ sel, ms, gamma }) => new Promise((done) => {
       const GW = 64, GH = 48;
+      const old = [];
       const g = document.createElement('canvas');
       const x = g.getContext('2d', { willReadFrequently: true });
       const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
@@ -4440,6 +4443,7 @@ async function shot(page, name) {
         x.drawImage(src, 0, 0);
         const d = x.getImageData(0, 0, W, H).data, L = new Float32Array(GW * GH);
         const N = new Float32Array(GW * GH), cx = new Int32Array(W);
+        const B = gamma ? new Float32Array(GW * GH * 3) : null;
         for (let xx = 0; xx < W; xx++) cx[xx] = Math.floor(xx * GW / W);
         for (let y = 0, i = 0; y < H; y++) {
           const row = Math.floor(y * GH / H) * GW;
@@ -4447,9 +4451,18 @@ async function shot(page, name) {
             const k = row + cx[xx];
             L[k] += 0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]];
             N[k] += 1;
+            if (B) { B[k * 3] += d[i]; B[k * 3 + 1] += d[i + 1]; B[k * 3 + 2] += d[i + 2]; }
           }
         }
         for (let k = 0; k < L.length; k++) { L[k] /= N[k] || 1; top = Math.max(top, L[k]); }
+        if (B) {
+          const G = new Float32Array(GW * GH);
+          for (let k = 0; k < G.length; k++) {
+            const n = (N[k] || 1) * 255;
+            G[k] = 0.2126 * lin(B[k * 3] / n) + 0.7152 * lin(B[k * 3 + 1] / n) + 0.0722 * lin(B[k * 3 + 2] / n);
+          }
+          old.push(G);
+        }
         return L;
       };
       // Each signal's counted rises and falls (hysteresis 0.1, the darker state below 0.8).
@@ -4505,9 +4518,9 @@ async function shot(page, name) {
         }
         return out;
       };
-      const readings = (gw, gh, fw, fh, need) => {
-        const F = frames.length, N = gw * gh, L = new Float32Array(F * N);
-        frames.forEach((f, k) => L.set(f, k * N));
+      const readings = (gw, gh, fw, fh, need, fr = frames) => {
+        const F = fr.length, N = gw * gh, L = new Float32Array(F * N);
+        fr.forEach((f, k) => L.set(f, k * N));
         const { up, dn } = swings(L, F, N);
         const U = [], D = [], M = [];
         for (let f = 0; f < F; f++) {
@@ -4541,7 +4554,8 @@ async function shot(page, name) {
         frames.push(cells());
         T.push(performance.now() / 1000);
         if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
-        done({ frames: frames.length, top, wcag: readings(GW, GH, 21, 16, 85) });
+        done({ frames: frames.length, top, wcag: readings(GW, GH, 21, 16, 85),
+          gamma: gamma ? readings(GW, GH, 21, 16, 85, old) : null });
       };
       requestAnimationFrame(tick);
     });
@@ -4617,6 +4631,9 @@ async function shot(page, name) {
       ? (process.env.SMOKE_FLASH_MODES ? process.env.SMOKE_FLASH_MODES.split(',') : 'all') : null;
     // SMOKE_FLASH_REACT=<r>: the extreme setting at that react (a reader's cap, with the safety on).
     if (process.env.SMOKE_FLASH_REACT) extreme.react = Number(process.env.SMOKE_FLASH_REACT);
+    // SMOKE_FLASH_DENSITY=<d>: the extreme setting at that density (density_max is the reachable).
+    if (process.env.SMOKE_FLASH_DENSITY) extreme.density = Number(process.env.SMOKE_FLASH_DENSITY);
+    const gamma = !!process.env.SMOKE_FLASH_GAMMA;
     // The club modes (data/visualizer.json group 'club') at the most a reader can set: 175 bpm,
     // react and density at their caps (react_max, density_max). A measurement of wave 1 with
     // hotfix 2 (main 4bc2757e, 2026-12-01) read beams 6.5-8 and lasers 4-9.5 there, fixed at
@@ -4663,7 +4680,11 @@ async function shot(page, name) {
           ? window.SonicVisualizer.flashes(true) : null);
         const before = await page.evaluate(hook);
         const sel = '[data-visualizer-stage] canvas';
-        const r = await page.evaluate(fieldFlashes, { sel, ms: 4000 });
+        const r = await page.evaluate(fieldFlashes, { sel, ms: 4000, gamma });
+        if (r.gamma) {
+          console.log(`note visualiser (field flashes, ${kind}): ${r.mode || mode} on the same frames, `
+            + `linear ${r.wcag.concurrent}/${r.wcag.field}, gamma ${r.gamma.concurrent}/${r.gamma.field}`);
+        }
         const meter = before && await page.evaluate(hook);
         rows.push({ kind, mode, fps: await vizFps(page), ...r, meter, withheld: withheld.includes(mode) });
       }
@@ -4688,7 +4709,7 @@ async function shot(page, name) {
       if (!of.length) continue;
       const setting = kind === 'ordinary' ? '124 bpm, react 1 and density 1'
         : kind === 'club' ? `175 bpm, react ${capped.react} and density ${capped.density} (the caps)`
-          : `175 bpm, react ${extreme.react} and density 2`;
+          : `175 bpm, react ${extreme.react} and density ${extreme.density}`;
       const judged = [];
       for (const r of of) {
         const agree = same(r) && Math.abs(r.meter.peakConcurrent - r.wcag.concurrent) <= 1
