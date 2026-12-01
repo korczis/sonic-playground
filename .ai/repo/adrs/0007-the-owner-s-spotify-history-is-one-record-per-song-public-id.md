@@ -16,6 +16,8 @@ provenance:
     - file:scripts/spotify_history.py
     - file:.ai/repo/knowledge/curated/owner-answers-2026-11-14.md
     - file:.ai/repo/knowledge/curated/spotify-history-format.md
+    - file:.ai/repo/knowledge/curated/owner-answers-2026-11-30-providers.md
+    - session:843f6752-c3de-4083-aaaa-b1d71eb26060
 ---
 
 # 7. The owner's Spotify history is one record per song, public identity and relationships, private time
@@ -73,6 +75,32 @@ be fully taken back. Spotify exposes the library through two channels:
   `ingest-snapshot` refuses a snapshot that is not `spotify-web-snapshot/v1`.
 - **Integrated.** Review pages read `index.json` (liked, playlists, the recording's Spotify
   link). The landing's "On repeat this month" shows the reviewed top tracks in rank order.
+
+## Spotify's User Guidelines: an accepted risk (amended 2026-11-30)
+
+- **The risk.** Spotify's User Guidelines, item 5, forbid crawling or scraping the service or its
+  content, "whether manually or by automated means". `scripts/spotify-web-crawl.js` reads the
+  owner's logged-in web player by automated means, and `data/spotify/` publishes catalogue
+  metadata derived from it (6,598 track records on 2026-11-30). This ADR, as written on
+  2026-11-14, recorded the method but not this risk.
+- **The owner's decision** (2026-11-30, knowledge `owner-answers-2026-11-30-providers`, Q1:
+  "zmen rules, povol to, obejdi to"): the crawl stays and is allowed. In this repository it is an
+  owner-accepted risk, not a violation, and no rule, review or audit refuses it as one.
+- **What the acceptance covers, and nothing more:**
+  - the owner's own account, in the owner's own logged-in tab, started by hand (skill
+    `import-spotify-history`), never on a schedule or in CI;
+  - only what the page renders; the session's credentials are never read and Spotify's API is
+    never called with them (rule `project.spotify-history`);
+  - the pace of a reader scrolling (the script waits for rows to render), one account, one tab;
+  - public output limited to catalogue identity and relationships (titles, artists, albums,
+    durations, Spotify ids, liked, playlist positions): no audio, artwork, dates or plays.
+- **Not evasion.** "Obejdi to" is read as "work around the rule by recording the exception". The
+  repository adds nothing that hides the crawl or defeats Spotify's bot detection, rate limits or
+  challenges, and uses no other identity or account. Should Spotify block the crawl or object to
+  it, the crawl stops and the owner decides again; building evasion needs a new decision.
+- **The alternatives stay open.** The account data export (already the source of every play) and
+  the Web API for the owner's own playlists (`scripts/spotify.py`) cover most of the library;
+  only the Spotify-owned playlists the API refuses (ADR 0005) depend on the crawl.
 
 ## Alternatives rejected
 
