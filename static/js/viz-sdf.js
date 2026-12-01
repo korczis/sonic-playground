@@ -105,6 +105,9 @@
   // silence that starts a section waits, still, and the music's return carries the new cell in
   // (a breather, then the drop snaps to the new configuration). Crossfaded by the shared morph,
   // the lattice's cells slid while the music was silent (0.084 a cell against 0.121 with it).
+  // The kick drives the pace through its eased density (push, over 0.5 s), never its envelope:
+  // a lurch on every kick moved every line on screen at once, a flash a beat at any frame rate
+  // (rule project.viz-flash-safe; menger read 4 concurrent flashes a second at 44 fps).
   var FLIGHT_GLSL = [
     'uniform float uZ, uSpin, uT, uV0, uV1, uVMix;',
     'float fvary(float k) { return mix(h1(uV0 * 91.7 + k), h1(uV1 * 91.7 + k), smoothstep(0.0, 1.0, uVMix)); }',
@@ -114,12 +117,13 @@
       var own = Object.assign({ uZ: { value: 0 }, uSpin: { value: 0 }, uT: { value: 0 },
         uV0: { value: 0 }, uV1: { value: 0 }, uVMix: { value: 1 } }, extra ? extra.uniforms : {});
       var pass = K.pass(ctx, frag, own);
-      var z = 0, spin = 0, t = 0, v0 = -1, v1 = -1, mix = 1;
+      var z = 0, spin = 0, t = 0, v0 = -1, v1 = -1, mix = 1, push = 0;
       var mode = {
         frame: function (a, s) {
           var m = s.m, rr = Math.min(1, s.params.react), dt = Math.max(0, Math.min(0.3, a.dt));
           // At react 0 a resting pace that follows neither the music nor the tempo.
-          var drive = 0.004 + 0.75 * Math.min(1.5, m.level) + 0.6 * Math.min(1, ctx.U.uKick.value);
+          push = ease(push, Math.min(1, ctx.U.uKick.value), dt, 0.5);
+          var drive = 0.004 + 0.75 * Math.min(1.5, m.level) + 0.6 * push;
           var go = rr * drive * m.rate + (1 - rr) * 0.8;
           go *= m.reduced ? 0.05 : 1;
           t += tick(ctx, a, s);
@@ -207,7 +211,7 @@
     '      col = env(R) * film * (0.6 + 0.6 * fres);',
     // The hats glint along the highlight, a big event lights it: both light, scaled by the flash.
     '      float sp = pow(max(dot(R, normalize(vec3(-0.4, 0.8, 0.5))), 0.0), 60.0);',
-    '      col += mix(vec3(1.0), accentC(), 0.4) * sp * (0.45 + (0.5 * uPunch + 0.7 * uShimmer) * uFlash);',
+    '      col += mix(vec3(1.0), accentC(), 0.4) * sp * (0.45 + (0.25 * uPunch + 0.3 * uShimmer) * uFlash);',
     // The highlight's white-hot core.
     '      col += vec3(1.6) * pow(max(dot(R, normalize(vec3(-0.4, 0.8, 0.5))), 0.0), 500.0);',
     '    } else {',
@@ -241,17 +245,21 @@
           vmix = Math.min(1, vmix + step * 0.5);
           var t = clock, v = v0 + (v1 - v0) * vmix * vmix * (3 - 2 * vmix);
           pass.u.uT.value = t;
-          // The beat's and the kick's growth of the blobs is impulse light: scaled by the flash
-          // gain.
+          // The bar's and the kick's growth of the blobs is impulse light: scaled by the flash
+          // gain. Photosensitivity (rule project.viz-flash-safe): grown on every beat, melted in
+          // 0.03 s and pulled in by 0.42, with the glints at 0.5 punch and 0.7 shimmer, the
+          // blobs read 3/1.5 concurrent/field flashes a second at 124 bpm, react 1, density 1
+          // (2.5/1 at 175 bpm, density 2): no margin. They now grow on the bar (uBarPulse),
+          // melt over 0.12 s, pull in by 0.25 and glint at 0.25 and 0.3.
           var fl = 0.4 + 0.6 * m.flashGain;
           var n = Math.max(4, Math.min(MAX_BALLS, Math.round(3 + 3.5 * s.params.density)));
           // The kick melts them together: the union's radius grows and the orbits pull in, eased
-          // over the clock (fast in, slow out).
+          // over the clock (a swell in, slower out).
           var hit = Math.max(U.uPunch.value, 0.6 * Math.min(1, U.uKick.value));
-          merge = hit > merge ? ease(merge, hit, a.dt, 0.03) : ease(merge, hit, a.dt, 0.45);
+          merge = hit > merge ? ease(merge, hit, a.dt, 0.12) : ease(merge, hit, a.dt, 0.45);
           var lv = Math.min(1.5, m.level) * Math.min(1, s.params.react);
           var orbit = (0.8 + 0.2 * m.spread + 0.12 * lv)
-            * (1 - 0.42 * merge * mo);
+            * (1 - 0.25 * merge * mo);
           var size = 0.36 - 0.016 * n, bound = 0;
           for (var i = 0; i < n; i++) {
             var ph = i * 2.399 + v * 6.283;
@@ -260,7 +268,7 @@
             b.set(Math.sin(t * (0.31 + 0.07 * i) + ph * 1.7) * orbit,
               Math.cos(t * (0.27 + 0.05 * i) + ph * 2.3) * orbit * 0.75,
               Math.sin(t * (0.23 + 0.04 * i) + ph) * orbit * 0.7,
-              size * (0.8 + 0.45 * band) + (0.05 * U.uPulse.value + 0.04 * merge) * mo * fl);
+              size * (0.8 + 0.45 * band) + (0.05 * U.uBarPulse.value + 0.04 * merge) * mo * fl);
             bound = Math.max(bound, Math.sqrt(b.x * b.x + b.y * b.y + b.z * b.z) + b.w);
           }
           var k = 0.18 + 0.5 * merge * Math.max(0.35, mo);
@@ -289,12 +297,16 @@
   // faces themselves near black, fog to black. The sponge is band-limited twice. In space: a
   // level's holes fade in from under three pixels to eight at that distance (no shimmer far down
   // the corridor). In time: a level shows only while its holes are wider than the flight covers
-  // in a twentieth of a second (uFly, the eased speed), so no line passes more than its own
-  // spacing in a frame at any frame rate down to 20 fps. Flown at full pace through all five
+  // in a tenth of a second (uFly, the eased speed), so no line passes more than its own spacing
+  // in a frame at any frame rate down to 10 fps. Flown at full pace through all five
   // levels, the finest lines swept several of their spacings a frame and a third of the field
   // changed in every frame (up to 46%, a hidden cut the luminance never showed: swing 0.05). The
   // detail control (eased, uDet) sets how many levels there may be and how many steps the march
-  // takes.
+  // takes. Photosensitivity (rule project.viz-flash-safe): flown at 0.8 with the levels limited
+  // by a twentieth of a second, each passing line a swing of its cells, the sponge read 2.5/0
+  // concurrent/field flashes a second at 175 bpm, react 1, density 2 uncapped and 4/0.5 at 44
+  // fps (4/0 at 124 bpm): it now flies at 0.55, keeps only the levels a tenth of a second wide,
+  // and the kick no longer lurches the flight.
   var MENGER = frag([
     FLIGHT_GLSL,
     'uniform float uFly, uDet;',
@@ -326,11 +338,11 @@
     '  return vec3(r * cos(z * w) + 0.1 * (fvary(1.0) - 0.5), r * sin(z * w) + 0.08 * (fvary(6.0) - 0.5), z);',
     '}',
     'void main() {',
-    // The finest level whose holes are wider than the flight's twentieth of a second.
-    '  gMv = 1.0 + log(0.6667 / max(uFly * 0.8 * 0.05, 1e-4)) / log(3.0);',
+    // The finest level whose holes are wider than the flight's tenth of a second.
+    '  gMv = 1.0 + log(0.6667 / max(uFly * 0.55 * 0.1, 1e-4)) / log(3.0);',
     '  float fl = 1.0 + 0.06 * uPunch * uMotion;',
     '  vec2 p = centred(vUv);',
-    '  float z = uZ * 0.8;',
+    '  float z = uZ * 0.55;',
     '  vec3 ro = path(z);',
     '  vec3 ta = path(z + 1.0) + vec3(0.35 * (fvary(3.0) - 0.5) * sin(uSpin * 0.2), 0.0, 0.0);',
     '  float roll = uSpin * 0.3 * (fvary(2.0) - 0.5) + 0.15 * sin(uBar * TAU) * uPace * uMotion * loud() * min(uReact, 1.0)',
@@ -411,8 +423,15 @@
   // cell's planes, nodes where the struts meet) and its cell stretched along the flight, crossfaded
   // into the next section's cell. The camera flies down a channel between the struts at the
   // travel's pace, weaving, rolling, and taking a quarter roll on a big event. The struts swell on
-  // the beat and with the bass, light runs along them on every beat as far as the passage is
-  // loud, and a halo gathers round them along each ray (the glow control); fog to black.
+  // the bar and with the bass, light runs along them once every two beats as far as the passage
+  // is loud, and a halo gathers round them along each ray (the glow control); fog to black.
+  // Photosensitivity (rule project.viz-flash-safe): light locked to every beat is a flash a beat,
+  // 2.9 a second at 175 bpm. With the swell on every beat, a run every beat and the snare at 0.4
+  // the lattice read 3/0 concurrent/field flashes a second at 175 bpm, react 1, density 2 and 2/0
+  // at 124 bpm (main's smoke reader, 2026-12-01): no margin. The swell now rides the bar
+  // (uBarPulse), the run passes a point once in two beats and the snare lights a little; at 44
+  // fps it still read 4/0 (3/0 at 124 bpm), the struts sweeping their cells as it flew at 1.1:
+  // it flies at 0.75.
   var LATTICE = frag([
     FLIGHT_GLSL,
     'float gC, gCz, gR, gB, gN;',
@@ -434,10 +453,10 @@
     '  gCz = gC * (1.0 + 0.9 * fvary(3.0));',
     '  gB = smoothstep(0.4, 0.6, fvary(1.0));',
     '  gN = smoothstep(0.35, 0.65, fvary(2.0));',
-    '  gR = gC * (0.014 + (0.008 * uPulse + 0.005 * max(uBass, 0.0)) * uMotion * mix(0.4, 1.0, uFlash));',
+    '  gR = gC * (0.014 + (0.008 * uBarPulse + 0.005 * max(uBass, 0.0)) * uMotion * mix(0.4, 1.0, uFlash));',
     '  float fl = 1.1;',
     '  vec2 p = centred(vUv);',
-    '  float z = uZ * 1.1;',
+    '  float z = uZ * 0.75;',
     '  vec3 w = vec3(0.16 * sin(z * 0.6), 0.16 * cos(z * 0.47), 0.0) * gC;',
     '  vec3 ro = vec3(0.5 * gC, 0.5 * gC, z) + w;',
     '  vec3 ta = vec3(0.5 * gC + 0.16 * gC * sin((z + 1.0) * 0.6), 0.5 * gC + 0.16 * gC * cos((z + 1.0) * 0.47), z + 1.0);',
@@ -462,13 +481,14 @@
     '    vec3 q = abs(fract(pos / vec3(gC, gC, gCz) + 0.5) - 0.5);',
     '    float along = q.x > q.y ? (q.x > q.z ? 0.0 : 2.0) : (q.y > q.z ? 1.0 : 2.0);',
     '    vec3 ink = d.x <= min(d.y, d.z) ? neon(along - 1.0) : (d.y <= d.z ? neon(0.6) : accentC() * 0.8);',
-    // Light runs along the struts once a beat, as far as the passage is loud.
+    // Light runs along the struts, past any one point once in two beats, as far as the passage
+    // is loud.
     '    float s = along < 0.5 ? pos.x / gC : (along < 1.5 ? pos.y / gC : pos.z / gCz);',
-    '    float run = pow(0.5 + 0.5 * sin((s * 0.5 - uBeats) * TAU), 8.0) * loud() * min(uReact, 1.0);',
+    '    float run = pow(0.5 + 0.5 * sin((s * 0.5 - uBeats * 0.5) * TAU), 8.0) * loud() * min(uReact, 1.0);',
     '    float face = pow(clamp(dot(n, -rd), 0.0, 1.0), 2.0);',
     // A neon tube: a hot core where it faces the eye, its sides falling to dark.
     '    col = mix(ink, vec3(1.0), 0.35 * pow(face, 6.0)) * (0.15 + 1.1 * pow(face, 3.0))',
-    '      * ((0.75 + 0.35 * loud()) * (1.0 - 0.2 * uPre) + (0.8 * run + 0.4 * uSnap) * (0.4 + 0.6 * uFlash));',
+    '      * ((0.75 + 0.35 * loud()) * (1.0 - 0.2 * uPre) + (0.6 * run + 0.15 * uSnap) * (0.4 + 0.6 * uFlash));',
     '    col *= fogB(t, far, 0.1 / gC);',
     '  }',
     '  gl_FragColor = vec4(club(col, vUv), 1.0);',
