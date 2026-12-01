@@ -244,8 +244,8 @@ async function visit(context, rel) {
 const SWEEP_WORKERS = Number(process.env.SMOKE_WORKERS)
   || (process.env.CI ? Math.min(16, Math.max(6, require('node:os').cpus().length - 2)) : 6);
 
-// SMOKE_SHARD=k/n: the sweep visits only every n-th sitemap page from the k-th, so n jobs share
-// it (CI: .github/workflows/ci.yml and pages.yml). SMOKE_SWEEP=only skips the feature checks: a
+// SMOKE_SHARD=k/n: shards 2..n share the sweep, each visiting every (n-1)-th sitemap page, and
+// shard 1 runs the feature checks (CI: .github/workflows/ci.yml and pages.yml). SMOKE_SWEEP=only skips the feature checks: a
 // shard whose job is the sweep alone. Unset, one run checks everything.
 const SHARD = (() => {
   const m = /^(\d+)\/(\d+)$/.exec(process.env.SMOKE_SHARD || '1/1');
@@ -275,11 +275,12 @@ const skipped = [];
 // 'viz flashes' about 340 and 'viz analysis' 81, two to three times that on CI; the sweep
 // shards took 5-8 of their 30 minutes (run 46506307702). They report no browser coverage
 // (scripts/coverage.mjs reads shard 1's): a changed line only these parts run is covered by
-// the unsharded local gate.
+// the unsharded local gate. 'wcag' (88 s on CI) and 'social meta' (53 s) judge built pages and
+// their head, not script lines, and moved with shard 1's sweep share (run 46707842216).
 const PART_SHARD = {
-  'viz projector': 2, 'viz club-stage': 2, 'viz analysis': 2,
+  'viz projector': 2, 'viz club-stage': 2, 'viz analysis': 2, 'social meta': 2,
   'viz club-demo': 3, 'viz club-data': 3, 'viz gl-music': 3,
-  'viz club-sdf': 4, 'viz club-sim': 4, 'viz flashes': 4,
+  'viz club-sdf': 4, 'viz club-sim': 4, 'viz flashes': 4, wcag: 4,
 };
 // SMOKE_TIMES=1: each part that ran prints its seconds (a labelled block lasts until the next).
 let timed = null;
@@ -519,7 +520,17 @@ async function sweep(browser) {
     all = all.filter((loc) => PATHS.has(loc.startsWith(base) ? loc.slice(base.length) : loc));
     console.log(`sweep: ${all.length} of ${total} sitemap pages, those listed in SMOKE_PATHS_FILE`);
   }
-  const urls = all.filter((_, i) => i % SHARD.n === SHARD.k - 1);
+  // Sharded (n > 1), shard 1 sweeps nothing: its job holds every feature check and their browser
+  // coverage, and its share of the sweep (1380 pages, 259 s of run 46667722444) took it past the
+  // smoke watchdog (2100 s, run 46707842216, in the sweep's tail). Shards 2..n share the sweep,
+  // which records no coverage (recording is off), and had 18-20 of their 30 minutes free.
+  const sweepers = SHARD.n > 1 ? SHARD.n - 1 : 1;
+  const slot = SHARD.n > 1 ? SHARD.k - 2 : 0;
+  if (slot < 0) {
+    console.log(`sweep: shard ${SHARD.k}/${SHARD.n} sweeps nothing; shards 2-${SHARD.n} share the ${all.length} sitemap pages`);
+    return;
+  }
+  const urls = all.filter((_, i) => i % sweepers === slot);
   const part = SHARD.n > 1 ? `shard ${SHARD.k}/${SHARD.n}: ${urls.length} of ${all.length}` : `${urls.length}`;
   const failed = [];
   let next = 0;
