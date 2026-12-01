@@ -4442,11 +4442,14 @@ async function shot(page, name) {
         x.globalCompositeOperation = 'copy';
         x.drawImage(src, 0, 0);
         const d = x.getImageData(0, 0, W, H).data, L = new Float32Array(GW * GH);
-        const N = new Float32Array(GW * GH), cx = new Int32Array(W);
+        const N = new Float32Array(GW * GH), cx = new Int32Array(W), cy = new Int32Array(H);
         const B = gamma ? new Float32Array(GW * GH * 3) : null;
-        for (let xx = 0; xx < W; xx++) cx[xx] = Math.floor(xx * GW / W);
+        // Cell c covers floor(c * W / GW) up to the next cell's first pixel, as the page's eye
+        // partitions a frame (static/js/viz-map.js).
+        for (let c = 0; c < GW; c++) for (let xx = Math.floor(c * W / GW); xx < Math.floor((c + 1) * W / GW); xx++) cx[xx] = c;
+        for (let c = 0; c < GH; c++) for (let y = Math.floor(c * H / GH); y < Math.floor((c + 1) * H / GH); y++) cy[y] = c;
         for (let y = 0, i = 0; y < H; y++) {
-          const row = Math.floor(y * GH / H) * GW;
+          const row = cy[y] * GW;
           for (let xx = 0; xx < W; xx++, i += 4) {
             const k = row + cx[xx];
             L[k] += 0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]];
@@ -4554,17 +4557,25 @@ async function shot(page, name) {
         frames.push(cells());
         T.push(performance.now() / 1000);
         if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
-        done({ frames: frames.length, top, wcag: readings(GW, GH, 21, 16, 85),
+        done({ frames: frames.length, top, first: Array.from(frames[0]), wcag: readings(GW, GH, 21, 16, 85),
           gamma: gamma ? readings(GW, GH, 21, 16, 85, old) : null });
       };
       requestAnimationFrame(tick);
     });
-    // A negative control of both readers (the independent review of 2026-12-01): every 16 px
-    // cell of a 1024x768 fixture has a quarter of it (8x8 px) white, on 0.2 s and off 0.2 s. In
-    // light that cell is 0.25 and swings by it, 2.5 flashes a second; its encoded bytes averaged
-    // (63.75) and only then made linear read 0.051, a swing under WCAG's 0.1 and no flash at all.
-    // This reader must read 0.25 and the flashes, the page's meter (its eye in linear light) the
-    // flashes, and a meter fed the bytes averaged must read none.
+    // Negative controls of both readers (the independent review of 2026-12-01), on a 1024x768
+    // fixture of 16 px cells:
+    //   quarter  a quarter of every cell (8x8 px) white, on 0.2 s and off 0.2 s: in light each
+    //            cell is 0.25 and swings by it, 2.5 flashes a second; its bytes averaged (63.75)
+    //            and only then made linear read 0.051, under WCAG's 0.1 swing, and no flash;
+    //   grey     every pixel byte 128: 0.216 in light, 0.5 if the bytes were never made linear;
+    //   split    the left half byte 188, the right a 50% dither of 255 and 0: both 0.5 in light,
+    //            the dither 0.212 with its bytes averaged first;
+    //   swap     the whole frame byte 188 and the dither in turn every 0.2 s: no swing in light,
+    //            0.29 with the bytes averaged, so 2.5 flashes a second to a reader of bytes;
+    //   strobe   every cell white and black in turn every 0.1 s, 5 flashes a second: above the
+    //            limit, the governor must cut the picture's swing.
+    // The page's meter reads each through its eye both ways it is fed: a 2D canvas uploaded (a p5
+    // picture's) and a WebGL drawing buffer blitted (a GPU picture's, eye.drawn()).
     {
       const { context, page, errors } = await open(browser, at('404.html'), { width: 1024, height: 768 }, 'dark');
       await page.evaluate(() => {
@@ -4572,11 +4583,29 @@ async function shot(page, name) {
         c.id = 'flash-fixture'; c.width = 1024; c.height = 768;
         document.body.appendChild(c);
         const g = c.getContext('2d');
+        const dither = g.createImageData(1024, 768), plain = g.createImageData(1024, 768);
+        for (let i = 0; i < 1024 * 768; i++) {
+          const v = ((i % 1024) + Math.floor(i / 1024)) % 2 ? 255 : 0;
+          dither.data.set([v, v, v, 255], i * 4);
+          plain.data.set([188, 188, 188, 255], i * 4);
+        }
+        window.__fixture = 'quarter';
         const draw = (now) => {
+          const on = Math.floor(now / 200) % 2;
+          const kind = window.__fixture;
           g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 768);
-          if (Math.floor(now / 200) % 2) {
+          if (kind === 'quarter' && on) {
             g.fillStyle = '#fff';
             for (let y = 0; y < 768; y += 16) for (let x = 0; x < 1024; x += 16) g.fillRect(x, y, 8, 8);
+          } else if (kind === 'grey') {
+            g.fillStyle = 'rgb(128, 128, 128)'; g.fillRect(0, 0, 1024, 768);
+          } else if (kind === 'split') {
+            g.putImageData(plain, 0, 0, 0, 0, 512, 768);
+            g.putImageData(dither, 0, 0, 512, 0, 512, 768);
+          } else if (kind === 'swap') {
+            g.putImageData(on ? dither : plain, 0, 0);
+          } else if (kind === 'strobe' && Math.floor(now / 100) % 2) {
+            g.fillStyle = '#fff'; g.fillRect(0, 0, 1024, 768);
           }
           requestAnimationFrame(draw);
         };
@@ -4589,36 +4618,172 @@ async function shot(page, name) {
       await judgeAtRate(null, { fps: fixed.frames / 3, ok: fixed.wcag.concurrent >= 2 && fixed.wcag.concurrent <= 3,
         said: `visualiser (flash reader): it counts the quarter-white cells' flashes (${fixed.wcag.concurrent} `
           + `a second, 2.5 drawn, over ${fixed.frames} frames)` });
+      await page.evaluate(() => { window.__fixture = 'grey'; });
+      await page.waitForTimeout(300);
+      const grey = await page.evaluate(fieldFlashes, { sel: '#flash-fixture', ms: 200 });
+      await page.evaluate(() => { window.__fixture = 'split'; });
+      await page.waitForTimeout(300);
+      const split = await page.evaluate(fieldFlashes, { sel: '#flash-fixture', ms: 200 });
+      const plainCell = split.first[24 * 64 + 10], ditherCell = split.first[24 * 64 + 50];
+      check(grey.first.every((v) => v > 0.21 && v < 0.22) && Math.abs(plainCell - 0.5) < 0.02 && Math.abs(ditherCell - 0.5) < 0.02,
+        `visualiser (flash reader): every pixel made linear first: byte 128 reads ${grey.first[0].toFixed(3)} (0.216, not 0.5); `
+        + `byte 188 ${plainCell.toFixed(3)} and a dither of 255 and 0 ${ditherCell.toFixed(3)}, both 0.5`);
       const meters = await page.evaluate(() => new Promise((done) => {
         const fixture = document.getElementById('flash-fixture');
-        const seen = window.SonicVizMap.create().meter, bytes = window.SonicVizMap.create().meter;
-        seen.layout(1024, 768); bytes.layout(1024, 768);
         const gl = document.createElement('canvas').getContext('webgl2');
-        const eye = window.SonicVizMap.eye(gl);
-        const lit = new Uint8Array(64 * 48 * 4).fill(64), dark = new Uint8Array(64 * 48 * 4);
-        const t0 = performance.now();
-        let frames = 0;
-        const tick = (now) => {
-          frames += 1;
-          eye.look(seen, (g, tex) => {
-            g.bindTexture(g.TEXTURE_2D, tex);
-            g.texSubImage2D(g.TEXTURE_2D, 0, 0, 0, g.RGBA, g.UNSIGNED_BYTE, fixture);
-          }, 1024, 768);
-          bytes.feed(Math.floor(now / 200) % 2 ? lit : dark, now / 1000);
-          if (now - t0 < 3000) { requestAnimationFrame(tick); return; }
-          eye.drop();
-          done({ seen: seen.reading.peakConcurrent, samples: seen.reading.samples, frames,
-            bytes: bytes.reading.peakConcurrent + bytes.reading.peakField });
+        const shown = document.createElement('canvas');
+        shown.width = 1024; shown.height = 768;
+        const sg = shown.getContext('webgl2', { antialias: false });
+        const tex = sg.createTexture(), fb = sg.createFramebuffer();
+        sg.bindTexture(sg.TEXTURE_2D, tex);
+        sg.texStorage2D(sg.TEXTURE_2D, 1, sg.RGBA8, 1024, 768);
+        sg.bindFramebuffer(sg.FRAMEBUFFER, fb);
+        sg.framebufferTexture2D(sg.FRAMEBUFFER, sg.COLOR_ATTACHMENT0, sg.TEXTURE_2D, tex, 0);
+        const eye = window.SonicVizMap.eye(gl), drawn = window.SonicVizMap.eye(sg);
+        const upload = (g, t) => {
+          g.bindTexture(g.TEXTURE_2D, t);
+          g.texSubImage2D(g.TEXTURE_2D, 0, 0, 0, g.RGBA, g.UNSIGNED_BYTE, fixture);
         };
-        requestAnimationFrame(tick);
+        // The fixture drawn into a WebGL drawing buffer, read as a GPU picture is.
+        const paint = () => {
+          upload(sg, tex);
+          sg.bindFramebuffer(sg.READ_FRAMEBUFFER, fb);
+          sg.bindFramebuffer(sg.DRAW_FRAMEBUFFER, null);
+          sg.blitFramebuffer(0, 0, 1024, 768, 0, 0, 1024, 768, sg.COLOR_BUFFER_BIT, sg.NEAREST);
+        };
+        const out = {};
+        // Each fixture is drawn and read into a meter of no account for 0.3 s before its reading
+        // starts: the eye's reads lag a frame or two, and the last fixture's frames would open
+        // the next one's reading.
+        const run = (kind, lit, dark, then) => {
+          window.__fixture = kind;
+          const spare = window.SonicVizMap.create().meter, from = performance.now();
+          spare.layout(1024, 768);
+          const drain = (now) => {
+            eye.look(spare, upload, 1024, 768);
+            paint();
+            drawn.drawn(spare);
+            if (now - from < 300) requestAnimationFrame(drain); else start(kind, lit, dark, then);
+          };
+          requestAnimationFrame(drain);
+        };
+        const start = (kind, lit, dark, then) => {
+          const look = window.SonicVizMap.create(), blit = window.SonicVizMap.create();
+          const bytes = window.SonicVizMap.create().meter;
+          [look.meter, blit.meter, bytes].forEach((m) => m.layout(1024, 768));
+          const base = { bpm: 120, phase: 0, bar: 0, kick: 0, beat: false, section: 0, change: 0, chroma: new Float32Array(12) };
+          const t0 = performance.now();
+          let frames = 0, last = t0, least = 1;
+          const tick = (now) => {
+            frames += 1;
+            eye.look(look.meter, upload, 1024, 768);
+            paint();
+            drawn.drawn(blit.meter);
+            bytes.feed(Math.floor(now / 200) % 2 ? lit : dark, now / 1000);
+            look.frame(Object.assign({}, base, { t: now / 1000, dt: (now - last) / 1000 }), { react: 1, hue: 0 });
+            least = Math.min(least, look.depth());
+            last = now;
+            if (now - t0 < 3000) { requestAnimationFrame(tick); return; }
+            out[kind] = { look: look.meter.reading.peakConcurrent, drawn: blit.meter.reading.peakConcurrent,
+              samples: Math.min(look.meter.reading.samples, blit.meter.reading.samples), frames, least,
+              bytes: bytes.reading.peakConcurrent + bytes.reading.peakField };
+            then();
+          };
+          requestAnimationFrame(tick);
+        };
+        const grid = (v) => new Uint8Array(64 * 48 * 4).fill(v);
+        run('quarter', grid(64), grid(0), () => run('swap', grid(128), grid(188), () => run('strobe', grid(255), grid(0), () => {
+          eye.drop(); drawn.drop();
+          done(out);
+        })));
       }));
-      check(meters.bytes === 0,
-        `visualiser (flash meter): fed the quarter-white cells' bytes averaged, a meter reads no flash (${meters.bytes})`);
-      await judgeAtRate(null, { fps: meters.frames / 3, ok: meters.seen >= 2 && meters.seen <= 3
-        && meters.samples >= meters.frames / 2,
-      said: `visualiser (flash meter): its eye reads the quarter-white cells' flashes in light (${meters.seen} a second; `
-        + `${meters.samples} of ${meters.frames} frames read)` });
+      const q = meters.quarter, sw = meters.swap, st = meters.strobe;
+      check(q.bytes === 0,
+        `visualiser (flash meter): fed the quarter-white cells' bytes averaged, a meter reads no flash (${q.bytes})`);
+      await judgeAtRate(null, { fps: q.frames / 3, ok: [q.look, q.drawn].every((v) => v >= 2 && v <= 3)
+        && q.samples >= q.frames / 2,
+      said: `visualiser (flash meter): its eye reads the quarter-white cells' flashes in light, from a 2D canvas `
+        + `${q.look} and from a WebGL drawing buffer ${q.drawn} a second (${q.samples} of ${q.frames} frames read)` });
+      await judgeAtRate(null, { fps: sw.frames / 3, ok: sw.look === 0 && sw.drawn === 0 && sw.bytes >= 2,
+        said: `visualiser (flash meter): byte 188 and a dither in turn read no flash in light (${sw.look}, ${sw.drawn}); `
+          + `fed their bytes averaged, a meter reads ${sw.bytes}` });
+      await judgeAtRate(null, { fps: st.frames / 3, ok: st.look >= 3 && st.least < 0.5,
+        said: `visualiser (flash governor): a strobe read through the eye (${st.look} flashes a second) cuts the `
+          + `picture's swing (its depth down to ${st.least.toFixed(2)})` });
       check(errors.length === 0, `visualiser (flash reader): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+    // The eye that cannot see (the review of 2026-12-01). A WebGL picture whose context is lost
+    // (WEBGL_lose_context) is blind: the governor reads it as at the limit and cuts the swing,
+    // and once three.js restores the context a new eye reads again and the swing comes back. A
+    // p5 picture whose eye loses its context reads on the CPU from then on, never blind. An eye
+    // whose pass does not compile (window.__vizEyeBreak) is never made: a p5 picture reads on the
+    // CPU, a WebGL picture is blind and governed as at the limit.
+    {
+      const { context, page, errors } = await open(browser, at('404.html'), { width: 1024, height: 768 }, 'dark');
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.evaluate(() => window.SonicVisualizer.open('liquid'));
+      const gov = () => page.evaluate(() => window.SonicVisualizer.flashes());
+      await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid'
+        && window.SonicVisualizer.flashes().samples > 10, null, { timeout: 15000 }).catch(() => {});
+      // The extension is taken before the loss: a lost context answers getExtension with null.
+      await page.evaluate(() => {
+        window.__lose = document.querySelector('[data-visualizer-stage] canvas').getContext('webgl2')
+          .getExtension('WEBGL_lose_context');
+        window.__lose.loseContext();
+      });
+      await page.waitForTimeout(1500);
+      const lost = await gov();
+      await page.evaluate(() => window.__lose.restoreContext());
+      await page.waitForTimeout(1000);
+      const back = await gov();
+      await page.waitForTimeout(3000);
+      const later = await gov();
+      await judgeAtRate(page, { ok: lost.blind && lost.depth < 0.5 && !later.blind && later.samples > back.samples
+        && later.depth > 0.9,
+      said: `visualiser (flash meter): a lost WebGL context leaves the meter blind and the swing cut (blind ${lost.blind}, `
+        + `depth ${lost.depth.toFixed(2)}); restored, it reads again (${back.samples} -> ${later.samples} reads) and the `
+        + `swing comes back (depth ${later.depth.toFixed(2)}, blind ${later.blind})` });
+      await page.evaluate(() => window.SonicVisualizer.set('kaleido'));
+      await page.waitForFunction(() => window.SonicVisualizer.shown() === 'kaleido' && !!window.SonicVisualizer.eye(),
+        null, { timeout: 15000 }).catch(() => {});
+      const own = await page.evaluate(() => !!window.SonicVisualizer.eye());
+      await page.evaluate(() => window.SonicVisualizer.eye().getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
+      await page.waitForTimeout(300);
+      const cpu0 = await gov();
+      await page.waitForTimeout(1500);
+      const cpu1 = await gov();
+      const eyeAfter = await page.evaluate(() => window.SonicVisualizer.eye());
+      check(own && eyeAfter === null && cpu1.samples > cpu0.samples && !cpu1.blind,
+        `visualiser (flash meter): a p5 picture whose eye loses its context reads on the CPU, never blind `
+        + `(${cpu0.samples} -> ${cpu1.samples} reads, blind ${cpu1.blind})`);
+      // The console's notes of a context lost on purpose are the test's own; so are WebGL's
+      // warnings when three.js, leaving liquid after the restore, deletes objects made before the
+      // loss ("object does not belong to this context"): a follow-up of three.js's restore, not
+      // of the eye, which keeps no object across a loss.
+      const own2 = errors.filter((e) => !/CONTEXT_LOST|lose_context|Context Lost|does not belong to this context/i.test(e));
+      check(own2.length === 0, `visualiser (eye lost): no other console error${own2.length ? ': ' + own2.join(' | ') : ''}`);
+      await context.close();
+    }
+    {
+      const { context, page, errors } = await open(browser, 'about:blank', { width: 1024, height: 768 }, 'dark');
+      await page.addInitScript(() => { window.__vizEyeBreak = true; });
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.evaluate(() => window.SonicVisualizer.open('kaleido'));
+      await page.waitForFunction(() => window.SonicVisualizer.shown() === 'kaleido', null, { timeout: 15000 }).catch(() => {});
+      await page.waitForTimeout(1500);
+      const p5 = await page.evaluate(() => Object.assign({ eye: window.SonicVisualizer.eye() }, window.SonicVisualizer.flashes()));
+      await page.evaluate(() => window.SonicVisualizer.set('liquid'));
+      await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid', null, { timeout: 15000 }).catch(() => {});
+      await page.waitForTimeout(1500);
+      const gl = await page.evaluate(() => window.SonicVisualizer.flashes());
+      check(p5.eye === null && p5.samples > 2 && !p5.blind,
+        `visualiser (flash meter): an eye that does not compile is never made, and a p5 picture reads on the CPU `
+        + `(${p5.samples} reads, blind ${p5.blind})`);
+      await judgeAtRate(page, { ok: gl.blind && gl.depth < 0.5,
+        said: `visualiser (flash meter): without an eye a WebGL picture is blind and governed as at the limit `
+          + `(blind ${gl.blind}, depth ${gl.depth.toFixed(2)})` });
+      check(errors.length === 0, `visualiser (eye broken): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }
     const rows = [];
