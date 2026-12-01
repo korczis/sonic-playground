@@ -272,9 +272,10 @@ const skipped = [];
 // The visualiser's heaviest parts moved there too once shard 1 outlasted the smoke watchdog
 // (35 min, run 46637982481, still in the flash checks): locally 'viz gl-music' takes 268 s,
 // 'viz flashes' about 340 and 'viz analysis' 81, two to three times that on CI; the sweep
-// shards took 5-8 of their 30 minutes (run 46506307702). They report no browser coverage
-// (scripts/coverage.mjs reads shard 1's): a changed line only these parts run is covered by
-// the unsharded local gate.
+// shards took 5-8 of their 30 minutes (run 46506307702). Each shard records the browser coverage
+// of its parts (SMOKE_COVERAGE), and CI's job new-code-tested judges the union of every shard's
+// reading (scripts/coverage.mjs --browser, once per shard; test/cases/72_coverage_shards.sh holds
+// this map, the workflow's shards and the gate's readings together).
 const PART_SHARD = {
   'viz projector': 2, 'viz club-stage': 2, 'viz analysis': 2,
   'viz club-demo': 3, 'viz club-data': 3, 'viz gl-music': 3,
@@ -475,6 +476,8 @@ async function writeCoverage() {
   for (const page of [...instrumented]) await collect(page);
   const out = {};
   for (const [file, { source, state }] of painted) out[file] = v8lines.lines(source, state);
+  // A sweep shard's reading goes to a directory nothing else has made yet.
+  fs.mkdirSync(path.dirname(COVERAGE), { recursive: true });
   fs.writeFileSync(COVERAGE, JSON.stringify(out));
   console.log(`coverage: ${painted.size} script(s) recorded -> ${COVERAGE}`);
 }

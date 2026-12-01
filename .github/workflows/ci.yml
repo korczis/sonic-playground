@@ -83,7 +83,8 @@ jobs:
     timeout-minutes: 55
     env:
       SMOKE_SHARD: 1/4
-      COVERAGE_DIR: ${{ runner.temp }}/coverage
+      # The browser verdict waits for every shard's reading (job new-code-tested): the feature
+      # parts of PART_SHARD (test/e2e/smoke.cjs) run in the sweep shards, not here.
       COVERAGE_DEFER_BROWSER: '1'
       # New code is tested (scripts/coverage.mjs): the change is judged from the pull request's
       # base, or from the commit before the push; the history must be there to diff against.
@@ -101,6 +102,8 @@ jobs:
         env:
           SMOKE_REQUIRED: '1'
           PUBLIC_DIR: public
+          # The runner context exists only in a step, never in a job's env (run 46622956200).
+          COVERAGE_DIR: ${{ runner.temp }}/coverage
         run: bash scripts/verify.sh
       - name: Upload coverage readings for the aggregate gate
         uses: actions/upload-artifact@v7

@@ -241,7 +241,8 @@ Pages, waits until production serves the commit (`revision.txt`) and runs the sm
 production. After it, the `deploy-verifier` agent runs `npm run live -- <slug> --expect <sha>`
 (`test/e2e/live.cjs`) for each review the push changed, its expectations derived from the
 catalogue. The sitemap sweep, the longest part, runs in four parallel jobs in both places
-(`SMOKE_SHARD=k/4`; `SMOKE_SWEEP=only` skips the feature checks in shards 2-4); locally one run
+(`SMOKE_SHARD=k/4`; with `SMOKE_SWEEP=only` shards 2-4 run only the feature parts of
+`PART_SHARD`, and the job `new-code-tested` judges every shard's browser coverage); locally one run
 checks every feature and sweeps what the change can affect (`VERIFY_FULL=1`: every page). Every job has a deadline (`test/cases/40_workflow_deadlines.sh`). There is no other
 deploy target (rule `project.deploy-gate`). `content-health.yml` probes videos and external links
 weekly.

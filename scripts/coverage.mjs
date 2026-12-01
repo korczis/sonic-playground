@@ -16,6 +16,8 @@
 // listed with its reason, so the count is visible in every run; a marker without a reason fails.
 //
 //   node scripts/coverage.mjs --browser <file> --node <dir> --python <file>
+//   node scripts/coverage.mjs --browser <shard 1> --browser <shard 2> ...   one reading per smoke
+//                                   shard (CI): a line any shard ran is covered
 //   node scripts/coverage.mjs --no-browser ...   browser scripts left to the full gate (pre-push)
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -177,8 +179,11 @@ function main() {
     console.error('coverage: no base to measure the change from (no origin/main, no parent)');
     process.exit(1);
   }
+  // Every reading named must be there: a shard that wrote none is no reading, never a union
+  // without it (its parts' lines would be refused, or worse, judged by the other shards alone).
   const browserFiles = args('--browser');
-  const browser = browserFiles.length && browserFiles.every((f) => existsSync(f)) ? mergeBrowser(browserFiles) : null;
+  const absent = browserFiles.filter((f) => !existsSync(f));
+  const browser = browserFiles.length && !absent.length ? mergeBrowser(browserFiles) : null;
   const node = nodeCoverage(arg('--node'));
   const python = arg('--python') && existsSync(arg('--python')) ? JSON.parse(readFileSync(arg('--python'), 'utf8')) : null;
   const changed = changedLines(from);
@@ -197,7 +202,10 @@ function main() {
     let uncovered;
     if (kind === 'browser') {
       if (process.argv.includes('--no-browser')) { skipped.add(file); continue; }
-      if (!browser) { unread.push('browser (--browser)'); continue; }
+      if (!browser) {
+        unread.push(`browser (--browser${absent.length ? ` ${absent.join(', ')} absent` : ''})`);
+        continue;
+      }
       uncovered = new Set((browser[file] || { uncovered: [] }).uncovered);
       // A script no page loaded is wholly unread: every executable changed line is uncovered.
       if (!browser[file]) text.forEach((t, i) => { if (!/^\s*(?:$|\/\/|\/\*|\*|[{}()[\];,]+\s*$)/.test(t)) uncovered.add(i + 1); });
