@@ -7029,8 +7029,11 @@ async function shot(page, name) {
   if (part('viz tech')) {
     const { context, page, errors } = await open(browser, at('visualizations/'), desktop);
     await page.waitForSelector('#visualizer-directory');
-    check(await page.locator('#visualizer-directory .vt-mode-card').count() === 25,
-      'visualizer lab: all 25 modes are listed on the landing');
+    // Every mode of the registry has its card (data/visualizer.json, the one list of modes).
+    const registry = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'data', 'visualizer.json'), 'utf8'));
+    const cards = await page.locator('#visualizer-directory .vt-mode-card').count();
+    check(cards === registry.modes.length,
+      `visualizer lab: every registered mode is listed on the landing (${cards} of ${registry.modes.length})`);
     check(await page.locator('aside [data-i18n="menu.visualizations"]').isVisible(),
       'visualizer lab: bilingual navigation entry is visible');
     await page.locator('#visualizer-directory a[href*="/visualizations/liquid/"]').first().click();
@@ -7071,6 +7074,45 @@ async function shot(page, name) {
     check(accepted, 'visualizer YouTube: watch, youtu.be, embed, shorts, live and music URLs reach player and explicit capture source');
     check((await page.locator('[data-youtube-status]').textContent()).includes('Audio capture is connected'),
       'visualizer YouTube: successful capture reports status to assistive technology');
+    // What the form says when it cannot connect: a link that is no YouTube video, a page whose
+    // player is not there, an input with no sound, a capture the browser refuses.
+    const said = () => page.locator('[data-youtube-status]').textContent();
+    const message = (key) => page.locator(`[data-tech-message="${key}"]`).textContent();
+    const submitUrl = async (url) => {
+      await page.locator('[name="youtube"]').fill(url);
+      await page.locator('[data-youtube-form] button[type="submit"]').click();
+    };
+    const invalid = await message('viztech.invalid_url');
+    let refused = true;
+    await page.evaluate(() => { window.__techPlayed = null; });
+    for (const url of ['https://example.com/watch?v=AbCdEfGhI12', 'https://youtu.be/',
+      'https://www.youtube.com/channel/AbCdEfGhI12', 'https://www.youtube.com/watch?v=short']) {
+      await page.evaluate(() => { document.querySelector('[data-youtube-status]').textContent = ''; });
+      await submitUrl(url);
+      refused = refused && (await said()) === invalid
+        && await page.evaluate(() => window.__techPlayed === null
+          && document.activeElement === document.querySelector('[name="youtube"]'));
+    }
+    check(refused, 'visualizer YouTube: a link that is no YouTube video is refused, said, and focused');
+    const player = await page.evaluate(() => { window.__techPlayer = window.SonicPlayer; delete window.SonicPlayer; return true; });
+    await submitUrl('https://youtu.be/ZaYxWvUtSrQ');
+    const notReady = (await said()) === await message('viztech.player_not_ready');
+    await page.evaluate(() => { window.SonicPlayer = window.__techPlayer; });
+    check(player && notReady, 'visualizer YouTube: a page without the player says so');
+    const failure = async (reason) => {
+      await page.evaluate((r) => {
+        window.SonicVisualizer.listen = () => Promise.reject(new Error(r));
+      }, reason);
+      await page.evaluate(() => { document.querySelector('[data-youtube-status]').textContent = ''; });
+      await submitUrl('https://youtu.be/ZaYxWvUtSrQ');
+      await page.waitForFunction(() => document.querySelector('[data-youtube-status]').textContent !== '', null, { timeout: 5000 }).catch(() => {});
+      return said();
+    };
+    check((await failure('no-audio')) === await message('viztech.capture_no_audio')
+      && (await failure('NotAllowedError')) === await message('viztech.capture_failed'),
+      'visualizer YouTube: an input with no sound and a refused capture are told apart');
+    check(/^\d+\.\d\d$/.test(await page.locator('[data-tech-value="bass"]').textContent()),
+      'visualizer guide: the meters read the live analysis');
 
     await page.goto(at('cs/visualizations/liquid/'), { waitUntil: 'load' });
     await page.waitForSelector('#visualizer-tech');

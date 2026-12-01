@@ -41,7 +41,7 @@ class VisualizerTechnicalPages(unittest.TestCase):
         self.assertIn("get_url(path='@/visualizations/_index.md'", detail)
 
     def test_youtube_input_uses_supported_hosts_and_explicit_capture_api(self):
-        source = (ROOT / "static/visualizer-tech.js").read_text(encoding="utf-8")
+        source = (ROOT / "static/js/visualizer-tech.js").read_text(encoding="utf-8")
         for marker in ("youtu.be", "youtube.com", "music.youtube.com", "shorts", "SonicPlayer.playNow", "SonicVisualizer.listen(source)"):
             self.assertIn(marker, source)
         self.assertRegex(source, r"\^\[A-Za-z0-9_-\]\{11\}\$")
