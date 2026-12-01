@@ -67,7 +67,7 @@
     'uTime', 'uPace', 'uBeats', 'uPhase', 'uBar', 'uTravel', 'uShock', 'uTurn', 'uFr',
     'uBass', 'uMid', 'uHigh', 'uLevel', 'uFlux', 'uEnergy', 'uKick', 'uSnare', 'uHat',
     'uPulse', 'uPre', 'uBarPulse', 'uPunch', 'uSnap', 'uShimmer', 'uFlash', 'uMotion', 'uDrift',
-    'uExpo', 'uReact',
+    'uExpo', 'uReact', 'uHit', 'uSide',
     'uHueK', 'uAccent', 'uSat', 'uLight', 'uHueP', 'uRough', 'uHalo', 'uPan', 'uSpread', 'uContrast',
     'uVariant', 'uPrevVariant', 'uMorph', 'uHueOff', 'uHarmA', 'uHarmB',
     'uWarp', 'uTrails', 'uGlow', 'uZoom', 'uSymmetry', 'uDetail', 'uDensity',
@@ -84,9 +84,16 @@
     '#define PI 3.14159265',
     '#define TAU 6.2831853',
     // The spectrum and the waveform, scaled by react: at react 0 nothing the music does shows.
-    'float spec(float x) { return texture2D(uSpec, vec2(clamp(x, 0.0, 1.0), 0.25)).r * uReact; }',
-    'float wave(float x) { return (texture2D(uSpec, vec2(clamp(x, 0.0, 1.0), 0.75)).r * 2.0 - 1.0) * min(uReact, 1.5); }',
+    // Above react 1 they light no more: react raises an impulse's drive, not light (at react 3
+    // the spectrum's light took choir past three flashes a second).
+    'float spec(float x) { return texture2D(uSpec, vec2(clamp(x, 0.0, 1.0), 0.25)).r * min(uReact, 1.0); }',
+    'float wave(float x) { return (texture2D(uSpec, vec2(clamp(x, 0.0, 1.0), 0.75)).r * 2.0 - 1.0) * min(uReact, 1.0); }',
     'float lvl() { return clamp(1.0 + uLevel, 0.0, 2.0); }',
+    // A kick's or a big event's throw eased in over 50 ms from its onset (uHit: the seconds since
+    // it), not jumped in one frame; a frame longer than that (below 20 fps) throws at once.
+    'float hitRise() { return smoothstep(0.0, 0.05, uHit + uFr / 60.0); }',
+    // The beat's pulse eased in over the first tenth of the beat's phase.
+    'float beatRise() { return smoothstep(0.0, 0.1, uPhase); }',
     'float flx() { return clamp(1.0 + uFlux, 0.0, 2.5); }',
     'vec3 hsv(float h, float s, float v) {',
     '  vec3 k = clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);',
@@ -359,25 +366,27 @@
       '  float bot = -0.5 * uRes.y / min(uRes.x, uRes.y); float hw = 0.5 * uRes.x / min(uRes.x, uRes.y);',
       '  vec2 cf = curl(p * (2.0 + 2.0 * v) + vec2(0.0, -uTime * 0.25));',
       // A snare is a gust: the smoke leaps up and sways; the hats throw sparks (neither drew:
-      // round 2 pass 1).
+      // round 2 pass 1). Half the gust it was: on rock it moved the fire 2.03x as much as the
+      // kick (round 2 pass 2), and the beat's first voice is the kick.
       '  vec2 q = p - vec2((v - 0.5) * 0.002',
-      '    + 0.02 * uSnap * sin(p.y * 7.0 + uTime * 2.0) * uMotion,',
-      '    0.0026 + 0.002 * lvl() + 0.016 * uSnap * uMotion) * uFr * uDrift;',
+      '    + 0.01 * uSnap * sin(p.y * 7.0 + uTime * 2.0) * uMotion,',
+      '    0.0026 + 0.002 * lvl() + 0.008 * uSnap * uMotion) * uFr * uDrift;',
       '  q -= cf * 0.0016 * uFr * (0.6 + 0.8 * flx());',
       '  vec3 col = mix(prev(q), prevLod(q, 1.0), 0.25) * fade(0.84, 0.975);',
       '  float xs = (p.x - panC().x * 0.5) / (hw * (0.7 + 0.3 * uSpread)) * 0.5 + 0.5;',
       '  float b = spec(xs) * step(0.0, xs) * step(xs, 1.0);',
       // The snare's flare of the coals is light: all of it under the flash gain, and the flames'
       // reach held to at least a third of the bed's (a loud band and react 1.7 or more drove the
-      // falloff negative, and the flames grew towards the top instead).
-      '  float sf = uSnap * uFlash;',
+      // falloff negative, and the flames grew towards the top instead). Half the flare it was,
+      // as the gust is.
+      '  float sf = 0.5 * uSnap * uFlash;',
       '  float fall = max(3.0, 12.0 - 6.0 * b - 3.0 * sf * uMotion);',
       '  col += fire(0.5 + 0.8 * b + 0.3 * sf) * exp(-(p.y - bot) * fall)',
       '    * smoothstep(0.42, 0.75, fbm(vec2(p.x * 7.0, p.y * 2.5 - uTime * 1.8)) + 0.25 * b)',
       '    * 0.022 * (1.0 + 0.8 * sf) * uFr;',
       '  float h = hash(floor(vUv * uRes / 3.0) + floor(uTime * 40.0));',
       '  float rate = 0.0002',
-      '    + (uKick * 0.004 + (uSnap * 0.003 + uShimmer * 0.008) * uFlash) * (0.4 + b);',
+      '    + (uKick * 0.004 + (uSnap * 0.0015 + uShimmer * 0.008) * uFlash) * (0.4 + b);',
       '  col += mix(fire(1.2), accentC(), 0.6) * step(1.0 - rate, h) * (1.0 - smoothstep(bot, bot + 0.3, p.y)) * 0.5 * uFr;',
       '  float wv = bot + 0.18 + wave(vUv.x) * (0.04 + 0.05 * lvl());',
       '  col += fire(0.8 + 0.4 * uLight) * (line(p.y - wv, 0.003) + 0.25 * glowl(p.y - wv, 0.01)) * (0.05 + 0.1 * uPunch * uFlash) * uFr;',
@@ -477,8 +486,13 @@
     // end in the accent; sparks on the hats.
     hyperloop: [
       'void main() {',
-      '  vec2 p = (centred(vUv) - panC() * 0.4)',
-      '    * (1.0 - (0.1 * uPunch + 0.06 * uSnap) * uMotion);',
+      // A snare kinks the tunnel: its vanishing point is thrown aside (to the other side on each
+      // snare, uSide) and settles with the snare's envelope. Its twist and a smaller zoom,
+      // like the kick's, changed the picture 0.86-0.88x as much after a snare as before it
+      // (round 2 pass 2). Motion only.
+      '  float sd = uSide;',
+      '  vec2 p = (centred(vUv) - panC() * 0.4 - vec2(0.16 * sd, 0.06) * uSnap * uMotion)',
+      '    * (1.0 - 0.1 * uPunch * uMotion);',
       '  float k = mix(2.0, 6.0, vary(1.0));',
       '  float r = pow(pow(abs(p.x), k) + pow(abs(p.y), k) + 1e-9, 1.0 / k) + 1e-4;',
       '  float a = atan(p.y, p.x);',
@@ -486,9 +500,9 @@
       '  r *= 1.0 - 0.18 * spec(abs(a) / PI) * exp(-depth * 0.35);',
       '  depth = 0.3 / r;',
       '  float z = depth + uTravel * 1.4;',
-      // A snare twists the tunnel for a moment.
+      // A snare twists the tunnel for a moment too, the far rings most.
       '  a += 0.25 * sin(uBar * TAU) * uMotion * uPace * depth * 0.3',
-      '    + (uTurn * TAU / 16.0 + 0.3 * uSnap) * uMotion;',
+      '    + (uTurn * TAU / 16.0 + 0.3 * sd * uSnap * min(depth, 2.0)) * uMotion;',
       '  float ringId = floor(z * 2.0); float ring = fract(z * 2.0);',
       '  float edge = smoothstep(0.43, 0.5, abs(ring - 0.5)) + 0.25 * smoothstep(0.25, 0.5, abs(ring - 0.5));',
       '  float segs = 8.0 + floor(vary(2.0) * 3.0) * 4.0;',
@@ -570,9 +584,12 @@
       '  vec3 glass = tone(sin(id * 1.9 + trap * 9.0)) * (0.07 + b * 0.6) * exp(-trap * 7.0);',
       '  float ca = atan(cp.y, cp.x);',
       // The rays light the middle and the outer panes recede, so the eye has a centre: lit evenly
-      // to the edges the tiling read cluttered (round 2 pass 1).
+      // to the edges the tiling read cluttered (round 2 pass 1). As bright on the whole as when it
+      // was even: the outer panes dimmed to a third took the window from a mean luminance of .138
+      // to .087 on rock (round 2 pass 2), so the middle carries the light they gave up; it is
+      // still four times the edge.
       // The rays per mirrored part: the mode's own parameter "rays" (data/visualizer.json).
-      '  glass *= 0.12 + (0.7 + 0.6 * sin(ca * n * uRays + uTime * 0.3)) * exp(-length(cp) * 2.6);',
+      '  glass *= 0.18 + (1.2 + 1.0 * sin(ca * n * uRays + uTime * 0.3)) * exp(-length(cp) * 2.4);',
       '  float ld = 1.0 - smoothstep(0.0, 0.007, lead);',
       '  vec3 col = glass * (1.0 - ld * 0.9) + mix(vec3(1.0, 0.92, 0.75), accentC(), 0.4) * ld * (0.006 + (0.3 * uPunch + 0.1 * uPulse) * uFlash);',
       '  col += accentC() * 0.14 * (0.3 + 0.6 * uExpo + 0.3 * max(uBass, 0.0) * uFlash) * exp(-dot(cp, cp) * 8.0);',
@@ -584,8 +601,13 @@
     // colours: two soft boxes (the key and the leading note), the voices' colour along the
     // horizon, a highlight rougher as the sound is noisier.
     mercury: [
+      // The kick's throws ease in over 50 ms from the onset and the beat's over the first tenth of
+      // its phase, not in one frame: a one-frame jump of every blob on each beat put 65-69% of the
+      // metal's motion above 8 Hz on real music, a flicker (round 2 pass 2; the hats and the
+      // grain had no part in it). Gated by the phase alone, a kick just before the beat's wrap
+      // was thrown at once and taken back at the wrap (a review, 2026-11-29).
       'float field(vec2 p, out vec2 g) {',
-      '  float f = 0.0; g = vec2(0.0);',
+      '  float f = 0.0; g = vec2(0.0); float hit = hitRise(), beat = beatRise();',
       // The blobs fly apart and swell as far as the passage is loud, and every other one is
       // thrown out on the kick: on fixed orbits at one size the metal looked the same quiet and
       // loud (analysis pass 3).
@@ -595,9 +617,10 @@
       '  for (int i = 0; i < 8; i++) {',
       '    float fi = float(i);',
       '    float ph = vary(2.0 + fi) * 2.0;',
-      '    float kick = 1.0 + 0.25 * min(uKick, 1.0) * mod(fi, 2.0) * uMotion;',
+      '    float kick = 1.0 + 0.25 * min(uKick, 1.0) * hit * mod(fi, 2.0) * uMotion;',
       '    vec2 c = C + vec2(sin(uTime * (0.31 + fi * 0.07) + fi * 1.7 + ph), cos(uTime * (0.27 + fi * 0.05) + fi * 2.3 + ph)) * orbit * kick;',
-      '    float rr = (0.045 + 0.02 * ld) + spec(fi / 8.0 + 0.03) * 0.06 * uDetail + (0.015 * max(uBass, 0.0) + 0.025 * uPulse + 0.015 * uPunch) * uMotion;',
+      '    float rr = (0.045 + 0.02 * ld) + spec(fi / 8.0 + 0.03) * 0.06 * uDetail',
+      '      + (0.015 * max(uBass, 0.0) + 0.025 * uPulse * beat + 0.015 * uPunch * hit) * uMotion;',
       '    vec2 d = p - c; float q = dot(d, d) + 1e-4;',
       '    float w = rr * rr / q;',
       '    f += w; g -= 2.0 * w / q * d;',
@@ -617,7 +640,8 @@
       '  float fres = pow(1.0 - n.z, 2.0);',
       '  vec3 L = normalize(vec3(-0.5 + uPan, 0.7, 0.6));',
       '  float sp = pow(max(dot(R, L), 0.0), 80.0 / (1.0 + 3.0 * uRough));',
-      '  vec3 metal = mix(vec3(0.04), env, 0.45 + fres * 0.55) + vec3(sp) * (0.8 + uPunch * uFlash * 1.2);',
+      '  vec3 metal = mix(vec3(0.04), env, 0.45 + fres * 0.55)',
+      '    + vec3(sp) * (0.8 + uPunch * hitRise() * uFlash * 1.2);',
       '  vec3 halo = tone(uLight * 2.0 - 1.0) * pow(min(f, 1.0), 3.0) * 0.12 * uGlow;',
       '  vec3 col = mix(halo + deep(0.006), metal, inside);',
       '  gl_FragColor = vec4(finish(col, vUv), 1.0);',
@@ -647,10 +671,22 @@
       '  return length(max(abs(p) - 1.0, 0.0)) / s;',
       '}',
       'void main() {',
-      '  gRot = 0.08 + 0.08 * vary(1.0) + (0.05 * max(uBass, 0.0) + 0.04 * uPulse) * uMotion;',
+      // A snare refolds the lattice for a moment and rolls the view a little, to the other side
+      // on each snare (it showed nothing: 0.87-1.16x the change before it, round 2
+      // pass 2); the kick sends its wall of light. Motion and form, no light.
+      // The lattice breathes with the bass and the beat, and the view rolls over the bar, as far
+      // as the passage is loud (loud()): driven by the deviations alone (zero in a steady chorus)
+      // and by impulses lit under the flash gain, fold calmed as the music got louder (r -0.62
+      // against the loudness on rock, +0.13 at 95d6f38c; round 2 pass 2).
+      '  float sd = uSide;',
+      '  float ld = loud();',
+      '  gRot = 0.08 + 0.08 * vary(1.0) + (0.06 * uSnap',
+      '    + (0.05 * max(uBass, 0.0) + 0.04 * uPulse) * (0.5 + 1.2 * ld)) * uMotion;',
       '  vec2 sp = centred(vUv);',
       '  vec3 ro = vec3(0.12 * sin(uTime * 0.11) + uPan * 0.15, 0.1 * cos(uTime * 0.13), uTravel * 0.5);',
-      '  vec3 rd = normalize(vec3(rot(sp, uTime * 0.04 + 0.12 * sin(uBar * TAU) * uMotion * uPace), 1.2));',
+      '  float roll = uTime * 0.04 + (0.12 * sin(uBar * TAU) * uPace * (0.5 + 1.2 * ld)',
+      '    + 0.12 * sd * uSnap) * uMotion;',
+      '  vec3 rd = normalize(vec3(rot(sp, roll), 1.2));',
       '  float t = 0.02; float steps = 0.0;',
       '  int maxSteps = int(36.0 + uDetail * 28.0);',
       '  for (int i = 0; i < 92; i++) {',
@@ -675,9 +711,13 @@
       // The recesses glow in the key's own harmony, the accent only on the rims: the accent follows
       // the leading note (a new hue every note or two) and, glowing in every recess, it outweighed
       // the panes, so the whole tunnel changed colour about once a second (round 2 pass 1).
+      // Both glow as the passage is loud, and the rims are the accent brought to one luminance:
+      // dimmed to a third and in the harmony's hue, they took fold from a mean luminance of .063
+      // to .045 on rock (round 2 pass 2).
       '  vec3 col = base * (0.03 + pow(dif, 1.6) * 0.9) * ao * ao * ao',
-      '    + accentC() * rim * 0.12 * ao;',
-      '  col += even(tone(-0.7)) * (1.0 - ao) * 0.3 * (0.4 + 0.4 * max(uHigh, 0.0) * uFlash);',
+      '    + even(accentC()) * rim * (0.15 + 0.15 * ld) * ao;',
+      '  col += even(tone(-0.7)) * (1.0 - ao) * 0.3',
+      '    * (0.35 + 0.55 * ld + 0.4 * max(uHigh, 0.0) * uFlash);',
       '  col = mix(deep(0.02), col, exp(-t * 0.38));',
       '  col += accentC() * exp(-abs(t - uShock * 4.0) * 2.5) * exp(-uShock * 1.5) * 0.35 * (0.4 + 0.6 * uFlash);',
       '  gl_FragColor = vec4(finish(col * 0.42, vUv), 1.0);',
@@ -687,6 +727,9 @@
 
   // ---- The reaction-diffusion (reef). -----------------------------------------------------------
 
+  // The most reaction steps one frame takes: a frame at 4 fps owes 105 at speed 1 (each a pass over
+  // the small grid, 150-260 cells long); beyond this the reef grows slower than the clock.
+  var REEF_MOST = 64;
   var REEF_INIT = [
     'uniform vec2 uSim;',
     'void main() {',
@@ -718,7 +761,14 @@
     'uniform sampler2D uState; uniform vec2 uSim;',
     'void main() {',
     '  vec2 px = 1.0 / uSim;',
-    '  vec2 uv = (vUv - 0.5) * (1.0 - (0.015 * uPulse + 0.03 * uPunch) * uMotion) + 0.5;',
+    // A snare is a surge of the current: the whole reef sways aside (to the other side on each
+    // snare) and back with the snare's envelope; the kick zooms it. It drew no snare: on techno
+    // 0.96x the change before one (round 2 pass 2). Motion only.
+    // The kick's zoom eases in over 50 ms from its onset, the beat's over the first tenth of the
+    // beat: in one frame it put 66% of the reef's motion above 8 Hz, a flicker (round 2 pass 2:
+    // .43 eased in).
+    '  vec2 uv = (vUv - 0.5) * (1.0 - (0.015 * uPulse * beatRise() + 0.03 * uPunch * hitRise())',
+    '    * uMotion) + 0.5 + vec2(0.014 * uSide, 0.006) * uSnap * uMotion;',
     '  float b = texture2D(uState, uv).g;',
     '  float bx = texture2D(uState, uv + vec2(px.x, 0.0)).g - texture2D(uState, uv - vec2(px.x, 0.0)).g;',
     '  float by = texture2D(uState, uv + vec2(0.0, px.y)).g - texture2D(uState, uv - vec2(0.0, px.y)).g;',
@@ -778,11 +828,22 @@
     'varying float vH; varying float vDepth; varying float vBand; varying float vRow;',
     'void main() {',
     '  float fade = (1.0 - vDepth); fade *= fade;',
-    '  float ridge = 1.0 - smoothstep(0.0, fwidth(vRow) * 1.5, abs(fract(vRow + 0.5) - 0.5));',
+    // The lines as wide on the screen whatever the render scale: 1.5 pixels of the buffer drew
+    // them twice as wide (and the land twice as bright) at a low scale as at full scale, where the
+    // land was near black in 24-29% of rock's frames (round 2 pass 2: a mean luminance of .055
+    // when pass 1's runs had stepped the scale down, .035 at full scale, the same code).
+    // Pass 2 lit the land between the lines as high as it stood (lines alone on black read a mean
+    // linear luminance of .018 on a 124 bpm groove): every kick that raised the land then lit the
+    // whole terrain, 4 flashes a second at 124 bpm against main's 0, and the governor that held it
+    // took its motion with the music (0.023 a cell against 0.070). The fill is gone, the lines carry
+    // the light as on main: 2.5/0 at 124 bpm and at 175 bpm react 3, moving 0.059 (2026-12-01).
+    '  float px = max(1.5, uRes.y * 0.0036);',
+    '  float ridge = 1.0 - smoothstep(0.0, fwidth(vRow) * px, abs(fract(vRow + 0.5) - 0.5));',
     '  float bb = vBand * 47.0 / 4.0;',
-    '  float rib = 1.0 - smoothstep(0.0, fwidth(bb) * 1.2, abs(fract(bb + 0.5) - 0.5));',
+    '  float rib = 1.0 - smoothstep(0.0, fwidth(bb) * px * 0.8, abs(fract(bb + 0.5) - 0.5));',
     '  vec3 ink = tone(vBand * 2.0 - 1.0);',
-    '  vec3 c = deep(0.006 + vH * 0.08) + ink * (ridge * (0.25 + vH * 1.6) + rib * 0.08 * (0.2 + vH));',
+    '  vec3 c = deep(0.006 + vH * 0.08)',
+    '    + ink * (ridge * (0.25 + vH * 1.6) + rib * 0.08 * (0.2 + vH));',
     '  c += accentC() * smoothstep(0.5, 1.0, vH) * ridge * (0.5 + 0.4 * uFlash);',
     // The hats glint on a scattered fifth of the ridge cells.
     '  float glint = step(0.8,',
@@ -798,6 +859,7 @@
   // around the key's hue, soft boxes in the key and the accent, rougher as the sound is noisier.
   var CHROME_VS = [
     'uniform float uTime, uBass, uMid, uHigh, uLevel, uPulse, uPunch, uWarp, uMotion, uReact, uVariant, uPrevVariant, uMorph, uSpecMean;',
+    'uniform float uPhase, uHit, uFr;',
     'uniform sampler2D uSpec;',
     'varying vec3 vPos; varying vec3 vNorm; varying float vDisp; varying vec2 vUv;',
     'float h1(float n) { return fract(sin(n * 127.1 + 311.7) * 43758.5453); }',
@@ -823,7 +885,15 @@
     '  sp /= 9.0;',
     '  return d + (0.4 * sp + 0.6 * (sp - uSpecMean) * 3.0 * lv) * 0.12 * uWarp * min(uReact, 1.5);',
     '}',
-    'vec3 surf(vec3 n, out float d) { d = disp(n); return n * (1.0 + d + (0.09 * uPulse + 0.05 * uPunch) * uMotion); }',
+    // The beat's and the kick's swell, half what it was and eased in (over the beat's first tenth,
+    // and 50 ms from the kick): a mirror swelled in one frame threw every reflection across the
+    // screen at once, a flash over every field (chrome 3.5 a second at 124 bpm on main, 2 with
+    // the beat's pulse held; the meter, 2026-11-30).
+    'vec3 surf(vec3 n, out float d) {',
+    '  d = disp(n);',
+    '  float beat = smoothstep(0.0, 0.1, uPhase), hit = smoothstep(0.0, 0.05, uHit + uFr / 60.0);',
+    '  return n * (1.0 + d + (0.045 * uPulse * beat + 0.025 * uPunch * hit) * uMotion);',
+    '}',
     'void main() {',
     '  vec3 n = normalize(position);',
     '  float d, d1, d2;',
@@ -899,17 +969,25 @@
     '  return mix(shape(i, u, v), shape(i + 1.0, u, v), smoothstep(0.75, 1.0, fract(dr)));',
     '}',
     'void main() {',
-    '  float u = seed.x; float sp = texture2D(uSpec, vec2(fract(u * 3.0), 0.25)).r * uReact;',
+    '  float u = seed.x; float sp = texture2D(uSpec, vec2(fract(u * 3.0), 0.25)).r * min(uReact, 1.0);',
     '  int pc = int(mod(floor(u * 60.0), 12.0));',
     '  float k = uChroma[pc];',
     '  vec3 pos = mix(drift(uPrevVariant, u, seed.y), drift(uVariant, u, seed.y), smoothstep(0.0, 1.0, uMorph));',
+    // A snare breathes the cloud half as far as before, and swells the voices half as much: at
+    // the old strength it moved the choir as much as the kick (1.24x the change before it,
+    // against the kick's 1.25x; round 2 pass 2), and the beat lost its first voice. The beat's
+    // and the kick's breath are half what they were: the whole cloud of bright voices thrown
+    // out at once on every beat was a flash over every field it crossed, 5 a second at 124 bpm
+    // and 10 at 175 (the meter, 2026-11-30; 0.5 with the motion held still).
     '  pos *= 1.0 + sp * 0.25 + k * 0.06',
-    '    + (0.1 * uPulse + 0.08 * uPunch + 0.06 * uSnap) * uMotion;',
+    '    + (0.05 * uPulse + 0.04 * uPunch + 0.015 * uSnap) * uMotion;',
     '  pos.x *= 1.0 + 0.3 * uSpread;',
     '  vec4 mv = modelViewMatrix * vec4(pos, 1.0);',
     // The hats twinkle a scattered quarter of the voices, another quarter each eighth of a beat.
     '  float tw = step(0.75, fract(sin(u * 9187.3 + floor(uBeats * 8.0) * 17.1) * 43758.5));',
-    '  gl_PointSize = (2.2 + sp * 5.0 + k * 3.0 + (uKick * 2.0 + uSnap * 1.2) * uMotion * uFlash',
+    // A kick swells the voices half as much as it did (with the onset envelopes held, the choir
+    // read 2 flashes a second against 5).
+    '  gl_PointSize = (2.2 + sp * 5.0 + k * 3.0 + (uKick * 1.0 + uSnap * 0.3) * uMotion * uFlash',
     '    + tw * 3.0 * uShimmer * uFlash) * uPixel * (3.0 / -mv.z);',
     '  vU = u; vS = sp; vK = k; vPc = float(pc); vUv = vec2(0.0);',
     '  gl_Position = projectionMatrix * mv;',
@@ -1071,7 +1149,7 @@
         uSeed: { value: new THREE.Vector4(0, 0, 0, 0) }, uFeed: { value: 0.046 }, uKill: { value: 0.063 },
       });
       var show = pass(ctx, REEF_SHOW.join('\n'), { uState: { value: null }, uSim: { value: new THREE.Vector2(1, 1) } });
-      var a = null, b = null, detail = -1, bar = 0, axis = 0.4, along = 0.4, punch = 0;
+      var a = null, b = null, detail = -1, bar = 0, axis = 0.4, along = 0.4, punch = 0, growth = 0;
       function make() {
         if (a) { a.dispose(); b.dispose(); }
         var long = Math.round(150 + 110 * detail);
@@ -1094,7 +1172,13 @@
           sim.u.uKill.value = 0.0649 + (0.062 - 0.0649) * along;
           var rise = m.punch > punch + 0.2 && s.params.react > 0;
           punch = m.punch;
-          var steps = Math.max(1, Math.min(16, Math.round(7 * s.params.speed * ctx.pace * ctx.pace)));
+          // The reaction steps by the clock: 7 steps a sixtieth of a second at speed 1 and full
+          // pace, at most 16 a sixtieth and REEF_MOST a frame. Counted a frame, the reef grew at a
+          // fifteenth of its pace at 4 fps (and twice it at 120) and stood still with the music.
+          growth += Math.min(0.3, an.dt || 1 / 60) * 60
+            * Math.min(16, 7 * s.params.speed * ctx.pace * ctx.pace);
+          var steps = Math.max(1, Math.min(REEF_MOST, Math.floor(growth)));
+          growth = Math.max(0, Math.min(1, growth - steps));
           for (var i = 0; i < steps; i++) {
             if (i === 0 && rise) sim.u.uSeed.value.set(0.5 + m.pan * 1.6 + (Math.random() - 0.5) * (0.3 + 0.6 * m.spread), Math.random(), 0.03 + 0.03 * Math.max(0, m.drive.bass), 0);
             else if (i === 0 && an.hat > 0.9 && m.rough > 0.3 && s.params.react > 0) sim.u.uSeed.value.set(Math.random(), Math.random(), 0.008, 0);
@@ -1144,17 +1228,30 @@
       land.frustumCulled = false;
       var st = stage(ctx, 55);
       st.scene.add(land);
-      var head = 0;
+      // The history runs by the clock, a row every sixtieth of a second (ROWS: about a second of
+      // it), the rows a long frame spans eased from the last spectrum to this one. A row a frame
+      // held 16 s at 4 fps and half a second at 120: at a capped 4 fps the ridges crawled and the
+      // terrain moved with the music 1.2x as much as in silence (SMOKE_FPS=4).
+      var head = 0, due = 0, was = new Float32Array(COLS), side = 1, snapWas = 0, rock = 0;
       return {
         frame: function (an, s) {
-          head = (head + 1) % ROWS;
           var react = s.params.react;
-          for (var k = 0; k < COLS; k++) {
-            var o = (head * COLS + k) * 4;
-            hist[o] = hist[o + 1] = hist[o + 2] = Math.min(255, an.bands[k] * react * 255);
-            hist[o + 3] = 255;
+          due += Math.min(0.3, an.dt || 1 / 60) * 60;
+          var rows = Math.min(ROWS, Math.floor(due));
+          due -= rows;
+          for (var j = 1; j <= rows; j++) {
+            head = (head + 1) % ROWS;
+            for (var k = 0; k < COLS; k++) {
+              var o = (head * COLS + k) * 4, now = Math.min(1, an.bands[k] * react);
+              hist[o] = hist[o + 1] = hist[o + 2] =
+                Math.min(255, (was[k] + (now - was[k]) * j / rows) * 255);
+              hist[o + 3] = 255;
+            }
           }
-          tex.needsUpdate = true;
+          if (rows) {
+            for (var c = 0; c < COLS; c++) was[c] = Math.min(1, an.bands[c] * react);
+            tex.needsUpdate = true;
+          }
           mat.uniforms.uHead.value = head / ROWS;
           var m = s.m, U = ctx.U;
           // The camera: this section's height and side, a sway at the tempo's pace, a swing on
@@ -1163,10 +1260,21 @@
           var back = st.fit() / s.params.zoom;
           // The beat and the kick dip the camera towards the ridges (the beat barely showed with
           // the downbeat and the big events alone).
-          var swing = ((m.barPulse * 0.06 + m.punch * 0.1 + m.snap * 0.15) * Math.min(1, react)
+          var swing = ((m.barPulse * 0.06 + m.punch * 0.1) * Math.min(1, react)
             + U.uPulse.value * 0.16 + Math.min(1, U.uKick.value) * 0.1) * m.motion;
-          st.cam.position.set(Math.sin(t * 0.07) * 0.3 + (v - 0.5) * 0.6, 0.65 + 0.35 * v + 0.1 * Math.sin(t * 0.05), 0.35 + 0.5 * back - swing);
+          // A snare rocks the land instead: the camera rolls and slides a little to one side, to
+          // the other on the next snare, and rights itself after the snare's envelope (a swing
+          // that takes about 60 ms to lean, not a one-frame jolt). As a smaller dip, like the
+          // kick's, and a heave of the ridges, it changed the picture 0.99-1.18x as much after a
+          // snare as before it (round 2 pass 2). Motion only: it adds no light.
+          if (m.snap > snapWas + 0.2) side = -side;
+          snapWas = m.snap;
+          var lean = side * m.snap * Math.min(1, react) * m.motion;
+          rock += (lean - rock) * (1 - Math.exp(-Math.max(0, an.dt) / 0.06));
+          st.cam.position.set(Math.sin(t * 0.07) * 0.3 + (v - 0.5) * 0.6 + rock * 0.35,
+            0.65 + 0.35 * v + 0.1 * Math.sin(t * 0.05), 0.35 + 0.5 * back - swing);
           st.cam.lookAt(0, -0.05 - swing * 0.3, -1.1);
+          st.cam.rotateZ(rock * 0.6);
           st.render();
         },
         resize: st.resize,
@@ -1182,7 +1290,7 @@
       var mesh = new THREE.Mesh(geo, mat);
       var st = stage(ctx, 45);
       st.scene.add(mesh);
-      var spin = 0;
+      var spin = 0, side = 1, snapWas = 0, bell = 0;
       return {
         frame: function (an, s) {
           var m = s.m, t = ctx.U.uTime.value, v = varied(m), rr = Math.min(1, s.params.react);
@@ -1193,7 +1301,17 @@
           // alone ran as fast in a quiet break as in the drop); the lights placed by the balance.
           spin += Math.max(0, Math.min(0.3, an.dt)) * ctx.pace * m.rate * s.params.speed * 0.25 * (0.6 + 0.8 * v)
             * ((1 - rr) + rr * (0.4 + 0.6 * Math.min(1.75, m.level)));
-          mesh.rotation.set(Math.sin(t * 0.1) * 0.4 + v, spin, 0);
+          // A snare strikes the metal like a bell: it squashes along its axis and bulges round it,
+          // tipping a little to one side (the other on the next snare), and rings back after the
+          // snare's envelope (struck within about 50 ms, not in one frame); the kick swells it
+          // evenly. The snare showed nothing before (0.70-0.88x the change before it, round 2 pass
+          // 2). Motion only: the reflections move, no light.
+          if (m.snap > snapWas + 0.2) side = -side;
+          snapWas = m.snap;
+          bell += (m.snap * rr * m.motion - bell) * (1 - Math.exp(-Math.max(0, an.dt) / 0.05));
+          // Half pass 2's squash: the struck metal throws its reflections over the whole sphere.
+          mesh.scale.set(1 + 0.11 * bell, 1 - 0.18 * bell, 1 + 0.11 * bell);
+          mesh.rotation.set(Math.sin(t * 0.1) * 0.4 + v, spin, side * 0.5 * bell);
           mat.uniforms.uLamp.value.set(Math.cos(t * 0.6) * 3 + m.pan * 6, 1.5 + Math.sin(t * 0.4), Math.sin(t * 0.6) * 3);
           mat.uniforms.uLamp2.value.set(-Math.cos(t * 0.45) * 3, -1 + Math.cos(t * 0.3), 3);
           // Close enough that the metal fills a third of the frame (it read near black at 3.4).
@@ -1234,10 +1352,11 @@
           // A turn and a tilt at the tempo's pace, as fast as the passage is loud (the grammar's
           // loudness: the exposure from half the song's peak to the peak): at the tempo's pace
           // alone the choir moved half as much in the loud chorus as in the verse before it
-          // (round 2 pass 1). A snare gives the turn a push.
+          // (round 2 pass 1). A snare gives the turn a push, half the strength it had (round 2
+          // pass 2: the snare moved the choir as much as the kick).
           var lk = rr * Math.max(0, Math.min(1, (m.exposure - 0.5) / 0.5)) + (1 - rr) * 0.5;
           var paced = Math.max(0, Math.min(0.3, an.dt)) * ctx.pace * m.rate * s.params.speed;
-          spin += paced * (0.3 * (0.35 + 1.3 * lk) + 1.5 * m.snap * rr);
+          spin += paced * (0.3 * (0.35 + 1.3 * lk) + 0.75 * m.snap * rr);
           tilt += paced * 0.13 * (0.5 + lk);
           points.rotation.set(Math.sin(tilt) * 0.5, spin, 0);
           st.cam.position.set(s.m.pan * 1.2, 0, 3.6 * st.fit());
@@ -1312,20 +1431,29 @@
       ctx.U.uRes.value.set(buf.x, buf.y);
       if (mode) mode.resize(buf.x, buf.y);
     }
-    // Fewer pixels when frames run long (quickly), more after three calm seconds (slowly).
+    // Fewer pixels when frames run long (quickly), more after three calm seconds (slowly). A frame
+    // is calm below 1.11 of the frame rate's frame (18.5 ms at 60 fps) or 0.7 of the budget: calm
+    // was once below 0.7 of the budget alone, 15.75 ms, and a 60 Hz frame is 16.7 ms, so the scale
+    // only ever stepped down (no step up in 60 phone runs; seven modes sat at 0.38-0.47 while
+    // running at 60 fps, round 2 pass 2). A step up that cannot hold (a step down within 2 s of
+    // it) waits twice as long before the next try. A phone keeps at least 0.58 unless frames are
+    // truly slow.
+    var wait = 3000, upAt = -1e9;
     function adapt(dt) {
       var ms = dt * 1000;
       slow = slow ? slow * 0.9 + ms * 0.1 : ms;
       var now = performance.now();
       var budget = Math.max(22, 1000 / (opt.fps || 60) * 1.35);
-      // Calm is a frame within about a tenth of the target's interval: at 60 Hz the frame itself
-      // is 16.7 ms, and the old 0.7 x 22.5 = 15.75 ms was never reached, so a stall (a shader
-      // compiling at a mode change) lowered the resolution for good (the sdf family's finding,
-      // 2026-11-29; the same threshold as fix/visualizer-r2p3, 18.5 ms).
-      var calm = Math.max(budget * 0.7, 1000 / (opt.fps || 60) * 1.11);
-      if (slow < calm) { if (now - calmSince > 3000 && level > 0 && now - changedAt > 3000) { level -= 1; changedAt = now; size(); } }
-      else calmSince = now;
-      if (slow > budget && level < SCALES.length - 1 && now - changedAt > 500) {
+      if (slow < Math.max(budget * 0.7, 1000 / (opt.fps || 60) * 1.11)) {
+        if (now - calmSince > wait && level > 0 && now - changedAt > wait) {
+          level -= 1;
+          changedAt = upAt = now;
+          size();
+        }
+      } else calmSince = now;
+      var floor = ctx.small && slow < budget * 1.5 ? 3 : SCALES.length - 1;
+      if (slow > budget && level < floor && now - changedAt > 500) {
+        wait = now - upAt < 2000 ? Math.min(60000, wait * 2) : 3000;
         level += 1;
         changedAt = now;
         slow = budget * 0.8;
@@ -1333,12 +1461,148 @@
       }
     }
 
+    // The flash meter's eye (static/js/viz-map.js, WCAG 2.3.1): every frame shrunk on the GPU to
+    // the meter's grid and read back asynchronously. A synchronous readPixels stalls the GPU and
+    // logs "GPU stall due to ReadPixels" (console-clean-by-construction). So the canvas, at the
+    // start of the next frame (its last frame still on it), is blitted into a texture 16 times
+    // the grid, its mipmaps make level 4 the grid's box filter, and that level goes into one half
+    // of a two-frame atlas (at 8 times the grid, a 1440 px canvas shrunk 2.8x in one linear blit
+    // skipped fine points of light: choir's voices read 0-4 flashes a second where the picture
+    // read 1.5-7, 2026-11-30/12-01); every second frame the atlas is read into a pixel-pack
+    // buffer, a fence marks the copy, and the bytes are taken a frame or two later, once the
+    // fence has passed. getBufferSubData still waits for the GPU process (0.5-1 ms on Metal read straight
+    // after drawing), hence the atlas and the read before this frame's drawing. Four buffers,
+    // each given new storage before it is written again: written again as it was, Chrome warns
+    // "READ-usage buffer was written, then fenced, but written again before being read back"
+    // on every frame, even read back by the book (one buffer, a fence, a flush, read once it has
+    // passed; probed on Metal, 2026-11-25).
+    var gl = /** @type {WebGL2RenderingContext} */ (renderer.getContext());
+    var EYES = 4;
+    /** @typedef {{buf: WebGLBuffer, fence: WebGLSync | null, t: number[], px: Uint8Array}} Slot */
+    /** @type {{w: number, h: number, at: number, half: number, t: number[],
+     *  tex: WebGLTexture | null, pair: WebGLRenderbuffer | null, big: WebGLFramebuffer | null,
+     *  small: WebGLFramebuffer | null, two: WebGLFramebuffer | null, slots: Slot[]}} */
+    var eye = { w: 0, h: 0, at: 0, half: 0, t: [0, 0], tex: null, pair: null, big: null,
+      small: null, two: null, slots: [] };
+    function blind() {
+      eye.slots.forEach(function (sl) {
+        if (sl.fence) gl.deleteSync(sl.fence);
+        gl.deleteBuffer(sl.buf);
+      });
+      if (eye.tex) gl.deleteTexture(eye.tex);
+      if (eye.pair) gl.deleteRenderbuffer(eye.pair);
+      [eye.big, eye.small, eye.two].forEach(function (f) { if (f) gl.deleteFramebuffer(f); });
+      eye.slots = []; eye.tex = eye.pair = eye.big = eye.small = eye.two = null;
+      eye.w = eye.h = eye.at = eye.half = 0;
+    }
+    /** @param {WebGLTexture | WebGLRenderbuffer} what @param {number} level */
+    function target(what, level) {
+      var f = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+      if (level < 0) {
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, what);
+      } else {
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, what, level);
+      }
+      return f;
+    }
+    /** @param {number} w @param {number} h the meter's grid */
+    function build(w, h) {
+      blind();
+      eye.w = w; eye.h = h;
+      eye.tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, eye.tex);
+      gl.texStorage2D(gl.TEXTURE_2D, 5, gl.RGBA8, w * 16, h * 16);
+      eye.pair = gl.createRenderbuffer();
+      gl.bindRenderbuffer(gl.RENDERBUFFER, eye.pair);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, w * 2, h);
+      eye.big = target(eye.tex, 0);
+      eye.small = target(eye.tex, 4);
+      eye.two = target(eye.pair, -1);
+      for (var i = 0; i < EYES; i++) {
+        var buf = /** @type {WebGLBuffer} */ (gl.createBuffer());
+        eye.slots.push({ buf: buf, fence: null, t: [0, 0], px: new Uint8Array(w * h * 8) });
+      }
+    }
+    /** Hands the meter every finished read, oldest first, and takes the frame on the canvas. */
+    function look(meter) {
+      var t0 = performance.now();
+      // The grid the meter was laid out on for this frame (static/js/visualizer.js).
+      var g = meter.reading.grid;
+      if (!g[0]) return;
+      if (g[0] !== eye.w || g[1] !== eye.h) build(g[0], g[1]);
+      var PACK = gl.PIXEL_PACK_BUFFER, w = eye.w, h = eye.h;
+      for (var i = 0; i < EYES; i++) {
+        var done = eye.slots[(eye.at + i) % EYES];
+        if (!done.fence) continue;
+        if (gl.getSyncParameter(done.fence, gl.SYNC_STATUS) !== gl.SIGNALED) break;
+        gl.bindBuffer(PACK, done.buf);
+        gl.getBufferSubData(PACK, 0, done.px);
+        gl.deleteSync(done.fence);
+        done.fence = null;
+        meter.feed(done.px, done.t[0], 0, w * 2);
+        meter.feed(done.px, done.t[1], w, w * 2);
+      }
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, eye.big);
+      gl.blitFramebuffer(0, 0, ctx.w, ctx.h, 0, 0, w * 16, h * 16, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+      gl.bindTexture(gl.TEXTURE_2D, eye.tex);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, eye.small);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, eye.two);
+      gl.blitFramebuffer(0, 0, w, h, eye.half * w, 0, (eye.half + 1) * w, h, gl.COLOR_BUFFER_BIT,
+        gl.NEAREST);
+      eye.t[eye.half] = t0 / 1000;
+      eye.half ^= 1;
+      var sl = eye.slots[eye.at];
+      // Both halves hold a frame; a slot still in flight (the GPU is behind) skips this pair.
+      if (eye.half === 0 && !sl.fence) {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, eye.two);
+        gl.bindBuffer(PACK, sl.buf);
+        gl.bufferData(PACK, w * h * 8, gl.STREAM_READ);
+        gl.readPixels(0, 0, w * 2, h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        sl.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        sl.t[0] = eye.t[0]; sl.t[1] = eye.t[1];
+        eye.at = (eye.at + 1) % EYES;
+      }
+      gl.bindBuffer(PACK, null);
+      // three.js caches the bindings it made; this file's own calls changed them.
+      renderer.resetState();
+      meter.cost(performance.now() - t0);
+    }
+
+    // The flash governor's output gain (static/js/viz-map.js): black over the frame drawn.
+    var dimMat = new THREE.ShaderMaterial({ vertexShader: QUAD_VS, transparent: true,
+      depthTest: false, depthWrite: false, uniforms: { uDim: { value: 0 } },
+      fragmentShader: ['uniform float uDim;',
+        'void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, uDim); }'].join('\n') });
+    var dimScene = new THREE.Scene();
+    dimScene.add(new THREE.Mesh(ctx.quad, dimMat));
+    /** @param {number} gain */
+    function dim(gain) {
+      if (gain >= 0.999) return;
+      dimMat.uniforms.uDim.value = 1 - gain;
+      renderer.setRenderTarget(null);
+      var clear = renderer.autoClear;
+      renderer.autoClear = false;
+      renderer.render(dimScene, ctx.ortho);
+      renderer.autoClear = clear;
+    }
+
+    // A mode that sizes or lights much of its picture by the spectrum (choir's voices, chrome's
+    // relief) sees each band rise at once and fall over SPEC_FALL seconds: read as it was, every
+    // hit swelled all of it, and choir flashed 4 times a second at 175 bpm with the cloud's breath
+    // halved (0.5 with this fall; the meter, 2026-11-30).
+    var SPEC_FALL = { choir: 0.3, chrome: 0.3 };
+    var held = new Float32Array(256);
     function updateSpectrum(a) {
+      var rel = SPEC_FALL[id] || 0, keep = rel ? Math.exp(-Math.min(0.3, a.dt || 1 / 60) / rel) : 0;
       for (var x = 0; x < 256; x++) {
         var f = x / 255 * 47;
         var i = Math.floor(f);
         var v = a.bands[i] + (a.bands[Math.min(47, i + 1)] - a.bands[i]) * (f - i);
-        specData[x * 4] = Math.min(255, v * 255);
+        held[x] = v > held[x] ? v : held[x] * keep + v * (1 - keep);
+        specData[x * 4] = Math.min(255, held[x] * 255);
         specData[(256 + x) * 4] = Math.max(0, Math.min(255, (a.wave[x] * 0.5 + 0.5) * 255));
       }
       specTex.needsUpdate = true;
@@ -1347,7 +1611,8 @@
     // The clocks the modes share: time paced by the tempo (and slowed with the picture under
     // reduced motion), the beats counted, the age of the last big event's shockwave, the
     // symmetry steps it took, and the exposure.
-    var clock = { last: 0, t: 0, travel: 0, beats: 0, phase: 0, shock: 9, punch: 0, turn: 0, turnTo: 0, expo: 0.7 };
+    var clock = { last: 0, t: 0, travel: 0, beats: 0, phase: 0, shock: 9, punch: 0, turn: 0,
+      turnTo: 0, expo: 0.7, kick: 0, hitAt: -10, snap: 0, side: 1 };
     var noteSum = [0, 0, 0];
     function updateUniforms(a, s) {
       var p = s.params, m = s.m, U = ctx.U;
@@ -1366,6 +1631,15 @@
       clock.travel += dt * p.speed * m.rate * ((1 - rr) * 0.8 + rr * (0.05 + 0.7 * Math.min(1.5, m.level) + 0.8 * a.kick)) * drift;
       if (a.phase < clock.phase - 0.5) clock.beats += 1;
       clock.phase = a.phase;
+      // The onset of a kick or a big event (the time its throws ease in from), and the side a
+      // snare throws to, turned on each snare's onset and held through its envelope (taken from
+      // the beat count, it turned mid-envelope where a snare fell off the grid).
+      if (a.kick > clock.kick + 0.3 || m.punch > clock.punch + 0.2) clock.hitAt = a.t;
+      clock.kick = a.kick;
+      if (m.snap > clock.snap + 0.2) clock.side = -clock.side;
+      clock.snap = m.snap;
+      U.uHit.value = Math.max(0, a.t - clock.hitAt);
+      U.uSide.value = clock.side;
       // A big event: the shockwave starts again and the symmetry takes a step.
       if (m.punch > clock.punch + 0.2 && r > 0) { clock.shock = 0; clock.turnTo += 1; }
       clock.punch = m.punch;
@@ -1479,11 +1753,17 @@
           if (typeof v === 'number') ctx.U[u].value = v;
         });
         mode.frame(a, s);
+        dim(s.m.gain);
       },
+      /** Reads the frame on the canvas for the flash meter (static/js/viz-map.js), before the
+       *  next is drawn. */
+      look: function (meter) { if (mode) look(meter); },
       resize: size,
       remove: function () {
         if (mode) { try { mode.dispose(); } catch (e) { console.error('viz-gl: dispose ' + id, e); } }
         mode = null;
+        blind();
+        dimMat.dispose();
         specTex.dispose();
         ctx.quad.dispose();
         renderer.dispose();

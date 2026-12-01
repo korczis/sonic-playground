@@ -244,6 +244,8 @@
       params: opt.params || paramsFor(opt.mode) };
     // The grammar's signals for this picture, with its own envelopes (static/js/viz-map.js).
     var mapper = window.SonicVizMap.create();
+    // Its own reader of the analysis: its own step and its own beats.
+    var who = SA.reader();
     /** @type {SonicVizScratch} */
     var scratch = { t: 0, params: st.params, m: mapper.map };
     /** @type {{engine: string, set: (id: string) => void, remove: () => void, resize: () => void, memory?: () => {textures: number, geometries: number, scale: number}} | null} */
@@ -273,19 +275,24 @@
     }) : null;
     if (seen) seen.observe(el);
     var size = el.clientWidth + 'x' + el.clientHeight;
+    // Its size in CSS pixels, read on a resize only (the flash meter's grid follows it).
+    var dims = [el.clientWidth || 1, el.clientHeight || 1];
     var sized = 'ResizeObserver' in window ? new ResizeObserver(function () {
       var now = el.clientWidth + 'x' + el.clientHeight;
       if (now === size) return;
       size = now;
+      dims = [el.clientWidth || 1, el.clientHeight || 1];
       scratch = { t: scratch.t, params: st.params, m: mapper.map };
       if (runner) runner.resize();
     }) : null;
     if (sized) sized.observe(el);
 
+    /** @type {Record<string, number>} */
+    var held = {};
     /** One frame's bookkeeping, shared by both engines: null when nothing should be drawn. */
     function step() {
       if (gone || document.hidden || !st.visible) return null;
-      var a = analyse();
+      var a = analyse(who);
       var age = (performance.now() - st.started) / 1000;
       if (st.cycle && age > 40 && !cycling) {
         cycling = true;
@@ -299,11 +306,104 @@
         }, 0);
       }
       scratch.t = age * (opt.slow || 1);
-      scratch.params = st.params;
       scratch.m = mapper.frame(a, st.params);
+      // The flash governor holds back the react control the modes read, so every mode's own
+      // reaction to the music (its waveform, its bars, its terrain) falls with the depth; react
+      // 0 is each mode's calm picture. The controls themselves stay as the reader set them.
+      var depth = mapper.depth();
+      if (depth < 1) {
+        for (var k in held) if (!(k in st.params)) delete held[k];
+        Object.assign(held, st.params);
+        held.react = st.params.react * depth;
+        // And the pace: what still moves at react 0 (a cloud's turn, a tunnel's travel) moves
+        // at half the speed, so bright structures sweep a field less often.
+        if (typeof st.params.speed === 'number') {
+          held.speed = st.params.speed * (0.5 + 0.5 * depth);
+        }
+      }
+      scratch.params = depth < 1 ? held : st.params;
       st.frames += 1;
       el.setAttribute('data-visualizer-frame', String(st.frames));
-      return a;
+      return mapper.picture(a);
+    }
+
+    // The flash meter's eye on a p5 picture (static/js/viz-map.js): at the start of the next
+    // frame (its last frame still on the canvas) the canvas is drawn on the GPU at 4 px a cell
+    // into one half of a small atlas, and every second frame both halves are read at once and
+    // box-filtered by the meter. Any read of a canvas waits for the GPU to finish what it draws:
+    // read straight after drawing, flux's cost 2.5 ms a frame on Metal, a frame later and half
+    // as often far less (measured 2026-11-25). Shrunk straight to the grid, the canvas aliased
+    // fine light into swings of whole cells: tower read 3 flashes a second, its box filter 1.
+    var atlas = document.createElement('canvas');
+    var ag = /** @type {CanvasRenderingContext2D} */ (atlas.getContext('2d'));
+    var small = document.createElement('canvas');
+    var sg = /** @type {CanvasRenderingContext2D} */ (
+      small.getContext('2d', { willReadFrequently: true }));
+    var half = 0, halves = [0, 0];
+    /** @param {HTMLCanvasElement} src */
+    function look2d(src) {
+      var t0 = performance.now();
+      var g = mapper.meter.layout(dims[0], dims[1]);
+      var w = g[0] * 4, h = g[1] * 4;
+      if (small.width !== w * 2 || small.height !== h) {
+        atlas.width = small.width = w * 2;
+        atlas.height = small.height = h;
+        half = 0;
+      }
+      ag.imageSmoothingQuality = 'high';
+      ag.drawImage(src, half * w, 0, w, h);
+      halves[half] = t0 / 1000;
+      half ^= 1;
+      if (half === 0) {
+        sg.globalCompositeOperation = 'copy';
+        sg.drawImage(atlas, 0, 0);
+        var px = sg.getImageData(0, 0, w * 2, h).data;
+        mapper.meter.feed(px, halves[0], 0, w * 2, 4);
+        mapper.meter.feed(px, halves[1], w, w * 2, 4);
+      }
+      mapper.meter.cost(performance.now() - t0);
+    }
+
+    // The flash governor's output gain on a p5 picture (static/js/viz-map.js): black over the
+    // frame drawn. A mode that draws on its last frame (trails, feedback) would darken it again
+    // every frame, so the next frame first takes the dimming back off (the canvas added to itself,
+    // 1/gain over all); flux went black under a gain of 0.41 without it.
+    var dimmed = 1, lift = /** @type {HTMLCanvasElement | null} */ (null);
+    /** @param {any} p @param {number} gain */
+    function dim(p, gain) {
+      dimmed = gain;
+      if (gain >= 0.999) return;
+      var g = p.drawingContext;
+      g.save();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalCompositeOperation = 'source-over';
+      g.globalAlpha = 1;
+      g.fillStyle = 'rgba(0,0,0,' + (1 - gain).toFixed(4) + ')';
+      g.fillRect(0, 0, p.canvas.width, p.canvas.height);
+      g.restore();
+    }
+    /** @param {any} p */
+    function undim(p) {
+      if (dimmed >= 0.999) return;
+      var c = p.canvas;
+      if (!lift || lift.width !== c.width || lift.height !== c.height) {
+        lift = document.createElement('canvas');
+        lift.width = c.width;
+        lift.height = c.height;
+      }
+      var lg = /** @type {CanvasRenderingContext2D} */ (lift.getContext('2d'));
+      lg.globalCompositeOperation = 'copy';
+      lg.drawImage(c, 0, 0);
+      var g = p.drawingContext;
+      g.save();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalCompositeOperation = 'lighter';
+      for (var more = 1 / dimmed - 1; more > 1e-3; more -= 1) {
+        g.globalAlpha = Math.min(1, more);
+        g.drawImage(lift, 0, 0);
+      }
+      g.restore();
+      dimmed = 1;
     }
 
     function p5Runner(id) {
@@ -322,7 +422,12 @@
         p.draw = function () {
           var a = step();
           var draw = window.SonicViz2D && window.SonicViz2D[cur];
-          if (a && draw) draw(p, a, scratch);
+          if (a && draw) {
+            look2d(p.canvas);
+            undim(p);
+            draw(p, a, scratch);
+            dim(p, scratch.m.gain);
+          }
         };
       }, el);
       return {
@@ -349,7 +454,11 @@
         if (now - last < gap) return;
         last = now;
         var a = step();
-        if (a) h.frame(a, scratch);
+        if (a) {
+          mapper.meter.layout(dims[0], dims[1]);
+          h.look(mapper.meter);
+          h.frame(a, scratch);
+        }
       }
       raf = requestAnimationFrame(loop);
       return {
@@ -408,6 +517,9 @@
         st.started = performance.now();
         st.params = opt && opt.params ? Object.assign({}, opt.params) : paramsFor(id);
         scratch = { t: 0, params: st.params, m: mapper.map };
+        // The new picture is metered afresh (the switch is no flash of the music's), and the
+        // governor holds it only for its own flashes.
+        mapper.restart();
         el.setAttribute('data-visualizer-mode', id);
         if (!(opt && opt.still)) flash();
         mount();
@@ -423,6 +535,14 @@
       cycle: function (on) { st.cycle = on; st.started = performance.now(); },
       params: function () { return st.params; },
       map: function () { return mapper.map; },
+      /** The flash meter's reading and the governor's depth; reset forgets the peaks. */
+      flashes: function (/** @type {boolean | undefined} */ reset) {
+        var r = Object.assign({ depth: mapper.depth() }, mapper.meter.reading);
+        if (reset) mapper.meter.reset();
+        return r;
+      },
+      /** The flash meter itself (a test feeds it a flashing picture). */
+      meter: function () { return mapper.meter; },
       /** The WebGL renderer's GPU holdings, or null for a p5 picture. */
       memory: function () { return runner && runner.memory ? runner.memory() : null; },
       /** @param {string} k @param {number} v */
@@ -1088,6 +1208,11 @@
       showControls();
       return;
     }
+    // A held key acts once (rule project.viz-flash-safe): its repeat (about ten a second) switched
+    // the mode and snapped the black veil over it at that rate, a flash of its own (a review,
+    // 2026-12-01); a held R would throw the palette, a held overlay key blink its panel. Only the
+    // parameters' selection and nudges repeat: one step each, a gradual change.
+    if (e.repeat && !/^param_(up|down|next|prev)$/.test(hit.entry.action)) { e.preventDefault(); return; }
     if (!dispatch(hit)) return;
     e.preventDefault();
     // The secret keys (the HUD, the audience's overlays) never bring the cluster up.
@@ -1565,6 +1690,12 @@
     set: choose,
     params: function () { return full ? Object.assign({}, full.params()) : null; },
     map: function () { return full ? JSON.parse(JSON.stringify(full.map())) : null; },
+    /** The full screen's flash meter (WCAG 2.3.1) and governor; reset forgets the peaks. */
+    flashes: function (/** @type {boolean | undefined} */ reset) {
+      return full ? JSON.parse(JSON.stringify(full.flashes(reset))) : null;
+    },
+    /** The full screen's flash meter (null while closed): a test feeds it to hold the picture. */
+    meter: function () { return full ? full.meter() : null; },
     memory: function () { return full ? full.memory() : null; },
     param: function (k, v) {
       var s = shell();

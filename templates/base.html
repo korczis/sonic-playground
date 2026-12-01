@@ -369,6 +369,32 @@
   // A projector's output window (static/js/viz-projector.js) shows the picture alone from the
   // first paint: styles/app.css hides the rest under html[data-viz-output].
   if (/[?&]viz\.output=1(&|$)/.test(location.search)) document.documentElement.setAttribute('data-viz-output', '');
+  // A tap on a player control before the deferred scripts run is kept, never lost: a slow phone
+  // parses the landing for seconds with its Play already on screen, and such a tap used to do
+  // nothing (the Product Evolution audit, 2026-11-30). Every tap waits in order, marked busy (a
+  // repeated tap on the same control while it waits is one tap: a double tap must not pause what
+  // it started), and static/js/player.js replays them once it listens (knowledge
+  // player-and-background-playback). Should the player never come (its script failed), a link
+  // that was tapped (the video's still) still leads where it points once the page has loaded.
+  window.SonicEarlyTaps = [];
+  document.addEventListener('click', function (e) {
+    if (window.SonicPlayer) return;
+    var t = e.target && e.target.closest && e.target.closest('[data-play],[data-play-next],[data-queue],'
+      + '[data-play-radio],[data-play-all],[data-play-video],[data-play-versions],[data-seek]');
+    if (!t) return;
+    e.preventDefault();
+    var taps = window.SonicEarlyTaps;
+    if (taps[taps.length - 1] !== t) taps.push(t);
+    t.setAttribute('aria-busy', 'true');
+  }, true);
+  window.addEventListener('load', function () {
+    if (window.SonicPlayer) return;
+    var taps = window.SonicEarlyTaps;
+    window.SonicEarlyTaps = [];
+    var link = null;
+    taps.forEach(function (t) { t.removeAttribute('aria-busy'); if (t.href) link = t; });
+    if (link) location.assign(link.href); // full load: the player never came, the link is the fallback
+  });
 {%- if taxonomy is defined and term is not defined %}
   // A facet list linked to another view than grouped (static/js/facets.js builds it once its data
   // is here): that view's skeleton from the first paint, never the grouped view first.
@@ -397,7 +423,7 @@
     (core.js) must be present on any page the reader may navigate to. ECharts (1 MB), p5 (1 MB, the
     visualiser) and the YouTube API are loaded on demand only. -#}
 <script src="{{ get_url(path=vendor.libs.flowbite.js) }}" defer></script>
-{%- for script in ["core", "i18n", "site", "router", "player", "track-menu", "explorer", "facets", "charts", "viz-audio", "viz-map", "visualizer", "viz-projector", "hero"] %}
+{%- for script in ["core", "i18n", "site", "router", "player", "track-menu", "explorer", "facets", "charts", "constellation", "viz-audio", "viz-map", "visualizer", "viz-projector", "hero"] %}
 <script src="{{ get_url(path='js/' ~ script ~ '.js', cachebust=true) }}" defer></script>
 {%- endfor %}
 </body>

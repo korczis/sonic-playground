@@ -18,12 +18,12 @@ Each an original picture in homage to one visualisation of the Winamp era. A Web
 | Prism Bloom | `prism` | Plugins | WebGL (three.js) | Withheld (it flashes): plays Kaleido | `warp`, `glow`, `react`, `hue` | After MilkDrop 2 (Ryan Geiss, 2007) |
 | Ember Drift | `ember` | Plugins | WebGL (three.js) | Firefly Swarm | `trails`, `speed`, `react`, `hue` | After Geiss (Ryan Geiss, 1998) |
 | Ribbon Flux | `flux` | Plugins | 2D canvas (p5.js) | Withheld (it flashes): plays Kaleido | `trails`, `warp`, `react`, `hue` | After G-Force (Andy O'Meara, SoundSpectrum) |
-| Tidal Grid | `tidal` | Plugins | WebGL (three.js) | Signal Tower | `speed`, `zoom`, `react`, `hue` | After WhiteCap (SoundSpectrum) |
+| Tidal Grid | `tidal` | Plugins | WebGL (three.js) | Withheld (it flashes): plays Kaleido | `speed`, `zoom`, `react`, `hue` | After WhiteCap (SoundSpectrum) |
 | Signal Tower | `tower` | Plugins | 2D canvas (p5.js) | Withheld (it flashes): plays Kaleido | `react`, `detail`, `glow` | After Winamp's own spectrum analyser and oscilloscope (1997) |
 | Hyperloop | `hyperloop` | Plugins | WebGL (three.js) | Withheld (it flashes): plays Starlane | `speed`, `warp`, `react`, `hue` | After Tripex (Ben Marsh) |
 | Chrome Heart | `chrome` | Plugins | WebGL (three.js) | Withheld (it flashes): plays Northern Veil | `warp`, `speed`, `react`, `glow` | After Morphyre (Gordon Williams) |
 | Pocket Scope | `pocket` | Plugins | 2D canvas (p5.js) | Withheld (it flashes): plays Kaleido | `react`, `detail`, `hue` | After Nullsoft Tiny Fullscreen |
-| Whirlpool | `whirlpool` | Plugins | WebGL (three.js) | Ribbon Flux | `warp`, `trails`, `react`, `hue` | After Goom (Jean-Christophe Hoelt) |
+| Whirlpool | `whirlpool` | Plugins | WebGL (three.js) | Withheld (it flashes): plays Kaleido | `warp`, `trails`, `react`, `hue` | After Goom (Jean-Christophe Hoelt) |
 | Point Choir | `choir` | Presets | WebGL (three.js) | Withheld (it flashes): plays Firefly Swarm | `density`, `speed`, `react`, `hue` | After UnConeD's Whacko AVS presets |
 | Equation Garden | `garden` | Presets | WebGL (three.js) | Kaleido | `detail`, `speed`, `react`, `hue` | After Jheriko's scripted AVS presets |
 | Kaleido | `kaleido` | Presets | 2D canvas (p5.js) |  | `symmetry`, `speed`, `react`, `hue` | After Tuggummi's AVS compositions |
@@ -35,11 +35,11 @@ Each an original picture in homage to one visualisation of the Winamp era. A Web
 | Northern Veil | `veil` | Presets | 2D canvas (p5.js) |  | `speed`, `glow`, `react`, `hue` | After Aderrasi's atmospheric MilkDrop presets |
 | Turing Reef | `reef` | Presets | WebGL (three.js) | Ripple Pulse | `speed`, `detail`, `react`, `hue` | After Ryan Geiss's reaction-diffusion presets for MilkDrop 2 |
 | Firefly Swarm | `swarm` | Presets | 2D canvas (p5.js) |  | `density`, `speed`, `react`, `hue` | After Eo.S. and Phat's MilkDrop presets |
-| Mercury Lava | `mercury` | Presets | WebGL (three.js) | Northern Veil | `detail`, `glow`, `react`, `hue` | After Flexi's shader presets for MilkDrop 2 |
+| Mercury Lava | `mercury` | Presets | WebGL (three.js) | Withheld (it flashes): plays Northern Veil | `detail`, `glow`, `react`, `hue` | After Flexi's shader presets for MilkDrop 2 |
 | Infinite Fold | `fold` | Presets | WebGL (three.js) | Withheld (it flashes): plays Kaleido | `detail`, `speed`, `react`, `hue` | After Martin's fractal shader presets for MilkDrop 2 |
 | Moiré Engine | `moire` | Presets | 2D canvas (p5.js) |  | `detail`, `speed`, `react`, `hue` | After Telek's hypnotic MilkDrop presets |
-| Laser Fans | `lasers` | Club | WebGL (three.js) (`viz-stage.js`) | Starlane | `density`, `speed`, `react`, `hue` | Laser fans, beams and tunnels through haze, after the laser shows of festival main stages |
-| Moving Heads | `beams` | Club | WebGL (three.js) (`viz-stage.js`) | Polygon Rave | `density`, `speed`, `react`, `hue` | Moving-head beams from an overhead truss in haze, after the lighting rigs of festival main stages |
+| Laser Fans | `lasers` | Club | WebGL (three.js) (`viz-stage.js`) | Withheld (it flashes): plays Starlane | `density`, `speed`, `react`, `hue` | Laser fans, beams and tunnels through haze, after the laser shows of festival main stages |
+| Moving Heads | `beams` | Club | WebGL (three.js) (`viz-stage.js`) | Withheld (it flashes): plays Kaleido | `density`, `speed`, `react`, `hue` | Moving-head beams from an overhead truss in haze, after the lighting rigs of festival main stages |
 | LED Wall | `ledwall` | Club | WebGL (three.js) (`viz-stage.js`) | Signal Tower | `detail`, `speed`, `react`, `hue` | An LED wall whose pixels show, after the LED pyramid of Daft Punk's Alive 2006/2007 tour |
 | Colour Fields | `chroma` | Club | WebGL (three.js) (`viz-stage.js`) | Moiré Engine | `symmetry`, `speed`, `react`, `hue` | Hard-edged colour fields recomposed on the bar, after the colour-blocked visuals of Bicep's live shows |
 | Hologram Stage | `holo` | Club | WebGL (three.js) (`viz-stage.js`) | Kaleido | `zoom`, `glow`, `react`, `hue` | Three layers in depth: an LED wall, a wireframe on gauze, an LED mesh, after holographic festival productions |
@@ -146,10 +146,10 @@ Starts again after its last cue.
 
 | # | Mode | Parameters | Length | Transition |
 |---|---|---|---|---|
-| 1 | Mercury Lava | glow=1.4 | Until: a drop (at most 32 bars) | Crossfade (2 bars) |
+| 1 | Hologram Stage | glow=1.4 | Until: a drop (at most 32 bars) | Crossfade (2 bars) |
 | 2 | Fractal Cathedral |  | 8 bars | Cut |
 | 3 | Ember Drift | speed=1.4 | 8 bars | Fade (1 bar) |
-| 4 | Tidal Grid |  | 30 seconds | Crossfade (4 bars) |
+| 4 | Turing Reef |  | 30 seconds | Crossfade (4 bars) |
 
 ## Transitions
 
@@ -222,19 +222,24 @@ Sections of the registry this page has no table for yet, as data.
 
 ```json
 {
-  "$comment": "Photosensitivity (WCAG 2.3.1, at most 3 flashes in any second). On 2026-11-30 a measurement of main (e6532cc9) at the default setting with music (124 bpm, react 1) found these modes over the limit: hyperloop 8, flux 6.5, choir 5.5, ripple 4.5, tower 4 (field), pocket 3.5 (field), chrome 3.5. The owner ordered them withheld at once (owner-answers-2026-11-30): they are offered nowhere (settings, cycle, random) and a link or saved choice naming one opens the safe mode it maps to, a p5 mode under the limit, so it also serves as a WebGL fallback. react is capped at react_max, because the measured extremes rose with react. A second measurement (main c09ca903, the safety on, 175 bpm, react 1, density 2: the worst a reader could still set) found prism 5, fold 3.5 and swarm 3.5 (field) over the limit, every mode at or below 3 at density 1: prism and fold are withheld too, and density is capped at density_max (swarm is a background mode, which a cap keeps safe where withholding cannot). A mode returns here only when it reads at most 3 flashes a second at every setting (SMOKE_FLASH_ALL).",
+  "$comment": "Photosensitivity (WCAG 2.3.1, at most 3 flashes in any second). On 2026-11-30 a measurement of main (e6532cc9) at the default setting with music (124 bpm, react 1) found these modes over the limit: hyperloop 8, flux 6.5, choir 5.5, ripple 4.5, tower 4 (field), pocket 3.5 (field), chrome 3.5. The owner ordered them withheld at once (owner-answers-2026-11-30): they are offered nowhere (settings, cycle, random) and a link or saved choice naming one opens the safe mode it maps to, a p5 mode under the limit, so it also serves as a WebGL fallback. react is capped at react_max, because the measured extremes rose with react. A second measurement (main c09ca903, the safety on, 175 bpm, react 1, density 2: the worst a reader could still set) found prism 5, fold 3.5 and swarm 3.5 (field) over the limit, every mode at or below 3 at density 1: prism and fold are withheld too, and density is capped at density_max (swarm is a background mode, which a cap keeps safe where withholding cannot). A third (main 4bc2757e, the safety on, react 1, density 1) found two stage modes over the limit: beams 6.5 and lasers 4.5 at the ordinary setting (124 bpm): both are withheld until fixed at source. A mode returns here only when it reads at most 3 flashes a second at every setting (SMOKE_FLASH_ALL). Redesigned at their source (owner-answers-2026-11-30-safe-modes) and measured, but kept withheld until the meter and the smoke's reader average light linearly (they averaged gamma-encoded bytes, so sparse bright detail read too low: a cell a quarter white read 0.051 for 0.25, a review of 2026-12-01): pocket (2026-11-30: 0.5/1.5 ordinary, 0.5/1.5 extreme, 0/0 reduced motion); tower (0.5/2, 0.5/2, 0.5/0.5); flux (2.5/2.5, 3/1 and 1/2, 0.5/0); choir (1.5/0, 0.5/0, 0/0); chrome (2/2, 2/1.5, 0/0.5). tidal (offered until 2026-12-01) read 3/0 at 175 bpm, react 3 and density 2 at 60 fps and 4.5/1 at a capped 44 fps on r2p3: over the limit where frames come slower, withheld until fixed at its source. ripple read 3/2, 2/2, 0/0.5 and returned to the withheld: 3 at the ordinary setting leaves no margin for a reading's noise, and with rings 0.45 s apart and half its surge it read 2.5/3 and 2.5/2.5 and lost its light (0.201, under 0.22). whirlpool and mercury (offered until 2026-12-01) read 3/1 and 3/1.5 at 175 bpm, react 1 and density 2 at 60 fps with the gamma reader (r2p3), 4/2 and 3/1 on main e6532cc9 at react 3, and 3.5 at react 1 and density 1 by a second reader (sonic-playground-44, 2026-12-01): no margin, never measured at 44 fps, withheld until a linear-light reading at every setting, uncapped and at 44, clears them.",
   "react_max": 1,
   "density_max": 1,
   "withheld": {
     "hyperloop": "starlane",
+    "ripple": "moire",
+    "tidal": "kaleido",
+    "pocket": "kaleido",
+    "tower": "kaleido",
     "flux": "kaleido",
     "choir": "swarm",
-    "ripple": "moire",
-    "tower": "kaleido",
-    "pocket": "kaleido",
     "chrome": "veil",
     "prism": "kaleido",
-    "fold": "kaleido"
+    "fold": "kaleido",
+    "beams": "kaleido",
+    "lasers": "starlane",
+    "whirlpool": "kaleido",
+    "mercury": "veil"
   }
 }
 ```

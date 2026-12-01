@@ -119,7 +119,8 @@
     return { from: fromHz, to: toHz, lo: bandOf(fromHz), hi: bandOf(toHz), a: 1, z: 2, gap: gap, tau: tau,
       bins: false, k: 1.5, min: 1.2, lift: 0, level: -200, prev: -200, lag: -200, slow: -200,
       mean: 0, vari: 1, last: -10, split: 0, topPrev: -200, topLag: -200,
-      hist: /** @type {number[][]} */ ([]) };
+      // The last five levels and their times, a ring (the rise from the lowest of the last 80 ms).
+      lowT: new Float64Array(5), lowL: new Float64Array(5), lowAt: 0, lowN: 0 };
   }
   var dsp = {
     db: new Float32Array(BANDS), prevDb: new Float32Array(BANDS), primed: false, ceil: -30,
@@ -151,7 +152,8 @@
     raw: new Float32Array(12), slow: new Float32Array(12), keyChroma: new Float32Array(12), ctop: -110, key: 0, cand: -1, candT: 0,
     // The loudness: the mean square (EBU's 0.4 s), in LUFS, and each frame's for the dynamics.
     ms: 1e-7, lufs: -70, dynDb: 0,
-    hist: { ms: new Float32Array(256), t: new Float32Array(256).fill(-100), i: 0 },
+    // 512 frames: 3 s at up to 170 fps (256 held only 2.1 s of it on a 120 Hz display).
+    hist: { ms: new Float32Array(512), t: new Float32Array(512).fill(-100), i: 0 },
     // The bar: the beat of the last kick on the grid (0-3), when it was, which beat is the
     // downbeat, each beat's accent (dB above the kicks' mean) and the accent being measured.
     beatN: 0, beatAt: -10, down: 0, acc: [0, 0, 0, 0], accMean: -200, downLast: -10,
@@ -435,51 +437,89 @@
       if (own instanceof Float32Array) own.set(msg[k].length === own.length ? msg[k] : own);
       else if (typeof own === typeof msg[k]) /** @type {any} */ (A)[k] = msg[k];
     });
-    A.beat = remote.beat;
+    // The sender's beat is a beat heard: each reader is told of it once (analyse()).
+    if (remote.beat) kicksHeard += 1;
     remote.beat = false;
   }
 
   var analysedAt = -1;
-  /** @returns {SonicVizAnalysis} */
-  function analyse() {
+  // A sound is analysed at the display's frame rate whatever rate the picture draws at: the
+  // analysis ran in the picture's frames, so reduced motion (24 fps) read a 175 bpm beat as 100
+  // instead of 88, and every onset and rise the detectors compare frame to frame changed with it
+  // (r2 pass 2, 2026-11-25). Its own frames run while a stream is heard and a picture read the
+  // analysis within the last half second.
+  var pump = 0, askedAt = -1;
+  function pumpFrame() {
+    pump = 0;
+    if (!audio.analyser || performance.now() - askedAt > 500) return;
+    frame();
+    pump = requestAnimationFrame(pumpFrame);
+  }
+  // The kick beats heard so far: each reader is told of a beat once, on the first frame it draws
+  // after the beat, so a picture at 24 or 30 fps misses none and two pictures share every one (a
+  // flag shared by every reader was used up by the first).
+  var kicksHeard = 0;
+  /** A reader of its own: the hero, the background and the full screen each keep one.
+   *  @returns {{at: number, beats: number}} */
+  function reader() { return { at: -1, beats: kicksHeard }; }
+  var anyone = reader();
+  /** The analysis as one reader sees it. A.dt is that reader's step, the time since it last read
+   *  (the analysis's own frames and the other readers' do not shorten it), capped at 0.3 s so a
+   *  picture's easing keeps real time down to 4 fps: capped at 0.1 s, the palette's 3 s turn to a
+   *  new key ran at 40% there, and 9 of 15 WebGL modes failed the harmony check at 4 fps (3 at
+   *  0.3; 2026-11-25). One step shared by every reader halved it for two sketches drawn in one
+   *  frame. A.beat is true on the reader's first frame since a kick beat.
+   *  @param {{at: number, beats: number}} [who] @returns {SonicVizAnalysis} */
+  function analyse(who) {
+    var r = who || anyone;
+    var now = performance.now();
+    askedAt = now;
+    if (!pump && audio.analyser) pump = requestAnimationFrame(pumpFrame);
+    frame();
+    A.dt = r.at < 0 ? 1 / 60 : Math.min(0.3, Math.max(0, now - r.at) / 1000);
+    r.at = now;
+    A.beat = kicksHeard > r.beats;
+    r.beats = kicksHeard;
+    return A;
+  }
+  // The analysis steps by the time that really passed, so its averages (the key's 8 s and its
+  // 2 s hold, the section's, the decays) keep real time at any frame rate: a step capped at 0.1 s
+  // ran them at 40% of real time at 4 fps (CI's software GPU drawing fold), where a C to F#
+  // change no longer turned the key within 8 s. Only a gap of over a second (a hidden tab, a
+  // picture off screen, a stalled machine) restarts the detectors, rather than compare against a
+  // stale spectrum, and counts as one ordinary frame; restarted after every 250 ms, a 4 fps
+  // picture never compared two spectra and heard no onset at all. The page's clock is the audio's
+  // real time: the audio clock itself advances in blocks, and some frames would read a step of 0
+  // (the novelty's heardAt). dsp.step, the mean step, tells the onsets how coarse the frames are.
+  var GAP_S = 1;
+  /** One step of the analysis, shared by every reader within a frame. */
+  function frame() {
     var now = performance.now();
     // The sketches of one frame share it. Two sketches drawing at 30 fps out of step (the hero and
     // the background) would otherwise read the spectrum twice within a few milliseconds, and the
     // rise of an onset would be split between two near-identical frames.
-    if (analysedAt >= 0 && now - analysedAt < 12) return A;
+    if (analysedAt >= 0 && now - analysedAt < 12) return;
+    // A remote sender's analysis (the projector's): taken as it comes, the readers' steps and
+    // beats counted by analyse() as for the page's own.
     if (remote.on && remote.msg && (now - remote.at) / 1000 < REMOTE_STALE) {
-      var rdt = analysedAt < 0 ? 1 / 60 : Math.min(0.3, (now - analysedAt) / 1000);
       analysedAt = now;
       A.t = now / 1000;
-      A.dt = rdt;
       A.source = 'remote';
       fromRemote();
-      return A;
+      return;
     }
-    // The analysis steps by the time that really passed, so its averages (the key's 8 s and its
-    // 2 s hold, the decays) keep real time at any frame rate. Capped at 0.1 s, they ran at 40% of
-    // real time at 4 fps (CI's software GPU drawing fold), and a C to F# change no longer turned
-    // the key within 8 s. Only after a pause of over a second (a hidden tab, a picture off screen)
-    // is the last spectrum stale: the detectors start again from the next one rather than compare
-    // against it, and the step counts as one ordinary frame. Restarted after every 250 ms, a
-    // picture at 4 fps never compared two spectra and heard no onset at all.
     var gap = analysedAt < 0 ? Infinity : (now - analysedAt) / 1000;
-    if (gap > 1 && analysedAt >= 0) dsp.primed = false;
-    var dt = gap > 1 ? 1 / 60 : gap;
+    if (analysedAt >= 0 && gap > GAP_S) dsp.primed = false;
+    var dt = gap > GAP_S ? 1 / 60 : gap;
     dsp.step += (dt - dsp.step) * (1 - Math.exp(-dt / 0.5));
     analysedAt = now;
     var t = now / 1000;
     A.t = t;
-    // The pictures' step is capped at 0.3 s: their easing keeps real time down to 4 fps, and a
-    // stalled frame does not throw the motion a second ahead.
-    A.dt = Math.min(0.3, dt);
     A.source = audio.analyser ? audio.kind : 'clock';
-    A.beat = false;
-    if (audio.analyser) fromAudio(dt, t); else fromClock();
+    if (audio.analyser) fromAudio(dt, t); else fromClock(dt);
     features(dt, t, !audio.analyser);
     // What the analysis costs: the mean milliseconds of a frame's analysis, over about 20 frames.
     dsp.cost += (performance.now() - now - dsp.cost) * 0.05;
-    return A;
   }
 
   /** @param {number} dt @param {number} t */
@@ -527,7 +567,8 @@
     if (dsp.primed) {
       var rise = 0;
       for (var x = 0; x < BANDS; x++) rise += Math.max(0, Math.max(dsp.db[x], floor) - Math.max(dsp.prevDb[x], floor));
-      A.flux = A.flux * 0.6 + Math.min(1, rise / BANDS / 4 / (dt * 60)) * 0.4;
+      var keepF = Math.pow(0.6, dt * 60);
+      A.flux = A.flux * keepF + Math.min(1, rise / BANDS / 4 / (dt * 60)) * (1 - keepF);
       // The beat's novelty leans on the bass, where the kick carries it: a riff on dotted eighths
       // in the mids made a 124 bpm techno track read as 166 (2026-11-24).
       // Each band's rise is taken over the loudest of its neighbours a frame ago (SuperFlux, Böck and
@@ -609,13 +650,14 @@
     // fps; 55 and 53 now at 44 and 30). The flash limit counts the kicks it hears, so where it
     // missed them it let the picture flash 3-4 times a second (starlane, CI at 44 fps). At 60 fps
     // the rule is not needed, and it found a loud room's noise a kick 7 times in 8 s, not 2.
-    var low = ref, hist = d.hist;
-    if (!dsp.primed) hist.length = 0;
+    var low = ref;
+    if (!dsp.primed) d.lowN = 0;
     if (dsp.step > 0.02) {
-      for (var q = 0; q < hist.length; q++) if (t - hist[q][0] <= 0.08) low = Math.min(low, hist[q][1]);
+      for (var q = 0; q < d.lowN; q++) if (t - d.lowT[q] <= 0.08) low = Math.min(low, d.lowL[q]);
     }
-    hist.push([t, level]);
-    if (hist.length > 5) hist.shift();
+    d.lowT[d.lowAt] = t; d.lowL[d.lowAt] = level;
+    d.lowAt = (d.lowAt + 1) % 5;
+    d.lowN = Math.min(5, d.lowN + 1);
     d.lag = d.prev;
     d.prev = level;
     // The snare's bands above 1 kHz on their own, read the same way (the snare's `split`).
@@ -848,7 +890,10 @@
     sum[GROUPS + 2] += A.brightness;
     st.n++;
     if (t - st.at < 0.25) return;
-    st.at = t;
+    // Rows keep their 0.25 s cadence by the clock: restarted from each frame, a picture drawing
+    // every 233-267 ms (4 fps on a 60 Hz display) skipped the rows of its shorter frames, so the
+    // ring held more than 9 s and the Page-Hinkley test counted rows slower than the clock.
+    st.at = t - st.at > 0.5 ? t : st.at + 0.25;
     for (var d = 0; d < ROW; d++) { st.ring[st.i * ROW + d] = sum[d] / st.n; sum[d] = 0; }
     st.n = 0;
     st.i = (st.i + 1) % ROWS;
@@ -906,7 +951,8 @@
   // No sound to read: a calm, honest motion driven by the player's time at 120 bpm while it
   // plays (a kick on every beat, a snare on two and four, hats on the eighths), settling to a slow
   // drift when it is paused or stopped. The onsets are scheduled, not detected.
-  function fromClock() {
+  /** @param {number} dt */
+  function fromClock(dt) {
     syncClock();
     var c = dsp.clock;
     var on = c.playing;
@@ -922,6 +968,9 @@
     }
     if (on && half !== c.half) { c.half = half; onset('hat', A.t); }
     var gain = on ? 0.6 : 0.3;
+    // The clock's bars ease by 0.3 a sixtieth of a second, at any frame rate (0.3 a frame eased
+    // them over 0.7 s at 4 fps instead of 47 ms).
+    var keepB = Math.pow(0.7, dt * 60);
     for (var i = 0; i < BANDS; i++) {
       var f = i / BANDS;
       var shape = (1 - f) * 0.75 + 0.25;
@@ -929,7 +978,7 @@
         * Math.cos(drift * 0.37 + i * 1.3);
       var hit = i < BASS_END ? A.kick * 0.5 : i < MID_END ? A.snare * 0.25 : A.hat * 0.3;
       var v = gain * shape * (0.35 + 0.65 * wobble) + (on ? hit : 0);
-      A.bands[i] = A.bands[i] * 0.7 + Math.min(1, v) * 0.3;
+      A.bands[i] = A.bands[i] * keepB + Math.min(1, v) * (1 - keepB);
     }
     for (var j = 0; j < A.wave.length; j++) {
       var x = j / A.wave.length;
@@ -975,7 +1024,7 @@
     }
     if (dsp.onsets.length > 64) dsp.onsets.shift();
     if (name === 'kick') {
-      A.beat = !reduced;
+      if (!reduced) kicksHeard += 1;
       if (audio.analyser) tempo(t);
     }
   }
@@ -1003,6 +1052,13 @@
   // novelty, Vivaldi's false lock fell from .14 to .08 of its frames and a piano's from .15 to .10,
   // while jazz locked .46 of its frames instead of .54, 3 s later (r2, 2026-11-25).
   var TEMPO_SHARED_FIRST = 0.2;
+  // A tempo held is kept only while it stays the best reading in the currency the tempo is chosen
+  // in (its metrical score times the prior), within this share of the best lag's: kept on its
+  // plain comb, a riff's 166 bpm in techno's mids, once locked, held through 17-32 s while the
+  // beat's 124 had come back. Replayed over the novelty pass 2 logged on eight recordings, techno
+  // read right .92 of its locked time (.78), and no other excerpt changed by more than .001; any
+  // share from .85 to .95 gives the same within .007 (r2 pass 2, 2026-11-25).
+  var TEMPO_CURRENCY = 0.9;
   var RANGES = 3;
   /** @param {number} t @param {number[]} v each range's novelty */
   function novelty(t, v) {
@@ -1095,6 +1151,11 @@
     var half = Math.max(comb(r, L >> 1), comb(r, (L + 1) >> 1));
     return comb(r, L) + 0.5 * comb(r, 2 * L) + 0.5 * half;
   }
+  /** A log-normal preference for a lag's tempo, around 120 bpm and 0.9 octave wide.
+   *  @param {number} L */
+  function prior(L) {
+    return Math.exp(-0.5 * Math.pow(Math.log2(60 / (L * NOV_STEP) / 120) / 0.9, 2));
+  }
   function estimate() {
     var lo = Math.round(60 / 180 / NOV_STEP), hi = Math.round(60 / 75 / NOV_STEP), q, L;
     for (q = 0; q < RANGES; q++) correlate(q, lo, hi);
@@ -1108,9 +1169,7 @@
     var best = -1, bestQ = 0, bestScore = -Infinity;
     for (q = 0; q < RANGES; q++) {
       for (L = lo; L <= hi; L++) {
-        var bpm = 60 / (L * NOV_STEP);
-        var prior = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 120) / 0.9, 2));
-        var score = metrical(dsp.acf[q], L) * prior;
+        var score = metrical(dsp.acf[q], L) * prior(L);
         if (score > bestScore) { bestScore = score; best = L; bestQ = q; }
       }
     }
@@ -1124,11 +1183,20 @@
     var lag = best + (den < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (a - c) / den)) : 0);
     dsp.tempoConf = Math.max(0, b0);
     var period = lag * NOV_STEP;
-    // A tempo held keeps going through a break or a fill while some range still finds it, at
-    // least 80% as clearly as the best lag now: a tempo held at a wrong multiple gives way.
+    // A tempo held keeps going through a break or a fill while some range still finds it and it
+    // scores, in some range, at least TEMPO_CURRENCY of the best lag's score: a tempo held at a
+    // wrong relative gives way once the beat's own lag outscores it again.
     if (A.bpm && Math.abs(period - dsp.period) > dsp.period * 0.04) {
-      var keep = combAll(Math.round(dsp.period / NOV_STEP));
-      if (keep >= TEMPO_KEEP && keep >= 0.8 * b0 && supported(dsp.period)) { dsp.tempoConf = keep; return; }
+      var held = Math.round(dsp.period / NOV_STEP);
+      var keep = combAll(held), heldScore = 0;
+      if (held >= lo && held <= hi) {
+        for (q = 0; q < RANGES; q++) heldScore = Math.max(heldScore, metrical(dsp.acf[q], held));
+        heldScore *= prior(held);
+      }
+      if (keep >= TEMPO_KEEP && heldScore >= TEMPO_CURRENCY * bestScore && supported(dsp.period)) {
+        dsp.tempoConf = keep;
+        return;
+      }
     }
     var heard = A.bpm ? shared >= TEMPO_SHARED : shared >= TEMPO_SHARED_FIRST;
     if (dsp.tempoConf < (A.bpm ? TEMPO_KEEP : TEMPO_CONF) || !heard || !supported(period)) {
@@ -1180,9 +1248,12 @@
     A.bass = bass / BASS_END;
     A.mid = mid / (MID_END - BASS_END);
     A.high = high / (BANDS - MID_END);
-    A.centroid = A.centroid * 0.8 + (sum > 0.01 ? moment / sum / (BANDS - 1) : 0) * 0.2;
+    // The centroid and the clock's novelty ease by a share a sixtieth of a second, as the other
+    // features do by the clock: a share a frame eased them 15 times slower at 4 fps.
+    var keepC = Math.pow(0.8, dt * 60), keepF = Math.pow(0.6, dt * 60);
+    A.centroid = A.centroid * keepC + (sum > 0.01 ? moment / sum / (BANDS - 1) : 0) * (1 - keepC);
     // The sound's novelty is measured in dB by fromAudio; the clock's from its own bands.
-    if (clock) A.flux = A.flux * 0.6 + Math.min(1, flux / (BANDS * 0.08)) * 0.4;
+    if (clock) A.flux = A.flux * keepF + Math.min(1, flux / (BANDS * 0.08)) * (1 - keepF);
     A.energy += (A.level - A.energy) * (1 - Math.exp(-dt / 4));
     ['kick', 'snare', 'hat'].forEach(function (name) {
       if (dsp[name].last !== t) A[name] *= Math.exp(-dt / dsp[name].tau);
@@ -1214,8 +1285,10 @@
   }
 
   window.SonicAudio = {
-    /** The analysis of this frame (shared by every caller within it). */
+    /** The analysis of this frame (shared by every caller within it), as one reader sees it. */
     analyse: analyse,
+    /** A new reader for analyse(): its own step and its own beats. */
+    reader: reader,
     /** The live features, as last analysed (the same object analyse() returns). */
     features: A,
     /** Draw from another window's analysis (a projector's output): on or off. */

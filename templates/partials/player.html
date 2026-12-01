@@ -1,12 +1,12 @@
 {#- The bottom-bar player (static/js/player.js), outside #main-content so the router never swaps
-    it: a docked video (YouTube requires it visible while it plays; it can be made small, never
-    hidden), the bar (track, transport, repeat, progress, queue, video size, minimise, close), the
+    it: a docked video (YouTube requires it visible while it plays and never under 200x200 px;
+    its size and place are styles/app.css's, by --player-video-w and --player-video-h), the bar (track, transport, repeat, progress, queue, video size, minimise, close), the
     queue panel and a toast that confirms each action. Hidden until something plays. Minimised
     (html[data-player-view-state="mini"], styles/app.css) the bar is a pill with the
     [data-player-mini] controls only; [data-player-full] controls show in the full bar only. -#}
 {%- set btn = "h-10 w-10 items-center justify-center rounded-full text-gray-600 hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus:ring-4 focus:ring-gray-200 disabled:cursor-not-allowed disabled:opacity-40 data-[on=true]:text-primary-700 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white dark:focus:ring-gray-700 dark:data-[on=true]:text-primary-400" -%}
 {%- set tool = "inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-900 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-gray-200 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-600 dark:text-white dark:hover:bg-gray-700 dark:focus:ring-gray-700" -%}
-<div id="player-panel" hidden class="fixed bottom-[calc(5.5rem+1px)] right-0 z-40 w-full p-2 sm:right-4 sm:w-[22.25rem] sm:p-0">
+<div id="player-panel" hidden class="fixed bottom-[calc(5.5rem+1px)] z-40">
   <div class="overflow-hidden rounded-lg bg-black shadow-2xl ring-1 ring-black/10">
     <div class="aspect-video w-full"><div id="player-video" class="h-full w-full"></div></div>
   </div>

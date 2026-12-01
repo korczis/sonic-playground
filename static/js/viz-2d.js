@@ -30,6 +30,10 @@
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
   function smooth(x) { return x * x * (3 - 2 * x); }
   function lerp(a, b, k) { return a + (b - a) * k; }
+  /** One pole towards target, rising over up seconds and falling over down seconds. */
+  function ease(y, target, dt, up, down) {
+    return target + (y - target) * Math.exp(-dt / (target > y ? up : down));
+  }
   /** A CSS colour from hue (degrees, any range), saturation and lightness (%), alpha. */
   function hsla(h, sat, light, alpha) {
     return 'hsla(' + ((h % 360 + 360) % 360).toFixed(1) + ',' + clamp(sat, 0, 100).toFixed(1) + '%,'
@@ -200,6 +204,19 @@
   // How hard the kick, the snare and the beat pump a bank of bars this frame: 1 at rest, more on
   // a kick (a snare about a third as hard, and as its taller bars are light, by the flash gain)
   // as the passage is loud (the level against its last seconds), never under reduced motion.
+  /** A bank's pump by the kick alone (tower, pocket): the snare's and the beat's share pumped the
+   *  whole bank between kicks, a flash over every field it covers. */
+  function pumpKick(G, a) {
+    return 1 + 0.5 * a.kick * G.k * Math.min(1.5, G.m.level) * G.mo;
+  }
+  /** A bar's level: up at once on a kick, otherwise up over 0.25 s, and down over 0.35 s. Down over
+   *  0.12 s and up at every hit, tower's and pocket's banks rose and fell with every kick, snare
+   *  and hat: 4 flashes a second over a field at 124 bpm (the meter, 2026-11-30). */
+  function barLevel(was, v, kicked, dt) {
+    if (v > was) return kicked ? v : v + (was - v) * Math.exp(-dt / 0.25);
+    var fall = Math.exp(-dt / 0.35);
+    return was * fall + v * (1 - fall);
+  }
   function pumpOf(G, a) {
     var lv = Math.min(1.5, G.m.level);
     return 1 + (0.5 * a.kick * G.k + 0.25 * G.snap * G.flash + 0.3 * G.pulse) * lv * G.mo;
@@ -262,10 +279,17 @@
       var G = look(s, q, a, 0), m = G.m, w = p.width, h = p.height, M = Math.min(w, h), t = s.t;
       if (onset(s, 'sn', a.snare, 0.8, a)) s.jolt = (m.pan >= 0 ? 1 : -1) * G.k;
       s.jolt = (s.jolt || 0) * Math.exp(-G.dt / 0.3);
-      var zoom = 1 + (q.warp * 0.008 + q.zoom * 0.004 + 0.05 * Math.max(0, m.drive.bass) * G.pulse * G.mo
-        + 0.025 * G.punch * G.mo) * G.cap;
+      // The beat's push of the zoom and the ribbons' swell ease in over 80 ms and out over 0.25 s,
+      // at half what they were: pushed in one frame on every beat and kick, the whole feedback
+      // trail moved outwards at once, a flash over every field (flux 10 a second at 124 bpm,
+      // 4.5 with its motion held; the meter, 2026-11-30).
+      var beatPush = (0.025 * Math.max(0, m.drive.bass) * G.pulse + 0.0125 * G.punch) * G.mo;
+      s.push = ease(s.push || 0, beatPush, G.dt, 0.08, 0.25);
+      var swell = (0.06 * G.punch + 0.035 * G.snap) * G.mo;
+      s.swell = ease(s.swell || 0, swell, G.dt, 0.08, 0.25);
+      var zoom = 1 + (q.warp * 0.008 + q.zoom * 0.004 + s.push) * G.cap;
       var turn = (q.warp * (0.003 + 0.006 * Math.sin((G.bars + (a.bar || 0)) * TAU / 2) * G.k)
-        + 0.03 * s.jolt * G.mo) * G.cap;
+        + 0.015 * s.jolt * G.mo) * G.cap;
       var base = 0.62 + 0.33 * q.trails, keep = Math.pow(base, G.dt * 60);
       // The trail fades by the clock, so a slow frame fades more: it lays down as much more light,
       // and the picture is as bright at 6 fps as at 60 (a slow device read it at a third, CI).
@@ -277,11 +301,15 @@
       g.translate(w / 2 + G.pan * w, h / 2);
       var N = 160, wl = a.wave.length;
       var wg = G.wg * 0.3 * G.k * (0.5 + 0.5 * Math.min(1.5, m.level));
+      // The waveform bends the ribbons smoothed over 50 ms: read raw, it jittered every ribbon
+      // at the frame rate.
+      if (!s.wv || s.wv.length !== wl) s.wv = new Float32Array(wl);
+      var wk = 1 - Math.exp(-G.dt / 0.05);
+      for (var wv = 0; wv < wl; wv++) s.wv[wv] += (a.wave[wv] - s.wv[wv]) * wk;
       for (var r = 0; r < 3; r++) {
         // A snare kicks the ribbons out a little and thickens them at once (its jolt of the turn
         // shows only as the feedback carries it: 92 ms, round 2 pass 1); the hats fray them.
-        var size = M * (0.19 + r * 0.065)
-          * (1 + (0.22 * m.drive.level + 0.12 * G.punch + 0.07 * G.snap) * G.mo);
+        var size = M * (0.19 + r * 0.065) * (1 + 0.22 * m.drive.level * G.mo + s.swell);
         var spin = G.beats * 0.11 * (r % 2 ? -1 : 1) + r;
         var ct = Math.cos(spin), st = Math.sin(spin);
         var off = (r - 1) * G.spread * M * 0.09;
@@ -295,7 +323,7 @@
           // A symmetric index into the waveform closes the loop without a seam.
           var wi = Math.floor((0.5 - 0.5 * Math.cos(u * TAU * 2 + r)) * (wl - 5)) + 2;
           var d = 1
-            + (a.wave[wi - 2] + a.wave[wi - 1] + a.wave[wi] + a.wave[wi + 1] + a.wave[wi + 2])
+            + (s.wv[wi - 2] + s.wv[wi - 1] + s.wv[wi] + s.wv[wi + 1] + s.wv[wi + 2])
             * 0.2 * wg
             + (Math.random() - 0.5) * (m.rough * 0.05 * G.k + 0.035 * G.shim * G.mo);
           var px = x * size * d, py = y * size * d;
@@ -312,8 +340,8 @@
         g.strokeStyle = col;
         g.shadowColor = col;
         g.shadowBlur = (5 + 9 * m.halo) * unit * (0.7 + 0.5 * G.ek);
-        g.lineWidth = (1.1 + 1.6 * Math.max(0, m.drive.level) + 1.4 * G.pulse
-          + 1.4 * G.snap * G.mo * G.flash)
+        g.lineWidth = (1.1 + 1.6 * Math.max(0, m.drive.level) + (1.4 * G.pulse
+          + 1.4 * G.snap * G.mo) * G.flash)
           * unit * (0.8 + 0.8 * G.ek);
         g.stroke();
       }
@@ -344,12 +372,14 @@
       var gap = Math.max(1, (w - pad * 2) / n * 0.24);
       var bw = (w - pad * 2 - gap * (n - 1)) / n;
       var calm = 1 - k;
-      var dt = G.dt, rel = Math.exp(-dt / 0.12);
+      var dt = G.dt;
+      var kicked = a.kick > (s.kickWas || 0) + 0.3;
+      s.kickWas = a.kick;
       var lay = vary(m, 3), was = varied(m, 3);
       // Each bar against the bank's headroom, through the soft knee, pumped by the kick and the
       // beat as hard as the passage is loud: the bars show the spectrum against its own loudest
       // band, so a steady drop drew a still bank and a filtered break a busy one.
-      var head = s.head || 1, tall = 0, pump = pumpOf(G, a);
+      var head = s.head || 1, tall = 0, pump = pumpKick(G, a);
       for (var i = 0; i < n; i++) {
         var f = i / (n - 1);
         var fb = lerp(layout(was, f), layout(lay, f), G.mix);
@@ -358,13 +388,23 @@
         var raw = calm * idle + k * Math.pow(bandAt(a, fb), 1.2) * (1 + 0.5 * drv[bi]) * (0.85 + 0.35 * fb);
         tall = Math.max(tall, raw);
         var v = knee(raw / head * pump);
-        s.vals[i] = v > s.vals[i] ? v : s.vals[i] * rel + v * (1 - rel);
+        s.vals[i] = barLevel(s.vals[i], v, kicked, dt);
         s.tone[i] = tonal(a, bi) * k;
         if (s.vals[i] >= s.peaks[i]) { s.peaks[i] = s.vals[i]; s.hold[i] = 0.35; }
         else if (s.hold[i] > 0) s.hold[i] -= dt;
         else s.peaks[i] = Math.max(0, s.peaks[i] - dt / 0.6);
       }
       headroom(s, tall, dt);
+      // A snare sways the tower: the bank leans from its floor to one side (the other on the next
+      // snare) and straightens with the snare's envelope, its reflection leaning the other way;
+      // the kick pumps the bars. Its lift of the caps alone changed the picture 0.8-1.06x as much
+      // after a snare as before it (round 2 pass 2). Motion only: the bars lean, no light.
+      if (G.snap > (s.snapWas || 0) + 0.2) s.side = -(s.side || 1);
+      s.snapWas = G.snap;
+      // Half pass 2's lean: the bank shears over a field at once.
+      var lean = (s.side || 1) * G.snap * 0.15 * G.mo;
+      g.save();
+      g.transform(1, 0, -lean, 1, lean * floor, 0);
       // The bars, two paths: the glow is computed once for each. Where a sounding note lies,
       // the bar takes the leading note's colour.
       for (var pass = 0; pass < 2; pass++) {
@@ -408,8 +448,9 @@
       }
       g.fillStyle = hsla(G.A, 30, 92, 0.95);
       g.shadowColor = hsla(G.A, 60, 85, 0.8);
-      g.shadowBlur = (6 + 10 * G.pre + 12 * G.shim * G.flash) * glow * unit;
+      g.shadowBlur = (6 + (10 * G.pre + 12 * G.shim) * G.flash) * glow * unit;
       g.fill();
+      g.restore();
       // The floor, glowing on the downbeat.
       g.shadowBlur = 0;
       g.fillStyle = hsla(G.H, 30, 75, 0.22 + 0.35 * G.bar * G.flash);
@@ -445,6 +486,7 @@
       if (!s.vals || s.vals.length !== cols) {
         s.vals = new Float32Array(cols);
         s.peaks = new Float32Array(cols);
+        s.lit = new Float32Array(cols);
         s.notes = new Float32Array(12);
       }
       var drv = bandDrive(s, a, G.R, G.dt), B = a.bands.length;
@@ -453,11 +495,16 @@
       // Unlit LEDs stay small; lit ones grow with the exposure (a mostly black ground: 73 % of
       // the frames near black on techno, analysis pass 3).
       var r = pitch * 0.3, rl = pitch * (0.3 + 0.15 * G.ek);
+      // The kick pumps the columns and nothing else moves the matrix: pass 2's hop of the whole
+      // matrix and toss of its peak dots on every snare moved every lit dot at once, a flash over
+      // every field (pocket 4 a second at 124 bpm, 2026-11-30).
       var x0 = (w - pitch * (cols - 1)) / 2, y0 = (h + pitch * (rows - 1)) / 2 - h * 0.06;
-      var calm = 1 - k, rel = Math.exp(-G.dt / 0.1);
+      var calm = 1 - k;
+      var kicked = a.kick > (s.kickWas || 0) + 0.3;
+      s.kickWas = a.kick;
       var lay = vary(m, 3), was = varied(m, 3);
       // As the tower's: each column against the bank's headroom, through the soft knee, pumped.
-      var head = s.head || 1, tall = 0, pump = pumpOf(G, a);
+      var head = s.head || 1, tall = 0, pump = pumpKick(G, a);
       for (var c = 0; c < cols; c++) {
         var fb = lerp(layout(was, c / (cols - 1)), layout(lay, c / (cols - 1)), G.mix);
         var raw = k * Math.pow(bandAt(a, fb), 1.1) * (1.05 + 0.5 * drv[Math.round(fb * (B - 1))])
@@ -466,29 +513,34 @@
         // As tall as the passage is loud: the auto-gained bands filled the matrix as much in a
         // quiet break as in the drop, and the bars moved against the music (r -0.45 on techno).
         var v = knee(raw / head * pump) * (calm + k * (0.45 + 0.55 * G.lk));
-        s.vals[c] = v > s.vals[c] ? v : s.vals[c] * rel + v * (1 - rel);
+        s.vals[c] = barLevel(s.vals[c], v, kicked, G.dt);
         s.peaks[c] = Math.max(s.vals[c], s.peaks[c] - G.dt / 0.9);
+        // How many dots are lit, with a hysteresis of 0.6 of a dot: rounded afresh every frame, a
+        // column whose top hovered at a dot's edge lit and unlit it frame after frame, and the
+        // matrix flickered (65-75% of its motion's power above 8 Hz on real music, the change
+        // alternating in sign from frame to frame; round 2 pass 2).
+        var want = s.vals[c] * rows;
+        if (Math.abs(want - s.lit[c]) > 0.6) s.lit[c] = Math.round(want);
       }
       headroom(s, tall, G.dt);
       // Unlit dots, one path.
       g.beginPath();
       for (var cc = 0; cc < cols; cc++) {
-        var lit = Math.round(s.vals[cc] * rows);
-        for (var rr = lit; rr < rows; rr++) {
+        for (var rr = s.lit[cc]; rr < rows; rr++) {
           var ux = x0 + cc * pitch, uy = y0 - rr * pitch;
           g.moveTo(ux + r, uy); g.arc(ux, uy, r, 0, TAU);
         }
       }
       g.fillStyle = hsla(G.H, 20, 70, 0.05);
       g.fill();
-      // A hat twinkles a scattered eighth of the unlit dots, another eighth each hat (the hats and
-      // clicks drew nothing: round 2 pass 1); a sparse glint, never the matrix.
-      if (G.shim > (s.shimWas || 0) + 0.2) s.shimSeed = ((s.shimSeed || 0) + 1) % 8;
-      s.shimWas = G.shim;
+      // A hat twinkles a scattered eighth of the unlit dots (the hats and clicks drew nothing:
+      // round 2 pass 1); a sparse glint, never the matrix. Another eighth each beat, not each hat:
+      // moved on every hat, the glints jumped about the matrix four to eight times a second.
+      s.shimSeed = Math.floor(G.beats) % 8;
       if (G.shim > 0.03) {
         g.beginPath();
         for (var tc = 0; tc < cols; tc++) {
-          for (var tr0 = Math.round(s.vals[tc] * rows); tr0 < rows; tr0++) {
+          for (var tr0 = s.lit[tc]; tr0 < rows; tr0++) {
             if ((tc * 5 + tr0 * 3 + (s.shimSeed || 0)) % 8) continue;
             var tx = x0 + tc * pitch, ty = y0 - tr0 * pitch;
             g.moveTo(tx + r, ty); g.arc(tx, ty, r, 0, TAU);
@@ -504,7 +556,7 @@
         g.beginPath();
         var any = false;
         for (var c2 = 0; c2 < cols; c2++) {
-          if (Math.round(s.vals[c2] * rows) <= row) continue;
+          if (s.lit[c2] <= row) continue;
           var lx = x0 + c2 * pitch, ly = y0 - row * pitch;
           g.moveTo(lx + rl, ly); g.arc(lx, ly, rl, 0, TAU);
           any = true;
@@ -548,7 +600,12 @@
       for (var nt = 0; nt < 12; nt++) {
         var pc = (nt * 7) % 12;
         var cv = a.chroma ? a.chroma[pc] || 0 : 0;
-        s.notes[nt] = Math.max(cv * cv * k, s.notes[nt] * Math.exp(-G.dt / 0.4));
+        // Lit over about 60 ms, not at once: the chroma of one frame lit and dropped a note's
+        // dot frame after frame (round 2 pass 2).
+        var nv = cv * cv * k;
+        s.notes[nt] = nv > s.notes[nt]
+          ? s.notes[nt] + (nv - s.notes[nt]) * (1 - Math.exp(-G.dt / 0.06))
+          : s.notes[nt] * Math.exp(-G.dt / 0.4);
         g.beginPath();
         g.arc(x0 + sw * (nt + 0.5) / 12, ny, nr, 0, TAU);
         g.fillStyle = hsla(nt * 30 + (q.hue || 0) + G.off, G.S, 35 + 35 * s.notes[nt], 0.15 + 0.8 * s.notes[nt] * G.ex);
@@ -557,7 +614,7 @@
     }),
 
     // Kaleido (after Tuggummi): a flower of the spectrum mirrored into `symmetry` sectors,
-    // turning with the tempo. A snare steps the whole flower by half a sector; a section
+    // turning with the tempo. A snare steps the whole flower by a quarter sector; a section
     // doubles or halves the folds; its heart breathes with the bass on the beat and a ring of
     // the twelve notes blooms where the harmony sounds. The rays run through the key's colours.
     kaleido: mode(function (p, g, a, s, q) {
@@ -567,16 +624,20 @@
       var folds = Math.max(2, Math.round(sym * MULT[G.mix > 0.5 ? vary(m, 3) : varied(m, 3)]));
       var dip = 0.45 + 0.55 * Math.abs(G.mix * 2 - 1);
       var B = a.bands.length;
-      // The step is as large as the passage is loud (a full half sector at its usual level): a
+      // The step is as large as the passage is loud (a full quarter sector at its usual level): a
       // snare in a quiet break turned it as far as one in the drop, so it moved against the music.
       // A snare roll (a build-up, where the kick drops out) fired a step on every quarter beat and
       // span the flower fastest in the quietest part (r -0.33 on techno, analysis pass 3): the
       // snares of the last beat share the step (s.rolls, decaying over a beat), and it is as large
       // as the passage is loud.
       s.rolls = (s.rolls || 0) * Math.exp(-G.dt * (a.bpm || 120) / 60);
+      // A quarter sector, not a half: at half it turned the flower more on a snare than the kick
+      // moved it (1.57x the change before a snare on techno, against the kick's 1.03x; round 2
+      // pass 2), and the kick is the beat's first voice.
       if (onset(s, 'sn', a.snare, 0.8, a)) {
         s.rolls += 1;
-        s.stepTo = (s.stepTo || 0) + (m.reduced ? 0 : TAU / (2 * folds)) * Math.ceil(k) * Math.min(1, m.level)
+        s.stepTo = (s.stepTo || 0)
+          + (m.reduced ? 0 : TAU / (4 * folds)) * Math.ceil(k) * Math.min(1, m.level)
           * (0.25 + 0.75 * G.lk) / (s.rolls * s.rolls);
       }
       s.theta = lerp(s.stepTo || 0, s.theta || 0, Math.exp(-G.dt / 0.12));
@@ -585,8 +646,8 @@
       g.rotate(s.theta + G.beats * 0.035 + 0.05 * Math.sin(((a.bar || 0) + G.bars) * TAU / 4) * k);
       g.globalCompositeOperation = 'lighter';
       var base = M * 0.07
-        * (1 + (0.4 * Math.max(0, m.drive.bass) * G.pulse + 0.2 * G.punch + 0.15 * G.snap * G.flash)
-          * G.mo);
+        * (1 + (0.4 * Math.max(0, m.drive.bass) * G.pulse + 0.2 * G.punch
+          + 0.075 * G.snap * G.flash) * G.mo);
       // The flower opens as wide as the passage is loud (its auto-gained rays reached as far in a
       // quiet break as in the drop).
       var reach = M * 0.42 * (1 + 0.15 * G.spread) * (0.85 + 0.15 * pumpOf(G, a)) * (0.6 + 0.4 * G.lk);
@@ -808,7 +869,13 @@
         s.r = new Float32Array(P); s.al = new Float32Array(P); s.hu = new Float32Array(P);
         s.wd = new Float32Array(P); s.ox = new Float32Array(P); s.slot = 0; s.quiet = 1e9; s.side = 1;
       }
+      // A ring is a flash wherever it passes, so rings are born at most every 0.36 s, whatever
+      // fires them (fewer than three a second): one on every beat and every snare made 4.5
+      // flashes a second at 124 bpm and 6 at 175 (the meter, 2026-11-30); a snare on the beat is
+      // the beat's ring.
       function emit(width, alpha, hue, ox, r0) {
+        if (s.t - (s.bornAt === undefined ? -9 : s.bornAt) < 0.36) return;
+        s.bornAt = s.t;
         var i = s.slot = (s.slot + 1) % P;
         s.r[i] = M * (r0 || 0.02); s.al[i] = alpha; s.wd[i] = width; s.hu[i] = hue; s.ox[i] = ox;
         s.quiet = 0;
@@ -839,14 +906,23 @@
       var quiet = 1 - Math.min(1, m.level);
       // The rings surge outwards on the beat, the kick and a big event, then coast (the beat barely
       // showed: they spread at one speed whatever the beat did).
+      // The surge eases in over 80 ms and out over 0.3 s: in one frame on every kick and snare,
+      // every ring leapt outwards at once, a flash over every field it crossed.
+      s.surge = ease(s.surge || 0, (1.6 * G.pulse + 1.2 * a.kick * k + 0.6 * G.punch + 1.8 * G.snap)
+        * G.mo, dt, 0.08, 0.3);
       var grow = M * (0.2 + 0.3 * Math.max(0, m.drive.level) - 0.1 * quiet * k) * q.speed * m.rate * dt * (G.cap < 1 ? 0.35 : 1)
-        * (0.7 + (1.6 * G.pulse + 1.2 * a.kick * k + 0.6 * G.punch + 1.8 * G.snap) * G.mo);
+        * (0.7 + s.surge);
       // The rings are as wide as the passage is exposed; the beat thickens them.
       var unit = Math.max(1, M / 600) * (0.8 + 1.3 * G.ek) * (1 + 0.6 * G.pulse * G.mo);
       var SH = [0, 6, 5], amp0 = [0, 0.05, 0.1];
       var lobes = lerp(SH[varied(m, 3)], SH[vary(m, 3)], G.mix > 0.5 ? 1 : 0);
       var lobeAmp = lerp(amp0[varied(m, 3)], amp0[vary(m, 3)], G.mix);
       var wl = a.wave.length - 1;
+      // The waveform bends the rings smoothed over 50 ms: read raw, it shook every ring at the
+      // frame rate.
+      if (!s.wv || s.wv.length !== wl + 1) s.wv = new Float32Array(wl + 1);
+      var wk = 1 - Math.exp(-dt / 0.05);
+      for (var wq = 0; wq <= wl; wq++) s.wv[wq] += (a.wave[wq] - s.wv[wq]) * wk;
       for (var i = 0; i < P; i++) {
         if (s.al[i] <= 0) continue;
         s.r[i] += grow * (1 + s.r[i] / maxR);
@@ -859,7 +935,7 @@
           var an = j / seg * TAU;
           // A symmetric index into the waveform: the ring closes without a seam.
           var wi = Math.floor((0.5 - 0.5 * Math.cos(an * 2 + i)) * wl);
-          var rad = s.r[i] * (1 + lobeAmp * Math.cos(an * lobes + i)) + a.wave[wi] * bend
+          var rad = s.r[i] * (1 + lobeAmp * Math.cos(an * lobes + i)) + s.wv[wi] * bend
             + (j % 2 ? 1 : -1) * (m.rough * k + 0.5 * G.shim * G.mo) * unit * 2.5;
           var x = s.ox[i] + Math.cos(an) * rad, y = Math.sin(an) * rad;
           if (j === 0) g.moveTo(x, y); else g.lineTo(x, y);
@@ -915,10 +991,19 @@
         s.lift[i0] = lerp(target, s.lift[i0], Math.exp(-G.dt / (target > s.lift[i0] ? 0.06 : 0.35)));
       }
       var freq = lerp(5 + m.prevVariant * 4, 5 + m.variant * 4, G.mix);
-      // The beat lifts the curtains, a big event more, a snare a little; the hats make them
-      // shiver along their length (a hat drew nothing: round 2 pass 1).
-      var rise = h * (0.03 * G.pulse + 0.012 * G.punch + 0.012 * G.snap) * G.mo;
+      // The beat lifts the curtains, a big event more; the hats make them shiver along their
+      // length (a hat drew nothing: round 2 pass 1).
+      var rise = h * (0.03 * G.pulse + 0.012 * G.punch) * G.mo;
       var shiver = h * 0.006 * G.shim * G.mo;
+      // A snare is a gust through the curtains: a billow runs along each, from the side the gust
+      // comes from (the other side on the next snare), and settles with the snare's envelope.
+      // As a smaller lift, like the kick's, it changed the picture 0.97-1.04x as much after a
+      // snare as before it (round 2 pass 2). Motion only.
+      if (G.snap > (s.snapWas || 0) + 0.2) s.side = -(s.side || 1);
+      s.snapWas = G.snap;
+      // Half the gust it was drawn with: at h * 0.07 the background (veil, behind every page)
+      // changed 0.064-0.071 a cell where it draws calmly below 0.06 (0.039-0.046 before the gust).
+      var gust = h * 0.035 * G.snap * G.mo, from = s.side || 1;
       // The five curtains fan over a third of the wheel round the key (14 degrees apart they read
       // as one magenta, round 2 pass 1).
       for (var r = 0; r < 5; r++) {
@@ -929,7 +1014,8 @@
             + Math.sin(f * freq + t * (0.35 + r * 0.11) + r) * h * 0.05
             + Math.sin(f * 2.3 - t * 0.21 + r * 2) * h * 0.035
             + (f - 0.5) * G.pan * h * 0.4
-            - s.lift[i] * h * 0.18 - rise + Math.sin(f * 47 + r * 1.7 + G.beats * 9) * shiver;
+            - s.lift[i] * h * 0.18 - rise + Math.sin(f * 47 + r * 1.7 + G.beats * 9) * shiver
+            + Math.sin((from > 0 ? f : 1 - f) * 9 + r * 0.9 - G.snap * 12) * gust;
         }
         // The ribbon as a smooth curve through the midpoints.
         g.beginPath();
