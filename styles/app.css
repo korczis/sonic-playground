@@ -554,4 +554,10 @@ html[data-viz-output] body { background: #000; overflow: hidden; }
   .hero-first {
     margin-bottom: 1.25rem;
   }
+  /* A wide, short card (a landscape phone) gives its text more of the width: a smaller still. */
+  @container (min-width: 28rem) {
+    .hero-first > div {
+      grid-template-columns: 8rem minmax(0, 1fr);
+    }
+  }
 }

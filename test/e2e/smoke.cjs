@@ -893,11 +893,14 @@ async function shot(page, name) {
       await page.focus('[data-first-listen] [data-play]');
       const ring = await page.evaluate(() => {
         const lum = (c) => { const v = c.map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
-        const rgba = (t) => { const m = t.match(/[\d.]+/g).map(Number); return [m[0], m[1], m[2], m.length > 3 ? m[3] : 1]; };
+        // Any CSS colour (rgb, oklab, color-mix results) as sRGB bytes, through a 1x1 canvas.
+        const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+        const rgba = (css) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = css; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
         const over = (top, under) => top.slice(0, 3).map((x, i) => x * top[3] + under[i] * (1 - top[3]));
         const card = over(rgba(getComputedStyle(document.getElementById('first-listen')).backgroundColor), [3, 7, 18]);
         const shadow = getComputedStyle(document.activeElement).boxShadow;
-        const rings = [...shadow.matchAll(/(rgba?\([^)]*\)) 0px 0px 0px (\d+(?:\.\d+)?)px/g)].filter((m) => Number(m[2]) > 0).map((m) => over(rgba(m[1]), card));
+        const rings = [...shadow.matchAll(/((?:rgba?|oklab|oklch|lab|lch|color|hsla?)\([^)]*\)|#[0-9a-fA-F]+)\s+0px 0px 0px (\d+(?:\.\d+)?)px/g)]
+          .filter((m) => Number(m[2]) > 0).map((m) => over(rgba(m[1]), card));
         if (!rings.length) return 0;
         const a = lum(rings[rings.length - 1]); const b = lum(card);
         return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
