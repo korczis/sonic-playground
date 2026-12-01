@@ -156,6 +156,8 @@ def site(dir_: Path, extra: dict[str, str] | None = None) -> Path:
         "cs/insights/": page("cs", "Přehledy"),
         "welcome/": page("en", "Welcome"),
         "cs/author/": page("cs", "Autor"),
+        "visualizations/": page("en", "Music driven visualizers"),
+        "cs/visualizations/liquid/": page("cs", "Tekutina – vizualizace"),
         **(extra or {}),
     }
     for rel, text in pages.items():
@@ -238,9 +240,12 @@ class Plan(unittest.TestCase):
         self.assertEqual((year["kind"], year["year"]), ("yearbook", YEAR["year"]))
         self.assertEqual(year["tracks"], [YEAR_TRACK] if BY_SOURCE[YEAR_TRACK].get("youtube") else [])
         for key, kind in [("cs-yearbook", "yearbooks"), ("archive", "archive"), ("cs-insights", "insights"),
-                          ("welcome", "welcome"), ("cs-author", "author"), ("404", "404")]:
+                          ("welcome", "welcome"), ("cs-author", "author"), ("404", "404"),
+                          ("visualizations", "visualizer"), ("cs-visualizations-liquid", "visualizer")]:
             self.assertEqual(cards[key]["kind"], kind, key)
         self.assertGreaterEqual(len(cards["welcome"]["tracks"]), 6)
+        guide = cards["cs-visualizations-liquid"]
+        self.assertEqual((guide["lang"], guide["mode"], guide["tracks"]), ("cs", "liquid", []))
         self.assertNotIn("genre-page-1", cards)
         # One fetch per still per run, however many cards show it.
         self.assertTrue(self.stills.hits and max(self.stills.hits.values()) == 1, self.stills.hits.most_common(2))
