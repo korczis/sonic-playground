@@ -34,6 +34,19 @@
   "book": "M12 6.5C10.5 5 8 4.5 5 5v13c3-.5 5.5 0 7 1.5m0-13c1.5-1.5 4-2 7-1.5v13c-3-.5-5.5 0-7 1.5m0-13v13",
   "dots": "M6.5 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm7 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm7 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z",
   "external": "M18 14v4.8a1.2 1.2 0 0 1-1.2 1.2H5.2A1.2 1.2 0 0 1 4 18.8V7.2A1.2 1.2 0 0 1 5.2 6h4.6m4.4-2H20v5.8m-7.1 1.3L19.6 4.4",
+  "layers": "m12 4-9 5 9 5 9-5-9-5Zm-9 10 9 5 9-5",
+  "list": "M9 7h11M9 12h11M9 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01",
+  "grid": "M4 4h6v6H4V4Zm10 0h6v6h-6V4ZM4 14h6v6H4v-6Zm10 0h6v6h-6v-6Z",
+  "table": "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm-1 5h18M3 14.5h18M9 10v9",
+  "photo": "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm-1 11 5-5 4 4 3-3 6 6M15.5 9h.01",
+  "sort": "m8 9 4-4 4 4m0 6-4 4-4-4",
+  "arrow-up": "M12 19V5m0 0-5 5m5-5 5 5",
+  "arrow-down": "M12 5v14m0 0-5-5m5 5 5-5",
+  "filter": "M4 5h16l-6 7.5V18l-4 2v-7.5L4 5Z",
+  "close": "M6 18 18 6M6 6l12 12",
+  "pills": "M4 6h7v4H4V6Zm10 0h6v4h-6V6ZM4 14h4v4H4v-4Zm7 0h9v4h-9v-4Z",
+  "sliders": "M5 6h9m4 0h1M5 12h3m4 0h7M5 18h11m4 0h-1m-3-14v4m-6 2v4m6 2v4",
+  "refresh": "M4 4v5h5M20 20v-5h-5M5.1 15a7 7 0 0 0 12.6 2.3M18.9 9A7 7 0 0 0 6.3 6.7",
 } -%}
 {%- if name in paths -%}
 <svg class="{{ cls }}" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{{ paths[name] }}"/></svg>
@@ -77,9 +90,16 @@
 {%- set k = "term." ~ kind ~ "." ~ term %}<a href="{% if l.lang in tc.lang_terms and term not in tc.lang_terms[l.lang][kind] %}{{ get_taxonomy_url(kind=kind, term=term, lang=tc.languages | first) }}{% else %}{{ get_taxonomy_url(kind=kind, term=term, lang=l.lang) }}{% endif %}" class="inline-flex items-center rounded-md px-2.5 py-0.5 text-{{ size }} font-medium {{ tone }}">{% if k in l %}{{ l[k] }}{% else %}{{ term }}{% endif %}</a>
 {% endfor -%}
 {%- for r in ranked[:limit] -%}
-{%- set k = "term." ~ kind ~ "." ~ r.term %}<a href="{% if l.lang in tc.lang_terms and r.term not in tc.lang_terms[l.lang][kind] %}{{ get_taxonomy_url(kind=kind, term=r.term, lang=tc.languages | first) }}{% else %}{{ get_taxonomy_url(kind=kind, term=r.term, lang=l.lang) }}{% endif %}" class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-0.5 text-{{ size }} font-medium {{ tone }}">{% if k in l %}{{ l[k] }}{% else %}{{ r.term }}{% endif %}<span class="font-normal tabular-nums">{{ r.count }}</span></a>
+{%- set k = "term." ~ kind ~ "." ~ r.term %}{% if k in l %}{% set lab = l[k] %}{% else %}{% set lab = r.term %}{% endif %}{% if l.lang in tc.lang_terms and r.term not in tc.lang_terms[l.lang][kind] %}{% set rhref = get_taxonomy_url(kind=kind, term=r.term, lang=tc.languages | first) %}{% else %}{% set rhref = get_taxonomy_url(kind=kind, term=r.term, lang=l.lang) %}{% endif %}{{ <link_badge href={rhref} label={lab} count={r.count} tone={tone} size={size} /> }}
 {% endfor -%}
 {% endcomponent facet_badges %}
+
+{#- A counted link (Pro badge): a term, family or artist and how many tracks it opens. The count is
+    set apart by weight and tabular figures, and for a screen reader by a hidden separator, so the
+    name reads "House: 372", never "House372". `i18n`: the label's interface key, if it has one. -#}
+{% component link_badge(href, label, count, tone, size="xs", i18n="") %}
+<a href="{{ href }}" class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-0.5 text-{{ size }} font-medium {{ tone }}"><span{% if i18n %} data-i18n="{{ i18n }}"{% endif %}>{{ label }}</span><span class="sr-only">: </span><span class="font-normal tabular-nums">{{ count }}</span></a>
+{%- endcomponent link_badge %}
 
 {#- Track card (Pro product card): picture with play and queue, artist, track, date, genres. The
     data-* attributes are what static/js/explorer.js filters and sorts on; they mirror the
@@ -119,7 +139,8 @@
 </article>
 {% endcomponent track_card %}
 
-{#- Compact track row (Pro list group item) for archives and lists: play, still, track, artist. -#}
+{#- Compact track row (Pro list group item) for archives and lists: play, still, track, artist.
+    Below 400 px the still steps aside: at 320 px it left the title two or three letters. -#}
 {% component track_row(t, l, note="", anchor="", compact=false) %}
 {%- if l.lang in t.langs %}{% set href = get_url(path="@/" ~ t.source, lang=l.lang) %}{% else %}{% set href = get_url(path="@/" ~ t.source, lang=t.langs | first) %}{% endif -%}
 {%- if l.lang in t.i18n %}{% set desc = t.i18n[l.lang].description %}{% else %}{% set desc = t.description %}{% endif -%}
@@ -130,9 +151,9 @@
   {%- else %}<span class="w-10 shrink-0"></span>{%- endif %}
   <a href="{{ href }}" class="flex min-w-0 flex-1 items-center gap-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-300 dark:focus:ring-primary-800">
     {%- if t.thumbnail %}
-    <img class="h-12 w-16 shrink-0 rounded object-cover" data-thumb {{ <still t={t} sizes="64px" /> }} alt="" loading="lazy" width="64" height="48">
+    <img class="hidden h-12 w-16 shrink-0 rounded object-cover min-[400px]:block" data-thumb {{ <still t={t} sizes="64px" /> }} alt="" loading="lazy" width="64" height="48">
     {%- else %}
-    <span class="flex h-12 w-16 shrink-0 items-center justify-center rounded bg-gradient-to-br from-primary-600 to-pink-800 text-white/70">{{ <icon name="music" /> }}</span>
+    <span class="hidden h-12 w-16 shrink-0 items-center justify-center rounded bg-gradient-to-br from-primary-600 to-pink-800 text-white/70 min-[400px]:flex">{{ <icon name="music" /> }}</span>
     {%- endif %}
     <span class="min-w-0 flex-1">
       <span class="block truncate text-sm font-semibold text-gray-900 hover:underline dark:text-white">{{ t.track }}</span>
@@ -253,15 +274,16 @@ src="{{ get_url(path=t.thumbnail) }}"
 </figure>
 {% endcomponent figure %}
 
-{#- Pro stat card: a derived number and its label (lkey: the label's interface string). -#}
+{#- Pro stat card: a derived number and its label (lkey: the label's interface string). The label
+    wraps rather than being cut off in a narrow column ("vysvětlených poj…", review 2026-11-29). -#}
 {% component stat_card(value, label, lkey="", icon_name="music", href="") %}
 <div class="flex items-center justify-between rounded-lg border border-gray-200 bg-white p-4 shadow-sm sm:p-6 dark:border-gray-700 dark:bg-gray-800">
   <div class="min-w-0">
     <p class="text-2xl font-bold leading-none text-gray-900 sm:text-3xl dark:text-white">{{ value }}</p>
     {%- if href %}
-    <a href="{{ href }}" class="mt-1 block truncate text-sm font-normal text-gray-500 hover:underline dark:text-gray-400"{% if lkey %} data-i18n="{{ lkey }}"{% endif %}>{{ label }}</a>
+    <a href="{{ href }}" class="mt-1 block text-sm font-normal text-gray-500 hover:underline dark:text-gray-400"{% if lkey %} data-i18n="{{ lkey }}"{% endif %}>{{ label }}</a>
     {%- else %}
-    <p class="mt-1 truncate text-sm font-normal text-gray-500 dark:text-gray-400"{% if lkey %} data-i18n="{{ lkey }}"{% endif %}>{{ label }}</p>
+    <p class="mt-1 text-sm font-normal text-gray-500 dark:text-gray-400"{% if lkey %} data-i18n="{{ lkey }}"{% endif %}>{{ label }}</p>
     {%- endif %}
   </div>
   <span class="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-primary-100 text-primary-700 dark:bg-primary-900 dark:text-primary-300">{{ <icon name={icon_name} cls="h-6 w-6" /> }}</span>
@@ -284,6 +306,12 @@ src="{{ get_url(path=t.thumbnail) }}"
     used), so a content heading never outgrows the page title.
     The one text box of the site (rule project.ui-components). -#}
 {% component prose(html) %}<div data-prose class="format format-sm max-w-none sm:format-base dark:format-invert format-a:text-primary-700 format-headings:tracking-tight dark:format-a:text-primary-400 format-img:rounded-lg">{{ html | safe }}</div>{% endcomponent prose %}
+
+{#- A plain page's text (welcome, author): its prose in one card at the width its grid gives it,
+    the text filling the card. -#}
+{% component page_card(html) %}
+<article class="min-w-0 rounded-lg border border-gray-200 bg-white p-4 shadow-sm sm:p-6 xl:p-8 dark:border-gray-700 dark:bg-gray-800" data-page-card>{{ <prose html={html} /> }}</article>
+{% endcomponent page_card %}
 
 {% component page_header(title, crumbs=[], kicker="", lead="", lead_key="", lead_vars={}, l={}) %}
 <div class="{{ <layout part="gutter" /> }} border-b border-gray-200 bg-white py-5 dark:border-gray-700 dark:bg-gray-800">
@@ -785,6 +813,22 @@ src="{{ get_url(path=t.thumbnail) }}"
 </a>
 {% endcomponent yearbook_card %}
 
+{#- A way into the site (Pro feature-list card): its icon, its name, what it holds today (an
+    interface string filled with the catalogue's counts) and the whole card as its link. On a
+    phone the icon sits beside the name (eleven stacked cards took ~2000 px at 390 px). Without
+    `href` it is the button that opens the visualiser (static/js/visualizer.js). -#}
+{% component door_card(door, icon_name, key, xkey, l, vars={}, href="") %}
+{%- set stretch = "text-left before:absolute before:inset-0 before:rounded-lg hover:underline focus:outline-none focus-visible:before:ring-4 focus-visible:before:ring-primary-300 dark:focus-visible:before:ring-primary-800" -%}
+<li class="relative grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 rounded-lg border border-gray-200 bg-white p-3 shadow-sm transition-shadow hover:shadow-md sm:flex sm:flex-col sm:p-6 dark:border-gray-700 dark:bg-gray-800" data-door="{{ door }}">
+  <span class="row-span-2 inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary-100 text-primary-700 sm:mb-4 sm:h-10 sm:w-10 lg:h-12 lg:w-12 dark:bg-primary-900 dark:text-primary-300">{{ <icon name={icon_name} cls="h-4 w-4 sm:h-5 sm:w-5 lg:h-6 lg:w-6" /> }}</span>
+  <h3 class="mb-1 text-base font-bold leading-tight text-gray-900 sm:mb-2 sm:text-lg dark:text-white">
+    {%- if href %}<a href="{{ href }}" class="{{ stretch }}">{{ <tx key={key} l={l} /> }}</a>
+    {%- else %}<button type="button" data-visualizer-open aria-haspopup="dialog" aria-controls="visualizer-full" class="{{ stretch }}">{{ <tx key={key} l={l} /> }}</button>{% endif %}
+  </h3>
+  <p class="text-sm leading-snug text-gray-600 sm:leading-normal dark:text-gray-300">{{ <tx key={xkey} l={l} vars={vars} /> }}</p>
+</li>
+{% endcomponent door_card %}
+
 {#- The tracks of a term page (a facet term, a concept) as a playable grid, from the term's
     pages; one outside the catalogue (a draft) is skipped. -#}
 {% component term_grid(pages, catalog, l, heading="h2") %}
@@ -826,6 +870,259 @@ src="{{ get_url(path=t.thumbnail) }}"
 {%- if source in c.lookup %}{% set t = c.tracks[c.lookup[source]] %}{% set label = t.artist ~ " – " ~ t.track %}{% if code in t.langs %}{% set href = get_url(path='@/' ~ source, lang=code) %}{% else %}{% set href = get_url(path='@/' ~ source, lang=t.langs | first) %}{% endif %}{% else %}{% set label = source %}{% set href = get_url(path='@/' ~ source, lang=c.languages | first) %}{% endif -%}
 <a href="{{ href }}" class="font-medium text-primary-700 hover:underline dark:text-primary-400" data-track-link="{{ source }}">{% if text %}{{ text }}{% else %}{{ label }}{% endif %}</a>
 {%- endcomponent track_link %}
+
+{#- In a page's text: {{ <term_link kind="genre" name="french house" text="French house" /> }} links
+    a facet term's page, or with no name the facet's index (kind="concept": the glossary), in the
+    language the content names (lang=, as concept_link: a component rendered in content sees
+    nothing of its page; scripts/translation.py requires it in a translation). The URL is the
+    convention /<lang>/<kind>/<slug>/, which scripts/check-built.py proves resolves; a term no
+    review in that language uses yet links the default language's page (catalog.lang_terms). -#}
+{% component term_link(kind, name="", text="", lang="") %}
+{%- set c = load_data(path="static/data/catalog.json") -%}
+{%- set bundle = load_data(path="static/data/i18n.json") -%}
+{%- if lang %}{% set code = lang %}{% else %}{% set code = bundle.default %}{% endif -%}
+{%- if code == bundle.default or code not in c.lang_terms or (name and name not in c.lang_terms[code][kind]) %}{% set prefix = "" %}{% else %}{% set prefix = code ~ "/" %}{% endif -%}
+{%- if name %}{% set path = prefix ~ kind ~ "/" ~ (name | slugify) %}{% set key = "term." ~ kind ~ "." ~ name %}{% else %}{% set path = prefix ~ kind %}{% set key = "tax.name." ~ kind %}{% endif -%}
+{%- if key in bundle.locales[code].strings %}{% set label = bundle.locales[code].strings[key] %}{% else %}{% set label = name %}{% endif -%}
+<a href="{{ get_url(path=path, trailing_slash=true) }}" class="font-medium text-primary-700 hover:underline dark:text-primary-400" data-term-link="{{ kind }}:{{ name }}">{% if text %}{{ text }}{% else %}{{ label }}{% endif %}</a>
+{%- endcomponent term_link %}
+
+{#- In a page's text: {{ <visualiser_link text="Open the visualiser" /> }} opens the visualiser like
+    every other opener of it (a button, data-visualizer-open, static/js/visualizer.js), set like a
+    link. A button is never an inline box, so a line that follows it in the same paragraph is
+    pushed down: the text ends with it (review 2026-11-29). -#}
+{% component visualiser_link(text) %}<button type="button" data-visualizer-open aria-haspopup="dialog" aria-controls="visualizer-full" class="font-medium text-primary-700 hover:underline dark:text-primary-400">{{ text }}</button>{% endcomponent visualiser_link %}
+
+{#- In a page's text: {{ <catalogue_number of="learning" /> }} is a number of the catalogue, never
+    typed: an entry of catalog.education (reviews with a listening guide, sources, credits,
+    MusicBrainz ids, concepts) or of catalog.stats (tracks, artists, ...). -#}
+{% component catalogue_number(of) %}{%- set c = load_data(path="static/data/catalog.json") -%}<span data-catalogue-number="{{ of }}">{% if of in c.education %}{{ c.education[of] }}{% else %}{{ c.stats[of] }}{% endif %}</span>{% endcomponent catalogue_number %}
+
+{#- In a page's text: {{ <explorer_link text="the explorer" lang="cs" /> }} opens the explorer on the
+    home page of the content's language (its heading is the template's, so Zola's anchor check of
+    an @/ link cannot see it; scripts/check-built.py proves the page resolves). -#}
+{% component explorer_link(text, lang="") %}
+{%- set bundle = load_data(path="static/data/i18n.json") -%}
+{%- if lang and lang != bundle.default %}{% set prefix = lang ~ "/" %}{% else %}{% set prefix = "" %}{% endif -%}
+<a href="{{ get_url(path=prefix, trailing_slash=true) }}#explorer-title" class="font-medium text-primary-700 hover:underline dark:text-primary-400" data-explorer-link>{{ text }}</a>
+{%- endcomponent explorer_link %}
+
+{#- A facet's list page (genre, sentiment, mood, concept, instrument; owner order 2026-11-29): its
+    terms in five views, chosen by a Pro CRUD toolbar with a text filter, a family filter where the
+    facet has groups, a minimum count, sort and order. "grouped" is the default, the only view in
+    the page's HTML and what a reader without JavaScript gets: the groups (genre families, concept
+    categories; static/data/facets.json from scripts/catalog.py) as sections #family-<id>, or one
+    grid for a flat facet; `glossary` shows each concept as its glossary card, every concept
+    included. List, tiles, table and previews are built by static/js/facets.js from the same file
+    on first use, which also filters, sorts and orders every view. The toolbar is in the page from
+    its first paint (inert until the module is ready, hidden without JavaScript), so nothing moves
+    when it starts; below md it is one sticky row (filter, view, a Filters button for the rest).
+    Strings: data/i18n/ facet.*. -#}
+{% component facet_views(kind, terms, l, glossary=false) %}
+{%- set fx = load_data(path="static/data/facets.json") -%}
+{%- set tc = load_data(path="static/data/catalog.json") -%}
+{%- if kind in fx.families %}{% set groups = fx.families[kind] %}{% else %}{% set groups = [] %}{% endif -%}
+{%- set name_key = "tax.name." ~ kind -%}
+{#- Most used first; equal counts by name (a stable sort: by name descending, then by count, all
+    reversed), the order static/js/facets.js gives the same state. -#}
+{%- set ranked = terms | sort(attribute="name") | reverse | sort(attribute="page_count") | reverse -%}
+{%- set n_terms = fx.facets[kind].terms | length -%}
+{%- set field = "block w-full rounded-lg border border-gray-300 bg-gray-50 p-2.5 text-sm text-gray-900 focus:border-primary-500 focus:ring-primary-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400 dark:focus:border-primary-500 dark:focus:ring-primary-500" -%}
+{%- set lbl = "mb-2 block text-sm font-medium text-gray-900 dark:text-white" -%}
+{%- set tile = "flex items-center justify-between rounded-lg border border-gray-200 bg-white px-4 py-3 shadow-sm hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-gray-700" -%}
+{%- set count_badge = "ml-3 shrink-0 rounded-full bg-primary-100 px-2 py-0.5 text-xs font-medium text-primary-800 dark:bg-primary-900 dark:text-primary-300" -%}
+{%- set view_btn = "inline-flex items-center justify-center gap-2 border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-900 first:rounded-s-lg last:rounded-e-lg -ms-px first:ms-0 hover:bg-gray-100 hover:text-primary-700 focus:z-10 focus:outline-none focus:ring-2 focus:ring-primary-700 aria-pressed:z-10 aria-pressed:bg-primary-50 aria-pressed:text-primary-700 dark:border-gray-600 dark:bg-gray-800 dark:text-white dark:hover:bg-gray-700 dark:hover:text-white dark:focus:ring-primary-500 dark:aria-pressed:bg-gray-700 dark:aria-pressed:text-primary-300" -%}
+{%- set th_btn = "inline-flex items-center gap-1 rounded uppercase hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-primary-300 dark:hover:text-white dark:focus:ring-primary-800" -%}
+{%- set btn = "inline-flex items-center justify-center rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-900 hover:bg-gray-100 hover:text-primary-700 focus:outline-none focus:ring-4 focus:ring-gray-100 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white dark:focus:ring-gray-700" -%}
+{%- if groups | length > 0 %}{% set grouped_key = "facet.view.grouped" %}{% set views = [["grouped", "layers"], ["list", "list"], ["tiles", "grid"], ["table", "table"], ["previews", "photo"]] %}{% else %}{% set grouped_key = "facet.view.flat" %}{% set views = [["grouped", "pills"], ["list", "list"], ["tiles", "grid"], ["table", "table"], ["previews", "photo"]] %}{% endif -%}
+{%- if groups | length > 0 %}{% set sorts = ["count", "name", "family", "newest", "first", "artists"] %}{% else %}{% set sorts = ["count", "name", "newest", "first", "artists"] %}{% endif -%}
+{%- if n_terms > 0 %}
+{#- Where the toolbar stands while it is pinned under the navbar (a phone, scrolled past it): it
+    keeps the toolbar's height and its gap, so nothing below moves. Outside the views' stack, so
+    its own gap is never added. -#}
+<div data-fv-spacer aria-hidden="true"></div>
+{%- endif %}
+<div data-facet-views="{{ kind }}" data-src="{{ get_url(path='data/facets.json', cachebust=true) }}" class="space-y-6">
+  {%- if n_terms > 0 %}
+  {#- When the data of the other views cannot be had, the page says so (Pro alert) and stays the
+      grouped view; the toolbar, which would act on nothing, is hidden. -#}
+  <div data-fv-failed hidden role="alert" class="flex items-center gap-3 rounded-lg border border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-800 dark:border-yellow-800 dark:bg-gray-800 dark:text-yellow-300">{{ <icon name="info" cls="h-5 w-5 shrink-0" /> }}{{ <tx key="facet.failed" l={l} /> }}</div>
+  {#- The toolbar (Pro CRUD table header). Below md: one sticky row under the navbar, the filters in
+      a panel the Filters button opens; from md the panel is the toolbar's second row. -#}
+  <form data-fv-toolbar inert role="search" aria-label="{{ <tr key="facet.toolbar" l={l} /> }}" data-i18n-aria-label="facet.toolbar" action="" method="get" class="group/tb relative z-20 rounded-lg border border-gray-200 bg-white shadow-sm data-[stuck]:fixed data-[stuck]:inset-x-4 data-[stuck]:top-16 data-[stuck]:mt-0 data-[stuck]:shadow-md dark:border-gray-700 dark:bg-gray-800">
+    <div class="flex items-center gap-2 p-2 md:gap-3 md:p-4">
+      <div class="min-w-0 flex-1 md:max-w-sm">
+        <label for="fv-q" class="sr-only" data-i18n="facet.search">{{ l["facet.search"] }}</label>
+        <div class="relative">
+          {{ <input_icon name="filter" /> }}
+          <input type="search" id="fv-q" name="q" class="{{ field }} pl-10" placeholder="{{ l["facet.search_placeholder"] }}" data-i18n-placeholder="facet.search_placeholder" autocomplete="off" spellcheck="false">
+        </div>
+      </div>
+      <div class="shrink-0 md:hidden">
+        <label for="fv-view" class="sr-only" data-i18n="facet.view">{{ l["facet.view"] }}</label>
+        <select id="fv-view" name="view" class="{{ field }} w-auto pr-8">
+          {%- for v in views %}{% if v[0] == "grouped" %}{% set vk = grouped_key %}{% else %}{% set vk = "facet.view." ~ v[0] %}{% endif %}
+          <option value="{{ v[0] }}"{% if v[0] == "grouped" %} selected{% endif %} data-i18n="{{ vk }}">{{ l[vk] }}</option>
+          {%- endfor %}
+        </select>
+      </div>
+      <button type="button" data-fv-filters aria-expanded="false" aria-controls="fv-panel" title="{{ l["facet.filters"] }}" data-i18n-title="facet.filters" class="relative inline-flex h-[2.625rem] w-[2.625rem] shrink-0 items-center justify-center rounded-lg border border-gray-300 bg-gray-50 text-gray-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-primary-500 aria-expanded:border-primary-500 aria-expanded:text-primary-700 md:hidden dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600">{{ <icon name="sliders" cls="h-5 w-5" /> }}<span class="sr-only" data-i18n="facet.filters">{{ l["facet.filters"] }}</span><span data-fv-active hidden class="absolute -right-1.5 -top-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary-700 px-1 text-xs font-semibold text-white"></span></button>
+      <div role="group" aria-label="{{ l["facet.view"] }}" data-i18n-aria-label="facet.view" class="ml-auto hidden shrink-0 rounded-lg shadow-xs md:inline-flex">
+        {%- for v in views %}{% if v[0] == "grouped" %}{% set vk = grouped_key %}{% else %}{% set vk = "facet.view." ~ v[0] %}{% endif %}
+        <button type="button" data-fv-set-view="{{ v[0] }}" aria-pressed="{% if v[0] == "grouped" %}true{% else %}false{% endif %}" title="{{ l[vk] }}" data-i18n-title="{{ vk }}" class="{{ view_btn }}">{{ <icon name={v[1]} cls="h-4 w-4 shrink-0" /> }}<span class="sr-only xl:not-sr-only" data-i18n="{{ vk }}">{{ l[vk] }}</span></button>
+        {%- endfor %}
+      </div>
+    </div>
+    <div id="fv-panel" class="absolute -inset-x-px top-full z-30 mt-1 hidden rounded-lg border border-gray-200 bg-white p-4 shadow-lg group-data-[open]/tb:block md:static md:mt-0 md:block md:rounded-none md:border-0 md:border-t md:p-0 md:shadow-none dark:border-gray-700 dark:bg-gray-800">
+      <div class="grid grid-cols-2 gap-3 md:grid-cols-4 md:p-4">
+        {%- if groups | length > 0 %}
+        <div class="col-span-2 md:col-span-1">
+          <label for="fv-family" class="{{ lbl }}" data-i18n="facet.family.{{ kind }}">{{ l["facet.family." ~ kind] }}</label>
+          <select id="fv-family" name="family" class="{{ field }}">
+            <option value="" data-i18n="facet.family_any.{{ kind }}">{{ l["facet.family_any." ~ kind] }}</option>
+            {%- for g in groups %}
+            <option value="{{ g.id }}" data-i18n="{{ g.key }}">{{ l[g.key] }}</option>
+            {%- endfor %}
+          </select>
+        </div>
+        {%- endif %}
+        <div>
+          <label for="fv-sort" class="{{ lbl }}" data-i18n="facet.sort">{{ l["facet.sort"] }}</label>
+          <select id="fv-sort" name="sort" class="{{ field }}">
+            {%- for s in sorts %}{% if s == "family" %}{% set sk = "facet.family." ~ kind %}{% else %}{% set sk = "facet.sort." ~ s %}{% endif %}
+            <option value="{{ s }}"{% if s == "count" %} selected{% endif %} data-i18n="{{ sk }}">{{ l[sk] }}</option>
+            {%- endfor %}
+          </select>
+        </div>
+        <div>
+          <label for="fv-order" class="{{ lbl }}" data-i18n="facet.order">{{ l["facet.order"] }}</label>
+          <select id="fv-order" name="order" class="{{ field }}">
+            <option value="desc" selected data-i18n="facet.order.desc">{{ l["facet.order.desc"] }}</option>
+            <option value="asc" data-i18n="facet.order.asc">{{ l["facet.order.asc"] }}</option>
+          </select>
+        </div>
+        <div class="col-span-2 {% if groups | length > 0 %}md:col-span-1{% else %}md:col-span-2{% endif %}">
+          <label for="fv-min" class="{{ lbl }}" data-i18n="facet.min">{{ l["facet.min"] }}</label>
+          <input type="number" id="fv-min" name="min" min="1" step="1" inputmode="numeric" class="{{ field }}">
+        </div>
+      </div>
+      <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-3 md:mt-0 md:px-4 md:pb-3 dark:border-gray-700">
+        <p class="text-sm text-gray-500 dark:text-gray-400" data-fv-status>{{ <tr key="facet.status" l={l} vars={ {"shown": n_terms, "n": n_terms} } /> }}</p>
+        <button type="button" data-fv-reset class="{{ btn }}">{{ <icon name="refresh" cls="mr-2 h-4 w-4" /> }}{{ <tx key="facet.reset" l={l} /> }}</button>
+      </div>
+    </div>
+    <p class="sr-only" aria-live="polite" data-fv-live></p>
+  </form>
+  {%- endif %}
+
+  {#- grouped: the groups as sections (or one grid), today's view and the one without JavaScript. -#}
+  <div data-fv-view="grouped">
+  {%- if n_terms > 0 and groups | length > 0 %}
+    <nav aria-label="{{ l["facet.groups_nav." ~ kind] }}" data-i18n-aria-label="facet.groups_nav.{{ kind }}" class="mb-6 flex flex-wrap gap-2">
+      {%- for g in groups %}
+      <a href="#family-{{ g.id }}" data-fv-chip="{{ g.id }}" class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm font-medium {% if g.umbrella %}bg-gray-100 text-gray-800 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600{% else %}bg-primary-100 text-primary-800 hover:bg-primary-200 dark:bg-primary-900 dark:text-primary-300 dark:hover:bg-primary-800{% endif %}"><span data-i18n="{{ g.key }}">{{ l[g.key] }}</span><span class="font-normal tabular-nums">{{ g.count }}</span></a>
+      {%- endfor %}
+    </nav>
+    <div class="space-y-8">
+      {%- for g in groups %}
+      <section id="family-{{ g.id }}" data-fv-group="{{ g.id }}" aria-labelledby="family-{{ g.id }}-title" class="scroll-mt-20">
+        <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="family-{{ g.id }}-title" class="text-lg font-semibold text-gray-900 dark:text-white" data-i18n="{{ g.key }}">{{ l[g.key] }}</h2>
+          <span class="text-sm text-gray-500 dark:text-gray-400">{{ <tx key="chart.track_count" l={l} vars={ {"n": g.count} } /> }}</span>
+        </div>
+        {%- if glossary %}
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
+          {%- for i in g.cards %}{% set c = tc.concepts[i] %}
+          <div data-fv-term="{{ c.term }}">{{ <concept_card c={c} l={l} /> }}</div>
+          {%- endfor %}
+        </div>
+        {%- else %}
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {%- for t in ranked %}{% if t.name in g.terms %}
+          {%- set k = "term." ~ kind ~ "." ~ t.name %}{% if k in l %}{% set lab = l[k] %}{% else %}{% set lab = t.name %}{% endif %}
+          <a href="{{ t.permalink }}" data-fv-term="{{ t.name }}" class="{{ tile }}"><span class="truncate text-sm font-medium text-gray-900 dark:text-white">{{ lab }}</span><span class="{{ count_badge }}">{{ t.page_count }}</span></a>
+          {%- endif %}{% endfor %}
+        </div>
+        {%- endif %}
+      </section>
+      {%- endfor %}
+    </div>
+  {%- elif n_terms > 0 %}
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {%- for t in ranked %}
+      {%- set k = "term." ~ kind ~ "." ~ t.name %}{% if k in l %}{% set lab = l[k] %}{% else %}{% set lab = t.name %}{% endif %}
+      <a href="{{ t.permalink }}" data-fv-term="{{ t.name }}" class="{{ tile }}"><span class="truncate text-sm font-medium text-gray-900 dark:text-white">{{ lab }}</span><span class="{{ count_badge }}">{{ t.page_count }}</span></a>
+      {%- endfor %}
+    </div>
+  {%- else %}
+    {{ <empty_state title={l["tax.empty_title"]} text={l["tax.empty_text"]} tkey="tax.empty_title" xkey="tax.empty_text" /> }}
+  {%- endif %}
+  </div>
+
+  {%- if n_terms > 0 %}
+  {#- Skeletons (Pro placeholders) of the view a link names, shown from the first paint while
+      static/js/facets.js loads its data (the html element's data-fv-pending-state flag, set in the page's head): rows for
+      the list and the table, cards for tiles and previews. They hold the view's place, so nothing
+      on screen moves when it arrives. -#}
+  {%- set bone = "rounded-full bg-gray-200 dark:bg-gray-700" %}
+  <div data-fv-skeleton="rows" aria-hidden="true" class="hidden min-h-screen overflow-hidden rounded-lg bg-white shadow-md dark:bg-gray-800">
+    <div class="animate-pulse divide-y divide-gray-200 dark:divide-gray-700">
+      {%- for i in range(end=14) %}
+      <div class="flex items-center gap-4 px-4 py-4"><div class="h-3 w-1/3 {{ bone }}"></div><div class="ml-auto h-3 w-10 {{ bone }}"></div><div class="hidden h-3 w-24 sm:block {{ bone }}"></div></div>
+      {%- endfor %}
+    </div>
+  </div>
+  <div data-fv-skeleton="cards" aria-hidden="true" class="hidden min-h-screen grid-cols-1 content-start gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+    {%- for i in range(end=8) %}
+    <div class="animate-pulse overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800"><div class="aspect-video bg-gray-200 dark:bg-gray-700"></div><div class="space-y-3 p-4"><div class="h-3 w-1/2 {{ bone }}"></div><div class="h-1.5 w-full {{ bone }}"></div><div class="h-3 w-2/3 {{ bone }}"></div></div></div>
+    {%- endfor %}
+  </div>
+
+  {#- list, tiles and previews: one element per term (static/js/facets.js), laid out by data-layout. -#}
+  <ul data-fv-view="cards" data-layout="list" hidden aria-label="{{ l[name_key] }}" data-i18n-aria-label="{{ name_key }}" class="group/fv grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 data-[layout=list]:block data-[layout=list]:divide-y data-[layout=list]:divide-gray-200 data-[layout=list]:overflow-hidden data-[layout=list]:rounded-lg data-[layout=list]:border data-[layout=list]:border-gray-200 data-[layout=list]:bg-white data-[layout=list]:shadow-sm dark:data-[layout=list]:divide-gray-700 dark:data-[layout=list]:border-gray-700 dark:data-[layout=list]:bg-gray-800"></ul>
+
+  {#- table: the Pro advanced table, header, table and footer in one card; its rows are built by
+      static/js/facets.js. The first column stays in place while the table scrolls sideways. -#}
+  <div data-fv-view="table" hidden class="relative overflow-hidden bg-white shadow-md sm:rounded-lg dark:bg-gray-800">
+    {#- The caption's text, shown above the scrolling table so it never scrolls away on a phone; the
+        caption itself names the table for assistive technology. -#}
+    <div class="border-b border-gray-200 p-4 dark:border-gray-700" aria-hidden="true">
+      <p class="text-base font-semibold text-gray-900 dark:text-white" data-i18n="facet.caption" data-i18n-vars="{{ {"name": l[name_key]} | json_encode }}">{{ <tr key="facet.caption" l={l} vars={ {"name": l[name_key]} } /> }}</p>
+      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400" data-i18n="facet.caption_hint">{{ l["facet.caption_hint"] }}</p>
+    </div>
+    <div class="relative">
+    <div class="group/rg overflow-x-auto" role="region" tabindex="0" aria-labelledby="fv-caption" data-fv-scroll>
+      <table class="w-full text-left text-sm text-gray-500 dark:text-gray-400">
+        <caption id="fv-caption" class="sr-only"><span data-i18n="facet.caption" data-i18n-vars="{{ {"name": l[name_key]} | json_encode }}">{{ <tr key="facet.caption" l={l} vars={ {"name": l[name_key]} } /> }}</span>. <span data-i18n="facet.caption_hint">{{ l["facet.caption_hint"] }}</span></caption>
+        <thead class="bg-gray-50 text-xs uppercase text-gray-700 dark:bg-gray-700 dark:text-gray-300">
+          <tr>
+            {%- set one_key = "tax.one." ~ kind %}
+            {%- if groups | length > 0 %}{% set cols = [["name", one_key], ["family", "facet.family." ~ kind], ["count", "facet.col.tracks"], ["", "facet.col.share"], ["artists", "facet.col.artists"], ["first", "facet.col.years"], ["newest", "facet.col.newest"], ["", "facet.col.top"]] %}
+            {%- else %}{% set cols = [["name", one_key], ["count", "facet.col.tracks"], ["", "facet.col.share"], ["artists", "facet.col.artists"], ["first", "facet.col.years"], ["newest", "facet.col.newest"], ["", "facet.col.top"]] %}{% endif %}
+            {%- for c in cols %}
+            <th scope="col" class="whitespace-nowrap px-4 py-3{% if loop.first %} sticky left-0 z-10 bg-gray-50 transition-shadow group-data-[scrolled]/rg:shadow-[6px_0_8px_-6px_rgb(0_0_0/0.25)] dark:bg-gray-700{% endif %}"{% if c[0] %} data-fv-col="{{ c[0] }}"{% if c[0] == "count" %} aria-sort="descending"{% endif %}{% endif %}>
+              {%- if c[0] %}<button type="button" data-fv-sort="{{ c[0] }}" class="{{ th_btn }}"><span data-i18n="{{ c[1] }}">{{ l[c[1]] }}</span><span class="text-gray-400" data-fv-dir="none">{{ <icon name="sort" cls="h-3.5 w-3.5" /> }}</span><span hidden data-fv-dir="ascending">{{ <icon name="arrow-up" cls="h-3.5 w-3.5 text-primary-700 dark:text-primary-400" /> }}</span><span hidden data-fv-dir="descending">{{ <icon name="arrow-down" cls="h-3.5 w-3.5 text-primary-700 dark:text-primary-400" /> }}</span></button>
+              {%- else %}<span data-i18n="{{ c[1] }}">{{ l[c[1]] }}</span>{% endif -%}
+            </th>
+            {%- endfor %}
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    {#- More columns to the right: the edge fades while the table can scroll further. -#}
+    <div data-fv-more hidden aria-hidden="true" class="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-white to-transparent dark:from-gray-800"></div>
+    </div>
+    <p class="border-t border-gray-200 p-4 text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400" data-fv-showing></p>
+  </div>
+
+  <div data-fv-empty hidden class="space-y-4">
+    {{ <empty_state title={l["facet.empty_title"]} text={l["facet.empty_text"]} tkey="facet.empty_title" xkey="facet.empty_text" /> }}
+    <div class="flex justify-center"><button type="button" data-fv-reset class="{{ btn }}">{{ <icon name="refresh" cls="mr-2 h-4 w-4" /> }}{{ <tx key="facet.reset" l={l} /> }}</button></div>
+  </div>
+  {%- endif %}
+</div>
+{% endcomponent facet_views %}
 
 {#- A text within `max` characters. One that fits is itself. Else its sentences, while they fit,
     when they fill at least three quarters of the budget; else a cut at a word that never ends on

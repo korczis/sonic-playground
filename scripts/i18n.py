@@ -42,7 +42,9 @@ BUNDLE = ROOT / "static" / "data" / "i18n.json"
 PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
 USES = [
     (ROOT / "templates", "*.html", re.compile(r'l\["([a-z0-9_.]+)"\]|data-i18n(?:-[a-z-]+)?="([a-z0-9_.]+)"')),
-    (ROOT / "static" / "js", "*.js", re.compile(r"\bt\('([a-z0-9_.]+)'")),
+    # Sonic.t('key'), and a module's own helpers that take the key first (static/js/facets.js str,
+    # named).
+    (ROOT / "static" / "js", "*.js", re.compile(r"\b(?:t|str|named)\('([a-z0-9_.]+)'")),
 ]
 # Keys composed at run time from a known prefix and a facet or chart name; their full forms are
 # listed here so the check can prove them (and does, below).
@@ -53,6 +55,8 @@ EXTRA = CONTRACT["properties"]["extra"]["properties"]
 CONCEPT_CATEGORIES = json.loads((ROOT / "data" / "concept.schema.json").read_text(encoding="utf-8"))[
     "properties"]["category"]["enum"]
 VIZ = json.loads((ROOT / "data" / "visualizer.json").read_text(encoding="utf-8"))
+FACETS_FILE = ROOT / "static" / "data" / "facets.json"
+GROUPED = sorted(json.loads(FACETS_FILE.read_text(encoding="utf-8"))["families"]) if FACETS_FILE.exists() else []
 DYNAMIC = {
     "side.all.": ["genre", "sentiment"], "side.": ["genre", "sentiment"],
     "explorer.facet.": FACET_NAMES, "explorer.any.": FACET_NAMES,
@@ -61,6 +65,7 @@ DYNAMIC = {
     "concept.category.": CONCEPT_CATEGORIES,
     "yearbook.status.": ["present", "missing", "ambiguous", "skipped", "uncertain"],
     "yearbook.k.": ["items", "songs", "present", "missing"],
+    "date.month.": [str(m) for m in range(1, 13)],  # a date's month (templates/welcome.html)
     "track.": ["album", "release_year", "publisher", "video_duration", "country", "bpm", "key",
                "time_signature", "isrc"],
     "track.credits.": list(EXTRA["credits"]["properties"]),
@@ -77,8 +82,15 @@ DYNAMIC = {
     # in the settings, the parameters' labels beside their sliders.
     "viz.mode.": [m["id"] for m in VIZ["modes"]], "viz.hint.": [m["id"] for m in VIZ["modes"]],
     "viz.param.": list(VIZ["params"]),
-    "viz.group.": sorted({m["group"] for m in VIZ["modes"]}),
+    "viz.group.": list(VIZ["groups"]),
     "yearbook.page_": ["title", "description"],  # scripts/catalog.py, the derived yearbook pages
+    # The facet list pages (templates/components.html facet_views, static/js/facets.js): their
+    # views, sorts and table columns, and the group names of every facet that has groups
+    # (static/data/facets.json `families`, derived by scripts/catalog.py).
+    "facet.view.": ["grouped", "flat", "list", "tiles", "table", "previews"],
+    "facet.sort.": ["count", "name", "newest", "first", "artists"],
+    "facet.col.": ["tracks", "share", "artists", "years", "newest", "top"],
+    "facet.family.": GROUPED, "facet.family_any.": GROUPED, "facet.groups_nav.": GROUPED,
 }
 
 
