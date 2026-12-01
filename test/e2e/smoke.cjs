@@ -4609,13 +4609,18 @@ async function shot(page, name) {
       ? (process.env.SMOKE_FLASH_MODES ? process.env.SMOKE_FLASH_MODES.split(',') : 'all') : null;
     // SMOKE_FLASH_REACT=<r>: the extreme setting at that react (a reader's cap, with the safety on).
     if (process.env.SMOKE_FLASH_REACT) extreme.react = Number(process.env.SMOKE_FLASH_REACT);
+    // The club modes (data/visualizer.json group 'club') at the most a reader can set: 175 bpm,
+    // react and density at their caps (react_max, density_max). A measurement of wave 1 with
+    // hotfix 2 (main 4bc2757e, 2026-12-01) read beams 6.5-8 and lasers 4-9.5 there, fixed at
+    // their source (static/js/viz-stage.js); in linear light they read 0.5-1/1 and 0/0.
+    const capped = { mic: { bpm: 175, chord: [2, 6, 9] }, react: 1, density: 1 };
     const plan = [
       // pocket, chrome and garden too: offered (or re-admitted later) and never in this plan
       // before, garden read 5 a second on the page's own meter (a review, 2026-12-01).
       ['normal', every || ['flux', 'tidal', 'choir', 'starlane', 'hyperloop', 'ripple', 'swarm', 'tower',
         'pocket', 'chrome', 'garden'], extreme],
       ['reduced', every || ['chrome', 'tidal', 'tower', 'pocket'], extreme],
-      ...(every ? [['ordinary', every, ordinary]] : [])];
+      ...(every ? [['ordinary', every, ordinary]] : [['club', 'club', capped]])];
     for (const [kind, listed, at_] of plan) {
       const screen = { width: 1024, height: 768 };
       const motion = kind === 'reduced' ? { reducedMotion: 'reduce' } : {};
@@ -4623,7 +4628,10 @@ async function shot(page, name) {
       await context.grantPermissions(['microphone']);
       await page.addInitScript(musicMic, at_.mic);
       await page.goto(at(''), { waitUntil: 'load' });
-      const modes = listed === 'all' ? await page.evaluate(() => window.SonicVisualizer.modes()) : listed;
+      const conf = await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent));
+      if (kind === 'club') Object.assign(at_, { react: conf.safety.react_max, density: conf.safety.density_max });
+      const modes = listed === 'all' ? await page.evaluate(() => window.SonicVisualizer.modes())
+        : listed === 'club' ? conf.modes.filter((m) => m.group === 'club').map((m) => m.id) : listed;
       const withheld = await page.evaluate(() => Object.keys((JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {}));
       await page.evaluate((m) => window.SonicVisualizer.open(m), modes[0]);
       await showViz(page);
@@ -4666,11 +4674,13 @@ async function shot(page, name) {
       && r.meter.window.join() === '21,16' && r.meter.need === 85;
     // Each picture is judged on its own frame rate: judged on the slowest of its kind, one WebGL
     // mode at 2 fps on CI turned every picture's check into a note (a review, 2026-12-01).
-    for (const [kind, minFps, reads] of [['normal', 30, 3], ['reduced', 18, 1], ['ordinary', 30, 0]]) {
+    for (const [kind, minFps, reads] of [['normal', 30, 3], ['reduced', 18, 1], ['ordinary', 30, 0],
+      ['club', 30, 0]]) {
       const of = rows.filter((r) => r.kind === kind);
       if (!of.length) continue;
       const setting = kind === 'ordinary' ? '124 bpm, react 1 and density 1'
-        : `175 bpm, react ${extreme.react} and density 2`;
+        : kind === 'club' ? `175 bpm, react ${capped.react} and density ${capped.density} (the caps)`
+          : `175 bpm, react ${extreme.react} and density 2`;
       const judged = [];
       for (const r of of) {
         const agree = same(r) && Math.abs(r.meter.peakConcurrent - r.wcag.concurrent) <= 1
