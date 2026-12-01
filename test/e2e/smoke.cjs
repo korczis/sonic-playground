@@ -612,6 +612,12 @@ function govNow(page) {
 // its 15 fps a syncopated groove at no tempo (runs 46574410915, 2026-12-01; SMOKE_FPS=15
 // 2026-11-29). Such a check is judged at 30 fps or more, else reported (judgeAtRate).
 const ANALYSIS_FPS = 30;
+// A check that asks for every hit but one needs the page near its full rate: below 50 fps the
+// onsets lean on the 80 ms low-history rule, which finds most hits but not each one. Measured:
+// isolated clicks over a noise floor 6 of 6 at 60 fps, 5 and 4 of 6 at a capped 44 (main, r2p3);
+// a kick on every beat at 175 bpm under reduced motion 12 of 12 at 61, 10 of 12 at 45 (r2p3,
+// 2026-12-01).
+const EVERY_HIT_FPS = 50;
 
 async function vizFps(page) {
   const frame = () => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0));
@@ -2289,9 +2295,9 @@ async function shot(page, name) {
         // One hit of a kind may be lost to a dropped frame, and one kick may count as a snare too;
         // 95d6f38c counted every kick as a snare.
         const found = Object.values(s).every((x) => x.played >= 5 && x.found >= x.played - 1);
-        check(found && asSnare <= 1,
-          `visualiser: isolated hits${floor ? ' over a noise floor' : ''} are each found as what they `
-          + `are, a kick never as a snare (${JSON.stringify(s)}; ${asSnare} of ${kicks.length} kicks also a snare)`);
+        await judgeAtRate(page, { minFps: EVERY_HIT_FPS, fps: await rafFps(page), ok: found && asSnare <= 1,
+          said: `visualiser: isolated hits${floor ? ' over a noise floor' : ''} are each found as what they `
+          + `are, a kick never as a snare (${JSON.stringify(s)}; ${asSnare} of ${kicks.length} kicks also a snare)` });
       }
     }
     check(errors.length === 0, `visualiser (${label}): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
@@ -2502,7 +2508,7 @@ async function shot(page, name) {
       // onsets need 30 (the mastered mix's note), so a slower page is reported, not judged.
       const fps = { picture: await vizFps(page), page: await rafFps(page) };
       const said = `visualiser: under reduced motion a kick on every beat at 175 bpm is heard as in motion: every kick found, the tempo 175 or 88 (${k.found} of ${k.played} kicks; ${seen.join(' ')}; the picture at ${fps.picture} fps, the page at ${fps.page})`;
-      await judgeAtRate(page, { fps: fps.page, ok: right >= 9 && k.found >= k.played - 1 && k.played >= 10, said });
+      await judgeAtRate(page, { minFps: EVERY_HIT_FPS, fps: fps.page, ok: right >= 9 && k.found >= k.played - 1 && k.played >= 10, said });
     }
     check(errors.length === 0, `visualiser (analysis at ${label}): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -4321,7 +4327,10 @@ async function shot(page, name) {
       + `${quiet.map((v) => v.toFixed(3)).join(', ')} at gain 0.3; the least loud `
       + `${ratio.toFixed(2)}x the most quiet, above 1.1; the flash governor's least gain `
       + `${held.toFixed(2)})`;
-    await judgeAtRate(page, { ok: ratio > 1.1, said: said2 });
+    // prism is withheld (safety): its light is reported, not judged.
+    const prismHeld = await page.evaluate(() => 'prism' in ((JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {}));
+    if (prismHeld) console.log(`note ${said2}: withheld (safety), reported, not judged`);
+    else await judgeAtRate(page, { ok: ratio > 1.1, said: said2 });
     const errs = errors.length ? ': ' + errors.join(' | ') : '';
     check(errors.length === 0, `visualiser (flashes, prism): no console error${errs}`);
     await context.close();
@@ -4488,6 +4497,7 @@ async function shot(page, name) {
       await page.addInitScript(musicMic, at_.mic);
       await page.goto(at(''), { waitUntil: 'load' });
       const modes = listed === 'all' ? await page.evaluate(() => window.SonicVisualizer.modes()) : listed;
+      const withheld = await page.evaluate(() => Object.keys((JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {}));
       await page.evaluate((m) => window.SonicVisualizer.open(m), modes[0]);
       await showViz(page);
       await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
@@ -4512,7 +4522,7 @@ async function shot(page, name) {
         const sel = '[data-visualizer-stage] canvas';
         const r = await page.evaluate(fieldFlashes, { sel, ms: 4000 });
         const meter = before && await page.evaluate(hook);
-        rows.push({ kind, mode, fps: await vizFps(page), ...r, meter });
+        rows.push({ kind, mode, fps: await vizFps(page), ...r, meter, withheld: withheld.includes(mode) });
       }
       const errs = errors.length ? ': ' + errors.join(' | ') : '';
       check(errors.length === 0,
@@ -4538,6 +4548,14 @@ async function shot(page, name) {
       for (const r of of) {
         const agree = same(r) && Math.abs(r.meter.peakConcurrent - r.wcag.concurrent) <= 1
           && Math.abs(r.meter.peakField - r.wcag.field) <= 1;
+        // A withheld mode (safety) is offered to no reader and is withheld because it flashes:
+        // it is measured and reported, its readings the redesign's starting point.
+        if (r.withheld) {
+          console.log(`note visualiser (field flashes, ${kind}): ${r.mode} at ${setting}, withheld (safety): `
+            + `concurrent/field mean ${r.wcag.concurrent}/${r.wcag.field}, ${r.frames} frames, ${r.fps} fps; `
+            + `the meter ${same(r) ? `${r.meter.peakConcurrent}/${r.meter.peakField}` : 'on no such grid'}`);
+          continue;
+        }
         if (await judgeAtRate(null, { fps: r.fps, minFps, ok: r.wcag.concurrent <= 3 && r.wcag.field <= 3,
           said: `visualiser (field flashes, ${kind}): ${r.mode} at ${setting} flashes at most 3 times `
             + `a second (concurrent/field mean ${r.wcag.concurrent}/${r.wcag.field}, ${r.frames} frames, ${r.fps} fps)` })) {
@@ -4548,11 +4566,13 @@ async function shot(page, name) {
               + `the picture ${r.wcag.concurrent}/${r.wcag.field})` });
         }
       }
-      const read = judged.filter((r) => r.meter && r.meter.peakConcurrent + r.meter.peakField >= 1);
-      if (judged.length >= reads) {
-        check(read.length >= reads, `visualiser (flash meter, ${kind}): the meter read flashes in at least `
-          + `${reads} of the pictures judged (${read.map((r) => r.mode).join(', ') || 'none'})`);
-      }
+      // The meter read something wherever the picture flashed at all (a meter reading 0 agrees
+      // with a still picture only); a picture that read no flash here asks nothing of it.
+      const flashed = judged.filter((r) => r.wcag.concurrent + r.wcag.field >= 1);
+      const read = flashed.filter((r) => r.meter && r.meter.peakConcurrent + r.meter.peakField >= 1);
+      const want = Math.min(reads, flashed.length);
+      check(read.length >= want, `visualiser (flash meter, ${kind}): the meter read flashes in at least `
+        + `${want} of the pictures that flashed (${read.map((r) => r.mode).join(', ') || 'none'})`);
     }
     // Its cost, judged where the pictures draw fluently (a software GPU reads back slowly), with
     // this test's own reading of every frame competing for the GPU.
