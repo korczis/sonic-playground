@@ -37,3 +37,16 @@ spectrum bars, which their own look checks test. The design notes are in the r2p
   returns to the offered list only when a measurement shows at most three flashes a second at every
   setting (ordinary, extreme, reduced motion). A look check that collides is re-derived from the safe
   design with its measured numbers stated, not kept at the strobing value.
+
+## Follow-up of 2026-12-01: re-admission waits for a linear meter
+
+The redesigned pocket, tower, flux, choir and chrome read at most 3 flashes a second at every
+setting (fix/visualizer-r2p3: pocket 0.5/1.5, tower 0.5/2, flux 2.5/2.5, choir 1.5/0, chrome 2/2 at
+124 bpm, react 1). An independent review of 009ea2e2 then found that the page's flash meter and
+the smoke test's reference reader both average gamma-encoded bytes and linearise only the
+average: sparse bright detail reads far too low (a cell a quarter covered by white reads 0.051
+instead of 0.25). Every reading behind those re-admissions underestimates, so by the owner's own
+criterion (re-admitted only when measured at most 3) they are not proven. For the landing of
+r2p3 the five stay in `safety.withheld`, as do tidal (3/0 at 60 fps, 4.5/1 at a capped 44 fps),
+hyperloop, ripple, prism, fold, beams and lasers; re-admission moves to a follow-up branch, once
+the meter and the reader average light linearly.
