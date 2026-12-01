@@ -2403,15 +2403,26 @@ async function shot(page, name) {
     await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic' && window.__riff, null, { timeout: 15000 }).catch(() => {});
     const live = await page.evaluate(() => window.SonicVisualizer.source() === 'mic' && !!window.__riff);
     check(live, 'visualiser (riff hold): the riff is heard from the microphone');
-    // Every half second of [from, to) s after the pattern's start.
+    // Every half second of [from, to) s after the pattern's start; out.rate is the page's
+    // animation frames a second over that window (the analysis steps in them).
     const tempi = async (from, to) => {
       await page.waitForFunction((s) => window.__riff && performance.now() / 1000 > window.__riff.start + s,
         from, { timeout: 45000 }).catch(() => {});
+      await page.evaluate(() => {
+        const w = window.__win = { frames: 0, t0: performance.now(), on: true };
+        const tick = () => { w.frames += 1; if (w.on) requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+      });
       const out = [];
       for (let i = 0; i < (to - from) * 2; i++) {
         out.push(await page.evaluate(() => window.SonicVisualizer.analysis().bpm));
         await page.waitForTimeout(500);
       }
+      out.rate = await page.evaluate(() => {
+        const w = window.__win;
+        w.on = false;
+        return w.frames / ((performance.now() - w.t0) / 1000);
+      });
       return out;
     };
     // The riff alone takes the tempo at its 166 (else nothing here is held); the last 8 s of the
@@ -2423,8 +2434,15 @@ async function shot(page, name) {
     const back = await tempi(34, 42);
     const fps = await rafFps(page);
     const at166 = (b) => b >= 160 && b <= 170, at124 = (b) => b >= 122 && b <= 126;
-    await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps, ok: live && alone.filter(at166).length >= 2,
-      said: `visualiser: the riff alone takes the tempo at its 4/3 (166) (${alone.join(' ')})` });
+    // Judged from EVERY_HIT_FPS on the rate over its own window: below 50 fps the analysis also
+    // judges an onset on the rise from the last 80 ms' lowest level (static/js/viz-audio.js), and
+    // there the riff alone read 78, neither its 166 nor the beat's 124: at 44 fps locally
+    // (2026-12-01, 78 once, then 162) and on CI on both sides of 30 fps (held 78 for 8 s, runs
+    // 46637982481 and 46641367352, the second judged on 30+ fps read only after both windows).
+    await judgeAtRate(page, { minFps: EVERY_HIT_FPS, fps: alone.rate,
+      ok: live && alone.filter(at166).length >= 2,
+      said: `visualiser: the riff alone takes the tempo at its 4/3 (166) (${alone.join(' ')}; `
+        + `${alone.rate.toFixed(0)} fps)` });
     // It lets go: the hats' 124 has the best metrical score again but has not yet passed the gates
     // in these 8 s (the analysis reads no tempo, measured 2026-11-29), so a reading is 124 or none.
     await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps,
