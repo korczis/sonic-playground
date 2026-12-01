@@ -86,3 +86,9 @@ linear and the byte-averaged readings of the same frames side by side, read 1.5,
 60 fps by both: its spread is the picture's, not the readers'; withheld. Starlane read 3/3 at the
 reachable extreme at 60 fps, at the limit with no margin: fixed at its source in this branch, or
 withheld.
+
+Follow-ups left open by the third review (2026-12-01): the cinema's glow (`--viz-kick`, set
+from the raw kick in static/js/visualizer.js and drawn by styles/app.css outside the canvas)
+ignores the governor's depth and gain, and the meter reads luminance only, so a saturated red
+strobe dimmed to a gain of 0.35 could still be a WCAG red flash. Neither is fixed on
+fix/club-flash-safety.
