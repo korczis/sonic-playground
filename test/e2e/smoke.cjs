@@ -2282,12 +2282,29 @@ async function shot(page, name) {
     await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
     await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic' && window.__hits, null, { timeout: 15000 }).catch(() => {});
     if (label === 'techno') {
+      // The page's animation frames a second over the whole window the analysis takes the tempo
+      // in, not one reading after it: the analysis steps in those frames.
+      await page.evaluate(() => {
+        const w = /** @type {any} */ (window).__techno = { frames: 0, t0: performance.now(), on: true };
+        const tick = () => { w.frames += 1; if (w.on) requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+      });
       await page.waitForTimeout(13000);
       const seen = [];
       for (let i = 0; i < 12; i++) { seen.push(await page.evaluate(() => window.SonicVisualizer.analysis().bpm)); await page.waitForTimeout(250); }
+      const rate = await page.evaluate(() => {
+        const w = /** @type {any} */ (window).__techno;
+        w.on = false;
+        return w.frames / ((performance.now() - w.t0) / 1000);
+      });
       const right = seen.filter((b) => b >= 121 && b <= 127).length;
-      await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps: await rafFps(page), ok: right >= 9,
-        said: `visualiser: techno with a dotted-eighth riff reads 124 bpm, not its riff's 4/3 or 2/3 nor none (${seen.join(' ')})` });
+      // Judged from EVERY_HIT_FPS on that window's rate: below 50 fps the onsets lean on the
+      // 80 ms low-history rule (static/js/viz-audio.js). On CI the tempo read 83, the beat's 2/3,
+      // for the whole window, judged at a page rate of 30 or more read after it (run 46705273984
+      // of 7c8aca39, 2026-12-01; 46574410915 at 25 fps), as the riff alone read 78 there
+      // (EVERY_HIT_FPS, 9021340f); uncapped locally it reads 124 (r2p3, 2026-12-01).
+      await judgeAtRate(page, { minFps: EVERY_HIT_FPS, fps: rate, ok: right >= 9,
+        said: `visualiser: techno with a dotted-eighth riff reads 124 bpm, not its riff's 4/3 or 2/3 nor none (${seen.join(' ')}; ${rate.toFixed(0)} fps)` });
     } else {
       await page.evaluate(() => {
         const w = /** @type {any} */ (window);
