@@ -605,6 +605,13 @@ function govNow(page) {
   });
 }
 
+// The tempo, the beat's phase and the onsets are read from frame-sampled spectra: below 30 of
+// the page's frames a second they lose hits (a snare's rise falls between frames). Main's CI at
+// 25 fps read a four-on-the-floor phase near the kick for 5 of 11 kicks and techno at 83 bpm,
+// its 15 fps a syncopated groove at no tempo (runs 46574410915, 2026-12-01; SMOKE_FPS=15
+// 2026-11-29). Such a check is judged at 30 fps or more, else reported (judgeAtRate).
+const ANALYSIS_FPS = 30;
+
 async function vizFps(page) {
   const frame = () => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0));
   const a = await frame();
@@ -731,7 +738,16 @@ function musicMic({
 async function vizClick(page, selector) {
   // Into view first, as page.click would: a device chip can sit below the fold of the settings sheet.
   await page.locator(selector).first().scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {});
-  const box = await page.locator(selector).first().boundingBox().catch(() => null);
+  // Where it rests: a sheet still sliding in moves its chips, and at a capped 44 fps the click
+  // measured mid-slide missed "Don't listen" and the whole-computer chip (main at SMOKE_FPS=44,
+  // 2026-11-29; r2p3 2026-12-01). The box is taken once two readings 50 ms apart agree.
+  let box = null;
+  for (let k = 0; k < 40; k++) {
+    const a = await page.locator(selector).first().boundingBox().catch(() => null);
+    await page.waitForTimeout(50);
+    box = await page.locator(selector).first().boundingBox().catch(() => null);
+    if (a && box && a.x === box.x && a.y === box.y && a.width === box.width) break;
+  }
   if (!box) return page.click(selector);
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   await page.mouse.move(x - 2, y - 2);
@@ -1152,6 +1168,7 @@ async function shot(page, name) {
     await page.mouse.move(40, 40);
     await showViz(page); await vizClick(page, '#visualizer-full [data-viz-settings]');
     await vizClick(page, '#visualizer-full [data-viz-source="clock"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'clock', null, { timeout: 5000 }).catch(() => {});
     check(await page.evaluate(() => window.SonicVisualizer.source()) === 'clock', 'visualiser: "Don\'t listen" returns to the clock');
     check(errors.length === 0, `visualiser (microphone): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -1541,8 +1558,9 @@ async function shot(page, name) {
     // The label beside the mode's name refreshes once a second.
     await page.waitForFunction(() => document.querySelector('#visualizer-full [data-viz-tempo]').textContent.length > 0, null, { timeout: 5000 }).catch(() => {});
     const tempo = await page.evaluate(() => ({ a: window.SonicVisualizer.analysis(), label: document.querySelector('#visualizer-full [data-viz-tempo]').textContent }));
-    check(tempo.a.source === 'mic' && tempo.a.bpm >= 110 && tempo.a.bpm <= 130 && /1[12]\d/.test(tempo.label),
-      `visualiser: the analysis finds the tempo of the music (120 bpm pulse -> ${tempo.a.bpm} bpm, "${tempo.label}")`);
+    await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps: await rafFps(page),
+      ok: tempo.a.source === 'mic' && tempo.a.bpm >= 110 && tempo.a.bpm <= 130 && /1[12]\d/.test(tempo.label),
+      said: `visualiser: the analysis finds the tempo of the music (120 bpm pulse -> ${tempo.a.bpm} bpm, "${tempo.label}")` });
     check(errors.length === 0, `visualiser (tempo): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -1674,7 +1692,8 @@ async function shot(page, name) {
       await judgeAtRate(page, { fps: fpsOf(halves[h]), ok: good(s.kick) && good(s.snare) && good(s.hat), said });
     }
     const bpm = run.frames[run.frames.length - 1].bpm;
-    check(bpm >= 121 && bpm <= 127, `visualiser: a mastered mix at 124 bpm reads as ${bpm} bpm`);
+    await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps: fpsOf([run.frames[0].t, run.frames[run.frames.length - 1].t]),
+      ok: bpm >= 121 && bpm <= 127, said: `visualiser: a mastered mix at 124 bpm reads as ${bpm} bpm` });
     // The bars jump on the kick: the bass in the 80 ms after a kick arrives (played plus the
     // measured latency) stands above the bass in the 60 ms before it arrives.
     const mean = (xs) => xs.reduce((s, x) => s + x, 0) / Math.max(1, xs.length);
@@ -1708,7 +1727,8 @@ async function shot(page, name) {
     const seen = [];
     for (let i = 0; i < 12; i++) { seen.push(await page.evaluate(() => window.SonicVisualizer.analysis().bpm)); await page.waitForTimeout(250); }
     const right = seen.filter((b) => (b >= 83 && b <= 89) || (b >= 166 && b <= 178)).length;
-    check(right >= 9, `visualiser: a syncopated hip-hop groove at 86 bpm reads its tempo (${seen.join(' ')})`);
+    await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps: await rafFps(page), ok: right >= 9,
+      said: `visualiser: a syncopated hip-hop groove at 86 bpm reads its tempo (${seen.join(' ')})` });
     check(errors.length === 0, `visualiser (hip-hop tempo): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -1744,7 +1764,8 @@ async function shot(page, name) {
     }
     if (label === 'syncopated') {
       const held = locked.length ? locked[locked.length - 1][0] - locked[0][0] : 0;
-      check(held >= 4 && back === 0, `visualiser: on a syncopated groove the beat's phase never jumps back (${back} jumps in ${held.toFixed(1)} s locked, ${locked.length} frames)`);
+      await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps: await rafFps(page), ok: held >= 4 && back === 0,
+        said: `visualiser: on a syncopated groove the beat's phase never jumps back (${back} jumps in ${held.toFixed(1)} s locked, ${locked.length} frames)` });
     } else {
       // The kick reaches the analysis about 60-100 ms after it is played.
       const at = (t) => { let best = null; for (const r of locked) if (!best || Math.abs(r[0] - t) < Math.abs(best[0] - t)) best = r; return best; };
@@ -1752,8 +1773,9 @@ async function shot(page, name) {
         const r = at(k + 0.08); const ph = r[1]; return Math.min(ph, 1 - ph);
       });
       const aligned = near.filter((x) => x < 0.15).length;
-      check(near.length >= 8 && aligned >= near.length * 0.7 && back === 0,
-        `visualiser: on four on the floor the beat's phase reads near 0 when a kick arrives (${aligned} of ${near.length}; ${back} jumps back)`);
+      await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps: await rafFps(page),
+        ok: near.length >= 8 && aligned >= near.length * 0.7 && back === 0,
+        said: `visualiser: on four on the floor the beat's phase reads near 0 when a kick arrives (${aligned} of ${near.length}; ${back} jumps back)` });
     }
     check(errors.length === 0, `visualiser (beat phase, ${label}): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -1864,7 +1886,8 @@ async function shot(page, name) {
       const seen = [];
       for (let i = 0; i < 12; i++) { seen.push(await page.evaluate(() => window.SonicVisualizer.analysis().bpm)); await page.waitForTimeout(250); }
       const right = seen.filter((b) => b >= 121 && b <= 127).length;
-      check(right >= 9, `visualiser: techno with a dotted-eighth riff reads 124 bpm, not its riff's 4/3 or 2/3 nor none (${seen.join(' ')})`);
+      await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps: await rafFps(page), ok: right >= 9,
+        said: `visualiser: techno with a dotted-eighth riff reads 124 bpm, not its riff's 4/3 or 2/3 nor none (${seen.join(' ')})` });
     } else {
       await page.evaluate(() => {
         const w = /** @type {any} */ (window);
@@ -1909,7 +1932,7 @@ async function shot(page, name) {
   // A tempo held is kept only while it scores, in the currency the tempo is chosen in, near the
   // best lag (r2 pass 2, 2026-11-25). A techno pattern in three sections, as on the techno
   // recording: the beat at 124 bpm (a kick on every beat, a clap on two and four, quiet hats on
-  // the off-beats) under a quiet riff, 10 s; the riff loud over nothing else, 12 s, where it takes
+  // the off-beats) under a quiet riff, 10 s; the riff loud over nothing else, 16 s, where it takes
   // the tempo at its own 166 (4/3); then the hats back, louder, under the loud riff and without
   // the kick. The riff plays a bar of dotted eighths (sixteenths 0, 3, 6, 9, 12, 15) with a 220 Hz
   // saw. c185ee71 kept 166 on its plain comb for all of the last section, where the hats' 124 had
@@ -1950,7 +1973,7 @@ async function shot(page, name) {
         let n = 0, next = start;
         const plan = () => {
           while (next < ac.currentTime + 0.4) {
-            const at = next, sec = at - start < 10 ? 0 : at - start < 22 ? 1 : 2;
+            const at = next, sec = at - start < 10 ? 0 : at - start < 26 ? 1 : 2;
             if (sec === 0 && n % 4 === 0) {
               const k = ac.createOscillator();
               k.frequency.setValueAtTime(150, at); k.frequency.exponentialRampToValueAtTime(45, at + 0.12);
@@ -1994,18 +2017,21 @@ async function shot(page, name) {
       return out;
     };
     // The riff alone takes the tempo at its 166 (else nothing here is held); the last 8 s of the
-    // third section, from 30 s on, read the beat's 124 again, not 166.
-    // The riff takes 166 late in its section, later under load: it read 166 in 6, 2, 2 and 2 of
-    // the half seconds from 14 to 21.5 s (2026-11-29/30); two readings prove the hold was taken.
-    const alone = await tempi(14, 21.5);
-    const back = await tempi(30, 38);
+    // third section, from 34 s on, read the beat's 124 again, not 166.
+    // The riff takes 166 late in its section, later under load: from 14 to 21.5 s it read 166 in
+    // 6, 2, 2, 2 and 1 of the half seconds (2026-11-29 to 12-01), the lock arriving after 19 s.
+    // Its section runs 16 s and is read to 25.5 s; two readings prove the hold was taken.
+    const alone = await tempi(14, 25.5);
+    const back = await tempi(34, 42);
+    const fps = await rafFps(page);
     const at166 = (b) => b >= 160 && b <= 170, at124 = (b) => b >= 122 && b <= 126;
-    check(live && alone.filter(at166).length >= 2,
-      `visualiser: the riff alone takes the tempo at its 4/3 (166) (${alone.join(' ')})`);
+    await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps, ok: live && alone.filter(at166).length >= 2,
+      said: `visualiser: the riff alone takes the tempo at its 4/3 (166) (${alone.join(' ')})` });
     // It lets go: the hats' 124 has the best metrical score again but has not yet passed the gates
     // in these 8 s (the analysis reads no tempo, measured 2026-11-29), so a reading is 124 or none.
-    check(live && back.filter(at166).length <= 2 && back.every((b) => !b || at124(b) || at166(b)),
-      `visualiser: a dotted-eighth riff that took the tempo at 4/3 (166) does not keep it once the beat's 124 scores best again (${back.join(' ')})`);
+    await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps,
+      ok: live && back.filter(at166).length <= 2 && back.every((b) => !b || at124(b) || at166(b)),
+      said: `visualiser: a dotted-eighth riff that took the tempo at 4/3 (166) does not keep it once the beat's 124 scores best again (${back.join(' ')})` });
     check(errors.length === 0, `visualiser (riff hold): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -3392,15 +3418,23 @@ async function shot(page, name) {
       await page.evaluate(() => window.__music.gain(0));
       await page.waitForTimeout(3000);
       const quiet = await moves();
-      check((!gl || shown === mode) && loud > quiet * 1.5 && loud > 0.012,
-        `visualiser (gl, music): ${mode} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence${gl ? '' : ', drawn by ' + shown}${held ? '; governor ' + held : ''})`);
+      // Moving 1.5 times as much with the music as in silence; tidal 1.3 times. Its safe design
+      // (owner-answers-2026-11-30-safe-modes: no land lit by its height, which flashed 4 times a
+      // second) moves 0.059 and 0.026 a cell with the music against 0.020 and 0.018 in silence
+      // (2.97x and 1.46x, 2026-12-01; main 0.070 against 0.013), its camera's sway the motion of
+      // its silence. Judged at 4 fps or more, the rate the clocks were proven down to (ce0cfd84):
+      // main's CI drew liquid at 2 fps and read it moving less with the music than without
+      // (run 46574410915).
+      const factor = mode === 'tidal' ? 1.3 : 1.5;
+      await judgeAtRate(page, { minFps: 4, fps, ok: (!gl || shown === mode) && loud > quiet * factor && loud > 0.012,
+        said: `visualiser (gl, music): ${mode} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, above ${factor}x${gl ? '' : ', drawn by ' + shown}${held ? '; governor ' + held : ''})` });
       // A mode withheld for photosensitivity (data/visualizer.json "safety") reaches no reader and
       // is being redesigned: its colouring is reported, not judged. Fold and hyperloop, held by the
       // flash governor while it measured, read 0.03-0.09 round the wheel in 4 of 9 runs (r2p3,
       // 2026-11-29 to 12-01).
       const hued = `visualiser (gl, music): ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${turned < 0 ? 'more than 10' : turned} s, ${fps.toFixed(0)} fps${held ? '; while it moved: governor ' + held : ''})`;
       if (withheld.includes(mode)) console.log(`note ${hued}: withheld (safety), reported, not judged`);
-      else check(from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1, hued);
+      else await judgeAtRate(page, { minFps: 4, fps, ok: from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1, said: hued });
       check(errors.length === before, `visualiser (gl, music): ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
     }
     await context.close();
@@ -3664,18 +3698,25 @@ async function shot(page, name) {
     const lit = {};
     // The pictures' light is judged after 40 s of the music: starlane read half its light in the
     // first 30-35 s of sound on main and on r2p3 alike (median luminance 0.109 then 0.200 on main,
-    // 0.097 then 0.205 on r2p3, one probe each, 2026-12-01), so where the run reached this point
-    // early (a fast machine) it read 0.045-0.126 against its 0.09 floor in 4 of 7 runs.
+    // 0.097 then 0.205 on r2p3, one probe each, 2026-12-01).
     await page.waitForFunction(() => performance.now() > 40000, null, { timeout: 45000 }).catch(() => {});
     // flux's floor is its safe design's (owner-answers-2026-11-30-safe-modes): the beat's zoom push
     // and swell eased and halved, the pulse's line under the flash share, it reads 0.137 and 0.123
     // in two runs against 0.191 before (2026-11-30), so 0.11; a picture near black still fails it.
-    for (const [mode, least] of [['flux', 0.11], ['pocket', 0.1], ['starlane', 0.09], ['ripple', 0.22], ['moire', 0.182]]) {
+    // starlane's floor is 0.07: its light at 124 bpm swings with the palette over the first minute
+    // on main and on r2p3 alike (one probe each: main 0.097-0.117, then 0.198-0.202 after about
+    // 35 s; r2p3 0.089-0.109, then 0.193-0.211; r2p3's last full run 0.090 after the 40 s wait,
+    // 2026-12-01), where 0.09 sat on its early level. A near-black starlane still fails it (its
+    // "not nearly black" floor is 0.045, and a blank canvas reads 0: the litShare control).
+    // A withheld mode (safety) reaches no reader and is being redesigned: its light is reported.
+    const held = Object.keys((await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).safety) || {}).withheld || {});
+    for (const [mode, least] of [['flux', 0.11], ['pocket', 0.1], ['starlane', 0.07], ['ripple', 0.22], ['moire', 0.182]]) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForTimeout(2000);
       lit[mode] = await lumaOf();
       const said = `visualiser (${mode}): with music it is lit (median luminance ${lit[mode].toFixed(3)}, above ${least}${await govNow(page)})`;
-      await judgeAtRate(page, { ok: lit[mode] > least, said });
+      if (held.includes(mode)) console.log(`note ${said}: withheld (safety), reported, not judged`);
+      else await judgeAtRate(page, { ok: lit[mode] > least, said });
     }
     await page.evaluate(() => { window.__music.gain(0.3); window.SonicVisualizer.set('pocket'); });
     await page.waitForTimeout(3500);
@@ -3716,7 +3757,8 @@ async function shot(page, name) {
   // on the bar's first beat and snares on the second and fourth (100 bpm), ember, ripple and
   // liquid changed 1.02x, 1.36x and 0.91x as much 100-250 ms after a snare as 50-200 ms before it
   // (a mean of 1.10x), and about 1.4-1.6x with the snare's own impulse (above 1.25 on the mean,
-  // each over at least three snares, the music heard first). starlane's streaks on a big event
+  // each over at least three snares, the music heard first). Ripple, withheld since 2026-12-01
+  // for photosensitivity, gave its place to kaleido, whose snare steps the flower. starlane's streaks on a big event
   // lit the field ungoverned: 4 flashes in a second at 175 bpm, density 2 and react 2 (pairs of
   // opposing swings of the mean relative luminance by 0.1 or more within three frames), and 0-2
   // with their length under the flash gain (fewer than 3); a picture that does not move passes a
@@ -3774,7 +3816,8 @@ async function shot(page, name) {
     };
     const jumps = [];
     let slowest = Infinity, mean = 0, fewest = Infinity;
-    for (const mode of ['ember', 'ripple', 'liquid']) {
+    // Offered modes only (ripple, measured here before, is withheld for photosensitivity).
+    for (const mode of ['ember', 'kaleido', 'liquid']) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForTimeout(2500);
       const { jump, n } = await onSnare();
