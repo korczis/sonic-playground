@@ -742,15 +742,16 @@
   ];
   // The crystal on black: its edge a line of light in its grain's colour, its inside dark and
   // lit by relief, brighter where it grew in a loud passage; the latent heat glows in the key
-  // at the growing tips; the view turns slowly at the music's pace, breathes on the beat and a
-  // kick pushes it in.
+  // at the growing tips; the view turns slowly at the music's pace and breathes a little on the
+  // beat. No push or glint on the kick: its edges moved and lit on every kick, and it read 3
+  // flashes a second at 124 bpm and a capped 44 fps (main's reader, 2026-12-01).
   var EM_SHOW = [
     VIVID,
     'uniform sampler2D uState; uniform vec2 uSim; uniform float uSpinV;',
     'void main() {',
     '  vec2 asp = vec2(uRes.x / uRes.y, 1.0);',
     '  vec2 uv = rot((vUv - 0.5) * asp, uSpinV) / asp',
-    '    * (1.0 - (0.07 * uPunch + 0.03 * uPulse) * uMotion * mix(0.4, 1.0, uFlash)) + 0.5;',
+    '    * (1.0 - 0.02 * uPulse * uMotion * mix(0.4, 1.0, uFlash)) + 0.5;',
     '  vec2 px = 1.0 / uSim;',
     '  vec4 s = texture2D(uState, uv);',
     '  float pe = texture2D(uState, uv + vec2(px.x, 0.0)).r, pw = texture2D(uState, uv - vec2(px.x, 0.0)).r;',
@@ -763,7 +764,7 @@
     '  float solid = smoothstep(0.4, 0.6, p);',
     '  vec3 ink = vivid(even(tone(s.b * 2.0 - 1.0)));',
     '  vec3 col = ink * solid * (0.025 + 0.12 * s.a) * (0.4 + 0.9 * light);',
-    '  col += mix(ink, vec3(1.0), 0.2) * edge * (0.85 + 0.3 * uPunch * uFlash);',
+    '  col += mix(ink, vec3(1.0), 0.2) * edge * 0.85;',
     // The heat glows only just outside the interface: the melt far from it warms up as the crystal
     // grows (to about K times the solid's share) and, lit, it filled the screen.
     '  col += vivid(even(tone(0.6))) * 1.2 * smoothstep(0.7, 1.2, s.g) * smoothstep(0.02, 0.3, p) * (1.0 - solid) * 0.3 * (0.4 + 0.6 * loud());',
