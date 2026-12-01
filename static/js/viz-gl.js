@@ -830,15 +830,17 @@
     // them twice as wide (and the land twice as bright) at a low scale as at full scale, where the
     // land was near black in 24-29% of rock's frames (round 2 pass 2: a mean luminance of .055
     // when pass 1's runs had stepped the scale down, .035 at full scale, the same code).
-    // Between the lines the land is lit as high as it stands, so a passage that raises it brightens
-    // it: lines alone on black left it near black in every frame of a 124 bpm groove (a mean linear
-    // luminance of .018; round 2 pass 2).
+    // Pass 2 lit the land between the lines as high as it stood (lines alone on black read a mean
+    // linear luminance of .018 on a 124 bpm groove): every kick that raised the land then lit the
+    // whole terrain, 4 flashes a second at 124 bpm against main's 0, and the governor that held it
+    // took its motion with the music (0.023 a cell against 0.070). The fill is gone, the lines carry
+    // the light as on main: 2.5/0 at 124 bpm and at 175 bpm react 3, moving 0.059 (2026-12-01).
     '  float px = max(1.5, uRes.y * 0.0036);',
     '  float ridge = 1.0 - smoothstep(0.0, fwidth(vRow) * px, abs(fract(vRow + 0.5) - 0.5));',
     '  float bb = vBand * 47.0 / 4.0;',
     '  float rib = 1.0 - smoothstep(0.0, fwidth(bb) * px * 0.8, abs(fract(bb + 0.5) - 0.5));',
     '  vec3 ink = tone(vBand * 2.0 - 1.0);',
-    '  vec3 c = deep(0.006 + vH * 0.08) + even(ink) * vH * vH * 0.22',
+    '  vec3 c = deep(0.006 + vH * 0.08)',
     '    + ink * (ridge * (0.25 + vH * 1.6) + rib * 0.08 * (0.2 + vH));',
     '  c += accentC() * smoothstep(0.5, 1.0, vH) * ridge * (0.5 + 0.4 * uFlash);',
     // The hats glint on a scattered fifth of the ridge cells.
