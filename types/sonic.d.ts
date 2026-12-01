@@ -266,7 +266,8 @@ interface SonicVizVideoState {
   kind: '' | 'file' | 'camera' | 'capture';
   /** The clips' blob: URLs (this origin's; alive while the controller's page is). */
   files: string[];
-  device: string;
+  /** The camera's id (this document's own) and its name, which a projector's output opens. */
+  device: string; label: string;
   blend: string; amount: number; music: number;
 }
 

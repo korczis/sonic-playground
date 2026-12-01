@@ -1445,13 +1445,13 @@
     // `vid.target` instead; the blend pass then draws to the screen. Built on the first frame with a
     // video, released when the video has gone.
     var setTarget = renderer.setRenderTarget.bind(renderer);
-    var vid = { target: null, pass: null, tex: null, el: null, op: '', now: 0, last: null, aspect: 16 / 9 };
+    var vid = { target: null, pass: null, tex: null, el: null, src: null, op: '', now: 0, last: null, aspect: 16 / 9 };
     renderer.setRenderTarget = function (t, face, level) { return setTarget(t || vid.target || null, face, level); };
     function blendFree() {
       if (vid.target) vid.target.dispose();
       if (vid.pass) vid.pass.dispose();
       if (vid.tex) vid.tex.dispose();
-      vid.target = vid.pass = vid.tex = vid.el = vid.last = null;
+      vid.target = vid.pass = vid.tex = vid.el = vid.src = vid.last = null;
       vid.op = '';
       vid.now = 0;
       el.removeAttribute('data-visualizer-blend');
@@ -1463,9 +1463,11 @@
      * @param {SonicVizVideoLayer} v @param {SonicVizMap} m @param {number} dt
      */
     function blendAmount(v, m, dt) {
+      // The first op is taken at once (from nothing, the amount rises from 0 anyway).
+      if (!vid.op) vid.op = v.op;
       var music = m.reduced ? 0 : v.music;
       var drive = Math.min(1, 0.35 + 0.65 * Math.max(m.punch * m.flashGain, 1 - m.morph));
-      var want = v.op === vid.op || !vid.op ? v.amount * (1 - music + music * drive) : 0;
+      var want = v.op === vid.op ? v.amount * (1 - music + music * drive) : 0;
       var rate = (m.reduced ? v.calm : v.slew) * Math.min(0.1, Math.max(0, dt));
       vid.now += Math.max(-rate, Math.min(rate, want - vid.now));
       if (vid.now <= 1e-3 && v.op !== vid.op) vid.op = v.op;
@@ -1482,9 +1484,14 @@
           uAmount: { value: 0 }, uKeyLo: { value: 0.3 }, uKeyHi: { value: 0.65 }, uFloor: { value: 0 },
           uVidScale: { value: new THREE.Vector2(1, 1) } });
       }
-      if (vid.el !== layer.el) {
+      // A texture per source: three's VideoTexture follows its element's frames by a chain of
+      // requestVideoFrameCallback, which a new source can break, leaving the last clip's frame
+      // on screen. (A video that has gone keeps its texture: it fades out on its last frame.)
+      var src = v ? v.el.srcObject || v.el.currentSrc || v.el.src : vid.src;
+      if (vid.el !== layer.el || vid.src !== src || !vid.tex) {
         if (vid.tex) vid.tex.dispose();
         vid.el = layer.el;
+        vid.src = src;
         vid.tex = new THREE.VideoTexture(layer.el);
         vid.tex.minFilter = THREE.LinearFilter;
         vid.tex.magFilter = THREE.LinearFilter;

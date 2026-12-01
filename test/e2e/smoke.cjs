@@ -3538,22 +3538,25 @@ async function shot(page, name) {
       && files.checked === 'true' && files.status.includes('viz-white.webm'),
       `viz video: two clips picked play as a loop list, muted, from this computer (${JSON.stringify(files)})`);
     // The next clip (V): never a cut. The playing clip fades out through the picture alone (by
-    // time, at the slew), the next comes in from 0; no frame jumps in light on the way. (The clips
-    // are 4 s long: the white one has just started.)
+    // time, at the slew), the next comes in from 0; the light never changes faster than the slew
+    // lets it (1.5 a second; per frame, a long frame's step is longer). The clips are 4 s long:
+    // picked again, the white one has just started.
     await page.mouse.move(70, 70);
     await page.evaluate(() => { window.SonicVizVideo.music(0); window.SonicVizVideo.amount(1); });
+    await pickClips(page, [CLIP.white, CLIP.black]);
     await blendAt(page, 'screen', 1);
     const fading = rampOf(page, 2500);
     await page.keyboard.press('v');
     const cut = await fading;
-    const into = cut.findIndex((r) => r.clip === 2);
+    const from = cut[0].clip;
+    const into = cut.findIndex((r) => r.clip !== from);
     const cutFps = cut.length / 2.5;
-    check(into > 0 && cut.slice(0, into).every((r) => r.clip === 1) && cut[into].a <= 0.002 && cut[into - 1].a < 0.1
-      && cut.slice(into).some((r) => r.a > 0.5),
-      `viz video: V plays the next clip, faded out first, then in (${cut.filter((r, i) => i % 6 === 0).map((r) => r.clip + ':' + r.a.toFixed(2)).join(' ')})`);
-    const cutStep = Math.max(...cut.slice(1).map((r, i) => Math.abs(r.y - cut[i].y)));
-    await judgeAtRate(page, { fps: cutFps, ok: cutStep < 0.1,
-      said: `viz video: no frame of a change of clip jumps in light (${cutStep.toFixed(3)} at ${Math.round(cutFps)} fps)` });
+    check(from === 1 && into > 0 && cut[into].clip === 2 && cut[into].a <= 0.002 && cut.slice(into).some((r) => r.a > 0.5),
+      `viz video: V plays the next clip, faded out first, then in (${cut.filter((r, i) => i % 6 === 0 || i === into).map((r) => r.clip + ':' + r.a.toFixed(3)).join(' ')})`);
+    const cutSteps = cut.slice(1).map((r, i) => ({ t: Math.round(r.t), a: r.a, x: Math.abs(r.y - cut[i].y) - 1.5 * (r.t - cut[i].t) / 1000 }));
+    const cutStep = cutSteps.reduce((m, q) => (q.x > m.x ? q : m), { x: -1 });
+    await judgeAtRate(page, { fps: cutFps, ok: cutStep.x < 0.03,
+      said: `viz video: the light of a change of clip never moves faster than the slew (excess ${cutStep.x.toFixed(3)} at ${cutStep.t} ms, amount ${cutStep.a}, ${Math.round(cutFps)} fps)` });
     // B: the next blend.
     await page.keyboard.press('b');
     check(await page.evaluate(() => window.SonicVizVideo.state().blend) === 'add', 'viz video: B plays the next blend');
@@ -3843,6 +3846,13 @@ async function shot(page, name) {
       await out.waitForLoadState('load');
       const view = await context.newPage();
       const viewErrors = watch(view);
+      // What the output asked of the camera, and what it got (said in the camera's check).
+      await view.addInitScript(() => {
+        const md = navigator.mediaDevices, gum = md.getUserMedia.bind(md);
+        window.__asked = [];
+        md.getUserMedia = (c) => gum(c).then((st) => { window.__asked.push('ok ' + JSON.stringify(c)); return st; },
+          (e) => { window.__asked.push(e.name + ': ' + e.message + ' ' + JSON.stringify(c)); throw e; });
+      });
       await view.goto(out.url(), { waitUntil: 'load' });
       await page.evaluate(() => window.SonicVizVideo.amount(0.9));
       await view.waitForFunction(() => window.SonicVizVideo && window.SonicVizVideo.kind() === 'file' && !!window.SonicVizVideo.layer()
@@ -3856,7 +3866,7 @@ async function shot(page, name) {
       await view.waitForFunction(() => window.SonicVizVideo.kind() === 'camera' && !!window.SonicVizVideo.layer(), null, { timeout: 10000 }).catch(() => {});
       const oc = await view.evaluate(() => window.SonicVizVideo.state());
       const pc = await page.evaluate(() => window.SonicVizVideo.state());
-      check(oc.kind === 'camera' && oc.device === pc.device, `viz video (projector): the output opens the controller's camera itself (${oc.device === pc.device})`);
+      check(oc.kind === 'camera' && oc.label.length > 0 && oc.label === pc.label, `viz video (projector): the output opens the controller's camera itself (${JSON.stringify({ output: oc, controller: pc, asked: await view.evaluate(() => window.__asked) })})`);
       // A shared screen: the output asks for its own at its first click or key there.
       await page.evaluate(() => window.SonicVizVideo.start('capture'));
       await view.waitForFunction(() => window.SonicVizVideo.kind() === 'capture', null, { timeout: 10000 }).catch(() => {});

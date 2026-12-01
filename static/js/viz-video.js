@@ -78,7 +78,7 @@
   // ---- The input: one muted video element, never in the page. ---------------------------------
 
   var live = { kind: '', files: /** @type {{name: string, url: string, own: boolean}[]} */ ([]), index: 0,
-    stream: /** @type {MediaStream | null} */ (null), device: '', waiting: false };
+    stream: /** @type {MediaStream | null} */ (null), device: '', label: '', waiting: false };
   /** @type {HTMLVideoElement | null} */
   var video = null;
   function element() {
@@ -130,7 +130,9 @@
   /** The blend pass drew the layer at amount a (static/js/viz-gl.js). @param {number} a */
   function drawn(a) {
     swap.drawnAt = performance.now();
-    if (swap.fn && a <= 1e-3) swapNow();
+    // After the frame that drew it: emptied inside the frame, the element would be uploaded
+    // with no video (a WebGL warning).
+    if (swap.fn && a <= 1e-3) Promise.resolve().then(function () { if (swap.fn) swapNow(); });
   }
   function swapNow() {
     var fn = swap.fn;
@@ -183,6 +185,7 @@
     live.stream = stream;
     var track = stream.getVideoTracks()[0];
     live.device = kind === 'camera' && track && track.getSettings ? track.getSettings().deviceId || '' : '';
+    live.label = kind === 'camera' && track ? track.label : '';
     // The reader ended the share (the browser's own "Stop sharing"), or the camera went.
     if (track) track.addEventListener('ended', function () { if (live.stream === stream) stop(); });
     var el = element();
@@ -205,11 +208,27 @@
     input.click();
     return Promise.resolve();
   }
-  function camera(device) {
+  /** @param {string} device its id here, or '' for the default @param {string=} label its name */
+  function camera(device, label) {
     var md = navigator.mediaDevices;
     var want = device ? { deviceId: { exact: device } } : true;
     if (!md || !md.getUserMedia) return Promise.reject(new Error('no camera')); // untested: every browser the tests run has mediaDevices
-    return md.getUserMedia({ video: want, audio: false }).then(function (s) {
+    return md.getUserMedia({ video: want, audio: false }).catch(function (e) {
+      // A camera's id is the asking document's own where the permission is not kept (a projector's
+      // output asks with its controller's): the camera of that name, or the default one.
+      if (!label || e.name !== 'OverconstrainedError') throw e;
+      return md.getUserMedia({ video: true, audio: false }).then(function (s) {
+        return md.enumerateDevices().then(function (list) {
+          var named = list.filter(function (d) { return d.kind === 'videoinput' && d.label === label; })[0];
+          var got = s.getVideoTracks()[0];
+          if (!named || got.label === label) return s;
+          // untested-begin: one fake camera in the tests' browser, so the default is the named one
+          s.getTracks().forEach(function (t) { t.stop(); });
+          return md.getUserMedia({ video: { deviceId: { exact: named.deviceId } }, audio: false });
+          // untested-end
+        });
+      });
+    }).then(function (s) {
       useStream(s, 'camera');
       refreshCameras();
     });
@@ -232,6 +251,7 @@
     release();
     live.kind = '';
     live.device = '';
+    live.label = '';
     changed();
   }
   function next() {
@@ -459,7 +479,7 @@
   /** @returns {SonicVizVideoState} */
   function state() {
     return { kind: /** @type {SonicVizVideoState['kind']} */ (live.kind),
-      files: live.files.map(function (f) { return f.url; }), device: live.device,
+      files: live.files.map(function (f) { return f.url; }), device: live.device, label: live.label,
       blend: cfg.blend, amount: cfg.amount, music: cfg.music };
   }
   var asking = false;
@@ -470,10 +490,11 @@
     cfg.amount = clampParam('amount', v.amount);
     cfg.music = clampParam('music', v.music);
     // A source already on its way (fading the old one out) is not asked for again.
-    var want = v.kind + ' ' + (v.kind === 'file' ? v.files.join() : v.kind === 'camera' ? v.device : '');
+    var want = v.kind + ' ' + (v.kind === 'file' ? v.files.join() : v.kind === 'camera' ? v.label || v.device : '');
     if (swap.fn && want === followed) { sync(); return; }
     var same = v.kind === live.kind && (v.kind !== 'file' || v.files.join() === live.files.map(function (f) { return f.url; }).join())
-      && (v.kind !== 'camera' || !v.device || v.device === live.device);
+      // A camera is the same by its name (its id is each document's own), else by its id.
+      && (v.kind !== 'camera' || (v.label ? v.label === live.label : !v.device || v.device === live.device));
     if (!same || (v.kind === 'capture' && !live.stream && !live.waiting)) {
       followed = want;
       if (!v.kind) stop();
@@ -482,7 +503,7 @@
       else if (v.kind === 'camera') {
         if (!asking) {
           asking = true;
-          camera(v.device).catch(function () { stop(); }).then(function () { asking = false; });
+          camera(v.device, v.label).catch(function () { stop(); }).then(function () { asking = false; });
         }
       }
       else { release(); live.kind = 'capture'; live.waiting = true; changed(); }
