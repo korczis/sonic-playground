@@ -6,8 +6,8 @@
 //
 //   datamatrix  monochrome data fields: barcodes, binary grids, streams of digits, the spectrum
 //               as LED columns, the waveform, a timeline; white on black, the key's colour a rare
-//               accent; the kicks cut the fields (a jump each, a new layout wiped in every two bars), the snare
-//               tears them, a section wipes in a new layout. After the data-driven concerts of
+//               accent; the kicks cut the fields (a jump every second kick, travelling over 0.25 s, a
+//               new layout wiped in every eight), the snare tears them, a section wipes in a new layout. After the data-driven concerts of
 //               Japanese sound artists (Ryoji Ikeda's datamatics).
 //   glitch      a datamosh of a bold neon base (a polygon, frames running outward, the spectrum's
 //               blocks): macroblocks of a feedback buffer keep the last picture and drag it along
@@ -21,8 +21,9 @@
 //               burns brighter where it moves slowly, on a phosphor that fades by the trails.
 //   marquee     kinetic type of what plays: the artist and the title (SonicProjector.playing(),
 //               the controller's track in a projector's output window), set huge in rows that
-//               scroll against each other, cut into slices that jump on the kicks and shear on the
-//               snare, stretched on the beat, sliding down half a row on every kick; the site's
+//               scroll against each other, cut into slices that jump on every second kick and shear
+//               on the snare, stretched on the beat, sliding down half a row on every second kick
+//               (each jump and slide travels over 0.25 s: WCAG 2.3.1's three flashes); the site's
 //               name while nothing plays. The text is drawn once per track into a canvas texture.
 //   emergence   dendritic crystals grown on the GPU by Kobayashi's phase-field model of
 //               solidification (Physica D 63, 1993): a kick nucleates a seed, the passage's level
@@ -72,7 +73,25 @@
     u.uHats.value = ev.hats % 997;
   }
   function own(extra) {
-    return Object.assign({ uKicks: { value: 0 }, uSnaps: { value: 0 }, uHats: { value: 0 } }, extra || {});
+    return Object.assign({ uKicks: { value: 0 }, uSnaps: { value: 0 }, uHats: { value: 0 },
+      uJumpK: { value: 0 }, uJump: { value: 1 } }, extra || {});
+  }
+  // Photosensitivity (WCAG 2.3.1; rule project.viz-flash-safe): a jump of the picture's structure
+  // comes on every second kick (at most 1.5 a second at 175 bpm) and travels over JUMP seconds,
+  // never within one frame. On every kick and in one frame, datamatrix and marquee read 4 and 3.5
+  // flashes a second at 124 bpm (main's reader, 2026-12-01).
+  var JUMP = 0.25;
+  /** The jump's clock: uJumpK the count of jumps, uJump how far the last one has travelled (0..1). */
+  function jumper() {
+    var k = -1, at = 1;
+    return function (u, ev, dt) {
+      var n = Math.floor(ev.kicks / 2) % 997;
+      if (k < 0) k = n;
+      if (n !== k) { k = n; at = 0; }
+      at = Math.min(1, at + dt / JUMP);
+      u.uJumpK.value = k;
+      u.uJump.value = at * at * (3 - 2 * at);
+    };
   }
   var HASH2 = 'float h2(float a, float b) { return fract(sin(a * 127.1 + b * 311.7) * 43758.5453); }';
   // A colour pushed away from its grey, for strong saturated forms on a projector's black (the
@@ -84,7 +103,8 @@
   // Design pixels: the screen's height is 1080 of them at any resolution, so a bar, a digit's pixel
   // and a gap keep their size against the picture (at least 3-4 output pixels at 1080p).
   var DATAMATRIX = [
-    'uniform float uKicks, uSnaps, uHats, uCut, uCutPrev, uCutMorph;',
+    'uniform float uKicks, uSnaps, uHats, uJumpK, uJump, uCut, uCutPrev, uCutMorph;',
+    'uniform float uCols[32];',
     HASH2, VIVID,
     // The bar's phase: the music's, at react 0 a clock of its own (a resting picture does not keep
     // the tempo).
@@ -98,8 +118,8 @@
     '  return float((g >> bit) & 1);',
     '}',
     // One field of layout v at p (design pixels: x along the rows, y across them), E the extent
-    // across, L along. The layout is cut anew every two bars of kicks; a row jumps on every kick and
-    // tears on the snare. Returns how lit the pixel is; acc the share of the key's colour, tt its
+    // across, L along. The layout is cut anew every eight kicks; a row jumps on every second kick
+    // (travelling over 0.25 s) and tears on the snare. Returns how lit the pixel is; acc the share of the key's colour, tt its
     // place in the harmony.
     'float field(vec2 p, float v, float cut, float E, float L, out float acc, out float tt) {',
     '  acc = 0.0; tt = 0.0;',
@@ -120,9 +140,11 @@
     '  float rs = seed + ri * 5.3;',
     '  float t = floor(h1(rs + 0.5) * 6.0);',
     '  float dir = h1(rs + 0.9) > 0.5 ? 1.0 : -1.0;',
-    '  float x = p.x + dir * uTime * (40.0 + 220.0 * h1(rs + 1.3));',
-    '  x += floor((h2(rs, floor(uKicks)) - 0.5) * 12.0) * 32.0 * uMotion;',
-    '  x += (h2(rs, uSnaps) - 0.5) * 260.0 * uSnap * uMotion;',
+    // The rows scroll on the music's travel (viz-gl.js: it runs with the level and the kicks, and
+    // rests in silence): on the clock's time they scrolled in silence as much as with the music.
+    '  float x = p.x + dir * uTravel * (40.0 + 220.0 * h1(rs + 1.3));',
+    '  x += mix(floor((h2(rs, uJumpK - 1.0) - 0.5) * 12.0), floor((h2(rs, uJumpK) - 0.5) * 12.0), uJump) * 32.0 * uMotion;',
+    '  x += (h2(rs, uSnaps) - 0.5) * 140.0 * uSnap * uMotion;',
     '  float fine = 1.0 / max(uDetail, 0.25);',
     // Barcodes, half of them changing their data every second kick (under 3 Hz at 175 bpm).
     '  if (t < 0.5) {',
@@ -130,37 +152,39 @@
     '    float k = floor(x / u);',
     '    return step(0.52, h2(k + rs * 31.0, floor(uKicks / 2.0) * step(0.5, h1(rs + 3.1))));',
     '  }',
-    // A binary grid of cells with 3 px gaps: some flip every second kick, others every third hat (a large
-    // high-contrast field changing faster than 3 Hz flickers on a projector); a few cells in the
-    // key's colour.
+    // A binary grid of cells with 3 px gaps: some flip every second kick, others every eighth hat
+    // (1.5 a second for 16ths at 175 bpm: a large high-contrast field changing faster than 3 Hz
+    // flickers; every third hat read 3.9 Hz there); a few cells in the key's colour.
     '  if (t < 1.5) {',
     '    float c = max(12.0, floor(mix(16.0, 44.0, h1(rs + 4.1)) * sqrt(fine)));',
     '    vec2 id = floor(vec2(x, ly) / c); vec2 f = mod(vec2(x, ly), c);',
     '    if (f.x < 3.0 || f.y < 3.0 || (id.y + 1.0) * c > H) return 0.0;',
-    '    float ep = h2(id.x, id.y) > 0.5 ? floor(uKicks / 2.0) : floor(uHats / 3.0);',
+    '    float ep = h2(id.x, id.y) > 0.5 ? floor(uKicks / 2.0) : floor(uHats / 8.0);',
     '    float d = h2(id.x + rs * 17.0, id.y + ep * 3.1);',
     '    float on = step(1.0 - (0.2 + 0.14 * uDensity + 0.3 * spec(fract(id.x * 0.031))), d);',
     '    if (on > 0.0 && h2(id.y + ep, id.x * 1.3) > 0.93) { acc = 1.0; tt = sin(id.x + rs); }',
     '    return on;',
     '  }',
-    // Streams of digits in groups of six, each changing every three to five hats.
+    // Streams of digits in groups of six, each changing every six to eight hats.
     '  if (t < 2.5) {',
     '    float g = max(3.0, floor(mix(4.0, 7.0, h1(rs + 5.1)) * sqrt(fine)));',
     '    vec2 cs = vec2(4.0, 7.0) * g;',
     '    vec2 id = floor(vec2(x, ly) / cs); vec2 q = floor(mod(vec2(x, ly), cs) / g);',
     '    if ((id.y + 1.0) * cs.y > H || mod(id.x, 7.0) > 5.5) return 0.0;',
-    '    float k = 3.0 + floor(h2(id.x, id.y + rs) * 3.0);',
+    '    float k = 6.0 + floor(h2(id.x, id.y + rs) * 3.0);',
     '    float d = floor(h2(id.x + rs, id.y + floor((uHats + h2(id.y, id.x) * 7.0) / k)) * 10.0);',
     '    float on = glyph(d, q - vec2(0.0, 1.0));',
     '    if (on > 0.0 && h2(id.x * 0.7, id.y + floor(uKicks)) > 0.95) { acc = 1.0; tt = 0.8; }',
     '    return on;',
     '  }',
-    // The spectrum as columns of LED segments, standing still; each peak in the key's colour.
+    // The spectrum as columns of LED segments, standing still; each peak in the key's colour. The
+    // columns follow the spectrum smoothed in time (uCols: rising over 0.15 s, falling over 0.4 s):
+    // the frame's own spectrum lit a large area at every kick and dropped it again.
     '  if (t < 3.5) {',
     '    float bw = max(10.0, floor(mix(14.0, 34.0, h1(rs + 6.1)) * sqrt(fine)));',
     '    float b = floor(p.x / bw), nb = max(1.0, floor(L / bw));',
-    // A kick's rise of the columns is lit area: scaled by the flash gain.
-    '    float s = clamp(spec((b + 0.5) / nb) * 0.7 * mix(0.4, 1.0, uFlash), 0.0, 0.8);',
+    // A rise of the columns is lit area: scaled by the flash gain.
+    '    float s = clamp(uCols[int(clamp((b + 0.5) / nb, 0.0, 0.999) * 32.0)] * 0.7 * mix(0.4, 1.0, uFlash), 0.0, 0.8);',
     '    float lit = step(ly, s * H) * step(mod(ly, 12.0), 8.0) * step(mod(p.x, bw), bw - 4.0);',
     '    if (lit > 0.0 && ly > s * H - 12.0) { acc = 0.8; tt = -0.8 + 1.6 * b / nb; }',
     '    return lit;',
@@ -191,8 +215,8 @@
     'void main() {',
     '  float W = uRes.x / uRes.y * 1080.0;',
     '  vec2 p = vUv * vec2(W, 1080.0);',
-    // Every two bars of kicks a new cut of the rows slides down over the last within 0.3 s (in one
-    // frame it would change the whole field at once).
+    // Every eight kicks a new cut of the rows slides down over the last within 0.3 s (in one frame
+    // it would change the whole field at once).
     '  float cy = (1.0 - uCutMorph) * 1100.0 - 10.0;',
     '  vec3 col = fields(p, uVariant, p.y > cy ? uCut : uCutPrev, W);',
     '  col = mix(col, vec3(0.75), step(abs(p.y - cy), 3.0) * step(uCutMorph, 0.999));',
@@ -213,12 +237,24 @@
     palette: [0.04, K.COMPL],
     build: function (ctx) {
       var ev = events();
-      var p = K.pass(ctx, DATAMATRIX.join('\n'), own({ uCut: { value: 0 }, uCutPrev: { value: 0 }, uCutMorph: { value: 1 } }));
-      var cut = 0, morph = 1;
+      var cols = new Float32Array(32);
+      var p = K.pass(ctx, DATAMATRIX.join('\n'), own({ uCut: { value: 0 }, uCutPrev: { value: 0 }, uCutMorph: { value: 1 },
+        uCols: { value: cols } }));
+      var cut = 0, morph = 1, jump = jumper();
       return {
         frame: function (an, s) {
           ev.step(s);
           counters(p.u, ev);
+          var dt = Math.max(0, Math.min(0.3, an.dt));
+          jump(p.u, ev, dt);
+          // The spectrum's 32 columns, each the mean of its bands, smoothed in time.
+          var nb = an.bands.length, rr = Math.min(1, s.params.react);
+          for (var c = 0; c < 32; c++) {
+            var lo = Math.floor(c * nb / 32), hi = Math.max(lo + 1, Math.floor((c + 1) * nb / 32)), sum = 0;
+            for (var q = lo; q < hi; q++) sum += an.bands[q];
+            var want = sum / (hi - lo) * rr;
+            cols[c] += (want - cols[c]) * (1 - Math.exp(-dt / (want > cols[c] ? 0.15 : 0.4)));
+          }
           // The rows are cut anew every eight kicks, wiped in over 0.3 s.
           var next = Math.floor(ev.kicks / 8) % 997;
           if (next !== cut) { p.u.uCutPrev.value = cut; cut = next; morph = 0; }
@@ -246,7 +282,7 @@
     'void main() {',
     '  vec2 p = centred(vUv) - panC() * 0.3;',
     '  float n = 3.0 + floor(varyNow(1.0) * 4.0);',
-    '  float R = 0.3 * (1.0 + (0.1 * uPulse + 0.16 * uPunch + 0.08 * uSnap) * uMotion * mix(0.4, 1.0, uFlash));',
+    '  float R = 0.3 * (1.0 + (0.06 * uPulse + 0.04 * uPunch + 0.03 * uSnap) * uMotion * mix(0.4, 1.0, uFlash));',
     '  vec2 q = rot(p, uTime * 0.35 * (varyNow(2.0) > 0.5 ? 1.0 : -1.0) + uTurn * TAU / n * 0.5 * uMotion);',
     '  float d = poly(q, n, R);',
     '  float sq = max(abs(p.x), abs(p.y));',
@@ -329,11 +365,12 @@
         frame: function (an, s) {
           ev.step(s);
           var rr = Math.min(1, s.params.react), dt = Math.max(0, Math.min(0.3, an.dt));
-          // The glitch rings on a snare (and a little on a kick); a new section moshes every block,
-          // and the next scene shows through block by block as the mosh lets go.
+          // The glitch rings on a snare; a new section moshes every block, and the next scene shows
+          // through block by block as the mosh lets go. Not on the kick: with a jump of the slices
+          // on every kick and the polygon's edge thrown out by a sixth of its radius, it read 4
+          // flashes a second at 175 bpm (main's reader, 2026-12-01).
           gl *= Math.exp(-dt / 0.35);
           moshAmt *= Math.exp(-dt / (0.6 + 2 * s.params.trails));
-          if (ev.kick) gl = Math.max(gl, 0.25 * rr);
           if (ev.snare) { gl = Math.max(gl, 0.7 * rr); moshAmt = Math.max(moshAmt, 0.35 * rr); }
           if (ev.fresh) { gl = rr; moshAmt = rr; }
           counters(show.u, ev);
@@ -531,7 +568,7 @@
   // separator; uLen is each line's repeat in canvas pixels.
   var MARQUEE = [
     VIVID,
-    'uniform sampler2D uText; uniform vec2 uLen; uniform float uKicks, uSnaps, uHats, uSlide;',
+    'uniform sampler2D uText; uniform vec2 uLen; uniform float uKicks, uSnaps, uHats, uJumpK, uJump, uSlide;',
     'vec2 ink(float li, float x, float y) {',
     '  float len = li < 0.5 ? uLen.x : uLen.y;',
     '  vec2 uv = vec2(x / 2048.0, (li < 0.5 ? 0.5 : 0.0) + clamp(y, 0.0, 1.0) * 0.5);',
@@ -542,7 +579,8 @@
     '}',
     // Rows of type inside the middle 90% of the height (keystone and overscan crop a projector's
     // edges), artist and title in turn, scrolling against each other; each cut into slices
-    // that jump on every kick and shear on the snare; stretched on the beat; filled or outlined.
+    // that jump on every second kick (travelling over 0.25 s) and shear on the snare; stretched
+    // on the beat; filled or outlined.
     'vec3 board(vec2 uv, float v) {',
     '  float n = 3.0 + floor(h1(v * 7.7) * 3.0 + 1.5 * clamp(uDensity - 0.5, 0.0, 1.0));',
     '  float y = (uv.y - 0.05) / 0.9 * n + uSlide;',
@@ -555,13 +593,13 @@
     '  float x = uv.x * uRes.x * k + (li < 0.5 ? 1.0 : -1.0) * uTime * (150.0 + 250.0 * h1(rs));',
     '  float ns = 2.0 + floor(h1(rs + 1.1) * 3.0);',
     '  float sl = floor(ly * ns);',
-    '  x += (h1(rs + sl * 7.1 + uKicks * 0.37) - 0.5) * 360.0 * min(uReact, 1.0) * uMotion;',
-    '  x += uSnap * (sl - ns * 0.5) * 140.0 * uMotion;',
-    '  float sy = (ly - 0.5) / (1.0 + 0.22 * uPulse * uMotion * mix(0.4, 1.0, uFlash)) + 0.5;',
+    '  x += mix(h1(rs + sl * 7.1 + (uJumpK - 1.0) * 0.37), h1(rs + sl * 7.1 + uJumpK * 0.37), uJump) * 360.0 * min(uReact, 1.0) * uMotion;',
+    '  x += uSnap * (sl - ns * 0.5) * 70.0 * uMotion;',
+    '  float sy = (ly - 0.5) / (1.0 + 0.12 * uPulse * uMotion * mix(0.4, 1.0, uFlash)) + 0.5;',
     '  vec2 a = ink(li, x, sy);',
     '  float fill = a.x, edge = a.y;',
     '  vec3 c = vivid(even(tone(sin(mod(row, 64.0) * 1.9 + v * 5.0))));',
-    '  c = mix(c, accentC(), 0.7 * uSnap * step(0.5, h1(rs + uSnaps)));',
+    '  c = mix(c, accentC(), 0.35 * uSnap * step(0.5, h1(rs + uSnaps)));',
     '  float outline = step(0.5, h1(rs + 2.3));',
     '  return c * mix(fill * 0.42 + edge * 0.5, edge, outline) * inRow;',
     '}',
@@ -600,7 +638,7 @@
       var tex = new THREE.CanvasTexture(canvas);
       var p = K.pass(ctx, MARQUEE.join('\n'), own({ uText: { value: tex }, uLen: { value: new THREE.Vector2(2048, 2048) },
         uSlide: { value: 0 } }));
-      var key = '', lookedAt = -1, slide = 0;
+      var key = '', lookedAt = -1, slide = 0, jump = jumper();
       /** Each line in heavy capitals, repeated with a separator, squeezed to fit the canvas. */
       function draw(two) {
         g2.setTransform(1, 0, 0, 1, 0, 0);
@@ -635,9 +673,12 @@
             var two = lines(), k2 = two.join('\n');
             if (k2 !== key) { key = k2; draw(two); }
           }
-          // The rows slide half a row on every kick, eased over 80 ms.
-          slide += (ev.kicks * 0.5 - slide) * (1 - Math.exp(-Math.max(0, an.dt) / 0.08));
+          // The rows slide half a row on every second kick, eased over 0.25 s (on every kick over 80
+          // ms, the huge type read 3.5 flashes a second at 124 bpm).
+          var dt = Math.max(0, Math.min(0.3, an.dt));
+          slide += (Math.floor(ev.kicks / 2) * 0.5 - slide) * (1 - Math.exp(-dt / 0.25));
           counters(p.u, ev);
+          jump(p.u, ev, dt);
           p.u.uSlide.value = slide % 64;
           p.render(null);
         },
