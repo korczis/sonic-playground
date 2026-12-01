@@ -2719,6 +2719,8 @@ async function shot(page, name) {
   // output window follows its cues and overlays; the docs page lists the registry in both
   // languages. SMOKE_SHOTS=<dir> keeps a screenshot of the HUD and the overlays.
   if (part('viz hud')) {
+    // As a reader gets it: the photosensitivity limits on (the other parts lift them).
+    safetyOn = true;
     const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
     await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
     await context.addInitScript(fakeWake);
@@ -3050,9 +3052,11 @@ async function shot(page, name) {
     if (out) await out.close();
     check(errors.length === 0, `viz hud: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
+    safetyOn = false;
   }
   if (part('viz hud')) {
     // A link with the HUD and overlays asked for; reduced motion refuses a set; the docs pages.
+    safetyOn = true;
     const { context, page, errors } = await open(browser, at('?viz=kaleido&viz.hud=1&viz.overlay=key,scope&viz.react=3'), desktop, 'light', { reducedMotion: 'reduce' });
     await page.waitForFunction(() => window.SonicVizHud && !document.getElementById('visualizer-hud').hidden && window.SonicVizOverlay && window.SonicVizOverlay.drawn().length === 2, null, { timeout: 10000 }).catch(() => {});
     const linked = await page.evaluate(() => ({ hud: !document.getElementById('visualizer-hud').hidden, drawn: window.SonicVizOverlay ? window.SonicVizOverlay.drawn() : [],
@@ -3076,6 +3080,7 @@ async function shot(page, name) {
     }
     check(errors.length === 0, `viz hud (link, docs): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
+    safetyOn = false;
   }
   // The stage family of club modes (static/js/viz-stage.js: lasers, beams, ledwall, chroma,
   // holo), on a projector's 1920x1080 with music handed over as the microphone at 175 bpm. Each
