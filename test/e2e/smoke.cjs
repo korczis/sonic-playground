@@ -2462,7 +2462,6 @@ async function shot(page, name) {
     // Its section runs 16 s and is read to 25.5 s; two readings prove the hold was taken.
     const alone = await tempi(14, 25.5);
     const back = await tempi(34, 42);
-    const fps = await rafFps(page);
     const at166 = (b) => b >= 160 && b <= 170, at124 = (b) => b >= 122 && b <= 126;
     // Judged from EVERY_HIT_FPS on the rate over its own window: below 50 fps the analysis also
     // judges an onset on the rise from the last 80 ms' lowest level (static/js/viz-audio.js), and
@@ -2475,9 +2474,12 @@ async function shot(page, name) {
         + `${alone.rate.toFixed(0)} fps)` });
     // It lets go: the hats' 124 has the best metrical score again but has not yet passed the gates
     // in these 8 s (the analysis reads no tempo, measured 2026-11-29), so a reading is 124 or none.
-    await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps,
+    // Judged from EVERY_HIT_FPS on its own window's rate, as the riff alone is: on CI's sweep
+    // shard 2 it read 78 for the whole window, judged on a 30+ fps rate read after it (run
+    // 46726041458 of 98533df8, 2026-12-01).
+    await judgeAtRate(page, { minFps: EVERY_HIT_FPS, fps: back.rate,
       ok: live && back.filter(at166).length <= 2 && back.every((b) => !b || at124(b) || at166(b)),
-      said: `visualiser: a dotted-eighth riff that took the tempo at 4/3 (166) does not keep it once the beat's 124 scores best again (${back.join(' ')})` });
+      said: `visualiser: a dotted-eighth riff that took the tempo at 4/3 (166) does not keep it once the beat's 124 scores best again (${back.join(' ')}; ${back.rate.toFixed(0)} fps)` });
     check(errors.length === 0, `visualiser (riff hold): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
