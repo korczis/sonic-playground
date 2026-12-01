@@ -6,6 +6,9 @@
 {%- block content %}
 {%- set vz = load_data(path="data/visualizer.json") %}
 {%- set vsets = load_data(path="data/visualizer-sets.json") %}
+{#- The reader's photosensitivity limits (data/visualizer.json "safety"): withheld modes, caps. -#}
+{%- set safety = vz.safety | default(value={}) %}
+{%- set withheld = safety.withheld | default(value={}) %}
 {%- set card = "rounded-lg border border-gray-200 bg-white p-4 shadow-sm sm:p-6 dark:border-gray-700 dark:bg-gray-800" %}
 {%- set tbl = "w-full text-left text-sm text-gray-500 dark:text-gray-400" %}
 {%- set thead = "bg-gray-50 text-xs uppercase text-gray-700 dark:bg-gray-700 dark:text-gray-400" %}
@@ -31,10 +34,11 @@
       <tbody>
       {%- for m in vz.modes %}
         <tr class="{{ tr_ }}" id="mode-{{ m.id }}">
-          <th scope="row" class="{{ td }} font-medium text-gray-900 dark:text-white"><button type="button" data-visualizer-open="{{ m.id }}" class="text-left text-primary-700 hover:underline dark:text-primary-400"><span data-i18n="viz.mode.{{ m.id }}">{{ l["viz.mode." ~ m.id] }}</span></button> <code class="{{ code }}">{{ m.id }}</code></th>
+          {%- set safe = withheld | get(key=m.id, default="") %}
+          <th scope="row" class="{{ td }} font-medium text-gray-900 dark:text-white">{% if safe %}<span data-i18n="viz.mode.{{ m.id }}">{{ l["viz.mode." ~ m.id] }}</span>{% else %}<button type="button" data-visualizer-open="{{ m.id }}" class="text-left text-primary-700 hover:underline dark:text-primary-400"><span data-i18n="viz.mode.{{ m.id }}">{{ l["viz.mode." ~ m.id] }}</span></button>{% endif %} <code class="{{ code }}">{{ m.id }}</code></th>
           <td class="{{ td }}" data-i18n="viz.group.{{ m.group }}">{{ l["viz.group." ~ m.group] }}</td>
           <td class="{{ td }}"><span data-i18n="viz.engine.{{ m.engine }}">{{ l["viz.engine." ~ m.engine] }}</span>{% if m.pack %} <code class="{{ code }}">viz-{{ m.pack }}.js</code>{% endif %}</td>
-          <td class="{{ td }}">{% if m.fallback %}<a href="#mode-{{ m.fallback }}" class="text-primary-700 hover:underline dark:text-primary-400" data-i18n="viz.mode.{{ m.fallback }}">{{ l["viz.mode." ~ m.fallback] }}</a>{% endif %}</td>
+          <td class="{{ td }}">{% if safe %}<a href="#mode-{{ safe }}" class="text-amber-700 hover:underline dark:text-amber-400">{{ <tx key="vdocs.withheld" l={l} vars={ {"mode": l["viz.mode." ~ safe]} } /> }}</a>{% elif m.fallback %}<a href="#mode-{{ m.fallback }}" class="text-primary-700 hover:underline dark:text-primary-400" data-i18n="viz.mode.{{ m.fallback }}">{{ l["viz.mode." ~ m.fallback] }}</a>{% endif %}</td>
           <td class="{{ td }}">{%- for p in m.params %}{% if p is string %}<a href="#param-{{ p }}" class="{{ code }} mr-1 inline-block">{{ p }}</a>{% else %}<a href="#param-{{ p.name }}" class="{{ code }} mr-1 inline-block">{{ p.name }}</a>{% endif %}{% endfor %}</td>
           <td class="{{ td }}" data-i18n="viz.hint.{{ m.id }}">{{ l["viz.hint." ~ m.id] }}</td>
         </tr>
@@ -57,7 +61,8 @@
       {%- for name, p in vz.params %}
         <tr class="{{ tr_ }}" id="param-{{ name }}">
           <th scope="row" class="{{ td }} font-medium text-gray-900 dark:text-white"><span data-i18n="viz.param.{{ name }}">{{ l["viz.param." ~ name] }}</span> <code class="{{ code }}">viz.{{ name }}</code></th>
-          <td class="{{ td }} font-mono">{{ p.min }} - {{ p.max }} / {{ p.step }}</td>
+          {%- set cap = safety | get(key=name ~ "_max", default="") %}
+          <td class="{{ td }} font-mono">{{ p.min }} - {{ p.max }} / {{ p.step }}{% if cap is number %} <span class="font-sans text-amber-700 dark:text-amber-400">({{ <tx key="vdocs.capped" l={l} vars={ {"max": cap} } /> }})</span>{% endif %}</td>
           <td class="{{ td }} font-mono">{{ p.default }}</td>
           <td class="{{ td }}" data-i18n="viz.param_doc.{{ name }}">{{ l["viz.param_doc." ~ name] }}</td>
           <td class="{{ td }}">{%- for m in vz.modes %}{% if name in m.params %}<a href="#mode-{{ m.id }}" class="mr-1 inline-block text-primary-700 hover:underline dark:text-primary-400">{{ m.id }}</a>{% endif %}{% endfor %}</td>

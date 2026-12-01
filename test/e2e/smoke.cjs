@@ -2701,6 +2701,46 @@ async function shot(page, name) {
     const btn = await state();
     check(btn.params.zoom === 1 && btn.overlays.includes('spectrum') && await V(() => window.SonicVisualizer.show.chosen()) === 'peak',
       `viz hud: its buttons reset, toggle an overlay and choose a set (${JSON.stringify({ zoom: btn.params.zoom, overlays: btn.overlays })})`);
+    // The reader's safety (data/visualizer.json "safety"): no way the HUD changes a parameter
+    // passes a cap, and no cue plays a withheld mode. Randomise twenty times, nudge past the cap,
+    // read the HUD slider's end; a cue asking react 3 reads the cap; a cue naming a withheld mode
+    // plays its safe mode.
+    const safety = await V(() => window.SonicVisualizer.registry().conf.safety || {});
+    const withheldOne = Object.keys(safety.withheld || {})[0];
+    await V(() => { window.SonicVisualizer.set('starlane'); window.SonicVisualizer.hud(true); window.SonicVisualizer.param('react', 3); window.SonicVisualizer.param('density', 2); });
+    await page.waitForFunction(() => document.getElementById('viz-hud-param-density'), null, { timeout: 4000 }).catch(() => {});
+    await page.evaluate(() => document.getElementById('visualizer-full').focus());
+    const worst = { react: (await state()).params.react, density: (await state()).params.density };
+    for (let i = 0; i < 20; i++) {
+      await page.keyboard.press('r');
+      const p = (await state()).params;
+      worst.react = Math.max(worst.react, p.react);
+      worst.density = Math.max(worst.density, p.density);
+    }
+    await V(() => window.SonicVisualizer.selected('density'));
+    for (let i = 0; i < 25; i++) await page.keyboard.press(i % 2 ? '=' : 'Shift+ArrowRight');
+    const capped = await V(() => ({ density: window.SonicVisualizer.params().density, slider: Number(document.getElementById('viz-hud-param-density').max),
+      react: Number(document.getElementById('viz-hud-param-react').max) }));
+    check(safety.react_max != null && safety.density_max != null && worst.react <= safety.react_max && worst.density <= safety.density_max
+      && capped.density <= safety.density_max && capped.slider <= safety.density_max && capped.react <= safety.react_max,
+      `viz hud: randomise x20, nudges and the HUD's sliders keep react and density at their caps (${JSON.stringify({ worst, capped, caps: [safety.react_max, safety.density_max] })})`);
+    const safeCue = await V((gone) => {
+      const S = window.SonicVisualizer;
+      const set = S.registry().sets[0];
+      const keep = JSON.stringify(set.cues[0]);
+      set.cues[0] = { mode: 'veil', params: { react: 3 }, length: { bars: 8 } };
+      S.show.start(set.id);
+      const react = S.params().react;
+      S.show.stop();
+      set.cues[0] = { mode: gone, length: { bars: 8 } };
+      S.show.start(set.id);
+      const mode = S.mode();
+      S.show.stop();
+      set.cues[0] = JSON.parse(keep);
+      return { react, mode, offered: S.modes().includes(gone) };
+    }, withheldOne);
+    check(safeCue.react === safety.react_max && !!withheldOne && safeCue.mode === safety.withheld[withheldOne] && !safeCue.offered,
+      `viz hud: a cue asking react 3 reads the cap, a cue naming a withheld mode plays its safe mode (${JSON.stringify({ safeCue, withheldOne })})`);
     // Every overlay at once, the HUD rendered again in the other language.
     await V(() => window.SonicVisualizer.overlays(window.SonicVisualizer.registry().conf.overlays.map((o) => o.id)));
     await page.waitForFunction(() => window.SonicVizOverlay.drawn().length === window.SonicVisualizer.registry().conf.overlays.length, null, { timeout: 4000 }).catch(() => {});
@@ -2814,10 +2854,12 @@ async function shot(page, name) {
   }
   if (part('viz hud')) {
     // A link with the HUD and overlays asked for; reduced motion refuses a set; the docs pages.
-    const { context, page, errors } = await open(browser, at('?viz=kaleido&viz.hud=1&viz.overlay=key,scope'), desktop, 'light', { reducedMotion: 'reduce' });
+    const { context, page, errors } = await open(browser, at('?viz=kaleido&viz.hud=1&viz.overlay=key,scope&viz.react=3'), desktop, 'light', { reducedMotion: 'reduce' });
     await page.waitForFunction(() => window.SonicVizHud && !document.getElementById('visualizer-hud').hidden && window.SonicVizOverlay && window.SonicVizOverlay.drawn().length === 2, null, { timeout: 10000 }).catch(() => {});
-    const linked = await page.evaluate(() => ({ hud: !document.getElementById('visualizer-hud').hidden, drawn: window.SonicVizOverlay ? window.SonicVizOverlay.drawn() : [] }));
-    check(linked.hud && linked.drawn.join() === 'key,scope', `viz hud: viz.hud=1 and viz.overlay=key,scope show them (${JSON.stringify(linked)})`);
+    const linked = await page.evaluate(() => ({ hud: !document.getElementById('visualizer-hud').hidden, drawn: window.SonicVizOverlay ? window.SonicVizOverlay.drawn() : [],
+      react: window.SonicVisualizer.params().react, cap: (window.SonicVisualizer.registry().conf.safety || {}).react_max }));
+    check(linked.hud && linked.drawn.join() === 'key,scope' && linked.react <= linked.cap,
+      `viz hud: viz.hud=1 and viz.overlay=key,scope show them, viz.react=3 reads the cap (${JSON.stringify(linked)})`);
     const refused = await page.evaluate(() => ({ started: window.SonicVisualizer.show.start('warmup'), said: document.querySelector('[data-viz-live]').textContent === window.Sonic.t('viz.set_reduced') }));
     check(!refused.started && refused.said, `viz hud: reduced motion plays no set and says so (${JSON.stringify(refused)})`);
     await page.evaluate(() => window.SonicVisualizer.close());

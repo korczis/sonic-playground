@@ -102,6 +102,20 @@ class VizDocs(unittest.TestCase):
         del conf["show"]["transitions"]["crossfade"]
         self.assertIn("'crossfade' is no transition", "\n".join(D.check_sets(conf, SETS, SCHEMA)))
 
+    def test_a_set_keeps_to_the_readers_safety(self):
+        conf = copy.deepcopy(CONF)
+        conf["safety"] = {"react_max": 1, "density_max": 1, "withheld": {"hyperloop": "starlane"}}
+        sets = copy.deepcopy(SETS)
+        sets["sets"][0]["cues"][0]["params"] = {"react": 3}
+        sets["sets"][0]["cues"][1]["mode"] = "hyperloop"
+        sets["sets"][0]["cues"][1].pop("params")
+        found = "\n".join(D.check_sets(conf, sets, SCHEMA))
+        self.assertIn("cues[0].params.react: 3 is over the reader's cap 1 (safety.react_max)", found)
+        self.assertIn("cues[1].mode: 'hyperloop' is withheld for photosensitivity (safety.withheld; it would play starlane)", found)
+        page = D.render(conf, SETS, D.strings())
+        self.assertIn("| Hyperloop | `hyperloop` | Plugins | WebGL (three.js) | Withheld (it flashes): plays Starlane |", page)
+        self.assertIn("0 - 3 / 0.05 (capped at 1 for the reader)", page)
+
     def test_the_registry_names_every_bad_entry(self):
         def errs(mutate):
             c = copy.deepcopy(CONF)

@@ -696,3 +696,5 @@
 "vdocs.at.bottom-left" = "bottom left"
 "vdocs.at.bottom" = "bottom"
 "vdocs.at.bottom-right" = "bottom right"
+"vdocs.withheld" = "Withheld (it flashes): plays {mode}"
+"vdocs.capped" = "capped at {max} for the reader"

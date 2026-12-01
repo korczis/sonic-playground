@@ -692,3 +692,5 @@
 "vdocs.at.bottom-left" = "vlevo dole"
 "vdocs.at.bottom" = "dole"
 "vdocs.at.bottom-right" = "vpravo dole"
+"vdocs.withheld" = "Stažen (bliká): hraje {mode}"
+"vdocs.capped" = "pro čtenáře omezeno na {max}"

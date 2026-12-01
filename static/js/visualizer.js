@@ -1263,6 +1263,9 @@
   }
   function enterCue(i, first) {
     var cue = show.set.cues[i];
+    // A cue naming a withheld mode (data/visualizer.json "safety") plays its safe mode; its
+    // parameters are clamped to the reader's caps like every other way in (paramsFor).
+    var mode = resolve(cue.mode) || CALM;
     var tr = cue.transition || { kind: 'fade', bars: 1 };
     var kind = first ? 'cut-free' : tr.kind;
     var ms = first ? 0 : (tr.bars || 1) * barSeconds() * 1000;
@@ -1272,11 +1275,11 @@
     var token = show;
     showCue = { set: show.set.id, index: i, kind: kind, ms: Math.round(ms), n: ++cueCount };
     stateListeners.forEach(function (fn) { fn(); });
-    transition(kind, cue.mode, paramsFor(cue.mode, cue.params || {}, true), ms, function () {
+    transition(kind, mode, paramsFor(mode, cue.params || {}, true), ms, function () {
       if (show !== token) return;
       show.busy = false;
       show.clock = cueClock(A);
-      say(Sonic.t('viz.status_cue', { name: label(cue.mode), at: String(i + 1), total: String(show.set.cues.length) }), false);
+      say(Sonic.t('viz.status_cue', { name: label(mode), at: String(i + 1), total: String(show.set.cues.length) }), false);
       setUrl();
       syncControls();
     });
@@ -1607,7 +1610,10 @@
       advance: advanceCue,
     },
     /** A transition to a mode, as a cue's (a projector's output plays its controller's). */
-    transition: function (kind, mode, params, ms) { transition(kind, mode, paramsFor(mode, params || {}, true), ms); },
+    transition: function (kind, mode, params, ms) {
+      var m = resolve(mode) || CALM;
+      transition(kind, m, paramsFor(m, params || {}, true), ms);
+    },
     /** Whether a transition is under way, and a blend's amount. */
     transitioning: function () { return transitioning; },
     blending: function () { return blending ? Object.assign({}, blending) : null; },
