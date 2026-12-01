@@ -812,7 +812,9 @@ async function shot(page, name) {
   // react is capped. Every context lifts that (window.__vizSafetyOff before the page loads) so the
   // visualiser checks keep measuring the withheld modes at every setting; the 'viz safety' part
   // turns it off to judge what a reader gets.
-  let safetyOn = false;
+  // SMOKE_SAFETY_ON=1 keeps the safety for every context: the run measures what a reader can reach.
+  const readerOnly = !!process.env.SMOKE_SAFETY_ON;
+  let safetyOn = readerOnly;
   {
     const newContext = browser.newContext.bind(browser);
     browser.newContext = async (...a) => {
@@ -935,7 +937,7 @@ async function shot(page, name) {
   if (part('viz safety')) {
     safetyOn = true;
     const { context, page, errors } = await open(browser, at('?viz=hyperloop'), desktop, 'dark');
-    safetyOn = false;
+    safetyOn = readerOnly;
     const conf = await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent));
     const withheld = Object.keys(conf.safety.withheld);
     const offered = await page.evaluate(() => window.SonicVisualizer.modes());
@@ -4036,6 +4038,8 @@ async function shot(page, name) {
     // SMOKE_FLASH_MODES=<a,b>: those modes only, at the three settings.
     const every = process.env.SMOKE_FLASH_ALL
       ? (process.env.SMOKE_FLASH_MODES ? process.env.SMOKE_FLASH_MODES.split(',') : 'all') : null;
+    // SMOKE_FLASH_REACT=<r>: the extreme setting at that react (a reader's cap, with the safety on).
+    if (process.env.SMOKE_FLASH_REACT) extreme.react = Number(process.env.SMOKE_FLASH_REACT);
     const plan = [
       ['normal', every || ['flux', 'tidal', 'choir', 'starlane', 'hyperloop', 'ripple', 'swarm', 'tower'], extreme],
       ['reduced', every || ['chrome', 'tidal', 'tower', 'pocket'], extreme],
@@ -4093,7 +4097,8 @@ async function shot(page, name) {
       const fps = Math.min(...of.map((r) => r.fps));
       const said = of.map((r) => `${r.mode} ${r.wcag.concurrent}/${r.wcag.field}`
         + ` (${r.frames} frames, ${r.fps} fps)`).join(', ');
-      const setting = kind === 'ordinary' ? '124 bpm, react 1 and density 1' : '175 bpm, react 3 and density 2';
+      const setting = kind === 'ordinary' ? '124 bpm, react 1 and density 1'
+        : `175 bpm, react ${extreme.react} and density 2`;
       await judgeAtRate(null, { fps, minFps, said: `visualiser (field flashes, ${kind}): at ${setting} `
         + `no field flashes more than 3 times a second, concurrent/field mean: ${said}`,
       ok: of.every((r) => r.wcag.concurrent <= 3 && r.wcag.field <= 3) });
