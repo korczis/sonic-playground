@@ -83,6 +83,26 @@
   }
 }
 
+/* The facet list pages' toolbar acts only through static/js/facets.js; without JavaScript the
+   page is the grouped view alone. Unlayered, so it wins over the utility layer. */
+.no-js [data-fv-toolbar] {
+  display: none;
+}
+
+/* A facet list linked to another view (html[data-fv-pending-state], set before the first paint): the
+   skeleton of that view instead of the grouped view until static/js/facets.js has built it. */
+html[data-fv-pending-state] [data-fv-view='grouped'] {
+  display: none;
+}
+html[data-fv-pending-state='list'] [data-fv-skeleton='rows'],
+html[data-fv-pending-state='table'] [data-fv-skeleton='rows'] {
+  display: block;
+}
+html[data-fv-pending-state='tiles'] [data-fv-skeleton='cards'],
+html[data-fv-pending-state='previews'] [data-fv-skeleton='cards'] {
+  display: grid;
+}
+
 /* Without JavaScript the mobile drawer cannot open: the shell stacks, the sidebar sits in the
    normal flow above the content, and the toggle that would do nothing is gone. Unlayered, so it
    wins over the utility layer (Tailwind 4 positions with `translate`, not `transform`). */
@@ -410,3 +430,17 @@ html[data-viz-video="cinema"]:not([data-player-queue-state="open"]):not([data-tr
 @media (prefers-reduced-motion: reduce) {
   html[data-viz-video="cinema"] #player-panel > div { transition: none; }
 }
+
+/* The projector (static/js/viz-projector.js): the picture alone, nothing else on the screen.
+   html[data-viz-output] is a projector's output window on a second screen (?viz.output=1; set
+   before the first paint by the inline script in templates/base.html); html[data-viz-bare] is the
+   picture bare on this screen, while the player is paused (a playing video is never hidden). The
+   picture's layer rises over everything; the shell, the player, the cluster and the pointer go. */
+html[data-viz-output] body > :not(#visualizer-full),
+html[data-viz-bare] body > :not(#visualizer-full) { display: none !important; }
+html[data-viz-output] #visualizer-full,
+html[data-viz-bare] #visualizer-full { z-index: 60; cursor: none; }
+html[data-viz-output] [data-viz-cluster],
+html[data-viz-bare] [data-viz-cluster] { display: none !important; }
+html[data-viz-output],
+html[data-viz-output] body { background: #000; overflow: hidden; }

@@ -57,6 +57,8 @@ interface SonicSearchRules {
   fold: Record<string, string>;
   /** The language's word forms (data/i18n/forms/<lang>.toml). */
   forms: { min_stem: number; suffixes: [string, string][] };
+  /** Where a credit is cut into artists (scripts/catalog.py CREDIT_SPLIT), a RegExp source. */
+  credit?: string;
 }
 
 interface SonicTerm { term: string; slug: string; count: number }
@@ -147,7 +149,7 @@ interface SonicVizAnalysis {
 }
 
 /** Where the visualiser's sound comes from (static/js/viz-audio.js). */
-type SonicAudioSource = 'tab' | 'system' | 'device' | 'mic' | 'clock';
+type SonicAudioSource = 'tab' | 'system' | 'device' | 'mic' | 'clock' | 'remote';
 
 /** An audio input; a loopback device carries what the computer plays. */
 interface SonicAudioDevice { id: string; label: string; loopback: boolean }
@@ -188,6 +190,58 @@ interface SonicVizScratch {
   /** Every parameter of data/visualizer.json at its current value. */
   params: Record<string, number>;
   [key: string]: any;
+}
+
+/** A WebGL mode as a family file defines it (SonicVizGL.define). */
+interface SonicVizGLModeSpec {
+  /** [the offset of its hue on the wheel, in turns, [harmony a, harmony b]] */
+  palette: [number, number[]];
+  /** Starts at a lower resolution (a heavy fragment shader). */
+  heavy?: boolean;
+  build(ctx: SonicVizGLContext): SonicVizGLMode;
+}
+/** One mode's drawing: a frame, a resize of its own targets, its disposal. */
+interface SonicVizGLMode {
+  frame(a: SonicVizAnalysis, s: SonicVizScratch): void;
+  resize(w: number, h: number): void;
+  dispose(): void;
+}
+/** The renderer's context a mode builds in: the shared uniforms, the quad, the buffer's size. */
+interface SonicVizGLContext {
+  renderer: any;
+  U: Record<string, { value: any }>;
+  quad: any;
+  ortho: any;
+  w: number;
+  h: number;
+  half: boolean;
+  small: boolean;
+  pace: number;
+}
+interface SonicVizGLPass {
+  u: Record<string, { value: any }>;
+  render(target?: any): void;
+  dispose(): void;
+}
+interface SonicVizGLKit {
+  PRELUDE: string;
+  QUAD_VS: string;
+  FEED: string[];
+  BLOOM: string[];
+  COMPOSITE: string[];
+  ANALOG: number[];
+  COMPL: number[];
+  SPLIT: number[];
+  TRIAD: number[];
+  material(ctx: SonicVizGLContext, frag: string, own?: object, extra?: object): any;
+  pass(ctx: SonicVizGLContext, frag: string, own?: object): SonicVizGLPass;
+  target(ctx: SonicVizGLContext, w: number, h: number, wrap?: boolean, mips?: boolean): any;
+  feedback(warp: string[], composite?: string[]): (ctx: SonicVizGLContext) => SonicVizGLMode;
+  shader(frag: string[]): (ctx: SonicVizGLContext) => SonicVizGLMode;
+  stage(ctx: SonicVizGLContext, fov: number): {
+    scene: any; cam: any; fit(): number; resize(w: number, h: number): void; render(): void; dispose(): void;
+  };
+  varied(m: SonicVizMap): number;
 }
 
 interface SonicVizGLHandle {
@@ -250,7 +304,19 @@ interface Window {
     /** "Follow the music": a listed loopback input, else the microphone; never a tab (ADR 0009). */
     bestSource(list: SonicAudioDevice[]): { kind: 'device' | 'mic'; id: string };
     onChange(fn: () => void): void;
+    /** Draw from another window's analysis (a projector's output window). */
+    remote(on: boolean): void;
+    isRemote(): boolean;
+    /** One frame of the sending window's analysis, structured-cloned. */
+    receive(msg: Record<string, unknown>): void;
     snapshot(): ReturnType<Window['SonicVisualizer']['analysis']>;
+  };
+  /** The projector (static/js/viz-projector.js): an output window or the picture bare. */
+  SonicProjector?: {
+    project(): void;
+    bare(on: boolean): boolean;
+    projecting(): boolean;
+    stop(): void;
   };
   SonicVisualizer: {
     /** A copy of the full screen's shared signals, or null while it is closed. */
@@ -289,6 +355,14 @@ interface Window {
     devices(): SonicAudioDevice[];
     stop(): void;
     background(): boolean;
+    /** Whether the open picture walks the modes by itself. */
+    cycle(on: boolean): void;
+    /** The picture's state: the mode, its live controls, the reader's walk and remembered input. */
+    state(): { mode: string; params: Record<string, number>; cycle: boolean; device: string };
+    /** Told whenever the picture's state changes. */
+    onState(fn: () => void): void;
+    say(text: string, toast: boolean): void;
+    notify(): void;
   };
   /** The 2D modes (static/js/viz-2d.js): one draw per frame on a p5 instance in HSB mode. */
   SonicViz2D: Record<string, (p: any, a: SonicVizAnalysis, s: SonicVizScratch) => void>;
@@ -297,6 +371,10 @@ interface Window {
     supported(): boolean;
     modes(): string[];
     mount(el: HTMLElement, opt: { density: number; fps?: number }): SonicVizGLHandle | null;
+    /** A mode of a family file (static/js/viz-<pack>.js): its palette, weight and builder. */
+    define(id: string, spec: SonicVizGLModeSpec): void;
+    /** What a family file builds with (the shared GLSL, passes, targets, kinds of picture). */
+    kit: SonicVizGLKit;
   };
   echarts: any;
   p5: any;

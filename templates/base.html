@@ -12,10 +12,13 @@
 {%- elif section is defined -%}{%- set_global ctx = section -%}
 {#- Every page gets a title and a description derived from what it shows (data/i18n/ seo.*). -#}
 {%- elif term is defined -%}{%- set tkey = "term." ~ taxonomy.name ~ "." ~ term.name -%}{%- if tkey in l %}{% set tlabel = l[tkey] %}{% else %}{% set tlabel = term.name %}{% endif -%}
-{%- set tdesc %}{{ <tr key="seo.term" l={l} vars={ {"n": term.page_count, "term": tlabel, "kind": l["tax.one." ~ taxonomy.name] | lower} } /> }}{% endset -%}
-{%- set_global ctx = {"title": tlabel ~ " · " ~ l["tax.one." ~ taxonomy.name], "description": tdesc, "permalink": current_url} -%}
-{%- elif taxonomy is defined -%}{%- set tdesc %}{{ <tr key="seo.taxonomy" l={l} vars={ {"n": terms | length, "kind": l["tax.name." ~ taxonomy.name] | lower} } /> }}{% endset -%}
-{%- set_global ctx = {"title": l["tax.name." ~ taxonomy.name], "description": tdesc, "permalink": config.base_url ~ "/" ~ lp ~ taxonomy.name ~ "/"} -%}
+{%- set tdesc %}{{ <tr key="seo.term" l={l} vars={ {"n": term.page_count, "term": tlabel, "kind": l["tax.one." ~ taxonomy.name] | lower} } raw={true} /> }}{% endset -%}
+{%- set_global ctx = {"title": tlabel ~ " · " ~ l["tax.one." ~ taxonomy.name], "description": "" ~ tdesc, "permalink": current_url} -%}
+{#- A facet's list: as many terms as its page lists and counts (static/data/facets.json; the
+    glossary includes the concepts no review uses yet), the same number in its description. -#}
+{%- elif taxonomy is defined -%}{%- set fx = load_data(path="static/data/facets.json") -%}{%- if taxonomy.name in fx.facets %}{% set n_tax = fx.facets[taxonomy.name].terms | length %}{% else %}{% set n_tax = terms | length %}{% endif -%}
+{%- set tdesc %}{{ <tr key="seo.taxonomy" l={l} vars={ {"n": n_tax, "kind": l["tax.name." ~ taxonomy.name] | lower} } raw={true} /> }}{% endset -%}
+{%- set_global ctx = {"title": l["tax.name." ~ taxonomy.name], "description": "" ~ tdesc, "permalink": config.base_url ~ "/" ~ lp ~ taxonomy.name ~ "/"} -%}
 {%- else -%}{%- set_global ctx = {"title": l["404.title"], "description": l["404.text"], "permalink": config.base_url ~ "/404.html"} -%}
 {%- endif -%}
 {%- if ctx.description %}{% set_global description = ctx.description %}{% else %}{% set_global description = config.description %}{% endif -%}
@@ -29,8 +32,8 @@
 {%- set_global share_title = ctx.title | default(value=config.title) -%}
 {%- if home -%}
 {%- set_global share_title = config.title ~ " · " ~ l["seo.home_title"] -%}
-{%- set home_desc %}{{ <tr key="seo.home_description" l={l} vars={ {"tracks": catalog.stats.tracks, "artists": catalog.stats.artists} } /> }}{% endset -%}
-{%- set_global description = home_desc -%}
+{%- set home_desc %}{{ <tr key="seo.home_description" l={l} vars={ {"tracks": catalog.stats.tracks, "artists": catalog.stats.artists} } raw={true} /> }}{% endset -%}
+{%- set_global description = "" ~ home_desc -%}
 {%- endif -%}
 {%- set_global track = false -%}
 {#- A review's facts live in its English page; its translation holds only language (ADR 0006). -#}
@@ -46,14 +49,117 @@
 {#- Its format comes from data/media.toml [social] (static/data/images.json). -#}
 {%- set media = load_data(path="static/data/images.json") -%}{%- set social = media.social -%}
 {%- if social.format == "jpeg" %}{% set og_ext = "jpg" %}{% else %}{% set og_ext = social.format %}{% endif -%}
-{%- set og_image = get_url(path="og/" ~ og_key ~ "." ~ og_ext) -%}
+{#- ?v=<[social] version>: a network caches a card by its URL, so a new version is a new URL. -#}
+{%- set og_image = get_url(path="og/" ~ og_key ~ "." ~ og_ext) ~ "?v=" ~ social.version -%}
+{#- The share and search metadata of every page class (rule project.social-preview). The class is
+    derived from what the page is, never listed: "track", "home", "404", or its kind (term,
+    taxonomy, page, section) and the term's taxonomy or the page's first path segment. It is
+    printed as <meta name="page-class">, which scripts/check-built.py keys its table by. -#}
+{%- set_global seg = rest | split(pat="/") | first -%}
+{%- if track %}{% set_global pclass = "track" %}
+{%- elif home %}{% set_global pclass = "home" %}
+{%- elif term is defined %}{% set_global pclass = "term " ~ taxonomy.name %}
+{%- elif taxonomy is defined %}{% set_global pclass = "taxonomy " ~ taxonomy.name %}
+{%- elif page is defined %}{% set_global pclass = "page " ~ seg %}
+{%- elif section is defined %}{% set_global pclass = "section " ~ seg %}
+{%- else %}{% set_global pclass = "404" %}{% endif -%}
+{%- set_global pkind = pclass | split(pat=" ") | first -%}
+{#- The pages the site names by role (config.toml [extra.menu]): the author is the profile every
+    article and playlist credits, the welcome page is the site's "about". -#}
+{%- set_global author_url = get_url(path="@/pages/author.md", lang=lang) -%}
+{%- set_global about_url = get_url(path="@/pages/welcome.md", lang=lang) -%}
+{%- set_global archive_url = get_url(path="@/pages/archive.md", lang=lang) -%}
+{%- set_global site_url = config.base_url ~ "/" ~ lp -%}
+{#- A concept term has its definition (data/concepts/), a yearbook page its playlist. -#}
+{%- set_global concept = false -%}
+{%- set_global tlabel = "" -%}
+{%- if term is defined -%}
+{%- set tslug = term.name | slugify -%}
+{%- if taxonomy.name == "concept" %}{% for x in catalog.concepts %}{% if x.slug == tslug %}{% set_global concept = x %}{% endif %}{% endfor %}{% endif -%}
+{%- set tk = "term." ~ taxonomy.name ~ "." ~ term.name %}{% if tk in l %}{% set_global tlabel = l[tk] %}{% else %}{% set_global tlabel = term.name %}{% endif -%}
+{%- endif -%}
+{%- set_global book = false -%}
+{%- if page is defined %}{% if page.extra.year %}{% for x in catalog.yearbooks %}{% if x.year == page.extra.year %}{% set_global book = x %}{% endif %}{% endfor %}{% endif %}{% endif -%}
+{#- A track's genres in the page language, for the image's alt text and the unfurl labels. -#}
+{%- set_global glist = "" -%}
+{%- if track %}{% for g in track.facets.genre %}{% set gk = "term.genre." ~ g %}{% if gk in l %}{% set gl = l[gk] %}{% else %}{% set gl = g %}{% endif %}{% if loop.first %}{% set_global glist = gl %}{% else %}{% set_global glist = glist ~ ", " ~ gl %}{% endif %}{% endfor %}{% endif -%}
+{#- Titles: a yearbook is "Top songs of <year>", a later page of a listing says which page it is. -#}
+{%- if book %}{% set yt %}{{ <tr key="yearbook.one" l={l} vars={ {"year": book.year} } raw={true} /> }}{% endset %}{% set_global share_title = "" ~ yt %}{% endif -%}
+{%- set_global crumb_title = share_title -%}
+{%- if term is defined %}{% set_global crumb_title = tlabel %}{% endif -%}
+{%- set_global page_n = "" -%}
+{%- if paginator is defined %}{% if paginator %}{% if paginator.current_index > 1 %}{% set pn %}{{ <tr key="seo.page_n" l={l} vars={ {"page": paginator.current_index} } raw={true} /> }}{% endset %}{% set_global page_n = "" ~ pn %}{% set_global share_title = share_title ~ " · " ~ page_n %}{% endif %}{% endif %}{% endif -%}
+{#- Descriptions: a concept is its definition; a term names up to three of its artists (each
+    credit split into its names), a list its most used terms; a short page or section gets the
+    site's own line. A tail is added only when the whole still fits a search result (160). -#}
+{%- if concept %}{% if lang in concept.definition %}{% set_global description = concept.definition[lang] %}{% else %}{% set_global description = concept.definition[config.default_language] %}{% endif %}
+{%- elif term is defined -%}
+{%- set_global names = [] -%}
+{%- for p in term.pages -%}
+{%- if names | length >= 3 %}{% break %}{% endif -%}
+{%- set src = p.relative_path | replace(from="." ~ lang ~ ".md", to=".md") -%}
+{%- if src in catalog.lookup -%}
+{%- for a in catalog.tracks[catalog.lookup[src]].artist | replace(from=" feat. ", to=", ") | replace(from=" ft. ", to=", ") | split(pat=", ") -%}
+{%- set a = a | trim -%}{%- if a and a not in names and names | length < 3 %}{% set_global names = [...names, a] %}{% endif -%}
+{%- endfor -%}
+{%- endif -%}
+{%- endfor -%}
+{%- set_global fitted = false -%}
+{%- for k in [3, 2, 1] -%}
+{%- if not fitted and names | length >= k -%}
+{%- set more %}{{ <tr key="seo.term_artists" l={l} vars={ {"artists": names[:k] | join(sep=", ")} } raw={true} /> }}{% endset -%}
+{%- set cand = description ~ " " ~ more -%}
+{%- if cand | length <= 160 %}{% set_global description = cand %}{% set_global fitted = true %}{% endif -%}
+{%- endif -%}
+{%- endfor -%}
+{%- elif taxonomy is defined -%}
+{%- set_global top = [] -%}
+{%- for t in (terms | sort(attribute="page_count") | reverse)[:3] %}{% set k = "term." ~ taxonomy.name ~ "." ~ t.name %}{% if k in l %}{% set_global top = [...top, l[k]] %}{% else %}{% set_global top = [...top, t.name] %}{% endif %}{% endfor -%}
+{%- set_global fitted = false -%}
+{%- for k in [3, 2, 1] -%}
+{%- if not fitted and top | length >= k -%}
+{%- set more %}{{ <tr key="seo.taxonomy_top" l={l} vars={ {"top": top[:k] | join(sep=", ")} } raw={true} /> }}{% endset -%}
+{%- set cand = description ~ " " ~ more -%}
+{%- if cand | length <= 160 %}{% set_global description = cand %}{% set_global fitted = true %}{% endif -%}
+{%- endif -%}
+{%- endfor -%}
+{%- elif (pkind == "page" or pkind == "section") and description | length < 110 -%}
+{%- set more %}{{ <tr key="seo.site_tail" l={l} vars={ {"tracks": catalog.stats.tracks, "artists": catalog.stats.artists} } raw={true} /> }}{% endset -%}
+{%- set cand = description ~ " " ~ more -%}
+{%- if cand | length <= 160 %}{% set_global description = cand %}{% endif -%}
+{%- endif -%}
+{#- What search engines show (about 160 characters, X takes 200) and what an unfurl shows (Discord,
+    Slack and Telegram show more, 300), cut by seo_cut (templates/components.html). A later page
+    of a listing says which page it is, so no two pages share a description. -#}
+{%- if page_n %}{% set suffix = " · " ~ page_n %}{% else %}{% set suffix = "" %}{% endif -%}
+{%- set md %}{{ <seo_cut text={description} max={160 - (suffix | length)} l={l} /> }}{% endset -%}
+{%- set_global meta_desc = "" ~ md ~ suffix -%}
+{%- set od %}{{ <seo_cut text={description} max={300 - (suffix | length)} l={l} /> }}{% endset -%}
+{%- set_global og_desc = "" ~ od ~ suffix -%}
+{#- The card's alt text, in the page language: what the card shows. -#}
+{%- if track %}{% set ia %}{{ <tr key="seo.alt_track" l={l} vars={ {"artist": track.artist, "track": track.track, "genres": glist, "site": config.title} } raw={true} /> }}{% endset %}
+{%- elif term is defined %}{% set ia %}{{ <tr key="seo.alt_term" l={l} vars={ {"kind": l["tax.one." ~ taxonomy.name] | lower, "term": tlabel, "site": config.title} } raw={true} /> }}{% endset %}
+{%- elif home %}{% set ia %}{{ <tr key="seo.alt_home" l={l} vars={ {"site": config.title, "tracks": catalog.stats.tracks, "artists": catalog.stats.artists} } raw={true} /> }}{% endset %}
+{%- else %}{% set ia %}{{ <tr key="seo.alt_page" l={l} vars={ {"title": share_title, "site": config.title} } raw={true} /> }}{% endset %}{% endif -%}
+{%- set_global image_alt = "" ~ ia -%}
+{#- og:type: a song, a playlist, the author's profile, a concept's article, a website otherwise. -#}
+{%- if track %}{% set_global og_type = "music.song" %}
+{%- elif book %}{% set_global og_type = "music.playlist" %}
+{%- elif page is defined and ctx.permalink == author_url %}{% set_global og_type = "profile" %}
+{%- elif concept %}{% set_global og_type = "article" %}
+{%- else %}{% set_global og_type = "website" %}{% endif -%}
+{#- A track's length in seconds (front matter extra.video_duration, m:ss or h:mm:ss). -#}
+{%- set_global secs = 0 -%}
+{%- if track %}{% if track.extra.video_duration %}{% for part in track.extra.video_duration | split(pat=":") %}{% set_global secs = secs * 60 + part | int %}{% endfor %}{% endif %}{% endif -%}
 <!doctype html>
 <html lang="{{ lang }}" class="no-js">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% if cur == "/" %}{{ share_title }}{% else %}{% if ctx.title and ctx.title != config.title %}{{ ctx.title }} · {% endif %}{{ config.title }}{% endif %}</title>
-<meta name="description" content="{{ description }}">
+<title>{% if home %}{{ l["seo.home_title"] }} · {{ config.title }}{% else %}{% if share_title != config.title %}{{ share_title }} · {% endif %}{{ config.title }}{% endif %}</title>
+<meta name="description" content="{{ meta_desc }}">
+<meta name="robots" content="{% if pkind == '404' %}noindex, follow{% else %}index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1{% endif %}">
+<meta name="page-class" content="{{ pclass }}">
 <meta name="author" content="{{ config.author }}">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#6d28d9">
@@ -78,12 +184,13 @@
 <link rel="alternate" hreflang="{{ code }}" href="{{ config.base_url }}/{{ pre }}{{ rest }}" data-locale-href="{{ code }}">
 {%- endif %}
 {%- endfor %}
+<link rel="alternate" hreflang="x-default" href="{{ config.base_url }}/{{ rest }}">
 {%- endif %}
 <link rel="alternate" data-follows-page="feed-link" type="application/atom+xml" title="{{ config.title }}" href="{{ get_url(path=lp ~ 'atom.xml', trailing_slash=false) }}">
-<meta property="og:type" content="{% if track %}music.song{% else %}website{% endif %}">
+<meta property="og:type" content="{{ og_type }}">
 <meta property="og:site_name" content="{{ config.title }}">
 <meta property="og:title" content="{{ share_title }}">
-<meta property="og:description" content="{{ description }}">
+<meta property="og:description" content="{{ og_desc }}">
 <meta property="og:url" content="{{ ctx.permalink }}">
 <meta property="og:locale" content="{{ l["seo.locale"] }}">
 {%- for code, loc in i18n_bundle.locales %}{% if code != lang %}
@@ -93,12 +200,52 @@
 <meta property="og:image:type" content="image/{{ social.format }}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-{%- if track %}{% set image_alt = track.artist ~ " – " ~ track.track ~ " · " ~ config.title %}{% elif home %}{% set image_alt = share_title %}{% else %}{% set image_alt = ctx.title | default(value=config.title) ~ " · " ~ config.title %}{% endif %}
 <meta property="og:image:secure_url" content="{{ og_image }}">
 <meta property="og:image:alt" content="{{ image_alt }}">
+{#- The properties of the page's og:type (ogp.me): a song's length; a concept article's author,
+    section and tags; the author's profile; a playlist's creator (music:song follows at the end
+    of the head, after everything an unfurl reads first). -#}
+{%- if secs > 0 %}
+<meta property="music:duration" content="{{ secs }}">
+{%- endif %}
+{%- if concept %}
+<meta property="article:author" content="{{ author_url }}">
+<meta property="article:section" content="{{ l["concept.category." ~ concept.category] }}">
+{%- for x in catalog.concepts %}{% if x.slug in concept.see_also %}{% set ck = "term.concept." ~ x.term %}
+<meta property="article:tag" content="{% if ck in l %}{{ l[ck] }}{% else %}{{ x.term }}{% endif %}">
+{%- endif %}{% endfor %}
+{%- endif %}
+{%- if og_type == "profile" %}
+<meta property="profile:username" content="{{ config.extra.author }}">
+{%- endif %}
+{%- if book %}
+<meta property="music:creator" content="{{ author_url }}">
+{%- endif %}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{{ share_title }}">
-<meta name="twitter:description" content="{{ description }}">
+<meta name="twitter:description" content="{{ meta_desc }}">
+{#- What Slack shows under an unfurl (twitter:label1/data1, label2/data2). -#}
+{%- if track and glist %}
+<meta name="twitter:label1" content="{% if track.facets.genre | length > 1 %}{{ l["tax.name.genre"] }}{% else %}{{ l["tax.one.genre"] }}{% endif %}">
+<meta name="twitter:data1" content="{{ glist }}">
+{%- if track.extra.release_year %}
+<meta name="twitter:label2" content="{{ l["seo.label_released"] }}">
+<meta name="twitter:data2" content="{{ track.extra.release_year }}">
+{%- elif secs > 0 %}
+<meta name="twitter:label2" content="{{ l["seo.label_length"] }}">
+<meta name="twitter:data2" content="{{ track.extra.video_duration }}">
+{%- endif %}
+{%- elif term is defined %}
+<meta name="twitter:label1" content="{{ l["seo.label_tracks"] }}">
+<meta name="twitter:data1" content="{{ term.page_count }}">
+<meta name="twitter:label2" content="{{ l["tax.one." ~ taxonomy.name] }}">
+<meta name="twitter:data2" content="{{ tlabel }}">
+{%- elif book %}
+<meta name="twitter:label1" content="{{ l["yearbook.k.items"] }}">
+<meta name="twitter:data1" content="{{ book.items }}">
+<meta name="twitter:label2" content="{{ l["yearbook.k.songs"] }}">
+<meta name="twitter:data2" content="{{ book.songs }}">
+{%- endif %}
 <meta name="twitter:image" content="{{ og_image }}">
 <meta name="twitter:image:alt" content="{{ image_alt }}">
 {%- if config.extra.x_handle %}
@@ -108,21 +255,33 @@
 {%- for soc in config.extra.social %}
 <link rel="me" href="{{ soc.url }}">
 {%- endfor %}
+{#- One WebSite and one author across the languages: each node has the same @id, url and language
+    list on every page of every language (the site's root, the default language's author page),
+    and every other node references them by that @id (scripts/catalog.py's Article too). The
+    author's sameAs is the author's own profiles, not the site's repository. -#}
+{%- set_global site_id = config.base_url ~ "/#website" -%}
+{%- set_global person_url = get_url(path="@/pages/author.md", lang=config.default_language) -%}
+{%- set_global person_id = person_url ~ "#person" -%}
+{%- set_global same = [] %}{% for soc in config.extra.social %}{% if soc.url != config.extra.repo_url %}{% set_global same = [...same, soc.url] %}{% endif %}{% endfor -%}
+{%- set_global person = {"@type": "Person", "@id": person_id, "name": config.extra.author, "url": person_url, "sameAs": same} -%}
+{%- set_global site_langs = [] %}{% set_global searches = [] -%}
+{%- for code, loc in i18n_bundle.locales %}{% if code == config.default_language %}{% set pre = "" %}{% else %}{% set pre = code ~ "/" %}{% endif %}{% set_global site_langs = [...site_langs, code] %}{% set_global searches = [...searches, {"@type": "SearchAction", "target": {"@type": "EntryPoint", "urlTemplate": config.base_url ~ "/" ~ pre ~ "?q={search_term_string}"}, "query-input": "required name=search_term_string"}] %}{% endfor -%}
 {%- if home %}
 {#- The site itself (schema.org WebSite): name, pitch, languages, author and the explorer's text
     search (?q=), so search engines and link previews know what the playground is. -#}
 {%- set site_ld = {
   "@context": "https://schema.org",
   "@type": "WebSite",
+  "@id": site_id,
   "name": config.title,
   "alternateName": l["seo.home_title"],
-  "url": config.base_url ~ "/" ~ lp,
+  "url": config.base_url ~ "/",
   "description": description,
   "image": og_image,
-  "inLanguage": lang,
-  "author": {"@type": "Person", "name": config.extra.author, "url": get_url(path="@/pages/author.md", lang=lang)},
+  "inLanguage": site_langs,
+  "author": person,
   "license": config.extra.license_url,
-  "potentialAction": {"@type": "SearchAction", "target": {"@type": "EntryPoint", "urlTemplate": config.base_url ~ "/" ~ lp ~ "?q={search_term_string}"}, "query-input": "required name=search_term_string"},
+  "potentialAction": searches,
 } %}
 <script type="application/ld+json">
 {{ site_ld | json_encode | replace(from="<", to="\\u003c") | safe }}
@@ -134,6 +293,65 @@
 {%- if track.source in ld[lang] %}{% set entry = ld[lang][track.source] %}{% else %}{% set entry = ld[config.default_language][track.source] %}{% endif %}
 {{ entry | json_encode | replace(from="<", to="\\u003c") | safe }}
 </script>
+{%- endif %}
+{%- if pkind != "404" %}
+{#- The page itself (schema.org WebPage of its class), its card, its trail and what it is about:
+    a review, a concept (DefinedTerm), the glossary (DefinedTermSet), a yearbook (MusicPlaylist),
+    the author (Person), a listing (ItemList). After the track's own graph, which stays first. -#}
+{%- set_global crumbs = [{"@type": "ListItem", "position": 1, "name": l["site.home"], "item": site_url}] -%}
+{%- if term is defined %}{% set_global crumbs = [...crumbs, {"@type": "ListItem", "position": 2, "name": l["tax.name." ~ taxonomy.name], "item": site_url ~ taxonomy.name ~ "/"}] %}{% endif -%}
+{%- if page is defined %}{% for anc in page.ancestors %}{% if not loop.first %}{% set s = get_section(path=anc, metadata_only=true) %}{% set_global crumbs = [...crumbs, {"@type": "ListItem", "position": crumbs | length + 1, "name": s.title, "item": s.permalink}] %}{% endif %}{% endfor %}{% endif -%}
+{%- if not home %}{% set_global crumbs = [...crumbs, {"@type": "ListItem", "position": crumbs | length + 1, "name": crumb_title, "item": ctx.permalink}] %}{% endif -%}
+{%- if track %}{% set_global ptype = "ItemPage" %}
+{%- elif page is defined and ctx.permalink == author_url %}{% set_global ptype = "ProfilePage" %}
+{%- elif page is defined and ctx.permalink == about_url %}{% set_global ptype = "AboutPage" %}
+{%- elif home %}{% set_global ptype = "WebPage" %}
+{%- elif pkind != "page" or book or ctx.permalink == archive_url %}{% set_global ptype = "CollectionPage" %}
+{%- else %}{% set_global ptype = "WebPage" %}{% endif -%}
+{%- set_global main = false -%}
+{%- if track %}{% set_global main = {"@id": ctx.permalink ~ "#review"} %}
+{%- elif concept -%}
+{%- set curl = site_url ~ "concept/" ~ concept.slug ~ "/" -%}
+{%- if lang in concept.definition %}{% set cdef = concept.definition[lang] %}{% else %}{% set cdef = concept.definition[config.default_language] %}{% endif -%}
+{%- set_global main = {"@type": "DefinedTerm", "@id": curl ~ "#term", "name": tlabel, "description": cdef, "url": curl, "termCode": concept.slug, "inDefinedTermSet": {"@type": "DefinedTermSet", "@id": site_url ~ "concept/#set", "name": l["tax.name.concept"], "url": site_url ~ "concept/"}} -%}
+{%- if concept.wikipedia %}{% set_global main = {"@type": "DefinedTerm", "@id": curl ~ "#term", "name": tlabel, "description": cdef, "url": curl, "termCode": concept.slug, "sameAs": concept.wikipedia, "inDefinedTermSet": {"@type": "DefinedTermSet", "@id": site_url ~ "concept/#set", "name": l["tax.name.concept"], "url": site_url ~ "concept/"}} %}{% endif -%}
+{%- elif term is defined -%}
+{%- if paginator is defined and paginator %}{% set listed = paginator.pages %}{% set offset = (paginator.current_index - 1) * paginator.paginate_by %}{% else %}{% set listed = term.pages %}{% set offset = 0 %}{% endif -%}
+{%- set_global items = [] %}{% for p in listed[:10] %}{% set_global items = [...items, {"@type": "ListItem", "position": offset + loop.index, "url": p.permalink, "name": p.title}] %}{% endfor -%}
+{%- set_global main = {"@type": "ItemList", "name": crumb_title, "numberOfItems": term.page_count, "itemListElement": items} -%}
+{%- elif taxonomy is defined and taxonomy.name == "concept" -%}
+{%- set_global defined = [] -%}
+{%- for x in catalog.concepts %}{% if x.tracks | length > 0 %}{% set ck = "term.concept." ~ x.term %}{% if ck in l %}{% set cn = l[ck] %}{% else %}{% set cn = x.term %}{% endif %}{% set_global defined = [...defined, {"@type": "DefinedTerm", "name": cn, "termCode": x.slug, "url": site_url ~ "concept/" ~ x.slug ~ "/"}] %}{% endif %}{% endfor -%}
+{%- set_global main = {"@type": "DefinedTermSet", "@id": site_url ~ "concept/#set", "name": l["tax.name.concept"], "hasDefinedTerm": defined} -%}
+{%- elif taxonomy is defined -%}
+{%- set_global items = [] -%}
+{%- for x in (terms | sort(attribute="page_count") | reverse)[:10] %}{% set k = "term." ~ taxonomy.name ~ "." ~ x.name %}{% if k in l %}{% set xn = l[k] %}{% else %}{% set xn = x.name %}{% endif %}{% set_global items = [...items, {"@type": "ListItem", "position": loop.index, "url": x.permalink, "name": xn}] %}{% endfor -%}
+{%- set_global main = {"@type": "ItemList", "name": crumb_title, "numberOfItems": terms | length, "itemListElement": items} -%}
+{%- elif book -%}
+{%- set_global songs = [] -%}
+{%- for t in book.tracks -%}
+{%- if t.source and t.source in catalog.lookup -%}
+{%- set tt = catalog.tracks[catalog.lookup[t.source]] -%}{%- if lang != config.default_language and lang in tt.i18n %}{% set tp = tt.i18n[lang].path %}{% else %}{% set tp = tt.path %}{% endif -%}
+{%- set_global songs = [...songs, {"@type": "MusicRecording", "@id": config.base_url ~ "/" ~ tt.path ~ "#recording", "name": tt.track, "byArtist": {"@type": "MusicGroup", "name": tt.artist}}] -%}
+{%- else %}{% set_global songs = [...songs, {"@type": "MusicRecording", "position": t.n, "name": t.title, "byArtist": {"@type": "MusicGroup", "name": t.artist}}] %}{% endif -%}
+{%- endfor -%}
+{%- set_global main = {"@type": "MusicPlaylist", "name": share_title, "alternateName": book.name, "numTracks": book.items, "creator": {"@id": person_id}, "track": songs} -%}
+{%- elif ptype == "ProfilePage" %}{% set_global main = person %}
+{%- endif -%}
+{%- set_global page_ld = {"@context": "https://schema.org", "@type": ptype, "@id": ctx.permalink ~ "#page", "url": ctx.permalink, "name": share_title, "description": meta_desc, "inLanguage": lang, "isPartOf": {"@id": site_id}, "primaryImageOfPage": {"@type": "ImageObject", "url": og_image, "width": 1200, "height": 630, "caption": image_alt}} -%}
+{%- if home %}{% set_global page_ld = {...page_ld, "isPartOf": {"@type": "WebSite", "@id": site_id, "name": config.title, "url": config.base_url ~ "/"}} %}{% else %}{% set_global page_ld = {...page_ld, "breadcrumb": {"@type": "BreadcrumbList", "itemListElement": crumbs}} %}{% endif -%}
+{%- if main %}{% set_global page_ld = {...page_ld, "mainEntity": main} %}{% endif %}
+<script type="application/ld+json">
+{{ page_ld | json_encode | replace(from="<", to="\\u003c") | safe }}
+</script>
+{%- endif %}
+{%- if book %}
+{#- A yearbook's first 25 songs (og music.playlist: music:song, music:song:track), each the review
+    page in this language, which is itself a music.song; the JSON-LD names every one. -#}
+{%- for t in book.tracks[:25] %}{% if t.source and t.source in catalog.lookup %}{% set tt = catalog.tracks[catalog.lookup[t.source]] %}{% if lang != config.default_language and lang in tt.i18n %}{% set tp = tt.i18n[lang].path %}{% else %}{% set tp = tt.path %}{% endif %}
+<meta property="music:song" content="{{ config.base_url }}/{{ tp }}">
+<meta property="music:song:track" content="{{ t.n }}">
+{%- endif %}{% endfor %}
 {%- endif %}
 <link rel="icon" href="{{ get_url(path='favicon.svg') }}" type="image/svg+xml">
 <link rel="stylesheet" href="{{ get_url(path='css/app.css', cachebust=true) }}">
@@ -148,6 +366,15 @@
     }
   } catch (e) {}
   document.documentElement.classList.remove('no-js');
+  // A projector's output window (static/js/viz-projector.js) shows the picture alone from the
+  // first paint: styles/app.css hides the rest under html[data-viz-output].
+  if (/[?&]viz\.output=1(&|$)/.test(location.search)) document.documentElement.setAttribute('data-viz-output', '');
+{%- if taxonomy is defined and term is not defined %}
+  // A facet list linked to another view than grouped (static/js/facets.js builds it once its data
+  // is here): that view's skeleton from the first paint, never the grouped view first.
+  var fv = /^(list|tiles|table|previews)$/.exec(new URLSearchParams(location.search).get('view') || '');
+  if (fv) document.documentElement.dataset.fvPendingState = fv[0];
+{%- endif %}
 </script>
 {% block head_extra %}{% endblock head_extra %}
 </head>
@@ -170,7 +397,7 @@
     (core.js) must be present on any page the reader may navigate to. ECharts (1 MB), p5 (1 MB, the
     visualiser) and the YouTube API are loaded on demand only. -#}
 <script src="{{ get_url(path=vendor.libs.flowbite.js) }}" defer></script>
-{%- for script in ["core", "i18n", "site", "router", "player", "track-menu", "explorer", "charts", "viz-audio", "viz-map", "visualizer", "hero"] %}
+{%- for script in ["core", "i18n", "site", "router", "player", "track-menu", "explorer", "facets", "charts", "viz-audio", "viz-map", "visualizer", "viz-projector", "hero"] %}
 <script src="{{ get_url(path='js/' ~ script ~ '.js', cachebust=true) }}" defer></script>
 {%- endfor %}
 </body>

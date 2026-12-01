@@ -41,13 +41,15 @@
   /** @type {Record<string, string>} */
   var WITHHELD = SAFETY.withheld || {};
   var MODES = CONF.modes.map(function (m) { return m.id; }).filter(function (id) { return !WITHHELD[id]; });
-  /** @type {Record<string, {id: string, engine: string, group: string, params: string[], fallback?: string, defaults?: Record<string, number>}>} */
+  /** @type {Record<string, {id: string, engine: string, group: string, params: string[], fallback?: string, pack?: string, needs?: string[], defaults?: Record<string, number>}>} */
   var BY = {};
   CONF.modes.forEach(function (m) { if (!WITHHELD[m.id]) BY[m.id] = m; });
   var PARAMS = CONF.params;
   if (SAFETY.react_max != null && PARAMS.react) PARAMS.react.max = Math.min(PARAMS.react.max, SAFETY.react_max);
   var CALM = CONF.calm;
   var STORE = 'sonic.visualizer';
+  // A projector's output window (static/js/viz-projector.js): the picture alone.
+  var OUTPUT = new URL(location.href).searchParams.get('viz.output') === '1';
   var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!MODES.length) return;
 
@@ -138,25 +140,68 @@
       ? load('data-three').then(function () { return load('data-viz-gl'); })
       : load('data-p5').then(function () { return load('data-viz-2d'); });
   }
+  // A mode's family file (its "pack": static/js/viz-<pack>.js, its URL in #viz-packs, rendered by
+  // templates/partials/visualizer.html) loads after its engine, once, and only when one of its
+  // modes is shown. A family that fails to load is drawn by each mode's p5 fallback.
+  var PACKS = readPacks();
+  /** @type {Record<string, Promise<unknown> | null>} */
+  var packLoaders = {};
+  /** @type {Record<string, boolean>} */
+  var packFailed = {};
+  /** @type {Record<string, boolean>} */
+  var packReady = {};
+  function readPacks() {
+    var node = document.getElementById('viz-packs');
+    try {
+      return /** @type {Record<string, string>} */ (JSON.parse(node ? node.textContent || '{}' : '{}'));
+    } catch (e) {
+      return {}; // untested: every built page embeds a valid #viz-packs (test_visualizer.py)
+    }
+  }
+  function loadMode(id) {
+    var m = BY[id];
+    var engine = loadEngine(m.engine);
+    if (!m.pack) return engine;
+    return engine.then(function () {
+      var pack = m.pack;
+      if (!packLoaders[pack]) {
+        var p = PACKS[pack] ? Sonic.script(PACKS[pack]) : Promise.reject(new Error('no pack ' + pack));
+        // A family that failed stays failed for this page: its modes draw their fallbacks.
+        p.catch(function () { packFailed[pack] = true; });
+        packLoaders[pack] = p;
+      }
+      return packLoaders[pack];
+    });
+  }
   // WebGL 2 is asked once, before three.js is downloaded for nothing.
   var glState = /** @type {boolean | null} */ (null);
+  // Whether float or half-float targets can be rendered to: a mode declaring "needs": ["float"]
+  // (signed simulation state: a fluid's velocity and pressure, particle positions) draws its p5
+  // fallback without them, never a clamped, broken picture (the sim family's review, 2026-11-29).
+  var floatState = false;
   function glOk() {
     if (glState === null) {
       try {
         var c = document.createElement('canvas');
         var g = /** @type {WebGL2RenderingContext | null} */ (c.getContext('webgl2'));
         glState = !!g;
+        floatState = !!g && !!(g.getExtension('EXT_color_buffer_float') || g.getExtension('EXT_color_buffer_half_float'));
         var lose = g && g.getExtension('WEBGL_lose_context');
         if (lose) lose.loseContext();
       } catch (e) { glState = false; }
     }
     return glState;
   }
-  /** The mode that actually draws: a gl mode's p5 fallback where WebGL 2 is missing. */
+  /**
+   * The mode that actually draws: a gl mode's p5 fallback where WebGL 2, its family or a capability
+   * it declares ("needs" in data/visualizer.json) is missing.
+   */
   function effective(mode) {
     var m = BY[mode];
     // A fallback that is withheld (data/visualizer.json "safety") draws its safe mode instead.
-    return m.engine === 'gl' && !glOk() && m.fallback ? WITHHELD[m.fallback] || m.fallback : mode;
+    var lacks = (m.needs || []).some(function (n) { return n === 'float' && !floatState; });
+    var broken = !glOk() || lacks || (!!m.pack && packFailed[m.pack]);
+    return m.engine === 'gl' && broken && m.fallback ? WITHHELD[m.fallback] || m.fallback : mode;
   }
 
   /**
@@ -292,24 +337,34 @@
 
     function mount() {
       var id = effective(st.mode);
+      var pack = BY[id].pack;
       var engine = BY[id].engine;
       el.setAttribute('data-visualizer-engine', engine);
       el.toggleAttribute('data-visualizer-fallback', id !== st.mode);
-      if (runner && runner.engine === engine) { runner.set(id); return; }
-      if (runner) runner.remove();
-      runner = null;
+      // The same engine draws on at once, unless the mode's family is still to load: then the last
+      // picture goes on until it has (a mode change never shows an empty screen while it loads).
+      if (runner && runner.engine === engine && (!pack || packReady[pack])) {
+        pending = null;
+        runner.set(id);
+        return;
+      }
+      if (runner && runner.engine !== engine) { runner.remove(); runner = null; }
       var token = {};
       pending = token;
-      loadEngine(engine).then(function () {
+      loadMode(id).then(function () {
         if (gone || pending !== token) return;
         pending = null;
+        if (pack) packReady[pack] = true;
+        if (runner) { runner.set(id); return; }
         var made = engine === 'gl' ? glRunner(id) : p5Runner(id);
         if (!made) { glState = false; mount(); return; } // a context the probe allowed was refused
         runner = made;
         el.appendChild(veil); // above the new canvas
       }).catch(function () {
         if (gone || pending !== token) return;
-        if (engine === 'gl') { glState = false; mount(); return; }
+        // A family that failed draws its fallback (effective()); otherwise WebGL itself failed.
+        if (engine === 'gl' && !(pack && packFailed[pack])) glState = false;
+        if (engine === 'gl' && effective(st.mode) !== id) { mount(); return; }
         el.setAttribute('data-visualizer-error', engine);
       });
     }
@@ -393,7 +448,9 @@
     urlTimer = 0;
     var u = new URL(location.href);
     Array.from(u.searchParams.keys()).forEach(function (k) {
-      if (k === 'viz' || k.indexOf('viz.') === 0) u.searchParams.delete(k);
+      // viz.output and viz.session mark a projector's output window (static/js/viz-projector.js):
+      // they stay, so that a reload of it still follows its controller.
+      if ((k === 'viz' || k.indexOf('viz.') === 0) && k !== 'viz.output' && k !== 'viz.session') u.searchParams.delete(k);
     });
     if (full && isOpen()) {
       var m = full.get();
@@ -409,7 +466,12 @@
     if (next !== location.pathname + location.search + location.hash) {
       history.replaceState(history.state, '', next);
     }
+    stateListeners.forEach(function (fn) { fn(); });
   }
+  // Told whenever the picture's state changes (its mode, live controls, opening and closing):
+  // the projector's output follows it.
+  /** @type {(() => void)[]} */
+  var stateListeners = [];
   function setUrlSoon() { if (!urlTimer) urlTimer = window.setTimeout(setUrl, 250); }
 
   /** Say something to assistive technology (and, when it matters, in the player's toast). */
@@ -644,6 +706,9 @@
         if (out) out.textContent = String(+values[k].toFixed(2));
       });
     }
+    // Projecting: an output window on a second screen, or bare on this one (viz-projector.js).
+    var proj = s.querySelector('[data-viz-project]');
+    if (proj) proj.setAttribute('aria-pressed', String(html.hasAttribute('data-viz-projecting') || html.hasAttribute('data-viz-bare')));
     var fb = /** @type {HTMLElement | null} */ (s.querySelector('[data-viz-fallback]'));
     if (fb) fb.hidden = !full || full.shown() === mode;
     var cyc = /** @type {HTMLInputElement | null} */ (s.querySelector('[data-viz-cycle]'));
@@ -861,6 +926,8 @@
     var queue = document.getElementById('player-queue');
     if (e.key === 'Escape') {
       if (queue && !queue.hidden) return;
+      // A projector's output window has nothing to close: Escape leaves its fullscreen only.
+      if (html.hasAttribute('data-viz-output')) return;
       e.preventDefault();
       e.stopPropagation();
       var panel = settings();
@@ -929,7 +996,7 @@
   var bgHandle = null;
   var bgTimer = 0;
   function bgWanted() {
-    return !reduced && prefs().bg && playing() && !isOpen() && !document.hidden;
+    return !reduced && !OUTPUT && prefs().bg && playing() && !isOpen() && !document.hidden;
   }
   function syncBackground() {
     var layer = document.getElementById('visualizer-bg');
@@ -960,7 +1027,7 @@
     var handles = [];
     var idle = /** @type {any} */ (window).requestIdleCallback || function (fn) { return setTimeout(fn, 1200); };
     var cancelled = false;
-    if (reduced) return null;
+    if (reduced || OUTPUT) return null;
     idle(function () {
       if (cancelled) return;
       document.querySelectorAll('#main [data-visualizer]').forEach(function (node) {
@@ -982,8 +1049,10 @@
   // A newly allowed input names every device: the list follows the source and the hardware.
   SA.onChange(refreshDevices);
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', refreshDevices);
-  // A loopback device chosen on an earlier visit starts again, without asking (SonicAudio.resume).
-  SA.resume(prefs().device);
+  // A loopback device chosen on an earlier visit starts again, without asking (SonicAudio.resume);
+  // never in a projector's output window, which hears its controller only (it shares this
+  // origin's remembered input).
+  if (!OUTPUT) SA.resume(prefs().device);
   wire();
   syncBackground();
   // A shared link: ?viz=<mode>, its live controls and cinema.
@@ -1028,5 +1097,22 @@
     devices: function () { return inputs.slice(); },
     stop: SA.stop,
     background: function () { return !!bgHandle && html.hasAttribute('data-visualizer-bg'); },
+    /** Whether the open picture walks the modes by itself (a projector's output follows its
+     *  controller's walk instead). */
+    cycle: function (on) { if (full) full.cycle(!!on && !reduced); },
+    /** The picture's state: the mode shown or chosen, its live controls, the reader's walk and
+     *  remembered input. */
+    state: function () {
+      var p = prefs();
+      var mode = full ? full.get() : p.mode;
+      return { mode: mode, params: Object.assign({}, full ? full.params() : paramsFor(mode)),
+        cycle: p.cycle && !reduced, device: p.device };
+    },
+    /** @param {() => void} fn told whenever the state changes */
+    onState: function (fn) { stateListeners.push(fn); },
+    /** Say something to assistive technology, and in the player's toast when it matters. */
+    say: say,
+    /** The controls reflect the state again (another component changed it). */
+    notify: function () { syncControls(); },
   };
 })();

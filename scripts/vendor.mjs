@@ -8,7 +8,8 @@
 // and compares the bytes, and refuses a series type, option or renderer static/js/charts.js uses
 // whose module is not declared, and a declared module charts.js does not use.
 //
-// three.js is built the same way from exactly the names static/js/viz-gl.js uses: every
+// three.js is built the same way from exactly the names static/js/viz-gl.js and the family files
+// of data/visualizer.json ("packs") use: every
 // `THREE.<Name>` in its code (comments excluded) is imported from 'three' and nothing else, so the
 // bundle follows the code and a name the code drops leaves the bundle with it.
 //
@@ -80,7 +81,8 @@ async function buildEcharts(decl) {
   });
   return Buffer.from(out.outputFiles[0].contents);
 }
-/** The three.js names static/js/viz-gl.js uses, read from its code (comments excluded). */
+/** The three.js names the WebGL modes use (viz-gl.js and its family files), read from their code
+ *  (comments excluded). */
 export function threeNames(code) {
   const text = code.split('\n').filter((line) => !line.trim().startsWith('//')).join('\n');
   return [...new Set([...text.matchAll(/\bTHREE\.([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]))].sort();
@@ -88,7 +90,10 @@ export function threeNames(code) {
 
 /** three.js with exactly those names, as window.THREE (bytes, deterministic for one esbuild). */
 async function buildThree() {
-  const names = threeNames(readFileSync(join(ROOT, 'static/js/viz-gl.js'), 'utf8'));
+  // viz-gl.js and every family file of data/visualizer.json ("packs": static/js/viz-<pack>.js).
+  const packs = JSON.parse(readFileSync(join(ROOT, 'data/visualizer.json'), 'utf8')).packs || [];
+  const sources = ['static/js/viz-gl.js', ...packs.map((p) => `static/js/viz-${p}.js`)];
+  const names = threeNames(sources.map((f) => readFileSync(join(ROOT, f), 'utf8')).join('\n'));
   if (!names.length) throw new Error('vendor: static/js/viz-gl.js uses no THREE.<name>');
   const entry = [
     `import { ${names.join(', ')} } from 'three';`,

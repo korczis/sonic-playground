@@ -5,6 +5,10 @@
     here for static/js/visualizer.js and rendered below as the settings' mode cards. -#}
 {%- set vz = load_data(path="data/visualizer.json") %}
 <script type="application/json" id="viz-conf">{{ vz | json_encode | replace(from="<", to="\\u003c") | safe }}</script>
+{#- The family files of the modes that have one (data/visualizer.json "packs", a mode's "pack"):
+    static/js/viz-<pack>.js, each loaded only when one of its modes is shown (static/js/visualizer.js
+    loadMode). -#}
+<script type="application/json" id="viz-packs">{ {%- for k in vz.packs %}"{{ k }}": "{{ get_url(path="js/viz-" ~ k ~ ".js", cachebust=true) }}"{% if not loop.last %}, {% endif %}{% endfor -%} }</script>
 {#- The fullscreen visualiser (static/js/visualizer.js), outside #main-content like the player so
     the router never swaps it. It lies over the page and under the player (z 35: the queue and the
     video panel are at 40, the bar at 50), so the playing video is never covered; opening it closes
@@ -32,6 +36,11 @@
       <button type="button" data-viz-share class="{{ round }}" aria-label="{{ l["viz.share"] }}" data-i18n-aria-label="viz.share" title="{{ l["viz.share"] }}" data-i18n-title="viz.share">
         <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" aria-hidden="true"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.2 10.8a3.5 3.5 0 0 0-4.95 0l-2.5 2.5a3.5 3.5 0 0 0 4.95 4.95l1.1-1.1m-1-7.95 1.1-1.1a3.5 3.5 0 0 1 4.95 4.95l-2.5 2.5a3.5 3.5 0 0 1-4.95 0"/></svg>
       </button>
+      {#- Project: an output window on a second screen, or the picture bare on this one
+          (static/js/viz-projector.js). -#}
+      <button type="button" data-viz-project aria-pressed="false" class="{{ round }}" aria-label="{{ l["viz.project"] }}" data-i18n-aria-label="viz.project" title="{{ l["viz.project"] }}" data-i18n-title="viz.project">
+        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" aria-hidden="true"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 9h16a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1Zm11 4a2 2 0 1 0 4 0 2 2 0 0 0-4 0ZM6 17v2m12-2v2M9 6l3-2 3 2"/></svg>
+      </button>
       <button type="button" data-viz-fullscreen class="{{ round }}" aria-label="{{ l["viz.fullscreen"] }}" data-i18n-aria-label="viz.fullscreen" title="{{ l["viz.fullscreen"] }}" data-i18n-title="viz.fullscreen">
         <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" aria-hidden="true"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4H4m0 0v4m0-4 5 5m7-5h4m0 0v4m0-4-5 5M8 20H4m0 0v-4m0 4 5-5m7 5h4m0 0v-4m0 4-5-5"/></svg>
       </button>
@@ -52,7 +61,7 @@
     <div id="visualizer-settings" hidden class="pointer-events-auto w-[min(30rem,calc(100vw-1.5rem))] space-y-5 overflow-y-auto overscroll-contain rounded-2xl bg-gray-900/85 p-4 shadow-2xl shadow-black/50 ring-1 ring-white/15 backdrop-blur-md group-data-[controls=hidden]:pointer-events-none">
       <div>
         <p id="viz-modes-label" class="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-400" data-i18n="viz.modes">{{ l["viz.modes"] }}</p>
-        {%- for group in ["plugin", "preset"] %}
+        {%- for group in vz.groups %}
         <p id="viz-group-{{ group }}" class="mb-1.5 mt-3 text-[11px] font-medium uppercase tracking-wider text-gray-400" data-i18n="viz.group.{{ group }}">{{ l["viz.group." ~ group] }}</p>
         <div role="radiogroup" aria-labelledby="viz-modes-label viz-group-{{ group }}" class="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
           {#- A mode withheld for photosensitivity (data/visualizer.json "safety") is not offered. -#}
