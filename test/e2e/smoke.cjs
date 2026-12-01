@@ -4727,6 +4727,7 @@ async function shot(page, name) {
       await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid'
         && window.SonicVisualizer.flashes().samples > 10, null, { timeout: 15000 }).catch(() => {});
       // The extension is taken before the loss: a lost context answers getExtension with null.
+      const lostAt = errors.length;
       await page.evaluate(() => {
         window.__lose = document.querySelector('[data-visualizer-stage] canvas').getContext('webgl2')
           .getExtension('WEBGL_lose_context');
@@ -4747,6 +4748,13 @@ async function shot(page, name) {
       await page.evaluate(() => window.SonicVisualizer.set('kaleido'));
       await page.waitForFunction(() => window.SonicVisualizer.shown() === 'kaleido' && !!window.SonicVisualizer.eye(),
         null, { timeout: 15000 }).catch(() => {});
+      // From the deliberate loss to the first frame after the switch that follows the restore,
+      // WebGL warns once for each object three.js deletes that was made before the loss (it
+      // disposes liquid's targets and vertex arrays): those exact lines are the test's own, and
+      // counted in the check. Any other line, or one outside that span, still fails it.
+      const switched = errors.length;
+      const BELONG = /^console warning: WebGL: INVALID_OPERATION: \w+: object does not belong to this context$/;
+      const ofLoss = errors.slice(lostAt, switched).filter((e) => BELONG.test(e.trim()));
       const own = await page.evaluate(() => !!window.SonicVisualizer.eye());
       await page.evaluate(() => window.SonicVisualizer.eye().getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
       await page.waitForTimeout(300);
@@ -4757,12 +4765,9 @@ async function shot(page, name) {
       check(own && eyeAfter === null && cpu1.samples > cpu0.samples && !cpu1.blind,
         `visualiser (flash meter): a p5 picture whose eye loses its context reads on the CPU, never blind `
         + `(${cpu0.samples} -> ${cpu1.samples} reads, blind ${cpu1.blind})`);
-      // The console's notes of a context lost on purpose are the test's own; so are WebGL's
-      // warnings when three.js, leaving liquid after the restore, deletes objects made before the
-      // loss ("object does not belong to this context"): a follow-up of three.js's restore, not
-      // of the eye, which keeps no object across a loss.
-      const own2 = errors.filter((e) => !/CONTEXT_LOST|lose_context|Context Lost|does not belong to this context/i.test(e));
-      check(own2.length === 0, `visualiser (eye lost): no other console error${own2.length ? ': ' + own2.join(' | ') : ''}`);
+      const own2 = errors.filter((e, i) => !(i >= lostAt && i < switched && BELONG.test(e.trim())));
+      check(own2.length === 0, `visualiser (eye lost): no console error but three.js's ${ofLoss.length} deletes of `
+        + `objects made before the deliberate loss${own2.length ? ': ' + own2.join(' | ') : ''}`);
       await context.close();
     }
     {
