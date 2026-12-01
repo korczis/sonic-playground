@@ -4833,17 +4833,17 @@ async function shot(page, name) {
       await judgeAtRate(page, { ok: moved.blind && moved.most <= 0.36,
         said: `visualiser (flash meter): a change of mode while blind keeps the cut (blind ${moved.blind} on every frame, `
           + `the gain at most ${moved.most.toFixed(2)} over 0.4 s from the change)` });
-      // From this second deliberate loss to kaleido's first frame, WebGL warns once for each
-      // object three.js deletes that was made before the loss (the changes to patchbay and to
-      // kaleido dispose the WebGL pictures' targets and vertex arrays): those exact lines are the
-      // test's own, and counted in the check. Any other line, or one outside that span, still
-      // fails it.
+      // From the first deliberate loss to kaleido's first frame, WebGL warns once for each object
+      // three.js deletes that was made before a loss: after the restore (4 at a capped 30 fps),
+      // or as the changes to patchbay and kaleido dispose the WebGL pictures' targets and vertex
+      // arrays (the counts by stretch are named in the check). Those exact lines are the test's
+      // own; any other line, or one outside that span, still fails it.
       await page.evaluate(() => window.SonicVisualizer.set('kaleido'));
       await page.waitForFunction(() => window.SonicVisualizer.shown() === 'kaleido' && !!window.SonicVisualizer.eye(),
         null, { timeout: 15000 }).catch(() => {});
       const switched = errors.length;
       const BELONG = /^console warning: WebGL: INVALID_OPERATION: \w+: object does not belong to this context$/;
-      const ofLoss = errors.slice(switchAt, switched).filter((e) => BELONG.test(e.trim()));
+      const ofLoss = errors.slice(firstLoss, switched).filter((e) => BELONG.test(e.trim()));
       // Where they fall, to keep the allowed span as narrow as the facts allow.
       const where = [[firstLoss, restoredAt], [restoredAt, switchAt], [switchAt, switched], [switched, errors.length]]
         .map(([a, b]) => errors.slice(a, b).filter((e) => BELONG.test(e.trim())).length).join('/');
@@ -4857,7 +4857,7 @@ async function shot(page, name) {
       check(own && eyeAfter === null && cpu1.samples > cpu0.samples && !cpu1.blind,
         `visualiser (flash meter): a p5 picture whose eye loses its context reads on the CPU, never blind `
         + `(${cpu0.samples} -> ${cpu1.samples} reads, blind ${cpu1.blind})`);
-      const own2 = errors.filter((e, i) => !(i >= switchAt && i < switched && BELONG.test(e.trim())));
+      const own2 = errors.filter((e, i) => !(i >= firstLoss && i < switched && BELONG.test(e.trim())));
       check(own2.length === 0, `visualiser (eye lost): no console error but three.js's ${ofLoss.length} deletes of `
         + `objects made before a deliberate loss (loss/restore/second loss/after the switch: ${where})`
         + `${own2.length ? ': ' + own2.join(' | ') : ''}`);

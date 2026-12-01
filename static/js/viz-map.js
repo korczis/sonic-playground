@@ -387,7 +387,10 @@
       // proved not enough (`still`, 0.75 s) and then lowered at 0.6 a second, a strobe the eye
       // saw was safe only after 1.85 s, and about five full flashes a second got through at its
       // onset and after every change of mode (a review, 2026-12-01).
-      if (n >= 6 && st.gain > 0.35) { st.gain = 0.35; still = true; }
+      // Wary (below), the cut comes a transition earlier: a strobe going on through a change of
+      // mode reached the next picture at full gain, and at a capped 30 fps, the eye's reads a
+      // frame or two behind, 3.5 flashes got through in its first second.
+      if (n >= (st.wary > 0 ? 5 : 6) && st.gain > 0.35) { st.gain = 0.35; still = true; }
       // Wary for 10 s after a picture flashed at the limit: its gain comes back only after a
       // second with no transition at all, and the first two transitions on the way back dim it
       // again. Coming back as soon as four or fewer remained, a strobing picture dimmed to 0.35
