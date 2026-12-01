@@ -50,3 +50,17 @@ criterion (re-admitted only when measured at most 3) they are not proven. For th
 r2p3 the five stay in `safety.withheld`, as do tidal (3/0 at 60 fps, 4.5/1 at a capped 44 fps),
 hyperloop, ripple, prism, fold, beams and lasers; re-admission moves to a follow-up branch, once
 the meter and the reader average light linearly.
+
+## Follow-up of 2026-12-01: the meter and the reader see in linear light
+
+Branch fix/club-flash-safety makes both readers linear: the page's meter shrinks the frame on the
+GPU with every pixel made linear before a cell is averaged (static/js/viz-map.js eye()), and the
+smoke test's reader reads the canvas at its own pixels the same way. A negative control holds
+both to it: a cell a quarter covered by white reads 0.250, not 0.051, and its flashes. The same
+branch fixes beams and lasers at their source (static/js/viz-stage.js). Measured in linear light
+(SMOKE_FLASH_ALL, react 1; concurrent/field; ordinary, extreme, reduced motion), at 60 fps and
+at a capped 44: every offered mode at most 3 (starlane 3/3 at the extreme at both rates, the
+only one at the limit); beams at most 2/1 and lasers at most 0.5/0.5; whirlpool and mercury at
+most 2.5; garden at most 2 (peer 51 read 3.5 at the ordinary setting); tidal 4/1 at 60 fps and
+5/1 at 44, over the limit. `safety.withheld` is unchanged: re-admissions are decided with
+peer 51 on these readings.
