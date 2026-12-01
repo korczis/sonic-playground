@@ -258,9 +258,9 @@ const SHARD = (() => {
 const SWEEP_ONLY = process.env.SMOKE_SWEEP === 'only';
 
 // SMOKE_ONLY=<regex>: only the feature checks whose part's label it matches run (each top-level
-// block is labelled: 'site', 'viz', 'viz projector', 'viz club-stage', 'viz gl-music', 'viz flashes',
-// 'viz safety', 'viz tab capture', 'player viz-reset', 'pages welcome-author', 'facets', 'social meta',
-// 'constellation', 'wcag',
+// block is labelled: 'site', 'first listen', 'viz', 'viz projector', 'viz club-stage', 'viz gl-music',
+// 'viz flashes', 'viz safety', 'viz tab capture', 'player viz-reset', 'pages welcome-author', 'facets',
+// 'social meta', 'constellation', 'wcag',
 // 'sweep'), to iterate on one block in minutes instead of the whole run's half hour. A run that
 // skipped parts says how many and never reads as a full pass.
 const ONLY = process.env.SMOKE_ONLY ? new RegExp(process.env.SMOKE_ONLY) : null;
@@ -806,6 +806,373 @@ async function shot(page, name) {
     const { context, response, page } = await open(browser, at(`nope-${Date.now()}/`), desktop);
     check(response.status() === 404 && (await page.locator('h1').textContent()).includes('skipped'), '404 page served for an unknown path');
     await context.close();
+  }
+
+  // The first listen (the owner's orders of 2026-11-30; scripts/catalog.py first_listen): one
+  // track in the first screen on desktop and phone, in both languages, chosen by the catalogue's
+  // declared rule; one Play plays exactly that track; a tap made before the player's script runs
+  // still plays (it never did on a throttled phone, the Product Evolution audit); and the docked
+  // video is never under YouTube's 200x200 minimum at any width the layout supports, in any
+  // state, and never covered.
+  const pick = catalog.first_listen;
+  const pickTrack = pick ? catalog.tracks[catalog.lookup[pick.source]] : null;
+  /** The player's embedded frame: its box on screen. */
+  const frameBox = (page) => page.evaluate(() => {
+    const f = document.querySelector('#player-panel iframe') || document.querySelector('#player-panel > div');
+    const r = f.getBoundingClientRect();
+    return { w: Math.round(r.width), h: Math.round(r.height), t: Math.round(r.top), b: Math.round(r.bottom) };
+  });
+  const atLeast200 = (b) => b.w >= 200 && b.h >= 200;
+  async function landing(vp, lang, scheme = 'light', extra = {}) {
+    const context = await browser.newContext({ viewport: vp, colorScheme: scheme, ...extra });
+    if (root) await context.route(`${base}**`, fromArtifact);
+    await fakeYouTube(context);
+    await context.addInitScript(() => {
+      window.__cls = 0;
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) if (!e.hadRecentInput) window.__cls += e.value;
+      }).observe({ type: 'layout-shift', buffered: true });
+    });
+    return context;
+  }
+  if (part('first listen')) {
+    check(!!pickTrack && ['on-repeat', 'newest'].includes(pick.rule) && pick.inputs && pick.ready.length > 0
+      && pickTrack.youtube && pickTrack.thumbnail,
+      `first listen: the catalogue names its track by a declared rule (${pick && pick.source}, ${pick && pick.rule})`);
+    const axe = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+    const bundle = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/i18n.json'), 'utf8'))
+      : await (await get(at('data/i18n.json'))).json();
+    const shortScreens = [[{ width: 320, height: 568 }, '', 'light'], [{ width: 320, height: 568 }, 'cs/', 'dark'],
+      [{ width: 375, height: 667 }, '', 'dark'], [{ width: 375, height: 667 }, 'cs/', 'light'],
+      [{ width: 667, height: 375 }, '', 'light'], [{ width: 667, height: 375 }, 'cs/', 'dark'],
+      [{ width: 844, height: 390 }, '', 'dark'], [{ width: 844, height: 390 }, 'cs/', 'light']];
+    for (const [vp, lang, scheme] of [[desktop, '', 'light'], [desktop, 'cs/', 'dark'], [phone, '', 'dark'], [phone, 'cs/', 'light'], ...shortScreens]) {
+      const name = `${vp.width}x${vp.height} ${lang ? 'cs' : 'en'}`;
+      const strings = bundle.locales[lang ? 'cs' : 'en'].strings;
+      const context = await landing(vp, lang, scheme);
+      const page = await context.newPage();
+      const errors = watch(page);
+      await page.goto(at(lang), { waitUntil: 'load' });
+      await page.waitForFunction(() => !!window.SonicPlayer);
+      const desc = lang && pickTrack.i18n.cs ? pickTrack.i18n.cs.description : pickTrack.description;
+      const href = at(lang && pickTrack.i18n.cs ? pickTrack.i18n.cs.path : pickTrack.path);
+      const seen = await page.evaluate(() => {
+        const s = document.querySelector('[data-first-listen]');
+        const box = (el) => { const r = el.getBoundingClientRect(); return { t: r.top, b: r.bottom, l: r.left, r: r.right }; };
+        const whole = (el) => { const b = box(el); return b.t >= 0 && b.b <= innerHeight && b.l >= 0 && b.r <= innerWidth && b.b > b.t; };
+        const play = s.querySelector('[data-play]');
+        const parts = [s.querySelector('img'), s.querySelector('h2'), s.querySelector('[data-first-listen-text]'), play,
+          s.querySelector('h2 a')];
+        const newest = document.querySelector('[data-play-all="hero-newest"]');
+        const mosaic = document.getElementById('hero-mosaic');
+        return { scroll: scrollY + (document.getElementById('main-content').scrollTop || 0),
+          whole: parts.every(whole), source: play.dataset.play, text: s.querySelector('[data-first-listen-text]').textContent.trim(),
+          title: s.querySelector('h2').textContent.trim(), artist: s.textContent, name: play.getAttribute('aria-label'),
+          href: s.querySelector('h2 a').href, plays: s.querySelectorAll('[data-play],[data-play-all],[data-play-radio],[data-play-next]').length,
+          first: !!newest && !!mosaic && !!(s.compareDocumentPosition(newest) & Node.DOCUMENT_POSITION_FOLLOWING)
+            && !!(s.compareDocumentPosition(mosaic) & Node.DOCUMENT_POSITION_FOLLOWING) };
+      });
+      check(seen.scroll === 0 && seen.whole && seen.source === pick.source && seen.text === desc
+        && seen.title === pickTrack.track && seen.artist.includes(pickTrack.artist),
+        `first listen (${name}): the still, artist, title, description and Play are on the first screen, unscrolled`);
+      check(seen.name.includes(pickTrack.artist) && seen.name.includes(pickTrack.track) && seen.href === href && seen.plays === 1,
+        `first listen (${name}): one Play, named with artist and title; the title links to the review (${seen.href})`);
+      check(seen.first, `first listen (${name}): Play the newest and the mosaic come after it`);
+      // The kicker names the month the owner's history was read in, never a bare "this month".
+      const kicker = (await page.textContent('#first-listen-kicker')).trim();
+      const [readY, readM] = (pick.inputs.read || '').split('-');
+      const month = pick.rule === 'on-repeat' ? `${strings['date.month.' + Number(readM)]} ${readY}` : '';
+      check(kicker.length > 0 && kicker.includes(month), `first listen (${name}): the kicker names the history's month ("${kicker}")`);
+      const parts = await page.evaluate(() => {
+        const s = document.getElementById('first-listen');
+        const read = s.querySelector('[data-first-listen-text] + div a').getBoundingClientRect();
+        const artist = s.querySelector('h2').previousElementSibling;
+        return { read: Math.round(read.height), wraps: getComputedStyle(artist).whiteSpace !== 'nowrap' && getComputedStyle(artist).textOverflow !== 'ellipsis' };
+      });
+      check(parts.read >= 40 && parts.wraps, `first listen (${name}): Read the review is a 40 px target (${parts.read}) and the artist wraps, never cut`);
+      // A light focus ring on the dark glass (WCAG 1.4.11, at least 3:1 against the card).
+      await page.focus('[data-first-listen] [data-play]');
+      const ring = await page.evaluate(() => {
+        const lum = (c) => { const v = c.map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+        // Any CSS colour (rgb, oklab, color-mix results) as sRGB bytes, through a 1x1 canvas.
+        const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+        const rgba = (css) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = css; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+        const over = (top, under) => top.slice(0, 3).map((x, i) => x * top[3] + under[i] * (1 - top[3]));
+        const card = over(rgba(getComputedStyle(document.getElementById('first-listen')).backgroundColor), [3, 7, 18]);
+        const shadow = getComputedStyle(document.activeElement).boxShadow;
+        const rings = [...shadow.matchAll(/((?:rgba?|oklab|oklch|lab|lch|color|hsla?)\([^)]*\)|#[0-9a-fA-F]+)\s+0px 0px 0px (\d+(?:\.\d+)?)px/g)]
+          .filter((m) => Number(m[2]) > 0).map((m) => over(rgba(m[1]), card));
+        if (!rings.length) return 0;
+        const a = lum(rings[rings.length - 1]); const b = lum(card);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      });
+      check(ring >= 3, `first listen (${name}): its Play's focus ring stands out on the dark card (${ring.toFixed(1)}:1)`);
+      await page.evaluate(() => document.activeElement.blur());
+      await page.waitForTimeout(1200);
+      const cls = await page.evaluate(() => window.__cls);
+      check(cls < 0.05, `first listen (${name}): no layout shift (CLS ${cls.toFixed(4)})`);
+      await page.addScriptTag({ content: axe });
+      const violations = await page.evaluate(async (tags) => {
+        const r = await window.axe.run({ include: [['#first-listen']] }, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations'] });
+        return r.violations.map((v) => `${v.id}: ${v.nodes[0].target.join(' ')}`);
+      }, WCAG_TAGS);
+      check(violations.length === 0, `first listen (${name}, ${scheme}): axe finds nothing${violations.length ? ' — ' + violations.join(' | ') : ''}`);
+      const before = await page.evaluate(() => window.SonicPlayer.state().queue.length);
+      const t0 = Date.now();
+      await page.click('[data-first-listen] [data-play]');
+      const played = await page.waitForFunction(() => document.documentElement.dataset.playerState === 'playing', null, { timeout: 5000 })
+        .then(() => Date.now() - t0, () => -1);
+      const after = await page.evaluate(() => ({ q: window.SonicPlayer.state().queue.map((t) => t.source), url: location.search }));
+      check(played >= 0 && played <= 2000, `first listen (${name}): one click plays within 2.0 s (${played} ms)`);
+      check(after.q.length === before + 1 && after.q[0] === pick.source
+        && new URLSearchParams(after.url).get('play') === pick.source.replace(/\.md$/, ''),
+        `first listen (${name}): it queues exactly that one track and the URL names it (${after.q.length} queued)`);
+      await page.waitForSelector('#player-panel iframe', { timeout: 10000 }).catch(() => {});
+      const frame = await frameBox(page);
+      check(atLeast200(frame), `first listen (${name}): the video is at least 200x200 (${frame.w}x${frame.h})`);
+      await videoSeen(page, `first listen (${name}, playing)`);
+      check(await page.evaluate(() => getComputedStyle(document.querySelector('[data-first-listen] [data-icon-pause]')).display !== 'none'
+        && getComputedStyle(document.querySelector('[data-first-listen] [data-icon-play]')).display === 'none'),
+      `first listen (${name}): its Play shows pause while its track plays`);
+      await page.waitForTimeout(300);
+      const ringed = await page.evaluate(() => {
+        const s = document.getElementById('first-listen');
+        const p = s.querySelector('[data-play]').getBoundingClientRect();
+        const hit = [document.querySelector('#player-panel > div'), document.getElementById('player')].some((e) => {
+          const c = e.getBoundingClientRect(); return p.bottom > c.top && p.top < c.bottom && p.right > c.left && p.left < c.right; });
+        return { ring: s.hasAttribute('data-now-playing') && !s.querySelector('[data-now-playing]') && getComputedStyle(s).borderTopLeftRadius === '16px', hit };
+      });
+      check(ringed.ring, `first listen (${name}): the card itself is ringed while it plays, at its own corners`);
+      check(!ringed.hit, `first listen (${name}): the Play just pressed is not under the video or the bar`);
+      await shot(page, `first-listen-${lang ? 'cs' : 'en'}-${vp.width}x${vp.height}`);
+      check(errors.length === 0, `first listen (${name}): no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // An early tap on a throttled phone (4x CPU, a 4G network): the player's script is held back
+    // until the tap is made, as a slow phone parsing the landing does; the tap waits, marked busy,
+    // and plays once the script runs. It used to be lost.
+    {
+      const context = await landing(phone, '', 'light', { isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+      let release;
+      const held = new Promise((ok) => { release = ok; });
+      await context.route((u) => /\/js\/player\.js$/.test(u.pathname), async (r) => { await held; return r.fallback(); });
+      const page = await context.newPage();
+      const errors = watch(page);
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+      await cdp.send('Network.enable');
+      await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 60, downloadThroughput: 9e6 / 8, uploadThroughput: 1.5e6 / 8 });
+      await page.goto(at(''), { waitUntil: 'commit' });
+      const play = page.locator('[data-first-listen] [data-play]');
+      await play.waitFor({ state: 'visible', timeout: 30000 });
+      const early = await page.evaluate(() => !window.SonicPlayer);
+      await play.tap();
+      const busy = await play.getAttribute('aria-busy');
+      const t0 = Date.now();
+      release();
+      const played = await page.waitForFunction(() => document.documentElement.dataset.playerState === 'playing', null, { timeout: 30000 })
+        .then(() => Date.now() - t0, () => -1);
+      const q = await page.evaluate(() => window.SonicPlayer.state().queue.map((t) => t.source));
+      check(early && busy === 'true' && played >= 0 && q.length === 1 && q[0] === pick.source
+        && await play.getAttribute('aria-busy') === null,
+        `first listen (throttled phone): a tap before the player's script ran plays that track once it runs (${played} ms after it ran; ${q.length} queued)`);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+      check(errors.length === 0, `first listen (throttled phone): no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // Focus is never hidden by the player (WCAG 2.2 2.4.11): with a track playing, a hundred Tabs
+    // through the landing never leave the focus under the docked video or the bar (a review,
+    // 2026-12-01: 45 of 100 at 390 px, 69 at 320).
+    for (const vp of [{ width: 320, height: 568 }, phone, { width: 667, height: 375 }, desktop]) {
+      const name = `${vp.width}x${vp.height}`;
+      const context = await landing(vp, '');
+      const page = await context.newPage();
+      const errors = watch(page);
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.waitForFunction(() => !!window.SonicPlayer);
+      await page.click('[data-first-listen] [data-play]');
+      await page.waitForSelector('#player-panel iframe', { timeout: 10000 }).catch(() => {});
+      await page.waitForTimeout(400);
+      await page.evaluate(() => { const m = document.getElementById('main-content'); m.scrollTop = 0; window.scrollTo(0, 0); m.tabIndex = -1; m.focus(); });
+      const hidden = [];
+      let stops = 0;
+      for (let i = 0; i < 100; i++) {
+        await page.keyboard.press('Tab');
+        const o = await page.evaluate(() => {
+          const a = document.activeElement;
+          if (!a || a === document.body || a.closest('#player, #player-panel, #player-queue, #track-menu, aside, nav')) return null;
+          const r = a.getBoundingClientRect();
+          if (r.width < 2 || r.height < 2) return null;
+          const covers = ['#player-panel > div', '#player'].map((q) => document.querySelector(q)).filter((e) => e && !e.closest('[hidden]'));
+          const under = covers.some((e) => { const c = e.getBoundingClientRect();
+            return Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top) > 1 && Math.min(r.right, c.right) - Math.max(r.left, c.left) > 1; });
+          return under ? (a.getAttribute('aria-label') || a.textContent).trim().slice(0, 30) || a.tagName : '';
+        });
+        if (o === null) continue;
+        stops++;
+        if (o) hidden.push(o);
+      }
+      check(stops > 20 && hidden.length === 0, `first listen focus (${name}): no tab stop hidden under the video or the bar while playing (${hidden.length} of ${stops}${hidden.length ? ': ' + hidden.slice(0, 4).join(' | ') : ''})`);
+      check(errors.length === 0, `first listen focus (${name}): no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // Early taps are kept in order: Play on the first listen (tapped twice, which is one tap: a
+    // double tap must not pause what it started), then a card's queue toggle; both are honoured
+    // once the player's script runs, each shown dimmed while it waits.
+    {
+      const context = await landing(phone, '', 'light', { isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+      let release;
+      const held = new Promise((ok) => { release = ok; });
+      await context.route((u) => /\/js\/player\.js$/.test(u.pathname), async (r) => { await held; return r.fallback(); });
+      const page = await context.newPage();
+      const errors = watch(page);
+      await page.goto(at(''), { waitUntil: 'commit' });
+      const play = page.locator('[data-first-listen] [data-play]');
+      await play.waitFor({ state: 'visible', timeout: 30000 });
+      await play.tap();
+      await play.tap();
+      const toggle = page.locator(`#explorer-grid [data-track] [data-queue]:not([data-queue="${pick.source}"])`).first();
+      const other = await toggle.getAttribute('data-queue');
+      await toggle.tap();
+      const dim = await page.evaluate(() => [...document.querySelectorAll('[aria-busy="true"]')].map((e) => Number(getComputedStyle(e).opacity)));
+      check(dim.length === 2 && dim.every((o) => o < 1), `first listen (early taps): each waiting control is shown dimmed (${dim.join(', ')})`);
+      release();
+      const done = await page.waitForFunction((n) => window.SonicPlayer && window.SonicPlayer.state().queue.length === n
+        && document.documentElement.dataset.playerState === 'playing', 2, { timeout: 30000 }).then(() => true, () => false);
+      const q = await page.evaluate(() => window.SonicPlayer.state().queue.map((t) => t.source));
+      check(done && q[0] === pick.source && q[1] === other && await page.locator('[aria-busy="true"]').count() === 0,
+        `first listen (early taps): Play, Play again and a queue toggle made before the player ran are honoured in order (${q.join(', ')})`);
+      check(errors.length === 0, `first listen (early taps): no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // Without the player (its script failed to load), an early tap on a review's video still
+    // leads to YouTube once the page has loaded: the kept tap never strands the reader.
+    {
+      const context = await landing(desktop, '');
+      let release;
+      const held = new Promise((ok) => { release = ok; });
+      await context.route((u) => /\/js\/player\.js$/.test(u.pathname), async (r) => { await held; return r.abort(); });
+      await context.route('https://www.youtube.com/watch**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>YouTube</title>' }));
+      const page = await context.newPage();
+      await page.goto(at(sample.path), { waitUntil: 'commit' });
+      const still = page.locator('[data-video] a').first();
+      await still.waitFor({ state: 'visible', timeout: 30000 });
+      const href = await still.getAttribute('href');
+      await still.click();
+      release();
+      const went = await page.waitForURL((u) => u.href === href, { timeout: 30000 }).then(() => true, () => false);
+      check(went, `first listen (no player): an early tap on the video's still falls back to YouTube (${page.url()})`);
+      await context.close();
+    }
+
+    // YouTube's minimum (200x200) at every width the layout supports, portrait and landscape, in
+    // every state the video can be in: playing, the queue open, the track menu open, large (where
+    // the bar offers it), minimised. Never covered, and the page's end clears it.
+    for (const vp of [{ width: 320, height: 568 }, { width: 375, height: 667 }, phone, { width: 667, height: 375 },
+      { width: 700, height: 800 }, { width: 844, height: 390 }, { width: 1024, height: 768 }, desktop,
+      { width: 1920, height: 1080 }, { width: 2560, height: 1440 }]) {
+      const name = `${vp.width}x${vp.height}`;
+      const context = await landing(vp, '');
+      const page = await context.newPage();
+      const errors = watch(page);
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.waitForFunction(() => !!window.SonicPlayer);
+      await page.click('[data-first-listen] [data-play]');
+      await page.waitForSelector('#player-panel iframe', { timeout: 10000 }).catch(() => {});
+      const sizes = {};
+      const measure = async (state) => {
+        sizes[state] = await frameBox(page);
+        await videoSeen(page, `first listen video (${name}, ${state})`);
+        await shot(page, `first-listen-video-${name}-${state.replace(/[ ,]+/g, '-')}`);
+      };
+      await measure('playing');
+      // The calls to action stack by the hero's width: none wraps onto a second line, even in the
+      // page's narrowed column beside the video (at 667x375 they wrapped onto two or three).
+      const ctas = await page.evaluate(() => [...document.querySelector('[data-play-all="hero-newest"]').parentElement.children]
+        .map((e) => Math.round(e.getBoundingClientRect().height)));
+      check(ctas.every((h) => h > 0 && h < 64), `first listen video (${name}): the hero's calls to action keep one line each (${ctas.join(', ')} px)`);
+      const end = await page.evaluate(() => {
+        const main = document.getElementById('main-content');
+        main.scrollTop = main.scrollHeight;
+        window.scrollTo(0, document.documentElement.scrollHeight);
+        const last = main.lastElementChild.getBoundingClientRect();
+        const video = document.querySelector('#player-panel > div').getBoundingClientRect();
+        return { last: Math.round(last.bottom), video: Math.round(video.top) };
+      });
+      check(end.last <= end.video + 1, `first listen video (${name}): the page's end clears the video (end ${end.last}, video ${end.video})`);
+      // Never covers content: a card's controls can still be reached while the video plays (at
+      // 667x375 the page's right side used to pass under it in a strip too thin for a button).
+      const reach = await page.locator('#explorer-grid [data-track]:not([hidden]) [data-queue]').nth(1)
+        .click({ trial: true, timeout: 5000 }).then(() => true, () => false);
+      check(reach, `first listen video (${name}): a card's controls are reachable beside the playing video`);
+      // The card lays out by its own width: beside the video on a short landscape screen nothing
+      // of it overflows its box (its words used to run out of a squeezed column).
+      const spill = await page.evaluate(() => {
+        const card = document.querySelector('[data-first-listen]');
+        const main = document.getElementById('main-content');
+        // The page's own column: a card wider than it ran under the video, clipped by the hero.
+        const column = main.getBoundingClientRect().left + main.clientWidth - parseFloat(getComputedStyle(main).paddingRight);
+        const edge = Math.min(card.getBoundingClientRect().right, column) + 1;
+        return [...card.querySelectorAll('p, h2, a, button, img')].filter((e) => e.getBoundingClientRect().right > edge
+          || (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).textOverflow !== 'ellipsis'))
+          .map((e) => e.tagName.toLowerCase());
+      });
+      check(spill.length === 0, `first listen video (${name}): the first listen fits its box while the video plays${spill.length ? ' — ' + spill.join(', ') : ''}`);
+      await page.click('[data-player-queue]');
+      // Below the 200 px video a phone's queue can be shorter than its header: every control and
+      // the tracks stay in reach (the header and the list scroll as one there).
+      const queueReach = [];
+      for (const sel of ['[data-player-export]', '[data-player-jump]']) {
+        const ok = await page.locator(`#player-queue ${sel}`).first().click({ trial: true, timeout: 5000 }).then(() => true, () => false);
+        if (!ok) queueReach.push(sel);
+      }
+      check(queueReach.length === 0, `first listen video (${name}): the open queue's controls and tracks are in reach${queueReach.length ? ' — not ' + queueReach.join(', ') : ''}`);
+      await page.evaluate(() => window.SonicPlayer.notify('A toast with the queue open'));
+      const underToast = await page.evaluate(() => {
+        const q = document.getElementById('player-queue');
+        const qb = q.getBoundingClientRect();
+        return [...q.querySelectorAll('button, a[href], label')].filter((e) => {
+          const r = e.getBoundingClientRect();
+          const x = r.left + r.width / 2, y = r.top + r.height / 2;
+          if (r.width < 2 || y < Math.max(0, qb.top) || y > Math.min(innerHeight, qb.bottom)) return false;
+          const hit = document.elementFromPoint(x, y);
+          return !(hit && q.contains(hit));
+        }).map((e) => (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 24));
+      });
+      check(underToast.length === 0, `first listen video (${name}): the toast leaves the open queue's controls uncovered${underToast.length ? ' — under it: ' + underToast.join(', ') : ''}`);
+      if (vp.width < 640) {
+        const scrolls = await page.evaluate(() => getComputedStyle(document.querySelector('#player-queue > div')).overflowY);
+        check(scrolls === (vp.height <= 640 ? 'auto' : 'visible'),
+          `first listen video (${name}): the queue scrolls ${vp.height <= 640 ? 'as one on a short phone' : 'its list alone, the header still'} (${scrolls})`);
+      }
+      await measure('queue open');
+      await page.keyboard.press('Escape');
+      await page.locator('#explorer-grid [data-track] [data-track-menu]').first().click();
+      await page.waitForSelector('#track-menu:not([hidden])', { timeout: 5000 });
+      await measure('menu open');
+      await page.keyboard.press('Escape');
+      if (await page.isVisible('[data-player-size]')) {
+        await page.click('[data-player-size]');
+        await measure('large');
+        check(sizes.large.w > sizes.playing.w || vp.height < 500, `first listen video (${name}): large is larger (${sizes.large.w} > ${sizes.playing.w})`);
+        await page.click('[data-player-queue]');
+        await measure('large, queue open');
+        await page.keyboard.press('Escape');
+        await page.click('[data-player-size]');
+      }
+      await page.click('[data-player-minimise]');
+      await measure('minimised');
+      await page.click('[data-player-expand]');
+      const small = Object.entries(sizes).filter(([, b]) => !atLeast200(b)).map(([s, b]) => `${s} ${b.w}x${b.h}`);
+      check(small.length === 0, `first listen video (${name}): at least 200x200 in every state${small.length ? ' — ' + small.join(', ') : ''}`);
+      check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `first listen video (${name}): no horizontal overflow`);
+      check(errors.length === 0, `first listen video (${name}): no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
   }
 
   // The landing hero: the visualiser draws behind it, the mosaic turns a tile within a few
@@ -4689,8 +5056,9 @@ async function shot(page, name) {
     await page.click('[data-player-size]');
     const after = await width();
     const [small, large] = [Math.min(before, after), Math.max(before, after)];
-    check(before < 250 && small >= 200 && large > 300,
-      `player: the video starts small and toggles larger (${Math.round(small)} ↔ ${Math.round(large)} px), never hidden`);
+    // YouTube's minimum (200x200; the owner's answer of 2026-11-30): the default is 356x200.
+    check(before === small && small >= 355 && large >= 470,
+      `player: the video starts at YouTube's minimum and toggles larger (${Math.round(small)} ↔ ${Math.round(large)} px), never hidden`);
     await page.click('[data-player-queue]');
     await page.evaluate(() => window.SonicPlayer.notify('A toast while the large video and the queue are open'));
     await videoSeen(page, 'player (desktop, large video, queue open, toast shown)');

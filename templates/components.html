@@ -492,12 +492,47 @@ src="{{ get_url(path=t.thumbnail) }}"
 </article>
 {% endcomponent related_card %}
 
-{#- Landing hero (Pro marketing hero, dark): the derived counts, the name, the promise, two calls
+{#- The first listen (Pro marketing "featured product" in the dark hero, glass card): the one track
+    the landing offers before anything else, chosen by the declared rule of scripts/catalog.py
+    (catalog.first_listen: the owner's most played song of the month whose review is ready, else
+    the newest ready review). Its still, artist, title, its one-sentence description in the page's
+    language, a Play that plays exactly that track, and its review. `rule` names why it is here;
+    `read`, the day the owner's history was read, names the month it was the most played of.
+    The still box is sized before it loads, so nothing below it moves (no layout shift). It lays
+    out by its own width (container queries): a page narrowed beside the docked video on a short
+    landscape screen gets the phone's layout, not a squeezed desktop one. -#}
+{% component first_listen(t, rule, read, l) %}
+{%- if l.lang in t.langs %}{% set href = get_url(path="@/" ~ t.source, lang=l.lang) %}{% else %}{% set href = get_url(path="@/" ~ t.source, lang=t.langs | first) %}{% endif -%}
+{%- if l.lang in t.i18n %}{% set desc = t.i18n[l.lang].description %}{% else %}{% set desc = t.description %}{% endif -%}
+{%- set label = t.artist ~ " – " ~ t.track -%}
+<section aria-labelledby="first-listen-kicker first-listen-title" id="first-listen" data-first-listen="{{ rule }}" data-track data-source="{{ t.source }}" class="hero-first @container relative mb-8 max-w-2xl rounded-2xl bg-gray-900/70 p-3 shadow-2xl shadow-black/40 ring-1 ring-white/15 backdrop-blur-md sm:p-4">
+  <div class="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-4 gap-y-3 @md:grid-cols-[13rem_minmax(0,1fr)]">
+    <a href="{{ href }}" class="relative block aspect-square overflow-hidden rounded-xl bg-gray-800 ring-1 ring-white/10 @md:row-span-2 @md:aspect-video @md:self-start" tabindex="-1" aria-hidden="true">
+      <img {{ <still t={t} sizes="(min-width: 640px) 208px, 104px" /> }} alt="" width="480" height="360" fetchpriority="high" class="absolute inset-0 h-full w-full object-cover">
+    </a>
+    <div class="min-w-0 self-center @md:self-start">
+      <p id="first-listen-kicker" class="mb-1 text-xs font-semibold uppercase tracking-wider text-pink-300">{% if rule == "on-repeat" and read %}{% set rp = read | split(pat="-") %}{{ <tx key="home.first_listen_on_repeat" l={l} vars={ {"month": l["date.month." ~ (rp[1] | int)], "y": rp[0]} } /> }}{% else %}{{ <tx key="home.first_listen_newest" l={l} /> }}{% endif %}</p>
+      <p class="line-clamp-2 text-sm font-medium text-primary-200">{{ t.artist }}</p>
+      <h2 id="first-listen-title" class="line-clamp-2 text-xl font-bold leading-tight tracking-tight text-white @md:text-2xl"><a href="{{ href }}" class="rounded hover:underline focus:outline-none focus:ring-2 focus:ring-white/90">{{ t.track }}</a></h2>
+    </div>
+    <div class="col-span-2 min-w-0 @md:col-span-1">
+      <p class="mb-4 text-sm leading-relaxed text-gray-300" data-first-listen-text>{{ desc }}</p>
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <button type="button" data-play="{{ t.source }}" class="inline-flex items-center justify-center rounded-lg bg-gradient-to-r from-primary-600 to-pink-600 px-5 py-2.5 text-center text-sm font-semibold text-white shadow-lg shadow-pink-900/40 hover:from-primary-500 hover:to-pink-500 focus:outline-none focus:ring-4 focus:ring-white/90" aria-label="{{ <tr key="card.play" l={l} vars={ {"label": label} } /> }}" data-i18n-aria-label="card.play" data-i18n-vars="{{ {"label": label} | json_encode }}"><span data-icon-play class="inline-flex items-center">{{ <icon name="play" cls="mr-2 h-4 w-4" /> }}{{ <tx key="action.play" l={l} /> }}</span><span data-icon-pause class="items-center">{{ <icon name="pause" cls="mr-2 h-4 w-4" /> }}{{ <tx key="action.pause" l={l} /> }}</span></button>
+        <a href="{{ href }}" class="inline-flex min-h-10 items-center rounded-lg px-1 text-sm font-medium text-gray-200 underline-offset-4 hover:text-white hover:underline focus:outline-none focus:ring-2 focus:ring-white/90">{{ <tx key="home.read" l={l} /> }}{{ <icon name="arrow-right" cls="ml-2 h-4 w-4" /> }}</a>
+      </div>
+    </div>
+  </div>
+</section>
+{% endcomponent first_listen %}
+
+{#- Landing hero (Pro marketing hero, dark): the derived counts, the name, the first listen (one
+    track, right under the headline, before anything else that plays), the promise, two calls
     to action (play the newest tracks now; explore), an equaliser that moves only for readers who
     allow motion, and a mosaic of the newest stills that play on a click. Nothing is written here:
     every value is a prop from the catalogue or an interface string. -#}
-{% component site_hero(l, eyebrow_vars, lead_vars, stats, primary_href, secondary_href, tracks, deep) %}
-<header class="relative isolate overflow-hidden bg-gray-950">
+{% component site_hero(l, eyebrow_vars, lead_vars, stats, primary_href, secondary_href, tracks, deep, first, first_rule, first_read) %}
+<header class="@container relative isolate overflow-hidden bg-gray-950">
   <div class="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top_left,var(--color-primary-700),transparent_55%),radial-gradient(ellipse_at_bottom_right,var(--color-pink-800),transparent_50%)] opacity-90" aria-hidden="true"></div>
   <div class="hero-blob absolute -right-24 -top-32 -z-10 h-[28rem] w-[28rem] rounded-full bg-pink-500/25 blur-3xl" aria-hidden="true"></div>
   <div class="hero-blob hero-blob-alt absolute -bottom-48 left-1/4 -z-10 h-[30rem] w-[30rem] rounded-full bg-primary-500/25 blur-3xl" aria-hidden="true"></div>
@@ -505,12 +540,13 @@ src="{{ get_url(path=t.thumbnail) }}"
   <div data-hero-backdrop class="absolute inset-0 -z-10 opacity-35 mix-blend-soft-light" aria-hidden="true"></div>
   {{ <visualizer mode="veil" modes="veil swarm flux" media="(min-width: 1024px)" cycle={true} cls="absolute inset-0 -z-10 opacity-30 mix-blend-screen [mask-image:linear-gradient(to_right,transparent_0%,transparent_45%,black_75%)]" /> }}
   <button type="button" data-visualizer-open aria-haspopup="dialog" aria-controls="visualizer-full" class="absolute right-3 top-3 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white ring-1 ring-inset ring-white/20 backdrop-blur hover:bg-white/20 focus:outline-none focus:ring-4 focus:ring-primary-500 sm:right-4 sm:top-4" aria-label="{{ <tr key="viz.open" l={l} /> }}" data-i18n-aria-label="viz.open" title="{{ <tr key="viz.open" l={l} /> }}" data-i18n-title="viz.open">{{ <icon name="waves" /> }}</button>
-  <div class="{{ <layout part="gutter" /> }} grid items-center gap-12 pb-32 pt-10 sm:pt-16 lg:min-h-[40rem] lg:grid-cols-12 lg:pb-36">
-    <div class="lg:col-span-7">
-      <p class="mb-6 inline-flex flex-wrap items-center rounded-full bg-white/10 px-3 py-1 text-sm font-medium text-primary-100 ring-1 ring-inset ring-white/20 backdrop-blur"><span class="relative mr-2 flex h-2.5 w-2.5" aria-hidden="true"><span class="hero-ping absolute inline-flex h-full w-full rounded-full bg-pink-400 opacity-75"></span><span class="relative inline-flex h-2.5 w-2.5 rounded-full bg-pink-500"></span></span>{{ <tx key="home.eyebrow" l={l} vars={eyebrow_vars} /> }}</p>
-      <h1 class="mb-6 text-5xl font-extrabold leading-[0.98] tracking-tight text-white sm:text-6xl xl:text-7xl 2xl:text-8xl"><span class="block">{{ <tx key="home.headline" l={l} /> }}</span><span class="block bg-gradient-to-r from-primary-300 via-pink-300 to-amber-200 bg-clip-text pb-2 text-transparent">{{ <tx key="home.headline_accent" l={l} /> }}</span></h1>
+  <div class="{{ <layout part="gutter" /> }} hero-body grid grid-cols-1 items-center gap-12 pb-32 pt-10 sm:pt-16 lg:min-h-[40rem] lg:grid-cols-12 lg:pb-36">
+    <div class="@container/copy lg:col-span-7">
+      <p class="hero-eyebrow mb-6 inline-flex flex-wrap items-center rounded-full bg-white/10 px-3 py-1 text-sm font-medium text-primary-100 ring-1 ring-inset ring-white/20 backdrop-blur"><span class="relative mr-2 flex h-2.5 w-2.5" aria-hidden="true"><span class="hero-ping absolute inline-flex h-full w-full rounded-full bg-pink-400 opacity-75"></span><span class="relative inline-flex h-2.5 w-2.5 rounded-full bg-pink-500"></span></span>{{ <tx key="home.eyebrow" l={l} vars={eyebrow_vars} /> }}</p>
+      <h1 class="hero-title mb-6 text-4xl font-extrabold leading-[0.98] tracking-tight text-white @[20rem]:text-5xl @[40rem]:text-6xl @[64rem]:text-7xl @[80rem]:text-8xl"><span class="block">{{ <tx key="home.headline" l={l} /> }}</span> <span class="block bg-gradient-to-r from-primary-300 via-pink-300 to-amber-200 bg-clip-text pb-2 text-transparent">{{ <tx key="home.headline_accent" l={l} /> }}</span></h1>
+      {%- if first %}{{ <first_listen t={first} rule={first_rule} read={first_read} l={l} /> }}{% endif %}
       <p class="mb-8 max-w-2xl text-lg font-normal text-gray-300 sm:text-xl">{{ <tx key="home.lead" l={l} vars={lead_vars} /> }}</p>
-      <div class="flex flex-col gap-3 sm:flex-row">
+      <div class="flex flex-col gap-3 @xl/copy:flex-row">
         <button type="button" data-play-all="hero-newest" class="inline-flex items-center justify-center rounded-lg bg-gradient-to-r from-primary-600 to-pink-600 px-6 py-3.5 text-center text-base font-semibold text-white shadow-lg shadow-pink-900/40 hover:from-primary-500 hover:to-pink-500 focus:outline-none focus:ring-4 focus:ring-primary-800">{{ <icon name="play" cls="mr-2 h-5 w-5" /> }}{{ <tx key="home.cta_play" l={l} /> }}</button>
         <a href="{{ primary_href }}" class="inline-flex items-center justify-center rounded-lg border border-white/30 bg-white/5 px-6 py-3.5 text-center text-base font-medium text-white backdrop-blur hover:bg-white/10 focus:outline-none focus:ring-4 focus:ring-gray-700">{{ <tx key="home.cta_explore" l={l} /> }}{{ <icon name="arrow-right" cls="ml-2 h-5 w-5" /> }}</a>
         <a href="{{ secondary_href }}" class="inline-flex items-center justify-center px-2 py-3.5 text-center text-base font-medium text-gray-300 underline-offset-4 hover:text-white hover:underline">{{ <tx key="home.cta_why" l={l} /> }}</a>

@@ -280,6 +280,8 @@
 "other": "{n} slov o jedné písničce"
 },
 "home.eyebrow": "Osobní hudební deník · od roku {since}",
+"home.first_listen_newest": "Začněte tady: nejnovější recenze",
+"home.first_listen_on_repeat": "Začněte tady: moje nejposlouchanější píseň {month} {y}",
 "home.headline": "Vypněte algoritmus.",
 "home.headline_accent": "Hudba zůstane.",
 "home.latest": "Nejnovější skladba",
@@ -1577,6 +1579,8 @@
 "other": "{n} words on one song"
 },
 "home.eyebrow": "A personal music journal · since {since}",
+"home.first_listen_newest": "Start here: the newest review",
+"home.first_listen_on_repeat": "Start here: my most played song of {month} {y}",
 "home.headline": "Skip the algorithm.",
 "home.headline_accent": "Keep the music.",
 "home.latest": "Latest track",

@@ -40,6 +40,8 @@
 "home.latest" = "Nejnovější skladba"
 "home.words" = { one = "{n} slovo", few = "{n} slova", other = "{n} slov" }
 "home.read" = "Číst recenzi"
+"home.first_listen_on_repeat" = "Začněte tady: moje nejposlouchanější píseň {month} {y}"
+"home.first_listen_newest" = "Začněte tady: nejnovější recenze"
 "home.all_yearbooks" = { one = "{n} ročenka →", few = "Všechny {n} ročenky →", other = "Všech {n} ročenek →" }
 "home.learn_title" = "Učte se při poslechu"
 "home.learn_text" = { one = "{n} pojem z rytmu, harmonie, zvuku nebo produkce, vysvětlený a slyšitelný ve skladbách; recenze s průvodcem poslechem: {t}.", few = "{n} pojmy z rytmu, harmonie, zvuku a produkce, vysvětlené a slyšitelné ve skladbách; recenze s průvodcem poslechem: {t}.", other = "{n} pojmů z rytmu, harmonie, zvuku a produkce, vysvětlených a slyšitelných ve skladbách; recenze s průvodcem poslechem: {t}." }
