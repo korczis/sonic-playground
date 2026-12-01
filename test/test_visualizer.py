@@ -74,6 +74,12 @@ class Visualizer(unittest.TestCase):
             self.assertNotIn(f'"viz-{pack}"', BASE, f"viz-{pack} is not a page-load script")
         self.assertIn('id="viz-packs"', SHELL)
 
+    def test_declared_needs_are_known_and_have_a_fallback(self):
+        for m in CONF["modes"]:
+            for need in m.get("needs", []):
+                self.assertIn(need, ("float",), f"{m['id']}: unknown need {need}")
+                self.assertIn(m.get("fallback"), engine("p5"), f"{m['id']} needs {need}: a p5 fallback draws without it")
+
     def test_every_gl_mode_falls_back_to_a_p5_mode(self):
         for mode in engine("gl"):
             self.assertIn(BY[mode].get("fallback"), engine("p5"), mode)
@@ -97,6 +103,28 @@ class Visualizer(unittest.TestCase):
         for old, new in CONF["aliases"].items():
             self.assertNotIn(old, MODES)
             self.assertIn(new, MODES)
+
+    def test_withheld_modes_open_a_safe_mode_under_the_cap(self):
+        """Photosensitivity (owner, 2026-11-30): every withheld mode maps to an offered p5 mode, so a
+        link, a saved choice or a WebGL fallback naming it lands on a mode under the limit, and
+        react's cap lies inside its range."""
+        safety = CONF["safety"]
+        withheld = safety["withheld"]
+        self.assertTrue(withheld)
+        for mode, safe in withheld.items():
+            self.assertIn(mode, MODES)
+            self.assertIn(safe, engine("p5"), mode)
+            self.assertNotIn(safe, withheld, mode)
+        for m in CONF["modes"]:
+            if "fallback" in m and m["id"] not in withheld:
+                self.assertNotIn(withheld.get(m["fallback"], m["fallback"]), withheld, m["id"])
+        self.assertNotIn(CONF["calm"], withheld)
+        self.assertFalse(set(CONF["background"]) & set(withheld))
+        for name in ("react", "density"):
+            param = CONF["params"][name]
+            self.assertTrue(param["min"] < safety[name + "_max"] <= param["max"], name)
+            self.assertLessEqual(param["default"], safety[name + "_max"], name)
+        self.assertIn("m.id not in vz.safety.withheld", SHELL)
 
     def test_the_settings_render_the_one_list(self):
         self.assertIn('load_data(path="data/visualizer.json")', SHELL)

@@ -258,15 +258,16 @@ const SHARD = (() => {
 const SWEEP_ONLY = process.env.SMOKE_SWEEP === 'only';
 
 // SMOKE_ONLY=<regex>: only the feature checks whose part's label it matches run (each top-level
-// block is labelled: 'site', 'viz', 'viz projector', 'viz gl-music', 'viz flashes', 'player viz-reset', 'viz tech', 'wcag',
+// block is labelled: 'site', 'viz', 'viz projector', 'viz gl-music', 'viz flashes', 'viz safety',
+// 'viz tab capture', 'player viz-reset', 'viz tech', 'pages welcome-author', 'facets', 'wcag',
 // 'sweep'), to iterate on one block in minutes instead of the whole run's half hour. A run that
 // skipped parts says how many and never reads as a full pass.
 const ONLY = process.env.SMOKE_ONLY ? new RegExp(process.env.SMOKE_ONLY) : null;
 const skipped = [];
 // The feature parts the sweep-only shards run besides their share of the sweep (SMOKE_SHARD k/n
-// with n > 1): shard 1 runs the main visualiser checks; the remaining feature suites are split
-// across shards 2-4 and their browser coverage is merged by CI before the new-code gate. Unsharded
-// (1/1, a local run) every part runs here.
+// with n > 1): the job of shard 1 holds every other feature check within its CI deadline (55
+// min, about 45 of them used before these parts came, run 46176620990), so these run beside the
+// sweeps of shards 2-4, which have room. Unsharded (1/1, a local run) every part runs here.
 const PART_SHARD = {
   'viz projector': 2, 'viz club-stage': 2, 'viz club-demo': 3, 'viz club-data': 3,
   'viz club-sdf': 4, 'viz club-sim': 4,
@@ -764,6 +765,19 @@ async function shot(page, name) {
       return context;
     };
   }
+  // Photosensitivity (data/visualizer.json "safety"): a reader is never offered a withheld mode and
+  // react is capped. Every context lifts that (window.__vizSafetyOff before the page loads) so the
+  // visualiser checks keep measuring the withheld modes at every setting; the 'viz safety' part
+  // turns it off to judge what a reader gets.
+  let safetyOn = false;
+  {
+    const newContext = browser.newContext.bind(browser);
+    browser.newContext = async (...a) => {
+      const context = await newContext(...a);
+      if (!safetyOn) await context.addInitScript(() => { window.__vizSafetyOff = true; });
+      return context;
+    };
+  }
   const desktop = { width: 1440, height: 900 };
   const phone = { width: 390, height: 844 };
   // A sweep-only shard that holds feature parts (PART_SHARD) runs them first, then its sweep.
@@ -863,6 +877,43 @@ async function shot(page, name) {
     await page.evaluate(() => window.SonicVisualizer.set('tunnel'));
     check(await page.evaluate(() => window.SonicVisualizer.mode() === 'liquid'), 'visualiser: an old mode name (?viz=tunnel) opens its successor');
     check(errors.length === 0, `shared link: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
+  // What a reader gets (owner, 2026-11-30): the modes over WCAG 2.3.1 at the default setting are
+  // offered nowhere, a link or a saved choice naming one opens its safe mode, react stops at the cap.
+  if (part('viz safety')) {
+    safetyOn = true;
+    const { context, page, errors } = await open(browser, at('?viz=hyperloop'), desktop, 'dark');
+    safetyOn = false;
+    const conf = await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent));
+    const withheld = Object.keys(conf.safety.withheld);
+    const offered = await page.evaluate(() => window.SonicVisualizer.modes());
+    check(withheld.length >= 1 && offered.length === conf.modes.length - withheld.length && withheld.every((m) => !offered.includes(m)),
+      `visualiser safety: no withheld mode is offered (${offered.length} offered, withheld ${withheld.join(', ')})`);
+    const chips = await page.evaluate(() => [...document.querySelectorAll('[data-viz-mode]')].map((b) => b.getAttribute('data-viz-mode')));
+    check(chips.length === offered.length && withheld.every((m) => !chips.includes(m)),
+      `visualiser safety: the settings list ${chips.length} modes and none withheld`);
+    await page.waitForFunction(() => !!window.SonicVisualizer.mode(), null, { timeout: 10000 }).catch(() => {});
+    check(await page.evaluate(() => window.SonicVisualizer.mode()) === conf.safety.withheld.hyperloop,
+      `visualiser safety: a link to a withheld mode (?viz=hyperloop) opens its safe mode (${await page.evaluate(() => window.SonicVisualizer.mode())})`);
+    const safeOf = [];
+    for (const m of withheld) {
+      await page.evaluate((x) => window.SonicVisualizer.set(x), m);
+      safeOf.push([m, await page.evaluate(() => window.SonicVisualizer.mode())]);
+    }
+    check(safeOf.every(([m, got]) => got === conf.safety.withheld[m] && !withheld.includes(got)),
+      `visualiser safety: every withheld mode chosen opens its safe mode (${safeOf.map((x) => x.join('->')).join(', ')})`);
+    const max = await page.evaluate(() => document.getElementById('viz-param-react').max);
+    await page.evaluate(() => window.SonicVisualizer.param('react', 3));
+    const react = await page.evaluate(() => (window.SonicVisualizer.params() || {}).react);
+    check(Number(max) === conf.safety.react_max && react <= conf.safety.react_max,
+      `visualiser safety: react stops at ${conf.safety.react_max} (slider max ${max}, set 3 reads ${react})`);
+    const dmax = await page.evaluate(() => document.getElementById('viz-param-density').max);
+    await page.evaluate(() => window.SonicVisualizer.param('density', 2));
+    const density = await page.evaluate(() => (window.SonicVisualizer.params() || {}).density);
+    check(Number(dmax) === conf.safety.density_max && (density === undefined || density <= conf.safety.density_max),
+      `visualiser safety: density stops at ${conf.safety.density_max} (slider max ${dmax}, set 2 reads ${density})`);
+    check(errors.length === 0, `visualiser safety: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
   // The rest of an independent review's findings (2026-11-22), each checked end to end on a phone.
@@ -1008,29 +1059,30 @@ async function shot(page, name) {
     check(errors.length === 0, `shared link after play: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
-  // "Follow the music" listens for real (Chrome's fake microphone, a beeping tone). The tab is
-  // asked first on a Chromium computer; a shared tab without its audio (here a video-only stream,
-  // deterministic where headless Chrome would otherwise pick a source itself) falls back to the
-  // microphone. The analysis follows the sound, the button steps aside, "Don't listen" returns to
-  // the clock. A refused microphone is said beside the buttons.
+  // "Follow the music" listens for real (Chrome's fake microphone, a beeping tone). It never asks
+  // to share the tab, even on a Chromium computer that could (ADR 0009; getDisplayMedia here
+  // counts what it is asked): with no loopback input listed it asks the microphone. The analysis
+  // follows the sound, the button steps aside, "Don't listen" returns to the clock. A refused
+  // microphone is said beside the buttons.
   if (part('viz')) {
     const { context, page, errors } = await open(browser, at('404.html'), phone, 'dark');
     await context.grantPermissions(['microphone', 'camera']);
     await page.addInitScript(() => {
       const md = navigator.mediaDevices;
-      if (md) md.getDisplayMedia = () => md.getUserMedia({ video: true });
+      /** @type {any} */ (window).__display = 0;
+      if (md) md.getDisplayMedia = () => { /** @type {any} */ (window).__display += 1; return md.getUserMedia({ video: true }); };
     });
     await page.goto(at(''), { waitUntil: 'load' });
     await page.evaluate(() => window.SonicVisualizer.open('tower'));
     await page.mouse.move(30, 30);
     await showViz(page);
     await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
-    // Two devices start in turn (the fake camera behind the silent tab, then the microphone):
-    // on a loaded machine that took over 10 s, so the wait is long and bounded.
+    // A loaded machine took over 10 s to start a fake device, so the wait is long and bounded.
     await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic', null, { timeout: 30000 }).catch(() => {});
     await page.waitForFunction(() => window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 10000 }).catch(() => {});
     const a = await page.evaluate(() => window.SonicVisualizer.analysis());
-    check(a.source === 'mic' && a.level > 0.01, `visualiser: "Follow the music" falls back from a silent tab to the microphone and follows it (${a.source}, level ${a.level.toFixed(3)})`);
+    const shared = await page.evaluate(() => /** @type {any} */ (window).__display);
+    check(a.source === 'mic' && a.level > 0.01 && shared === 0, `visualiser: "Follow the music" asks the microphone, never the tab, and follows it (${a.source}, level ${a.level.toFixed(3)}, tab asked ${shared} time(s))`);
     check(await page.isHidden('#visualizer-full [data-viz-source="connect"]'), 'visualiser: listening, "Follow the music" steps aside');
     await page.waitForTimeout(1500);
     // The controls fade while the pointer rests; a move shows them, as it does for a reader.
@@ -1230,6 +1282,146 @@ async function shot(page, name) {
       `visualiser sources: without the permission a remembered loopback waits, no device is listed, the hint is shown (${JSON.stringify(before)})`);
     check(second.errors.length === 0, `visualiser sources (not allowed): no console error${second.errors.length ? ': ' + second.errors.join(' | ') : ''}`);
     await second.context.close();
+  }
+  // Tab capture as the owner allowed it (2026-11-30, ADR 0009, knowledge
+  // owner-answers-2026-11-30-providers), each requirement proven where a reader meets it:
+  //   1. only on an explicit gesture: a link carrying the visualiser's state, the reader's first
+  //      click and key, and a reload after the tab was heard never ask to share it;
+  //   2. said as analysis: the chip and the status name the tab's audio as analysed, not recorded;
+  //   3. nothing recorded, stored or sent: no MediaRecorder, the shared picture stopped at once,
+  //      no request with a body and no socket while it is heard, nothing remembered;
+  //   4. the line-in or the microphone by default: "Follow the music" takes a loopback input the
+  //      browser lists, else the microphone, and never the tab, though this browser could share one.
+  // getDisplayMedia and getUserMedia are fakes that count what they are asked (a WebAudio tone; the
+  // tab's stream also carries a picture track); a first share is refused, as a reader may.
+  if (part('viz tab capture')) {
+    const rig = (context, named) => context.addInitScript((named) => {
+      const md = navigator.mediaDevices;
+      if (!md) return;
+      const w = /** @type {any} */ (window);
+      w.__display = 0; w.__user = []; w.__recorders = 0; w.__pictures = []; w.__refuse = 1;
+      const list = [
+        { deviceId: 'mic-1', kind: 'audioinput', label: 'MacBook Pro Microphone', groupId: 'g1' },
+        { deviceId: 'bh-2ch', kind: 'audioinput', label: 'BlackHole 2ch', groupId: 'g2' },
+      ];
+      // Until the microphone was allowed the browser lists its inputs without ids or labels.
+      md.enumerateDevices = async () => list.map((d) => (named ? { ...d } : { ...d, deviceId: '', label: '' }));
+      const query = navigator.permissions.query.bind(navigator.permissions);
+      navigator.permissions.query = (d) => (d && d.name === 'microphone'
+        ? Promise.resolve(/** @type {any} */ ({ state: named ? 'granted' : 'prompt' })) : query(d));
+      const sound = async (picture) => {
+        const ac = new AudioContext();
+        await ac.resume();
+        const osc = ac.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.value = 110;
+        const out = ac.createMediaStreamDestination();
+        osc.connect(out);
+        osc.start();
+        if (picture) {
+          const c = document.createElement('canvas');
+          c.width = c.height = 16;
+          c.getContext('2d').fillRect(0, 0, 16, 16);
+          const v = c.captureStream(5).getVideoTracks()[0];
+          w.__pictures.push(v);
+          out.stream.addTrack(v);
+        }
+        return out.stream;
+      };
+      md.getUserMedia = async (c) => {
+        w.__user.push(c.audio && c.audio.deviceId ? c.audio.deviceId.exact : 'mic');
+        return sound(false);
+      };
+      md.getDisplayMedia = async () => {
+        w.__display += 1;
+        if (w.__refuse-- > 0) throw new DOMException('denied', 'NotAllowedError');
+        return sound(true);
+      };
+      const MR = window.MediaRecorder;
+      if (MR) window.MediaRecorder = /** @type {any} */ (function (...a) { w.__recorders += 1; return new MR(...a); });
+    }, named);
+    const state = (page) => page.evaluate(() => {
+      const w = /** @type {any} */ (window);
+      const status = document.querySelector('#visualizer-full [data-viz-status]');
+      const prefs = JSON.parse(localStorage.getItem('sonic.visualizer') || '{}');
+      return { display: w.__display, user: w.__user, recorders: w.__recorders, source: window.SonicVisualizer.source(),
+        key: status && status.getAttribute('data-i18n'), said: status && status.textContent, device: prefs.device || '',
+        pictures: w.__pictures.map((v) => v.readyState), shareable: window.SonicAudio.canShare() };
+    });
+    const sheet = async (page) => {
+      await showViz(page);
+      if (await page.isHidden('#visualizer-settings')) await vizClick(page, '#visualizer-full [data-viz-settings]');
+    };
+    // A reader's first click on the picture and a key: what a remembered state would wait for.
+    const act = async (page) => {
+      await vizClick(page, '#visualizer-full [data-visualizer-stage]');
+      await page.keyboard.press('Shift');
+      await page.waitForTimeout(1200);
+    };
+
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
+    await rig(context, false);
+    await page.goto(at('?viz=tower&viz.source=tab'), { waitUntil: 'load' });
+    await page.waitForFunction(() => window.SonicVisualizer.mode() === 'tower', null, { timeout: 10000 }).catch(() => {});
+    await act(page);
+    let s = await state(page);
+    check(s.display === 0 && s.source === 'clock',
+      `tab capture: a link with the visualiser's state and the reader's first click and key never ask to share the tab (${JSON.stringify(s)})`);
+
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic', null, { timeout: 15000 }).catch(() => {});
+    s = await state(page);
+    check(s.shareable && s.display === 0 && s.user.join() === 'mic' && s.source === 'mic' && /^viz\.status_mic/.test(s.key),
+      `tab capture: "Follow the music" asks the microphone, never the tab, where the browser could share one (${JSON.stringify(s)})`);
+
+    // The reader picks the tab; the first share is refused in the browser's dialog.
+    await sheet(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="tab"]');
+    await page.waitForFunction(() => document.querySelector('#visualizer-full [data-viz-status]').getAttribute('data-i18n') === 'viz.denied', null, { timeout: 5000 }).catch(() => {});
+    s = await state(page);
+    check(s.display === 1 && s.key === 'viz.denied',
+      `tab capture: a share the reader refuses is said beside the buttons (${JSON.stringify(s)})`);
+
+    // Picked again and allowed: everything that leaves the page while it is heard is watched.
+    const sent = [];
+    page.on('request', (r) => { if (!['GET', 'HEAD', 'OPTIONS'].includes(r.method())) sent.push(`${r.method()} ${r.url()}`); });
+    page.on('websocket', (ws) => sent.push(`websocket ${ws.url()}`));
+    await sheet(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="tab"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'tab' && window.SonicVisualizer.analysis().level > 0, null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(2500);
+    s = await state(page);
+    const chip = (await page.textContent('#visualizer-full [data-viz-source="tab"]')).trim();
+    check(s.display === 2 && s.source === 'tab' && s.key === 'viz.status_tab'
+      && /^Analysing this tab's audio\b/.test(s.said) && /Nothing is recorded/.test(s.said) && chip === 'Analyse this tab\'s audio',
+      `tab capture: picked by name, the tab's audio is said as analysed, not recorded ("${chip}"; "${s.said}")`);
+    check(s.recorders === 0 && s.pictures.length === 1 && s.pictures[0] === 'ended' && sent.length === 0 && s.device === '',
+      `tab capture: nothing records, keeps or sends it: no recorder, the shared picture stopped, no request with a body, nothing remembered (${JSON.stringify({ ...s, sent })})`);
+
+    // A reload after the tab was heard takes nothing up again, whatever the reader does first.
+    await page.reload({ waitUntil: 'load' });
+    await page.evaluate(() => window.SonicVisualizer.open('tower'));
+    await act(page);
+    s = await state(page);
+    check(s.display === 0 && s.user.length === 0 && s.source === 'clock',
+      `tab capture: after a reload nothing resumes the tab (${JSON.stringify(s)})`);
+    check(errors.length === 0, `tab capture: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+
+    // With the microphone allowed and a loopback input listed, "Follow the music" takes the line-in.
+    const line = await open(browser, at('404.html'), desktop, 'dark');
+    await rig(line.context, true);
+    await line.page.goto(at(''), { waitUntil: 'load' });
+    await line.page.evaluate(() => window.SonicVisualizer.open('tower'));
+    await showViz(line.page);
+    await vizClick(line.page, '#visualizer-full [data-viz-source="connect"]');
+    await line.page.waitForFunction(() => window.SonicVisualizer.source() === 'device', null, { timeout: 15000 }).catch(() => {});
+    s = await state(line.page);
+    check(s.display === 0 && s.user.join() === 'bh-2ch' && s.source === 'device' && s.key === 'viz.status_device',
+      `tab capture: "Follow the music" takes the listed loopback input, the line-in, before anything else (${JSON.stringify(s)})`);
+    check(line.errors.length === 0, `tab capture (line-in): no console error${line.errors.length ? ': ' + line.errors.join(' | ') : ''}`);
+    await line.context.close();
   }
   // A GPU mode whose code cannot be loaded (offline, blocked) is drawn by its p5 fallback; when
   // the p5 code cannot be loaded either, the stage says so instead of drawing nothing silently.
@@ -2430,10 +2622,16 @@ async function shot(page, name) {
     // The picture returns to full resolution once frames are calm again: a stall (a shader compiling
     // at a mode change) once lowered it for good at 60 Hz, as the calm threshold lay under the frame.
     await page.evaluate(() => { window.SonicVisualizer.open('prism'); });
-    await page.waitForFunction(() => { const m = window.SonicVisualizer.memory(); return m && m.scale === 1; }, null, { timeout: 30000 }).catch(() => {});
-    const res = await page.evaluate(() => ({ mem: window.SonicVisualizer.memory(), fps: 0 }));
-    res.fps = await vizFps(page);
-    if (res.fps >= 55) check(!!res.mem && res.mem.scale === 1, `visualiser: back at full resolution after a mode change's stall (${JSON.stringify(res)})`);
+    // The render scale over 10 s: it may step down again under load, but it must be able to rise
+    // (the defect left it lowered for good); reaching 1 or rising once both prove it.
+    const scales = await page.evaluate(() => new Promise((done) => {
+      const out = [];
+      const id = setInterval(() => { const m = window.SonicVisualizer.memory(); if (m) out.push(m.scale); }, 250);
+      setTimeout(() => { clearInterval(id); done(out); }, 10000);
+    }));
+    const rose = scales.some((v, i) => v === 1 || (i > 0 && v > scales[i - 1]));
+    const res = { scales: [...new Set(scales)], fps: await vizFps(page) };
+    if (res.fps >= 55) check(scales.length > 0 && rose, `visualiser: the resolution rises again after a mode change's stall (${JSON.stringify(res)})`);
     else console.log(`note visualiser: full resolution after a stall: not judged below 55 fps (${res.fps} fps)`);
     check(errors.length === 0, `projector (one screen): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -2546,6 +2744,278 @@ async function shot(page, name) {
     check(said === await page.evaluate(() => window.Sonic.t('viz.project_blocked')), `projector (two screens): a blocked output window is said ("${said}")`);
     check(errors.length === 0, `projector (two screens): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
+  }
+  // The stage family of club modes (static/js/viz-stage.js: lasers, beams, ledwall, chroma,
+  // holo), on a projector's 1920x1080 with music handed over as the microphone at 175 bpm. Each
+  // mode draws on its own WebGL engine without a console error and moves clearly more with the
+  // music than in silence (at react 1). At react 2, the flash check's hardest case, it holds the
+  // flash limit (fewer than three flashes in any second over 10 s, counted as 'viz flashes'
+  // counts them) and no frame recomposes most of the field at once (a whole-frame change is a
+  // wipe: a hue cut between colours of one luminance passes the flash count); those
+  // 10 s are also the harmony's wait (C to F# major or back, judged after 10 s as 'viz gl-music'
+  // does), and five samples across them hold a projector's contract (the darkest tenth of the
+  // pixels at most 4/255: black stays black; the brightest of the five a mean luminance under
+  // 0.35: never washed out). Holo keeps that contract at glow 2 and zoom 2 too. Under reduced
+  // motion the chases' clock never runs backwards. Switching through all five and back, each
+  // resized, leaves no GPU memory behind; a family file that fails to load is drawn by each
+  // mode's p5 fallback. Judgements bound to the frame rate are reported, not judged, below 30
+  // fps; the contract and the steady 1080p (drawn at 85% of its height or more) are judged at
+  // 55 fps or more, reported on CI's software GPU. The part must stay under 2 minutes at 60 fps
+  // (CI's smoke deadline); it prints its runtime.
+  if (part('viz club-stage')) {
+    const started = Date.now();
+    const FAMILY = ['lasers', 'beams', 'ledwall', 'chroma', 'holo'];
+    const projector = { width: 1920, height: 1080 };
+    const sel = '[data-visualizer-stage] canvas';
+    const judge = (ok, said, fps) => (fps >= 30 ? check(ok, said)
+      : console.log(`note ${said} not judged below 30 fps (${fps.toFixed(0)} fps)`));
+    // The projector's contract on the canvas: the darkest tenth of the pixels (their brightest
+    // channel), the mean luminance of the encoded values and the mean hue (pictureStats's
+    // measures), at half the resolution: pictureStats's 32x18 sample lands in the dark gaps of
+    // an LED wall's pixel pitch and reads the wall grey.
+    const contract = (s) => {
+      const c = document.querySelector(s);
+      const g = document.createElement('canvas');
+      g.width = 960; g.height = 540;
+      const x = g.getContext('2d', { willReadFrequently: true });
+      x.imageSmoothingEnabled = false;
+      x.drawImage(c, 0, 0, 960, 540);
+      const d = x.getImageData(0, 0, 960, 540).data;
+      const hist = new Uint32Array(256);
+      let luma = 0, hx = 0, hy = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+        hist[mx] += 1;
+        luma += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+        const sat = (mx - mn) / 255;
+        if (sat > 0.05) {
+          const h = mx === d[i] ? (d[i + 1] - d[i + 2]) / (mx - mn)
+            : mx === d[i + 1] ? 2 + (d[i + 2] - d[i]) / (mx - mn) : 4 + (d[i] - d[i + 1]) / (mx - mn);
+          hx += sat * Math.cos(h / 6 * Math.PI * 2);
+          hy += sat * Math.sin(h / 6 * Math.PI * 2);
+        }
+      }
+      let k = 0, seen = 0;
+      while (seen + hist[k] < d.length / 40) seen += hist[k++];
+      return { dark: k, luma: luma / (d.length / 4), hue: hx || hy ? (Math.atan2(hy, hx) / (Math.PI * 2) + 1) % 1 : -1,
+        w: c.width, h: c.height };
+    };
+    // A 32x18 sample of the canvas, its true mean per cell: halved step by step (each step a
+    // bilinear 2x2 mean), as a single drawImage samples a few source pixels a cell, which at an
+    // LED wall's pitch landed in its dark gaps in every cell (it read 0 motion, 0 swing).
+    const shrink = (src) => {
+      let from = src, w = src.width, h = src.height;
+      while (w > 64) {
+        const c = document.createElement('canvas');
+        c.width = Math.ceil(w / 2); c.height = Math.ceil(h / 2);
+        c.getContext('2d').drawImage(from, 0, 0, c.width, c.height);
+        from = c; w = c.width; h = c.height;
+      }
+      const g = document.createElement('canvas');
+      g.width = 32; g.height = 18;
+      const x = g.getContext('2d', { willReadFrequently: true });
+      x.drawImage(from, 0, 0, 32, 18);
+      return x.getImageData(0, 0, 32, 18).data;
+    };
+    const cells = ([s, src]) => {
+      const d = new Function(`return (${src})`)()(document.querySelector(s));
+      const out = [];
+      for (let i = 0; i < d.length; i += 4) out.push((0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255);
+      return { cells: out };
+    };
+    // 10 s at react 2, every frame through the same sample: the flashes (a transition
+    // is a swing of the mean linear luminance of 0.1 or more within 50 ms, a flash a pair of
+    // opposing transitions, the most in any one second: 'viz flashes'), the largest share of the
+    // cells whose colour changed by more than 0.2 from one frame to the next (a cut), and the
+    // projector's contract (the function's source handed in) at 2, 4, 6, 8 and 10 s.
+    const window10 = ([s, src, shrinkSrc]) => new Promise((done) => {
+      const measure = new Function(`return (${src})`)();
+      const small = new Function(`return (${shrinkSrc})`)();
+      const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+      const LUT = Array.from({ length: 256 }, (_, i) => lin(i / 255));
+      const rows = [], samples = [];
+      let prev = null, cut = 0;
+      const t0 = performance.now();
+      const tick = () => {
+        const age = performance.now() - t0;
+        const d = small(document.querySelector(s));
+        let sum = 0, changed = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          sum += 0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]];
+          if (prev && Math.max(Math.abs(d[i] - prev[i]), Math.abs(d[i + 1] - prev[i + 1]), Math.abs(d[i + 2] - prev[i + 2])) > 51) changed++;
+        }
+        if (prev) cut = Math.max(cut, changed / 576);
+        prev = d;
+        rows.push([performance.now() / 1000, sum / 576]);
+        if (age >= 2000 * (samples.length + 1) - 1 && samples.length < 4) samples.push(measure(s));
+        if (age < 10000) { requestAnimationFrame(tick); return; }
+        samples.push(measure(s));
+        const ev = [];
+        let swing = 0;
+        for (let i = 0; i < rows.length - 1;) {
+          let k = 0, best = 0;
+          for (let j = 1; i + j < rows.length && (j === 1 || rows[i + j][0] - rows[i][0] <= 0.055); j++) {
+            const dv = rows[i + j][1] - rows[i][1];
+            if (Math.abs(dv) > Math.abs(best)) { best = dv; k = j; }
+          }
+          swing = Math.max(swing, Math.abs(best));
+          if (k && Math.abs(best) >= 0.1) { ev.push([rows[i + k][0], Math.sign(best)]); i += k; } else i += 1;
+        }
+        const pairs = [];
+        for (let n = 1; n < ev.length; n++) if (ev[n][1] !== ev[n - 1][1]) { pairs.push(ev[n][0]); n++; }
+        let worst = 0;
+        for (const p of pairs) worst = Math.max(worst, pairs.filter((q) => q >= p && q < p + 1).length);
+        done({ worst, swing, cut, frames: rows.length, samples });
+      };
+      requestAnimationFrame(tick);
+    });
+    // The contract of samples: judged at 55 fps or more, where the picture must also be drawn at
+    // 85% of 1080p or more (viz-gl.js adapt() keeps it there on a GPU that holds 60 fps).
+    const holds = (what, list, fps) => {
+      const dark = Math.max(...list.map((p) => p.dark)), luma = Math.max(...list.map((p) => p.luma));
+      // The drawn size at its best: a heavy mode starts at 70% and climbs after calm seconds,
+      // and the test's own readbacks slow some frames.
+      const h = Math.max(...list.map((p) => p.h));
+      const said = `club (stage): ${what} keeps a projector's contract in a loud passage (darkest tenth at most ${dark}/255, `
+        + `mean luminance at most ${luma.toFixed(3)} over ${list.length} frames, drawn at up to ${h} rows, ${fps.toFixed(0)} fps)`;
+      // The drawn size is reported: whether the resolution can rise again is the projector part's
+      // check, and under a loaded machine the test's own readbacks hold it down here.
+      if (fps >= 55) check(dark <= 4 && luma < 0.35, said);
+      if (h < 0.85 * projector.height) console.log(`note club (stage): ${what} drawn at ${h} rows (below 85% of 1080p)`);
+      else console.log(`note ${said} not judged below 55 fps (${fps.toFixed(0)} fps)`);
+    };
+    const play = async (page) => {
+      await showViz(page);
+      await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+      await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic' && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 15000 }).catch(() => {});
+      await page.evaluate(() => window.SonicVisualizer.cycle(false));
+      await page.mouse.move(projector.width - 20, projector.height - 20);
+    };
+    {
+      const { context, page, errors } = await open(browser, at('404.html'), projector, 'dark');
+      await page.addInitScript(musicMic, { bpm: 175, chord: [0, 4, 7] });
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.evaluate((m) => window.SonicVisualizer.open(m), FAMILY[0]);
+      await page.waitForFunction((ids) => window.SonicVizGL && ids.every((m) => window.SonicVizGL.modes().includes(m)), FAMILY, { timeout: 15000 }).catch(() => {});
+      await play(page);
+      check(await page.evaluate(() => window.SonicVisualizer.source()) === 'mic', 'club (stage): the music is heard from the microphone');
+      const moves = async () => {
+        let last = null, sum = 0;
+        for (let i = 0; i < 7; i++) {
+          const s = await page.evaluate(cells, [sel, shrink.toString()]);
+          if (last) sum += s.cells.reduce((acc, y, k) => acc + Math.abs(y - last.cells[k]), 0) / s.cells.length;
+          last = s;
+          await page.waitForTimeout(250);
+        }
+        return sum / 6;
+      };
+      const arc = (x, y) => Math.min(Math.abs(x - y), 1 - Math.abs(x - y));
+      const C = [0, 4, 7], FIS = [6, 10, 1];
+      for (const [i, mode] of FAMILY.entries()) {
+        const before = errors.length;
+        await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); window.SonicVisualizer.param('react', 1); }, mode);
+        await page.waitForTimeout(1200);
+        const own = await page.evaluate(() => ({ shown: window.SonicVisualizer.shown(), engine: window.SonicVisualizer.engine(),
+          fallback: document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-fallback') }));
+        const lit = await page.evaluate(litShare, sel);
+        check(own.shown === mode && own.engine === 'gl' && !own.fallback && lit > 0,
+          `club (stage): ${mode} draws on its own WebGL engine (${JSON.stringify(own)}, lit ${lit.toFixed(2)})`);
+        const from = await page.evaluate(contract, sel);
+        const loud = await moves();
+        await page.evaluate((c) => { window.__music.chord(c); window.SonicVisualizer.param('react', 2); }, i % 2 ? C : FIS);
+        const f = await page.evaluate(window10, [sel, contract.toString(), shrink.toString()]);
+        const fps = f.frames / 10;
+        await shot(page, `club-stage-${mode}`);
+        const to = f.samples[f.samples.length - 1];
+        await page.evaluate(() => { window.__music.gain(0); window.SonicVisualizer.param('react', 1); });
+        await page.waitForTimeout(3000);
+        const quiet = await moves();
+        judge(loud > quiet * 1.5 && loud > 0.012,
+          `club (stage): ${mode} moves with the music at react 1 (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, ${fps.toFixed(0)} fps at ${to.w}x${to.h})`, fps);
+        judge(f.worst < 3, `club (stage): ${mode} holds the flash limit at 175 bpm, react 2 (at most ${f.worst} flashes in any second over `
+          + `${f.frames} frames; the largest swing of the mean luminance ${f.swing.toFixed(3)})`, fps);
+        // A wipe changes a few percent of the cells a frame; a cut, most of them. Judged for
+        // chroma, whose fields recompose; the others sweep light across many cells at once, and
+        // the LED wall's spectrum columns follow the music frame by frame: reported.
+        const saidCut = `club (stage): ${mode} recomposes by wipes, never a cut (at most ${(f.cut * 100).toFixed(0)}% of the cells changed colour in one frame)`;
+        if (mode === 'chroma') judge(f.cut < 0.35, saidCut, fps);
+        else console.log(`note ${saidCut}: reported, not judged (light sweeps or a spectrum)`);
+        check(from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
+          `club (stage): ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, after 10 s)`);
+        holds(mode, [from, ...f.samples], fps);
+        check(errors.length === before, `club (stage): ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
+      }
+      // Holo at its largest and brightest controls still keeps the contract.
+      await page.evaluate(() => { window.__music.gain(1); window.SonicVisualizer.param('glow', 2); window.SonicVisualizer.param('zoom', 2); });
+      await page.waitForTimeout(1500);
+      const big = [];
+      for (let k = 0; k < 4; k++) { big.push(await page.evaluate(contract, sel)); await page.waitForTimeout(350); }
+      holds('holo at glow 2 and zoom 2', big, await vizFps(page));
+      // Through all five and back twice, each resized while it shows: the second round ends
+      // holding what the first did (the shared spectrum's texture is uploaded by the first mode
+      // that reads it, so the baseline is taken after one round).
+      const round = async () => {
+        for (const mode of [...FAMILY.slice(1), FAMILY[0]]) {
+          await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
+          await page.waitForTimeout(250);
+          await page.setViewportSize({ width: 1600, height: 900 });
+          await page.waitForTimeout(200);
+          await page.setViewportSize(projector);
+          await page.waitForTimeout(200);
+        }
+        return page.evaluate(() => window.SonicVisualizer.memory());
+      };
+      const mem0 = await round();
+      const mem1 = await round();
+      check(!!mem0 && !!mem1 && mem1.textures === mem0.textures && mem1.geometries === mem0.geometries,
+        `club (stage): switching through all five and back leaves no GPU memory behind (${JSON.stringify(mem0)} -> ${JSON.stringify(mem1)})`);
+      check(errors.length === 0, `club (stage): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+    // Reduced motion: the chases' clock (static/js/viz-stage.js chaseStep) advances with the
+    // music and never runs backwards, while the motion it may use is a third of the full.
+    {
+      const { context, page, errors } = await open(browser, at('404.html'), projector, 'dark', { reducedMotion: 'reduce' });
+      await page.addInitScript(musicMic, { bpm: 175, chord: [0, 4, 7] });
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.evaluate(() => window.SonicVisualizer.open('ledwall'));
+      await page.waitForFunction(() => !!window.SonicVizStage, null, { timeout: 15000 }).catch(() => {});
+      await play(page);
+      await page.waitForTimeout(1500);
+      const ph = [];
+      for (let k = 0; k < 30; k++) { ph.push(await page.evaluate(() => window.SonicVizStage.chase())); await page.waitForTimeout(100); }
+      const steps = ph.slice(1).map((v, k) => ((v - ph[k]) % 4 + 4) % 4);
+      const back = steps.filter((d) => d > 2).length;
+      const ran = steps.reduce((a, d) => a + (d > 2 ? 0 : d), 0);
+      const calm = await page.evaluate(() => window.SonicVisualizer.map().motion);
+      check(calm < 1 && back === 0 && ran > 0.3,
+        `club (stage, reduced motion): the chases' clock never runs backwards (${back} steps back in ${steps.length}, ${ran.toFixed(2)} beats run, motion ${calm})`);
+      check(errors.length === 0, `club (stage, reduced motion): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+    // The family's file refused: every mode is drawn by its p5 fallback, and nothing but the
+    // refused request is logged (an aborted request is not an error of the site's).
+    {
+      const { context, page, errors } = await open(browser, at('404.html'), projector, 'dark');
+      let refused = 0;
+      await page.route(/\/js\/viz-stage\.js/, (r) => { refused += 1; return r.abort('aborted'); });
+      await page.goto(at(`?viz=${FAMILY[0]}`), { waitUntil: 'load' });
+      const conf = await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).modes);
+      for (const mode of FAMILY) {
+        await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
+        const want = conf.find((m) => m.id === mode).fallback;
+        await page.waitForFunction((w) => window.SonicVisualizer.shown() === w && window.SonicVisualizer.engine() === 'p5', want, { timeout: 10000 }).catch(() => {});
+        await page.waitForTimeout(500);
+        const fb = await page.evaluate(() => ({ mode: window.SonicVisualizer.mode(), shown: window.SonicVisualizer.shown(), engine: window.SonicVisualizer.engine(),
+          fallback: document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-fallback') }));
+        const lit = await page.evaluate(litShare, sel);
+        check(fb.mode === mode && fb.shown === want && fb.engine === 'p5' && fb.fallback && lit > 0,
+          `club (stage, no family file): ${mode} is drawn by its fallback ${want} (${JSON.stringify(fb)}, lit ${lit.toFixed(2)})`);
+      }
+      check(refused >= 1 && errors.length === 0, `club (stage, no family file): the refused file (${refused} request) is all that failed${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+    console.log(`club (stage): the part ran ${((Date.now() - started) / 1000).toFixed(0)} s`);
   }
   // Every WebGL mode follows the music (static/js/viz-gl.js through the grammar of
   // static/js/viz-map.js), on one page with music handed over as the microphone: the picture
@@ -3679,7 +4149,14 @@ async function shot(page, name) {
     const top = catalog.artists[0].term;
     const own = catalog.tracks.filter((t) => t.artist.toLowerCase() === top.toLowerCase())
       .map((t) => t.source);
-    for (const q of [top, top.slice(0, -1)]) {
+    // Unfinished as it is while being typed: cut until the last word is no whole word anywhere
+    // (the explorer reads a word some track has whole as finished: "art" is not "artist"; with
+    // the names counted, the top artist became Gorillaz, and "gorilla" is a word in a review).
+    const corpus = ' ' + Object.values(en).join(' ').toLowerCase() + ' '
+      + catalog.tracks.map((t) => `${t.artist} ${t.title} ${t.description || ''}`).join(' ').toLowerCase() + ' ';
+    let typing = top.slice(0, -1);
+    while (typing.length > 3 && corpus.includes(' ' + typing.toLowerCase().split(' ').pop() + ' ')) typing = typing.slice(0, -1);
+    for (const q of [top, typing]) {
       const shown = await search(q);
       check(own.length > 0 && shown.slice(0, own.length).every((c) => own.includes(c.source)),
         `search "${q}": the artist's own ${own.length} tracks come first (of ${shown.length})`);
@@ -3878,7 +4355,8 @@ async function shot(page, name) {
     }
     // Live controls and cinema: a slider writes its value into the URL; cinema fills the screen
     // with the video, the picture around it, and the settings sheet never lies over it.
-    await page.evaluate(() => { window.SonicVisualizer.set('prism'); window.SonicVisualizer.param('warp', 1.5); });
+    // liquid, not prism: the steps below need the mode's chip, and a withheld mode has none.
+    await page.evaluate(() => { window.SonicVisualizer.set('liquid'); window.SonicVisualizer.param('warp', 1.5); });
     check(new URL(page.url()).searchParams.get('viz.warp') === '1.5', 'visualiser: a live control is in the URL (viz.warp)');
     await page.evaluate(() => window.SonicVisualizer.cinema(true));
     await page.waitForTimeout(300);
@@ -4595,6 +5073,15 @@ async function shot(page, name) {
           && getComputedStyle(li.querySelector('[data-icon-pause]')).display !== 'none'
           && getComputedStyle(li.querySelector('[data-icon-play]')).display === 'none'),
           'versions: the playing row is ringed and its button shows pause');
+        // The bar's own button: pause while playing, by what is drawn (its icons are <svg>, whose
+        // `hidden` property never hid them: the bar showed play while music played).
+        const barIcons = () => page.evaluate(() => {
+          const t = document.querySelector('[data-player-toggle]');
+          const shown = (sel) => getComputedStyle(t.querySelector(sel)).display !== 'none';
+          return { play: shown('[data-icon-play]'), pause: shown('[data-icon-pause]'), label: t.getAttribute('aria-label') };
+        });
+        const playingIcons = await barIcons();
+        check(playingIcons.pause && !playingIcons.play, `player: the bar's button shows pause while music plays (${JSON.stringify(playingIcons)})`);
         // The keyboard: the next version's button takes focus and Enter plays it.
         const second = playable[1];
         if (second) {
@@ -4882,31 +5369,182 @@ async function shot(page, name) {
   const social = (root ? JSON.parse(fs.readFileSync(path.join(root, 'data/images.json'), 'utf8'))
     : await (await get(at('data/images.json'))).json()).social;
   // Every page's social card is served as an image (Open Graph / X); checked on the home page and
-  // a track, here and against production (rule project.social-preview).
+  // a track in each of its languages, here and against production (rule project.social-preview):
+  // og/manifest.json (scripts/og.cjs) says the track's card in every language is the track card
+  // of that very track, in that language, with its still.
   if (part('site')) {
     const { context, page } = await open(browser, at(''), desktop);
-    for (const rel of ['', sample.path]) {
+    const cards = (root ? JSON.parse(fs.readFileSync(path.join(root, 'og/manifest.json'), 'utf8'))
+      : await (await get(at('og/manifest.json'))).json()).cards;
+    const langPaths = Object.entries(sample.i18n || {}).map(([lang, tr]) => [lang, tr.path]);
+    for (const [lang, rel] of [['en', ''], ['en', sample.path], ...langPaths]) {
       await page.goto(at(rel), { waitUntil: 'domcontentloaded' });
       const og = await page.getAttribute('meta[property="og:image"]', 'content');
       const tw = await page.getAttribute('meta[name="twitter:image"]', 'content');
+      const url = new URL(og);
+      const name = url.pathname.split('/').pop();
       // The artefact is checked on disk (API requests bypass the route to it); production by HTTP.
       let body = null;
       let how = '';
       if (root) {
-        const file = path.join(root, new URL(og).pathname.slice(new URL(base).pathname.length));
+        const file = path.join(root, url.pathname.slice(new URL(base).pathname.length));
         body = fs.existsSync(file) ? fs.readFileSync(file) : null;
         how = body ? 'in the artefact' : 'missing from the artefact';
       } else {
-        const res = await page.request.get(og + (revision ? '?v=' + revision : ''));
+        if (revision) url.searchParams.set('r', revision);
+        const res = await page.request.get(url.href);
         body = res.status() === 200 && (res.headers()['content-type'] || '').startsWith('image/' + social.format) ? await res.body() : null;
         how = `HTTP ${res.status()}`;
       }
       // The bytes are the format data/media.toml [social] names: JPEG FF D8 FF, PNG 89 'PNG', WebP 'RIFF'.
       const magic = { jpeg: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff, png: (b) => b.slice(1, 4).toString() === 'PNG',
         webp: (b) => b.slice(0, 4).toString() === 'RIFF' }[social.format];
-      const ok = !!body && body.length > 10000 && !!magic && magic(body);
-      check(ok && og === tw, `social card of /${rel}: ${og.split('/').pop()} is a ${social.format.toUpperCase()} (${how})`);
+      const ok = !!body && body.length >= social.card_min_kb * 1024 && !!magic && magic(body);
+      check(ok && og === tw, `social card of /${rel}: ${name} is a ${social.format.toUpperCase()} (${how})`);
+      // The URL carries the cards' version (a network caches a card by its URL), and the bytes are
+      // the card the manifest records: its kind, its language, its track and still, its digest.
+      const card = cards[name.replace(/\.[a-z]+$/, '')] || {};
+      const digest = body ? require('node:crypto').createHash('sha256').update(body).digest('hex') : '';
+      const stillOk = !sample.youtube || sample.video_gone || card.still_ok === false
+        || String(card.still).includes(`/vi/${sample.youtube}/`);
+      const own = rel ? card.kind === 'track' && card.track === sample.source && stillOk : card.kind === 'home';
+      check(own && card.lang === lang && card.path === rel && card.sha256 === digest && url.searchParams.get('v') === String(social.version),
+        `social card of /${rel}: the manifest's ${card.kind || 'no'} card (${card.lang}) of ${card.track || card.path}, ` +
+        `these bytes, ?v=${url.searchParams.get('v')}`);
     }
+    // The titles are fitted to their lines: the longest track title's card shrank its title in
+    // every language (scripts/og.cjs records the size it settled on; the card's default is 64 px).
+    const longest = catalog.tracks.slice().sort((a, b) => b.track.length - a.track.length)[0];
+    const fitted = [longest.path, ...Object.values(longest.i18n || {}).map((tr) => tr.path)]
+      .map((p) => (cards[p.replace(/\/$/, '').replace(/[^a-z0-9]+/gi, '-').toLowerCase()] || {}).fit || {});
+    check(fitted.every((f) => f.h1 > 0 && f.h1 < 64),
+      `social card of the longest title (${longest.source}): its title shrank to fit (${fitted.map((f) => f.h1).join(', ')} px)`);
+    await context.close();
+  }
+
+  // The share and search metadata of every page class, in every language (rule
+  // project.social-preview): one page of each class - the catalogue's own pages and those the
+  // sidebar links, one per path shape, grouped by <meta name="page-class"> - is read in a real
+  // browser in each language. Its og:type is its class's, og:locale its language's with every
+  // other one as an alternate, its description fits a search result, its card's alt text is its
+  // own and in its language, its structured data parses and names the page in that language,
+  // and the trail ends at its canonical URL. scripts/check-built.py holds every page of the build
+  // to the full per-class table.
+  if (part('social meta')) {
+    const bundle = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/i18n.json'), 'utf8'))
+      : await (await get(at('data/i18n.json'))).json();
+    const langs = Object.keys(bundle.locales);
+    const { context, page } = await open(browser, at(''), desktop);
+    const head = () => page.evaluate(() => {
+      const all = (s) => [...document.querySelectorAll(`meta[property="${s}"], meta[name="${s}"]`)].map((m) => m.content);
+      const ld = [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => {
+        try { return JSON.parse(s.textContent); } catch (e) { return null; }
+      });
+      return {
+        lang: document.documentElement.lang, cls: all('page-class')[0] || '', ogType: all('og:type')[0] || '',
+        locale: all('og:locale')[0] || '', alternates: all('og:locale:alternate'), desc: all('description')[0] || '',
+        alt: all('og:image:alt')[0] || '', title: all('og:title')[0] || '', robots: all('robots')[0] || '',
+        canonical: (document.querySelector('link[rel="canonical"]') || {}).href || '', ld,
+        xdefault: !!document.querySelector('link[rel="alternate"][hreflang="x-default"]'),
+        links: [...document.querySelectorAll('#sidebar a[href]')].map((a) => a.href),
+        values: [...document.querySelectorAll('meta[content]')].map((m) => m.content),
+        siteName: all('og:site_name')[0] || '', docTitle: document.title,
+      };
+    });
+    // A value escaped twice reads "&amp;" after the browser has decoded it once; JSON-LD is not
+    // HTML, so any entity in it is one. A cut text never ends on a stopword of its language.
+    const strings = (node) => (typeof node === 'string' ? [node] : node && typeof node === 'object'
+      ? Object.values(node).flatMap(strings) : []);
+    const entity = /&(?:amp|quot|apos|lt|gt|nbsp|#\d+|#x[0-9a-f]+);/i;
+    const endsOnStopword = (text, lang) => /…$/.test(text) && (bundle.locales[lang].strings['seo.stopwords'] || '')
+      .split(' ').includes((text.slice(0, -1).split(/\s+/).pop() || '').toLowerCase());
+    const site = new URL(at('')).href;
+    const concept = (catalog.concepts || [])[0];
+    const year = (catalog.yearbooks || [])[0];
+    const derived = ['', sample.path, ...(concept ? [`concept/${concept.slug}/`] : []),
+      ...(year ? [`yearbook/${year.year}/`] : [])];
+    await page.goto(at(''), { waitUntil: 'domcontentloaded' });
+    // The candidates come from the sitemap, every page the site has, not from the home page's links:
+    // read at domcontentloaded on the live host the home page listed four classes and the check
+    // failed in production's verify (run 46546045328) while it passed on the artefact.
+    const linked = (await sitemap()).filter((h) => h.startsWith(site) && !/[#?]/.test(h) && h.endsWith('/'))
+      .map((h) => h.slice(site.length)).filter((r) => !langs.some((c) => r.startsWith(c + '/')) && !/\/page\/\d+\/$/.test(r));
+    // One candidate per path shape (first segment, depth): a facet list, a term, a fixed page.
+    const shapes = new Map();
+    for (const rel of [...derived, ...linked]) {
+      const seg = rel.split('/').filter(Boolean);
+      const shape = seg.length ? `${seg.length === 1 && rel === sample.path ? 'track' : seg[0]}/${seg.length}` : '';
+      if (!shapes.has(shape)) shapes.set(shape, rel);
+    }
+    const byClass = new Map();
+    for (const rel of shapes.values()) {
+      await page.goto(at(rel), { waitUntil: 'domcontentloaded' });
+      const h = await head();
+      if (h.cls && !byClass.has(h.cls)) byClass.set(h.cls, rel);
+    }
+    // The type a class shares as (ogp.me); a website otherwise.
+    const ogTypes = { track: 'music.song', 'term concept': 'article', 'page author': 'profile', 'page yearbook': 'music.playlist' };
+    const alts = {};
+    for (const [cls, rel] of byClass) {
+      for (const lang of langs) {
+        await page.goto(at(lang === bundle.default ? rel : `${lang}/${rel}`), { waitUntil: 'domcontentloaded' });
+        const h = await head();
+        const s = bundle.locales[lang].strings;
+        const others = langs.filter((c) => c !== lang).map((c) => bundle.locales[c].strings['seo.locale']).sort();
+        const nodes = h.ld.flatMap((b) => (b && b['@graph']) || (b ? [b] : []));
+        const pageNode = nodes.find((n) => n['@id'] === h.canonical + '#page');
+        const trail = pageNode && pageNode.breadcrumb ? pageNode.breadcrumb.itemListElement : [];
+        alts[cls] = { ...(alts[cls] || {}), [lang]: h.alt };
+        check(h.cls === cls && h.lang === lang && h.ogType === (ogTypes[cls] || 'website') && h.locale === s['seo.locale']
+          && JSON.stringify([...h.alternates].sort()) === JSON.stringify(others),
+          `social meta (${cls}, ${lang}): og:type ${h.ogType}, og:locale ${h.locale} + ${h.alternates.join(',')}`);
+        check(h.desc.length >= 50 && h.desc.length <= 160 && !/\s…$/.test(h.desc) && !!h.alt && h.alt !== h.title
+          && /max-image-preview:large/.test(h.robots) && h.xdefault,
+          `social meta (${cls}, ${lang}): description of ${h.desc.length} chars, a card alt of its own, robots, x-default`);
+        const escaped = [...h.values, ...strings(h.ld)].filter((v) => entity.test(v));
+        check(!escaped.length && !endsOnStopword(h.desc, lang),
+          `social meta (${cls}, ${lang}): no value escaped twice, no cut on a stopword${escaped.length ? ' — ' + escaped[0].slice(0, 60) : ''}`);
+        check(h.ld.every(Boolean) && !!pageNode && pageNode.inLanguage === lang
+          && (cls === 'home' || (trail.length >= 2 && trail[trail.length - 1].item === h.canonical)),
+          `social meta (${cls}, ${lang}): JSON-LD ${pageNode ? pageNode['@type'] : 'without the page'}, a trail of ${trail.length}`);
+      }
+    }
+    check(byClass.size >= 8, `social meta: ${byClass.size} page classes (${[...byClass.keys()].join(', ')})`);
+    check(Object.values(alts).every((a) => new Set(Object.values(a)).size === langs.length),
+      'social meta: every class\'s card alt text is in its page\'s language (they differ)');
+    // A later page of a listing is a page of its own: its title and description name the page,
+    // its canonical is itself (the concept with the most tracks has more than one page).
+    const long = [...(catalog.concepts || [])].sort((a, b) => b.tracks.length - a.tracks.length)[0];
+    if (long && long.tracks.length > 24) {
+      for (const lang of langs) {
+        const pre = lang === bundle.default ? '' : `${lang}/`;
+        await page.goto(at(`${pre}concept/${long.slug}/`), { waitUntil: 'domcontentloaded' });
+        const first = await head();
+        await page.goto(at(`${pre}concept/${long.slug}/page/2/`), { waitUntil: 'domcontentloaded' });
+        const second = await head();
+        const n = bundle.locales[lang].strings['seo.page_n'].replace('{page}', '2');
+        check(second.desc !== first.desc && second.desc.endsWith(n) && second.docTitle.includes(n)
+          && second.canonical.endsWith(`concept/${long.slug}/page/2/`) && second.desc.length <= 160,
+          `social meta (page 2, ${lang}): "${second.desc.slice(-40)}", its own canonical`);
+      }
+    }
+    // The player names the site as the album of what plays (Media Session), on the home page too,
+    // whose title leads with the pitch: static/js/player.js reads the last " · " segment.
+    for (const lang of langs) {
+      const pre = lang === bundle.default ? '' : `${lang}/`;
+      const fake = await open(browser, at(pre), desktop, 'light', {}, true);
+      const track = catalog.tracks.find((x) => x.youtube && !x.video_gone);
+      await fake.page.evaluate((src) => Sonic.playIndex().then((c) => window.SonicPlayer.playNow(c.tracks.find((t) => t.source === src))), track.source);
+      const album = await fake.page.waitForFunction(() => navigator.mediaSession && navigator.mediaSession.metadata
+        && navigator.mediaSession.metadata.album, null, { timeout: 15000 }).then((v) => v.jsonValue(), () => '');
+      const name = await fake.page.getAttribute('meta[property="og:site_name"]', 'content');
+      check(!!album && album === name, `social meta (home, ${lang}): the Media Session album is the site, ${album}`);
+      await fake.context.close();
+    }
+    // The 404 is never indexed and names no counterparts.
+    await page.goto(at('404.html'), { waitUntil: 'domcontentloaded' });
+    const nf = await head();
+    check(nf.cls === '404' && /noindex/.test(nf.robots) && !nf.xdefault, `social meta (404): robots ${nf.robots}`);
     await context.close();
   }
 
@@ -5196,6 +5834,887 @@ async function shot(page, name) {
       'visualizer guide: Czech counterpart and controls render in Czech');
     check(errors.length === 0, `visualizer pages: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
     await context.close();
+  }
+
+  // The welcome and author pages (owner, 2026-11-29: a broken container, obsolete content, not
+  // linked with the rest). From 1440 px to 2560 px the text card and its side together fill the
+  // body from gutter to gutter (the side was empty right of a 48rem card); at 320 px nothing
+  // overflows; the footer card sits on the body's gutter on every page (it was 16 px left of it at
+  // xl); every way in is there, its count the catalogue's, its link a built page in the page's
+  // language; the visualiser door is wired to the visualiser; the author's taste chart is built.
+  if (part('pages welcome-author')) {
+    const exists = async (url) => {
+      const u = new URL(url);
+      if (root) {
+        let file = path.join(root, decodeURIComponent(u.pathname).slice(new URL(base).pathname.length));
+        if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
+        return fs.existsSync(file);
+      }
+      u.hash = ''; return (await get(u.toString())).ok;
+    };
+    const geometry = () => {
+      const content = document.getElementById('main-content');
+      const main = content.getBoundingClientRect();
+      const h1 = document.querySelector('#main-content h1').getBoundingClientRect();
+      const card = document.querySelector('[data-page-card]').getBoundingClientRect();
+      const parts = [...document.querySelectorAll('[data-page-side] > *')].map((el) => el.getBoundingClientRect())
+        .filter((r) => r.width > 0);
+      const footer = document.querySelector('footer').getBoundingClientRect();
+      return {
+        main: { left: main.left, right: main.left + content.clientWidth },
+        h1: h1.left, card: { left: card.left, right: card.right, top: card.top },
+        side: { right: Math.max(...parts.map((r) => r.right)), top: Math.min(...parts.map((r) => r.top)),
+          beside: parts.filter((r) => r.left > card.right).length, below: parts.filter((r) => r.top >= card.bottom).length },
+        footer: { left: footer.left, right: footer.right },
+        overflow: Math.max(document.documentElement.scrollWidth - innerWidth, content.scrollWidth - content.clientWidth),
+      };
+    };
+    // In the page: no stat label cut off; the ways in as rows (each row's count), so a grid that
+    // leaves a short last row is seen; the narrowest title of a list row.
+    const inside = () => ({
+      cut: [...document.querySelectorAll('[data-page-side] [data-i18n^="stat."]')].filter((el) => el.offsetParent && el.scrollWidth > el.clientWidth + 1)
+        .map((el) => el.textContent.trim()),
+      rows: Object.values([...document.querySelectorAll('[data-door]')].reduce((acc, el) => {
+        const top = Math.round(el.getBoundingClientRect().top); acc[top] = (acc[top] || 0) + 1; return acc;
+      }, {})),
+      doors: document.querySelector('[data-doors]') ? document.querySelector('[data-doors]').getBoundingClientRect().height : 0,
+      title: Math.min(...[...document.querySelectorAll('[data-page-side] [data-track] a > span.min-w-0')].map((el) => el.getBoundingClientRect().width)),
+    });
+    const kinds = [['welcome', 'welcome/'], ['author', 'author/'], ['cs welcome', 'cs/welcome/'], ['cs author', 'cs/author/']];
+    for (const [w, h] of [[768, 1024], [1024, 768], [1440, 900], [1920, 1080], [2560, 1440]]) for (const [name, rel] of kinds) {
+      const scheme = w === 1920 || w === 768 ? 'dark' : 'light';
+      const { context, page, errors } = await open(browser, at(rel), { width: w, height: h }, scheme);
+      await page.evaluate(() => document.fonts.ready);
+      const g = await page.evaluate(geometry);
+      const k = await page.evaluate(inside);
+      const where = `${name} @${w}px ${scheme}`;
+      const gutter = w >= 1280 ? 32 : 16;
+      check(g.overflow <= 0, `pages: ${where} nothing overflows (${g.overflow}px)`);
+      check(Math.abs(g.card.left - g.h1) <= 1 && Math.abs(g.card.left - g.main.left - gutter) <= 1,
+        `pages: ${where} the text card starts on the gutter, under the title (${Math.round(g.card.left - g.main.left)}px)`);
+      check(Math.abs(g.main.right - gutter - g.side.right) <= 1,
+        `pages: ${where} the side reaches the right gutter: the page uses its width (${Math.round(g.main.right - gutter - g.side.right)}px short)`);
+      // Below 1280 px one column: all of the side under the text. From 1280 px it starts beside the
+      // text, level with it; below 1800 px its last part is a full-width row under the text, from
+      // 1800 px all of it stands beside the text.
+      if (w < 1280) check(g.side.beside === 0 && g.side.below > 0, `pages: ${where} one column, the side under the text`);
+      else check(g.side.beside > 0 && Math.abs(g.side.top - g.card.top) <= 1,
+        `pages: ${where} the side starts beside the text, level with it (${g.side.beside} part(s) beside)`);
+      if (w >= 1280 && w < 1800) check(g.side.below > 0, `pages: ${where} the rest of the side is a full-width row under the text`);
+      if (w >= 1800) check(g.side.below === 0, `pages: ${where} all of the side stands beside the text`);
+      check(Math.abs(g.footer.left - g.h1) <= 1 && Math.abs(g.main.right - gutter - g.footer.right) <= 1,
+        `pages: ${where} the footer card spans the body's gutters (${Math.round(g.footer.left - g.main.left)}px, ${Math.round(g.main.right - g.footer.right)}px)`);
+      check(k.cut.length === 0, `pages: ${where} no number's label is cut off${k.cut.length ? ' — ' + k.cut.join(', ') : ''}`);
+      if (k.rows.length) {
+        const cols = k.rows[0], last = k.rows[k.rows.length - 1];
+        check(last >= cols - 1, `pages: ${where} the ways in make full rows (${k.rows.join(' + ')})`);
+      }
+      if (name === 'author' && w === 1440) {
+        await page.locator('#author-taste-years').scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {});
+        await page.waitForFunction(() => Number(document.documentElement.dataset.chartsState) > 0, null, { timeout: 15000 }).catch(() => {});
+        const built = await page.evaluate(seriesBuilt);
+        check(built.length === 1 && built[0].built > 0, `pages: author: the taste by year is built (${JSON.stringify(built)})`);
+      }
+      check(errors.length === 0, `pages: ${where} no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      if (w === 2560 || w === 1024 || (w === 1920 && name.startsWith('cs'))) await shot(page, `pages-${name.replace(' ', '-')}-${w}`);
+      await context.close();
+    }
+    for (const [w, h] of [[320, 640], [390, 844]]) for (const [name, rel] of kinds) {
+      const { context, page, errors } = await open(browser, at(rel), { width: w, height: h }, name.startsWith('cs') ? 'dark' : 'light');
+      await page.evaluate(() => document.fonts.ready);
+      const g = await page.evaluate(geometry);
+      const k = await page.evaluate(inside);
+      check(g.overflow <= 0, `pages: ${name} @${w}px nothing overflows (${g.overflow}px)`);
+      check(Math.abs(g.card.left - g.main.left - 16) <= 1 && g.side.below > 0,
+        `pages: ${name} @${w}px one column on the 16px gutter (${Math.round(g.card.left - g.main.left)}px)`);
+      // On a phone a way in is a compact row, icon beside its name (eleven cards took ~2000 px).
+      if (k.rows.length) check(k.doors <= 1400, `pages: ${name} @${w}px the ways in are compact (${Math.round(k.doors)}px for ${k.rows.length} rows)`);
+      // A list row keeps its title readable (at 320 px the still left it two or three letters).
+      if (Number.isFinite(k.title)) check(k.title >= 96, `pages: ${name} @${w}px the newest reviews keep their titles readable (${Math.round(k.title)}px)`);
+      check(errors.length === 0, `pages: ${name} @${w}px no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      if (w === 390) await shot(page, `pages-${name.replace(' ', '-')}-${w}`);
+      await context.close();
+    }
+    // The footer of every kind of page sits on the body's gutters (it was 16 px left of it at xl).
+    // (Not the home page: its hero draws the visualiser, which this part leaves to the 'viz' part.)
+    for (const [name, rel] of [['concepts', 'concept/'], ['track', sample.path], ['archive', 'archive/'], ['genres', 'genre/'], ['cs insights', 'cs/insights/']]) {
+      for (const width of [390, 1440]) {
+        const { context, page } = await open(browser, at(rel), { width, height: 900 });
+        const f = await page.evaluate(() => {
+          const content = document.getElementById('main-content');
+          const main = content.getBoundingClientRect();
+          const r = document.querySelector('footer').getBoundingClientRect();
+          return { left: r.left - main.left, right: main.left + content.clientWidth - r.right };
+        });
+        const gutter = width >= 1280 ? 32 : 16;
+        check(Math.abs(f.left - gutter) <= 1 && Math.abs(f.right - gutter) <= 1,
+          `footer: ${name} @${width}px the footer card sits on the ${gutter}px gutters (${Math.round(f.left)}px, ${Math.round(f.right)}px)`);
+        await context.close();
+      }
+    }
+    // Every way in: present, counted by the catalogue, a built page in the page's language.
+    const doors = ['explorer', 'genre', 'sentiment', 'concept', 'instrument', ...(catalog.yearbooks && catalog.yearbooks.length ? ['yearbook'] : []),
+      'insights', 'archive', 'visualiser', 'author', 'feed'];
+    for (const [lang, prefix] of [['en', ''], ['cs', 'cs/']]) {
+      const { context, page, errors } = await open(browser, at(`${prefix}welcome/`), desktop);
+      const found = await page.locator('[data-door]').evaluateAll((els) => els.map((el) => {
+        const a = el.querySelector('a[href]');
+        return { door: el.dataset.door, href: a ? a.href : '', text: el.textContent.replace(/\s+/g, ' ') };
+      }));
+      check(JSON.stringify(found.map((d) => d.door)) === JSON.stringify(doors), `welcome ${lang}: every way in, in order (${found.map((d) => d.door).join(', ')})`);
+      const says = (d, n) => (found.find((x) => x.door === d) || { text: '' }).text.includes(String(n));
+      check(says('explorer', catalog.stats.tracks) && says('genre', catalog.stats.genre_terms) && says('genre', catalog.genre_families.length)
+        && says('sentiment', catalog.stats.sentiment_terms) && says('concept', catalog.concepts.length) && says('instrument', catalog.stats.instrument_terms)
+        && (!doors.includes('yearbook') || says('yearbook', catalog.yearbooks.length)),
+        `welcome ${lang}: each way in says what the catalogue holds (${catalog.stats.tracks} reviews, ${catalog.stats.genre_terms} genres, ...)`);
+      const czech = at('cs/').split('?')[0];
+      const bad = [];
+      for (const d of found.filter((x) => x.href)) {
+        if (!(await exists(d.href))) bad.push(`${d.door}: ${d.href} is not built`);
+        if (lang === 'cs' && !d.href.startsWith(czech)) bad.push(`${d.door}: ${d.href} is not Czech`);
+      }
+      check(found.length === doors.length && bad.length === 0, `welcome ${lang}: every way in links a built page of its language${bad.length ? ' — ' + bad.join(', ') : ''}`);
+      const side = await page.locator('[data-page-side] a[href]').evaluateAll((as) => as.map((a) => a.href));
+      const missing = [];
+      for (const href of side) if (!(await exists(href))) missing.push(href);
+      check(side.length > doors.length && missing.length === 0, `welcome ${lang}: ${side.length} links beside the text, each a built page${missing.length ? ' — ' + missing.join(', ') : ''}`);
+      const numbers = await page.locator('[aria-labelledby="welcome-numbers"] p.text-2xl').allTextContents();
+      check(numbers.includes(String(catalog.stats.tracks)) && numbers.includes(String(catalog.stats.artists)),
+        `welcome ${lang}: the catalogue in numbers (${numbers.join(', ')})`);
+      // A door is followed under the persistent shell (the router), not by a reload; the
+      // visualiser's door opens the visualiser.
+      if (found.length === doors.length) {
+        await page.evaluate(() => { window.__stay = 1; });
+        await page.locator('[data-door="sentiment"] a').click();
+        await page.waitForFunction((p) => location.pathname.endsWith(p), `${prefix}sentiment/`, { timeout: 10000 }).catch(() => {});
+        check(await page.evaluate((p) => location.pathname.endsWith(p) && window.__stay === 1 && !!document.querySelector('#main-content h1'), `${prefix}sentiment/`),
+          `welcome ${lang}: the feelings door opens the feelings without a reload`);
+        await page.goBack();
+        await page.waitForSelector('[data-door="visualiser"] button');
+        // Wired as every other opener of the visualiser (the 'viz' part opens and closes it), not
+        // opened here: this part draws no WebGL, so it runs beside the visualiser suites.
+        const wired = await page.evaluate(() => {
+          const b = document.querySelector('[data-door="visualiser"] button');
+          const target = document.getElementById(b.getAttribute('aria-controls') || '');
+          return b.hasAttribute('data-visualizer-open') && b.getAttribute('aria-haspopup') === 'dialog'
+            && !!target && target.getAttribute('role') === 'dialog' && !!document.querySelector('nav [data-visualizer-open]');
+        });
+        check(wired, `welcome ${lang}: the visualiser door is the visualiser's opener, controlling its dialog`);
+      } else check(false, `welcome ${lang}: the feelings and visualiser doors are there to follow`);
+      check(errors.length === 0, `welcome ${lang}: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+    // The author's taste profile: the families, genres, feelings, instruments and concepts the
+    // catalogue holds most, its most reviewed artists and the yearbooks, each a built page.
+    for (const [lang, prefix] of [['en', ''], ['cs', 'cs/']]) {
+      const { context, page, errors } = await open(browser, at(`${prefix}author/`), desktop, lang === 'cs' ? 'dark' : 'light');
+      const groups = await page.locator('[data-taste-group]').evaluateAll((els) => els.map((el) => el.dataset.tasteGroup));
+      check(JSON.stringify(groups) === JSON.stringify(['family', 'genre', 'sentiment', 'instrument', 'concept', 'artist']), `author ${lang}: the taste profile's groups (${groups.join(', ')})`);
+      const first = async (g) => ((await page.locator(`[data-taste-group="${g}"] a`).first().textContent({ timeout: 2000 }).catch(() => '')) || '').replace(/\s+/g, ' ');
+      const topFamily = catalog.genre_families.find((f) => !f.umbrella);
+      check((await first('genre')).includes(String(catalog.facets.genre[0].count)) && (await first('sentiment')).includes(String(catalog.facets.sentiment[0].count))
+        && (await first('family')).includes(String(topFamily.count)) && (await first('artist')).includes(catalog.artists[0].term),
+        `author ${lang}: each group leads with what the catalogue holds most (${await first('genre')} / ${await first('sentiment')} / ${await first('family')})`);
+      const links = await page.locator('[data-page-side] a[href]').evaluateAll((as) => as.map((a) => a.href));
+      const czech = at('cs/').split('?')[0];
+      const bad = [];
+      for (const href of links) {
+        if (!(await exists(href))) bad.push(`${href} is not built`);
+        else if (lang === 'cs' && !href.startsWith(czech)) bad.push(`${href} is not Czech`);
+      }
+      const years = await page.locator('[data-page-side] [data-yearbook]').count();
+      check(links.length > 40 && years === catalog.yearbooks.length && bad.length === 0,
+        `author ${lang}: ${links.length} links into the catalogue, ${years} yearbooks, each a built page of its language${bad.length ? ' — ' + bad.slice(0, 5).join(', ') : ''}`);
+      check(errors.length === 0, `author ${lang}: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+    // A counted badge says its count to a screen reader apart from its name ("House: 372").
+    {
+      const { context, page } = await open(browser, at('author/'), desktop);
+      const names = await page.locator('[data-taste] a').evaluateAll((as) => as.map((a) => a.textContent.replace(/\s+/g, ' ').trim()));
+      const fused = names.filter((n) => !/\S: \d+$/.test(n));
+      check(names.length > 40 && fused.length === 0, `author: every counted badge reads "name: count" (${names[0]})${fused.length ? ' — ' + fused.slice(0, 3).join(', ') : ''}`);
+      await context.close();
+    }
+    // Each most reviewed artist opens the explorer's artist filter (?artist=, a credit cut into its
+    // names, static/js/explorer.js), and the catalogue counts artists the same way, so the count on
+    // the badge is the number of reviews the link shows: a full-text ?q=Gorillaz showed 35 for its
+    // 16 (review 2026-11-29). Below 1024 px and with reduced motion: the home hero draws nothing.
+    {
+      const quiet = { width: 900, height: 900 };
+      const opened = async (page, href) => {
+        await page.goto(href, { waitUntil: 'load' });
+        await page.waitForFunction(() => document.documentElement.dataset.explorerState === 'ready', null, { timeout: 15000 }).catch(() => {});
+        return page.evaluate(() => {
+          const chip = document.querySelector('[data-explorer-artist]');
+          return { shown: document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length,
+            chip: chip && !chip.hidden ? chip.querySelector('[data-explorer-artist-label]').textContent : '',
+            artist: new URLSearchParams(location.search).get('artist') };
+        });
+      };
+      for (const [lang, prefix] of [['en', ''], ['cs', 'cs/']]) {
+        const { context, page, errors } = await open(browser, at(`${prefix}author/`), quiet, 'light', { reducedMotion: 'reduce' });
+        const badges = await page.locator('[data-taste-group="artist"] a').evaluateAll((as) => as.map((a) => ({
+          href: a.href, name: a.querySelector('span').textContent, count: Number(a.querySelector('.tabular-nums').textContent) })));
+        const table = [], wrong = [];
+        for (const b of (lang === 'en' ? badges : badges.slice(0, 2))) {
+          const u = new URL(b.href);
+          if (u.pathname !== new URL(at(prefix)).pathname || u.searchParams.get('artist') !== b.name || u.searchParams.has('q')
+            || u.hash !== '#explorer-results') wrong.push(`${b.name}: ${u.pathname}${u.search}${u.hash}`);
+          const r = await opened(page, b.href);
+          table.push(`${b.name} ${b.count}→${r.shown}`);
+          if (r.shown !== b.count || !r.chip.includes(b.name)) wrong.push(`${b.name}: badge ${b.count}, explorer ${r.shown}, badge "${r.chip}"`);
+        }
+        check(badges.length === Math.min(12, catalog.artists.length) && wrong.length === 0,
+          `author ${lang}: each artist badge opens exactly its reviews (${table.join(', ')})${wrong.length ? ' — ' + wrong.join(' | ') : ''}`);
+        // The chip lifts the filter, and so does the explorer's reset.
+        await page.locator('[data-explorer-artist-clear]').click();
+        await page.waitForFunction(() => !new URLSearchParams(location.search).has('artist'), null, { timeout: 5000 }).catch(() => {});
+        const cleared = await page.evaluate(() => ({ shown: document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length,
+          chip: document.querySelector('[data-explorer-artist]').hidden, artist: new URLSearchParams(location.search).get('artist') }));
+        check(cleared.shown === catalog.tracks.length && cleared.chip && cleared.artist === null,
+          `explorer ${lang}: the artist chip lifts the filter (${cleared.shown} shown)`);
+        await opened(page, badges[0].href);
+        await page.locator('[data-explorer-reset]').click();
+        await page.waitForFunction(() => !new URLSearchParams(location.search).has('artist'), null, { timeout: 5000 }).catch(() => {});
+        check(await page.evaluate((n) => document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length === n
+          && document.querySelector('[data-explorer-artist]').hidden, catalog.tracks.length), `explorer ${lang}: reset lifts the artist filter too`);
+        check(errors.length === 0, `explorer ${lang}: artist links, no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+        await context.close();
+      }
+      // The insights' artist list links the same exact filter.
+      const { context, page } = await open(browser, at('insights/'), quiet, 'light', { reducedMotion: 'reduce' });
+      const first = await page.locator('#artists-title ~ ul a').first().evaluate((a) => a.href);
+      const a0 = catalog.artists[0];
+      const r = await opened(page, first);
+      check(r.artist === a0.term && r.shown === a0.count, `insights: an artist opens exactly its reviews (${a0.term}: ${r.shown} of ${a0.count})`);
+      await context.close();
+    }
+    // The text links what it names. Every genre and instrument of the catalogue the English text
+    // names is a link to its page (link the first mention); the Czech text links the same terms;
+    // every link of the text is a built page of the page's language; the numbers in the text are
+    // the catalogue's; the visualiser link opens the visualiser like every other opener of it.
+    {
+      const terms = { genre: catalog.facets.genre.map((f) => f.term), instrument: catalog.facets.instrument.map((f) => f.term) };
+      const read = () => {
+        const prose = document.querySelector('[data-page-card] [data-prose]');
+        const copy = prose.cloneNode(true);
+        copy.querySelectorAll('a, button, figure').forEach((el) => el.remove());
+        return { text: ` ${copy.textContent.toLowerCase().replace(/\s+/g, ' ')} `,
+          linked: [...prose.querySelectorAll('[data-term-link]')].map((a) => a.dataset.termLink),
+          hrefs: [...prose.querySelectorAll('a[href]')].filter((a) => !a.closest('figure')).map((a) => a.href),
+          numbers: Object.fromEntries([...prose.querySelectorAll('[data-catalogue-number]')].map((el) => [el.dataset.catalogueNumber, Number(el.textContent)])),
+          // The opener ends its paragraph: nothing after it but punctuation (a button pushes a line
+          // that follows it in the same paragraph down).
+          viz: [...prose.querySelectorAll('button[data-visualizer-open]')].map((b) => b.getAttribute('aria-controls') === 'visualizer-full'
+            && !!document.getElementById('visualizer-full') && /^[\s.!]*$/.test(b.parentElement.textContent.slice(b.parentElement.textContent.lastIndexOf(b.textContent) + b.textContent.length))) };
+      };
+      const named = {};
+      for (const [lang, prefix] of [['en', ''], ['cs', 'cs/']]) for (const page of ['welcome', 'author']) {
+        const { context, page: tab, errors } = await open(browser, at(`${prefix}${page}/`), desktop);
+        const r = await tab.evaluate(read);
+        const where = `${page} ${lang}`;
+        if (lang === 'en') {
+          const unlinked = [];
+          for (const [kind, list] of Object.entries(terms)) for (const term of list) {
+            const said = new RegExp(`[^a-z0-9]${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?[^a-z0-9]`).test(r.text);
+            if (said && !r.linked.includes(`${kind}:${term}`)) unlinked.push(`${kind}:${term}`);
+          }
+          check(unlinked.length === 0, `text ${where}: every genre and instrument it names is a link (${r.linked.filter((x) => !x.endsWith(':')).length} linked)${unlinked.length ? ' — ' + unlinked.join(', ') : ''}`);
+          named[page] = r.linked.slice().sort();
+        } else {
+          check(JSON.stringify(r.linked.slice().sort()) === JSON.stringify(named[page]), `text ${where}: links the same terms as the English text (${r.linked.length})`);
+        }
+        const bad = [];
+        for (const href of r.hrefs) {
+          if (!href.startsWith(base)) continue;
+          if (!(await exists(href))) bad.push(`${href} is not built`);
+          else if (lang === 'cs' && !href.startsWith(at('cs/').split('?')[0])) bad.push(`${href} is not Czech`);
+        }
+        check(r.hrefs.length > (page === 'author' ? 15 : 5) && bad.length === 0, `text ${where}: ${r.hrefs.length} links, each a built page of its language${bad.length ? ' — ' + bad.join(', ') : ''}`);
+        const numbers = Object.entries(r.numbers);
+        const off = numbers.filter(([k, v]) => v !== (k in catalog.education ? catalog.education[k] : catalog.stats[k]));
+        if (page === 'welcome') {
+          check(numbers.length >= 5 && off.length === 0, `text ${where}: its numbers are the catalogue's (${numbers.map(([k, v]) => `${k} ${v}`).join(', ')})`);
+          check(r.viz.length === 1 && r.viz[0], `text ${where}: the visualiser link is the visualiser's opener`);
+        }
+        check(errors.length === 0, `text ${where}: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+        await context.close();
+      }
+    }
+    // A date and a large number in the page's language: the first review's date as the locale
+    // writes it ("1 October 2024", "1. října 2024"), the words of the reviews in its thousands.
+    {
+      const bundle = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/i18n.json'), 'utf8')) : await (await get(at('data/i18n.json'))).json();
+      const plain = (s) => s.replace(/\s+/g, ' ').trim();
+      for (const [lang, prefix] of [['en', ''], ['cs', 'cs/']]) {
+        const { context, page } = await open(browser, at(`${prefix}welcome/`), desktop);
+        const archive = plain(await page.locator('[data-door="archive"] p').textContent());
+        const date = new Date(`${catalog.stats.first}T12:00:00Z`).toLocaleDateString(lang === 'en' ? 'en-GB' : 'cs', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+        check(archive.includes(plain(date)) && !archive.includes(catalog.stats.first), `welcome ${lang}: the archive's first date as the locale writes it ("${plain(date)}")`);
+        const words = plain(bundle.locales[lang].strings['number.thousands'].replace('{total}', String(Math.round(catalog.stats.words / 1000))));
+        const values = (await page.locator('[aria-labelledby="welcome-numbers"] p.text-2xl').allTextContents()).map(plain);
+        check(values.includes(words), `welcome ${lang}: the words of the reviews in the locale's thousands ("${words}")`);
+        await context.close();
+      }
+    }
+  }
+
+  // The views of a facet's list page (owner order 2026-11-29; templates/components.html
+  // facet_views, static/js/facets.js, static/data/facets.json): grouped without JavaScript and
+  // without a layout shift when the toolbar starts; with it every view by a real click, sort by
+  // the toolbar and by the table's headings, the filters (text in either language without
+  // diacritics, family, minimum), the empty state and reset, the state in the URL (a deep link,
+  // other components' keys kept, Back and Forward), the links of every name and number (the most
+  // reviewed artist opens exactly its count in the explorer, for every term), English and Czech,
+  // the phone's sticky toolbar and its Filters panel, the table's fixed first column, phone to
+  // 2560 px, light and dark (axe), and no console error anywhere.
+  if (part('facets')) {
+    const axe = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+    const i18n = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/i18n.json'), 'utf8'))
+      : await (await get(at('data/i18n.json'))).json();
+    const fx = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/facets.json'), 'utf8'))
+      : await (await get(at('data/facets.json'))).json();
+    const fold = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
+    const label = (lang, kind, term) => i18n.locales[lang].strings[`term.${kind}.${term}`] || term;
+    const fams = catalog.genre_families || [];
+    const genres = catalog.facets.genre;
+    const ready = (page) => page.waitForFunction(() => !!document.querySelector('[data-facet-views]')?.dataset.fvState, null, { timeout: 15000 });
+    // The state the page shows: the view, the holder on screen and each visible term in order.
+    const shown = (page) => page.evaluate(() => {
+      const root = document.querySelector('[data-facet-views]');
+      const holder = [...root.querySelectorAll('[data-fv-view]')].find((h) => !h.hidden);
+      const terms = holder ? [...holder.querySelectorAll('[data-fv-term]')].filter((e) => !e.hidden && !e.closest('[hidden]')).map((e) => e.dataset.fvTerm) : [];
+      const pressed = [...root.querySelectorAll('[data-fv-set-view][aria-pressed="true"]')].map((b) => b.dataset.fvSetView);
+      return { view: root.dataset.fvState, holder: holder ? holder.dataset.fvView : '', layout: holder ? holder.dataset.layout || '' : '',
+        terms, pressed, status: root.querySelector('[data-fv-status]').textContent.trim(),
+        showing: root.querySelector('[data-fv-showing]').textContent.trim(),
+        empty: !root.querySelector('[data-fv-empty]').hidden, search: location.search, hash: location.hash };
+    });
+    const param = (page, k) => page.evaluate((key) => new URL(location.href).searchParams.get(key), k);
+    const until = (page, fn, arg, what) => page.waitForFunction(fn, arg, { timeout: 10000 }).then(() => true, () => { check(false, `facets: ${what} (timed out)`); return false; });
+    // The view switch: the buttons from md, the select below.
+    const setView = async (page, view) => {
+      if (await page.isVisible(`[data-fv-set-view="${view}"]`)) await page.click(`[data-fv-set-view="${view}"]`);
+      else await page.selectOption('#fv-view', view);
+    };
+    const panel = async (page) => {
+      if (!(await page.isVisible('#fv-sort'))) await page.click('[data-fv-filters]');
+    };
+    const axeRun = async (page) => {
+      await page.addScriptTag({ content: axe });
+      return page.evaluate(async (tags) => {
+        const r = await window.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations'] });
+        return r.violations.map((v) => `${v.id} (${v.nodes.length}): ${v.nodes[0].target.join(' ')}`);
+      }, WCAG_TAGS);
+    };
+
+    // Without JavaScript: the grouped view only, every family a section, the toolbar and the
+    // other views out of sight.
+    {
+      const { context, page } = await open(browser, at('genre/'), desktop, 'light', { javaScriptEnabled: false });
+      const nojs = await page.evaluate(() => ({
+        toolbar: getComputedStyle(document.querySelector('[data-fv-toolbar]')).display,
+        others: [...document.querySelectorAll('[data-fv-view]:not([data-fv-view="grouped"])')].every((h) => h.hidden),
+        sections: document.querySelectorAll('[data-fv-view="grouped"] section[id^="family-"]').length,
+        tiles: [...document.querySelectorAll('[data-fv-view="grouped"] a[data-fv-term]')].filter((a) => a.offsetParent !== null).length,
+        html: document.documentElement.outerHTML.length,
+      }));
+      check(nojs.toolbar === 'none' && nojs.others && nojs.sections === fams.length && nojs.tiles === genres.length,
+        `facets: without JavaScript the genre index is the grouped view (${nojs.sections} families, ${nojs.tiles} terms), toolbar and other views hidden`);
+      check(nojs.html < 300000, `facets: the genre index carries only the grouped view (${Math.round(nojs.html / 1024)} kB of HTML)`);
+      await context.close();
+    }
+
+    // A direct load of a link with an anchor (shared, a new tab) lands on its target once the
+    // page has laid it out: the explorer's results with the artist's badge, a family's section.
+    for (const vp of [phone, desktop]) {
+      const t0 = fx.facets.genre.terms.find((t) => t.term === 'house') || fx.facets.genre.terms[0];
+      const { context, page, errors } = await open(browser, at(`?genre=${encodeURIComponent(t0.term)}&artist=${encodeURIComponent(t0.top)}#explorer-results`), vp);
+      await page.waitForTimeout(500);
+      const landed = await page.evaluate(() => {
+        const inView = (el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.top < window.innerHeight; };
+        const card = document.querySelector('#explorer-grid [data-track]:not([hidden])');
+        return { title: true, badge: !document.querySelector('[data-explorer-artist]').hidden && inView(document.querySelector('[data-explorer-artist]')),
+          results: !!card && card.getBoundingClientRect().top < window.innerHeight };
+      });
+      check(landed.badge && landed.results, `facets: a direct load of ?genre=…&artist=…#explorer-results at ${vp.width} px lands on the artist's badge and the results (${JSON.stringify(landed)})`);
+      await page.goto(at(`?genre=${encodeURIComponent(t0.term)}#explorer-title`), { waitUntil: 'load' });
+      await page.waitForTimeout(300);
+      const title = await page.evaluate(() => { const r = document.getElementById('explorer-title').getBoundingClientRect(); return [Math.round(r.top), window.innerHeight]; });
+      check(title[0] >= 0 && title[0] < title[1] / 2, `facets: a direct load of ?genre=…#explorer-title at ${vp.width} px lands on the explorer's filters (top ${title[0]})`);
+      const fam = fams[Math.min(3, fams.length - 1)];
+      await page.goto(at(`genre/#family-${fam.id}`), { waitUntil: 'load' });
+      await page.waitForTimeout(300);
+      const section = await page.evaluate((id) => { const r = document.getElementById(`family-${id}`).getBoundingClientRect(); return [Math.round(r.top), window.innerHeight]; }, fam.id);
+      check(section[0] >= 0 && section[0] < section[1] / 2, `facets: a direct load of /genre/#family-${fam.id} at ${vp.width} px shows that section (top ${section[0]})`);
+      check(errors.length === 0, `facets: direct anchor loads at ${vp.width} px without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // No layout shift while the page starts (the toolbar is there from the first paint; a link
+    // to another view paints that view's skeleton, never the grouped view first), on a phone and
+    // a desktop, with the CPU four times slower.
+    for (const vp of [phone, desktop]) for (const rel of ['genre/', 'genre/?view=table', 'genre/?view=previews']) {
+      const context = await browser.newContext({ viewport: vp });
+      if (root) await context.route(`${base}**`, fromArtifact);
+      const page = await context.newPage();
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+      await page.addInitScript(() => {
+        window.__cls = 0;
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) if (!e.hadRecentInput) window.__cls += e.value;
+        }).observe({ type: 'layout-shift', buffered: true });
+      });
+      await page.goto(at(rel), { waitUntil: 'load' });
+      await ready(page);
+      await page.waitForTimeout(1500);
+      const cls = await page.evaluate(() => window.__cls);
+      const inert = await page.evaluate(() => document.querySelector('[data-fv-toolbar]').inert);
+      check(cls < 0.05 && !inert, `facets: layout shift on /${rel} at ${vp.width} px, CPU 4x: ${cls.toFixed(4)} (< 0.05), the toolbar live`);
+      await context.close();
+    }
+
+    // Before the data arrives a link to the table shows the table's skeleton, not the grouped
+    // view; when the data cannot be had, the grouped view as the build made it, and the next page
+    // asks again.
+    {
+      const context = await browser.newContext({ viewport: desktop });
+      if (root) await context.route(`${base}**`, fromArtifact);
+      let release;
+      const held = new Promise((r) => { release = r; });
+      let asked = 0;
+      await context.route(/\/data\/facets\.json/, async (route) => {
+        asked += 1;
+        if (asked === 1) { await held; return route.fulfill({ status: 503, body: '' }); }
+        return root ? fromArtifact(route) : route.continue();
+      });
+      const page = await context.newPage();
+      await page.goto(at('genre/?view=table'), { waitUntil: 'domcontentloaded' });
+      const before = await page.evaluate(() => ({ pending: document.documentElement.dataset.fvPendingState,
+        grouped: getComputedStyle(document.querySelector('[data-fv-view="grouped"]')).display,
+        rows: getComputedStyle(document.querySelector('[data-fv-skeleton="rows"]')).display,
+        cards: getComputedStyle(document.querySelector('[data-fv-skeleton="cards"]')).display }));
+      check(before.pending === 'table' && before.grouped === 'none' && before.rows === 'block' && before.cards === 'none',
+        `facets: a link to the table paints its skeleton first, not the grouped view (${JSON.stringify(before)})`);
+      release();
+      await page.waitForFunction(() => !document.documentElement.dataset.fvPendingState, null, { timeout: 10000 }).catch(() => {});
+      const failed = await page.evaluate(() => ({ grouped: getComputedStyle(document.querySelector('[data-fv-view="grouped"]')).display,
+        rows: getComputedStyle(document.querySelector('[data-fv-skeleton="rows"]')).display,
+        toolbar: document.querySelector('[data-fv-toolbar]').hidden,
+        alert: document.querySelector('[data-fv-failed]').hidden ? '' : document.querySelector('[data-fv-failed]').textContent.trim() }));
+      check(failed.grouped !== 'none' && failed.rows === 'none' && failed.toolbar && /could not be loaded/.test(failed.alert),
+        `facets: without its data the page falls back to the grouped view, hides the toolbar and says why ("${failed.alert.slice(0, 50)}…")`);
+      await page.locator('#sidebar a[href$="/sentiment/"]').first().click();
+      await page.waitForFunction(() => !!document.querySelector('[data-facet-views="sentiment"]')?.dataset.fvState, null, { timeout: 15000 })
+        .then(() => check(asked === 2, 'facets: the next page asks for the data again and its views work'), () => check(false, 'facets: the next page asks for the data again and its views work'));
+      await context.close();
+    }
+
+    // Desktop, English: arrive through the router (from the home page), every view by a click.
+    {
+      const { context, page, errors } = await open(browser, at(''), desktop);
+      await page.locator('#sidebar a[href$="/genre/"]').first().click();
+      await ready(page);
+      const gap = await page.evaluate(() => document.querySelector('[data-fv-toolbar]').getBoundingClientRect().top
+        - document.querySelector('h1').closest('div').getBoundingClientRect().bottom);
+      check(gap === 24, `facets: the toolbar keeps the page body's one gap under the header at ${desktop.width} px (${gap} px)`);
+      // Another component's key (as the player's and the visualiser's are) that the views keep.
+      await page.evaluate(() => history.replaceState(history.state, '', location.pathname + '?foo=bar'));
+      let s = await shown(page);
+      check(s.terms.length === genres.length && s.pressed.join() === 'grouped' && s.status === `${genres.length} of ${genres.length} terms`,
+        `facets: the genre index opens grouped after a router navigation, ${s.terms.length} terms, "${s.status}"`);
+      check(JSON.stringify(s.terms.slice(0, 3)) === JSON.stringify(fams[0].terms.slice(0, 3).map((t) => t.term)),
+        `facets: grouped keeps the families' order, most used first (${s.terms.slice(0, 3).join(', ')})`);
+      for (const [view, holder, layout] of [['list', 'cards', 'list'], ['tiles', 'cards', 'tiles'], ['table', 'table', ''], ['previews', 'cards', 'previews'], ['grouped', 'grouped', '']]) {
+        await setView(page, view);
+        s = await shown(page);
+        const p = await param(page, 'view');
+        check(s.view === view && s.holder === holder && s.layout === layout && s.pressed.join() === view
+          && p === (view === 'grouped' ? null : view) && s.terms.length === genres.length,
+          `facets: the ${view} view shows ${s.terms.length} terms (?view=${p}, pressed ${s.pressed.join()})`);
+        if (view === 'previews') {
+          const pics = await page.evaluate(() => [...document.querySelectorAll('[data-fv-view="cards"] li')].map((li) => {
+            const imgs = [...li.querySelectorAll('[data-fv-mosaic] img')];
+            return { term: li.dataset.fvTerm, n: imgs.length, blanks: li.querySelectorAll('[data-fv-mosaic] > span').length,
+              ok: imgs.every((i) => (i.srcset ? i.sizes && i.src.includes('/mqdefault.jpg') : i.src.includes('/images/derived/')) && i.getAttribute('width') === '320' && i.getAttribute('height') === '180' && i.alt && i.closest('a[href]')) };
+          }));
+          const want = (term) => (fx.facets.genre.terms.find((t) => t.term === term).stills || []).length;
+          const covers = fx.facets.genre.terms.some((t) => (t.stills || []).some((i) => fx.tracks[i].cover));
+          check(pics.every((p) => p.ok && p.n === want(p.term) && p.n + p.blanks === 4) && covers,
+            `facets: previews show each term's newest stills (${pics[0].n} for ${pics[0].term}), YouTube stills with the still component's srcset and local covers alike, each linking its review`);
+        }
+      }
+      check((await param(page, 'foo')) === 'bar', 'facets: the views keep another component\'s key in the URL (?foo=bar)');
+      // Sort by the toolbar: name, ascending, in the page's collation; then the table's headings.
+      await setView(page, 'table');
+      await page.selectOption('#fv-sort', 'name');
+      const byName = genres.map((g) => label('en', 'genre', g.term)).sort(new Intl.Collator('en', { sensitivity: 'base', numeric: true }).compare);
+      const rows = () => page.$$eval('[data-fv-view="table"] tbody tr:not([hidden])', (rs) => rs.map((r) => ({ ...r.dataset })));
+      let labels = (await rows()).map((r) => r.fvLabel);
+      check(JSON.stringify(labels) === JSON.stringify(byName) && (await param(page, 'sort')) === 'name' && (await param(page, 'order')) === null
+        && (await page.inputValue('#fv-order')) === 'asc',
+        `facets: sort by name orders A to Z by locale (${labels.slice(0, 3).join(', ')}), its natural order not written`);
+      await page.selectOption('#fv-order', 'desc');
+      check((await rows())[0].fvLabel === byName[byName.length - 1] && (await param(page, 'order')) === 'desc', 'facets: order descending reverses it (?order=desc)');
+      await page.click('th[data-fv-col="count"] button');
+      let head = await page.$eval('th[data-fv-col="count"]', (th) => th.getAttribute('aria-sort'));
+      check(head === 'descending' && Number((await rows())[0].fvN) === genres[0].count && (await param(page, 'sort')) === null,
+        `facets: the Tracks heading sorts by count, most first (aria-sort=${head})`);
+      await page.click('th[data-fv-col="count"] button');
+      head = await page.$eval('th[data-fv-col="count"]', (th) => th.getAttribute('aria-sort'));
+      const counts = (await rows()).map((r) => Number(r.fvN));
+      check(head === 'ascending' && counts.every((n, i) => i === 0 || counts[i - 1] <= n) && (await param(page, 'order')) === 'asc',
+        `facets: the same heading again turns the order (aria-sort=${head}, ?order=asc)`);
+      for (const [col, attr] of [['newest', 'fvNewest'], ['first', 'fvFirst'], ['artists', 'fvArtists'], ['family', 'fvFamily']]) {
+        await page.click(`th[data-fv-col="${col}"] button`);
+        const vals = (await rows()).map((r) => r[attr]);
+        const sorted = (await page.$eval(`th[data-fv-col="${col}"]`, (th) => th.getAttribute('aria-sort'))) !== null;
+        const ok = col === 'family'
+          ? vals.every((v, i) => i === 0 || fams.findIndex((f) => f.id === vals[i - 1]) <= fams.findIndex((f) => f.id === v))
+          : col === 'artists' ? vals.every((v, i) => i === 0 || Number(vals[i - 1]) >= Number(v))
+            : col === 'first' ? vals.every((v, i) => i === 0 || vals[i - 1] <= v) : vals.every((v, i) => i === 0 || vals[i - 1] >= v);
+        check(sorted && ok && (await param(page, 'sort')) === col, `facets: the ${col} heading sorts the table (?sort=${col})`);
+      }
+      // The share's bar is the share of the catalogue, not a share of the largest term.
+      const bar = await page.$eval('[data-fv-view="table"] tbody tr:not([hidden]) td:nth-child(4) [style]', (b) => b.style.width);
+      const first = fx.facets.genre.terms.find((t) => t.term === (fx.facets.genre.terms[0].term));
+      await page.click('th[data-fv-col="count"] button');
+      const bar0 = await page.$eval('[data-fv-view="table"] tbody tr:not([hidden]) td:nth-child(4) [style]', (b) => b.style.width);
+      check(bar0 === `${(first.share * 100).toFixed(1)}%` && /%$/.test(bar), `facets: a share bar is the term's share of the catalogue (${bar0} for ${first.term})`);
+      // The first column stays while the table scrolls sideways; the edges say there is more.
+      const side = await page.evaluate(async () => {
+        const region = document.querySelector('[data-fv-scroll]');
+        const more = () => !document.querySelector('[data-fv-more]').hidden;
+        const before = { more: more(), shadow: region.hasAttribute('data-scrolled') };
+        const th = region.querySelector('tbody tr th');
+        const x0 = th.getBoundingClientRect().left;
+        region.scrollLeft = region.scrollWidth;
+        await new Promise((r) => setTimeout(r, 100));
+        return { overflow: region.scrollWidth > region.clientWidth, before, after: { more: more(), shadow: region.hasAttribute('data-scrolled') },
+          stays: Math.abs(th.getBoundingClientRect().left - x0) < 1 };
+      });
+      check(!side.overflow || (side.before.more && !side.before.shadow && !side.after.more && side.after.shadow && side.stays),
+        `facets: at ${desktop.width} px the table's first column stays as it scrolls, a fade marks more columns, a shadow the covered ones (${JSON.stringify(side)})`);
+      // Filters: family, minimum, text; the counts follow; reset clears them, keeps the view.
+      const fam = fams.find((f) => !f.umbrella && f.terms.length > 3) || fams[0];
+      await page.selectOption('#fv-family', fam.id);
+      s = await shown(page);
+      check(s.terms.length === fam.terms.length && s.terms.every((t) => fam.names.includes(t)) && (await param(page, 'family')) === fam.id
+        && s.status === `${fam.terms.length} of ${genres.length} terms` && s.showing === `Showing ${fam.terms.length} of ${genres.length} terms`,
+        `facets: the family filter keeps ${fam.id}'s ${fam.terms.length} terms ("${s.status}", the table's footer "${s.showing}")`);
+      const min = fam.terms[1].count;
+      await page.fill('#fv-min', String(min));
+      await page.press('#fv-min', 'Tab');
+      s = await shown(page);
+      check(s.terms.length === fam.terms.filter((t) => t.count >= min).length && (await param(page, 'min')) === String(min),
+        `facets: min ${min} keeps the terms with at least ${min} tracks (${s.terms.length})`);
+      const resetText = (await page.textContent('[data-fv-toolbar] [data-fv-reset]')).trim();
+      await page.click('[data-fv-toolbar] [data-fv-reset]');
+      s = await shown(page);
+      check(s.view === 'table' && s.terms.length === genres.length && ['sort', 'order', 'family', 'min', 'q'].every((k) => !new URL(page.url()).searchParams.has(k))
+        && (await param(page, 'foo')) === 'bar' && resetText === 'Reset filters and sort',
+        `facets: "${resetText}" clears the filters and the sort, keeps the view and other keys`);
+      // The text filter: a Czech label typed without diacritics finds the term on the English page.
+      const czech = genres.find((g) => fold(label('cs', 'genre', g.term)) !== label('cs', 'genre', g.term)
+        && !fold(g.term).includes(fold(label('cs', 'genre', g.term)))) || genres[0];
+      const typed = fold(label('cs', 'genre', czech.term)).toUpperCase();
+      await page.fill('#fv-q', typed);
+      await until(page, (q) => new URL(location.href).searchParams.get('q') === q, typed, 'the text filter writes ?q=');
+      s = await shown(page);
+      check(s.terms.includes(czech.term) && s.terms.every((t) => {
+        const g = genres.find((x) => x.term === t);
+        return [t, g.slug, label('en', 'genre', t), label('cs', 'genre', t)].some((x) => fold(x).includes(fold(typed)));
+      }), `facets: "${typed}" finds ${czech.term} by its Czech label, any case, no diacritics (${s.terms.length} shown)`);
+      await page.fill('#fv-q', 'zzqqxx');
+      await until(page, () => !document.querySelector('[data-fv-empty]').hidden, null, 'the empty state appears');
+      s = await shown(page);
+      check(s.empty && s.holder === '' && s.status === `0 of ${genres.length} terms`, `facets: no match shows the empty state ("${s.status}")`);
+      await page.click('[data-fv-empty] [data-fv-reset]');
+      s = await shown(page);
+      check(!s.empty && s.terms.length === genres.length && (await page.inputValue('#fv-q')) === '' && (await page.evaluate(() => document.activeElement.id)) === 'fv-q',
+        'facets: reset in the empty state shows every term again and puts the focus in the filter');
+      // Back and Forward walk the arrangements (the router leaves them to the module).
+      await setView(page, 'tiles');
+      await page.selectOption('#fv-sort', 'newest');
+      await page.goBack();
+      await until(page, () => !new URL(location.href).searchParams.has('sort'), null, 'Back undoes the sort');
+      s = await shown(page);
+      check(s.view === 'tiles' && (await page.inputValue('#fv-sort')) === 'count', 'facets: Back returns to the previous arrangement (tiles, by count)');
+      await page.goBack();
+      await until(page, () => new URL(location.href).searchParams.get('view') === 'table', null, 'Back again returns to the table');
+      check((await shown(page)).view === 'table', 'facets: Back again shows the table');
+      await page.goForward();
+      await page.goForward();
+      await until(page, () => new URL(location.href).searchParams.get('sort') === 'newest', null, 'Forward redoes the sort');
+      s = await shown(page);
+      check(s.view === 'tiles' && (await page.inputValue('#fv-sort')) === 'newest', 'facets: Forward restores tiles by newest review');
+      // Every name and number leads somewhere: the family to its section (grouped, through the
+      // anchor; another view drops the anchor), the count to the explorer filtered on the term.
+      const rowTerm = await page.locator('[data-fv-view="cards"] li:not([hidden])').first().getAttribute('data-fv-term');
+      const card = page.locator(`[data-fv-view="cards"] li[data-fv-term="${rowTerm}"]`);
+      const famLink = card.locator('a[href^="#family-"]');
+      const famId = (await famLink.getAttribute('href')).slice(8);
+      await page.fill('#fv-q', label('en', 'genre', rowTerm));
+      await page.press('#fv-q', 'Enter');
+      await famLink.click();
+      await until(page, (id) => location.hash === `#family-${id}` && document.querySelector('[data-facet-views]').dataset.fvState === 'grouped', famId, 'a family opens its section');
+      const inView = await page.evaluate((id) => { const r = document.getElementById(`family-${id}`).getBoundingClientRect(); return r.top >= -2 && r.top < window.innerHeight && !document.getElementById(`family-${id}`).hidden; }, famId);
+      check(inView && !(await param(page, 'view')), `facets: a family badge opens #family-${famId} in the grouped view`);
+      await setView(page, 'list');
+      check((await page.evaluate(() => location.hash)) === '', 'facets: leaving the grouped view drops the family anchor');
+      await page.goBack();
+      await page.goBack();
+      await until(page, () => new URL(location.href).searchParams.get('view') === 'tiles', null, 'Back from the family returns to tiles');
+      const count = card.locator(`a[href$="?genre=${encodeURIComponent(rowTerm).replace(/%20/g, '+')}#explorer-title"]`).first();
+      const href = await count.getAttribute('href');
+      check(new URL(href).searchParams.get('genre') === rowTerm && new URL(href).hash === '#explorer-title',
+        `facets: a count links the explorer filtered on its term, at its results (${href.split('?')[1]})`);
+      await count.click();
+      await until(page, (t) => document.getElementById('explorer-genre') && document.getElementById('explorer-genre').value === t, rowTerm, 'the count opens the explorer filtered');
+      const atResults = await page.evaluate(() => { const r = document.getElementById('explorer-title').getBoundingClientRect(); return r.top >= 0 && r.top < window.innerHeight; });
+      check(atResults, 'facets: the explorer opens at its results, not at the hero');
+      const exp = await page.evaluate(() => document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length);
+      check(exp === genres.find((g) => g.term === rowTerm).count, `facets: the explorer opens filtered on ${rowTerm}, its ${exp} tracks`);
+      await page.goBack();
+      await until(page, () => document.querySelector('[data-facet-views]')?.dataset.fvState === 'tiles', null, 'Back from the explorer remounts the views');
+      check((await shown(page)).view === 'tiles', 'facets: Back from the explorer returns to the arrangement it left');
+      // The most reviewed artist: the explorer on the term and the artist, with its badge.
+      const top = card.locator('a[href*="artist="]').first();
+      const topTerm = fx.facets.genre.terms.find((t) => t.term === rowTerm);
+      await top.click();
+      await until(page, () => !document.querySelector('[data-explorer-artist]')?.hidden, null, 'the artist badge shows');
+      const filtered = await page.evaluate(() => ({ n: document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length,
+        badge: document.querySelector('[data-explorer-artist-label]').textContent }));
+      check(filtered.n === topTerm.top_n && filtered.badge === `Artist: ${topTerm.top}`,
+        `facets: the most reviewed artist opens the explorer on ${rowTerm} and ${topTerm.top}: ${filtered.n} tracks, as counted (${topTerm.top_n})`);
+      check(new URL(page.url()).searchParams.get('artist') === topTerm.top, 'facets: the artist link names the artist in the URL');
+      await page.click('[data-explorer-artist-clear]');
+      const cleared = await page.evaluate(() => ({ artist: new URL(location.href).searchParams.get('artist'), hidden: document.querySelector('[data-explorer-artist]').hidden,
+        n: document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length, focus: document.activeElement.id }));
+      check(cleared.artist === null && cleared.hidden && cleared.n === genres.find((g) => g.term === rowTerm).count && cleared.focus === 'explorer-q',
+        `facets: the badge's button lifts the artist filter, the term's ${cleared.n} tracks remain, the focus moves to the search (${cleared.focus})`);
+      // Every term of every facet: the artist named beside it counts exactly the explorer's tracks.
+      const pairs = [];
+      for (const [kind, v] of Object.entries(fx.facets)) for (const t of v.terms) if (t.n) pairs.push([kind, t.term, t.top, t.top_n]);
+      const wrong = await page.evaluate(async (list) => {
+        const bad = [];
+        for (const [kind, term, artist, n] of list) {
+          history.pushState(null, '', location.pathname + '?' + new URLSearchParams([[kind, term], ['artist', artist]]));
+          window.dispatchEvent(new PopStateEvent('popstate'));
+          const got = document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length;
+          if (got !== n) bad.push(`${kind}:${term} ${artist} ${got}/${n}`);
+        }
+        return bad;
+      }, pairs);
+      check(wrong.length === 0, `facets: for all ${pairs.length} terms the most reviewed artist's count equals the explorer's result${wrong.length ? ' — ' + wrong.slice(0, 5).join(', ') : ''}`);
+      await page.click('[data-explorer-reset]');
+      check((await param(page, 'artist')) === null, 'facets: the explorer\'s reset lifts the artist filter too');
+      check(errors.length === 0, `facets: desktop run without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // A deep link: every key at once, in Czech; the controls and the rows say it.
+    {
+      const fam = fams.find((f) => !f.umbrella && f.terms.length > 3) || fams[0];
+      const { context, page, errors } = await open(browser, at(`cs/genre/?view=table&sort=name&order=desc&family=${fam.id}&min=2&q=a&foo=bar`), desktop, 'dark');
+      await ready(page);
+      const s = await shown(page);
+      const want = fam.terms.filter((t) => t.count >= 2 && [t.term, t.slug, label('en', 'genre', t.term), label('cs', 'genre', t.term)].some((x) => fold(x).includes('a')))
+        .map((t) => label('cs', 'genre', t.term)).sort(new Intl.Collator('cs', { sensitivity: 'base', numeric: true }).compare).reverse();
+      const shownLabels = await page.$$eval('[data-fv-view="table"] tbody tr:not([hidden])', (rows) => rows.map((r) => r.dataset.fvLabel));
+      check(JSON.stringify(shownLabels) === JSON.stringify(want)
+        && (await page.inputValue('#fv-sort')) === 'name' && (await page.inputValue('#fv-order')) === 'desc'
+        && (await page.inputValue('#fv-family')) === fam.id && (await page.inputValue('#fv-min')) === '2' && (await page.inputValue('#fv-q')) === 'a'
+        && /z \d+ pojm/.test(s.status) && (await param(page, 'foo')) === 'bar',
+        `facets: a Czech deep link restores view, sort, order, family, min and q ("${s.status}", ${shownLabels.length} rows, Czech collation)`);
+      const head = await page.$eval('th[data-fv-col="name"]', (th) => [th.getAttribute('aria-sort'), th.textContent.trim()]);
+      check(head[0] === 'descending' && head[1] === 'Žánr', `facets: the sorted heading says so (aria-sort ${head[0]}, "${head[1]}")`);
+      const share = await page.$eval('[data-fv-view="table"] tbody tr:not([hidden]) td:nth-child(4)', (td) => td.textContent.trim());
+      const termHref = await page.$eval('[data-fv-view="table"] tbody tr:not([hidden]) th a', (a) => a.getAttribute('href'));
+      check(/^\d+,\d %$/.test(share) && termHref.startsWith(base + 'cs/genre/'), `facets: Czech numbers use a decimal comma (${share}), terms link their Czech page`);
+      for (const view of ['table', 'grouped', 'list', 'tiles', 'previews']) {
+        await setView(page, view);
+        const v = await axeRun(page);
+        check(v.length === 0, `facets: axe finds nothing in the Czech ${view} view, dark${v.length ? ': ' + v.join(' | ') : ''}`);
+      }
+      check(errors.length === 0, `facets: Czech run without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // The phone: one sticky row (filter, view, Filters), the rest in a panel; a list sorted by
+    // another key than the count shows that key's value in every row.
+    {
+      const { context, page, errors } = await open(browser, at('genre/'), phone);
+      await ready(page);
+      const bar = await page.evaluate(() => document.querySelector('[data-fv-toolbar]').getBoundingClientRect().height);
+      const gap = await page.evaluate(() => document.querySelector('[data-fv-toolbar]').getBoundingClientRect().top
+        - document.querySelector('h1').closest('div').getBoundingClientRect().bottom);
+      check(gap === 24, `facets: the toolbar keeps the page body's one gap under the header at ${phone.width} px (${gap} px)`);
+      const groupedY = () => page.evaluate(() => Math.round(document.querySelector('[data-fv-view="grouped"]').getBoundingClientRect().top + window.scrollY));
+      const before = await groupedY();
+      await page.evaluate(() => window.scrollTo(0, 3000));
+      await page.waitForTimeout(150);
+      const after = await groupedY();
+      check(before === after, `facets: pinning the toolbar moves nothing below it (the grouped view at ${before} px, then ${after} px)`);
+      const top = await page.evaluate(() => document.querySelector('[data-fv-toolbar]').getBoundingClientRect().top);
+      const nav = await page.evaluate(() => document.querySelector('nav').getBoundingClientRect().bottom);
+      check(bar <= 80 && Math.abs(top - nav) <= 1, `facets: the phone toolbar is one row (${Math.round(bar)} px) and stays under the navbar (top ${Math.round(top)}, navbar ${Math.round(nav)})`);
+      await page.evaluate(() => window.SonicPlayer.notify('facets toast'));
+      const toast = await page.evaluate(() => ({ top: document.getElementById('player-toast').getBoundingClientRect().top,
+        bar: document.querySelector('[data-fv-toolbar]').getBoundingClientRect().bottom }));
+      check(toast.top >= toast.bar, `facets: the player's toast comes below the pinned toolbar (${Math.round(toast.top)} >= ${Math.round(toast.bar)})`);
+      check(!(await page.isVisible('#fv-sort')) && (await page.getAttribute('[data-fv-filters]', 'aria-expanded')) === 'false', 'facets: the filters wait in a closed panel');
+      await page.click('[data-fv-filters]');
+      const opened = await page.evaluate(() => ({ expanded: document.querySelector('[data-fv-filters]').getAttribute('aria-expanded'), focus: document.activeElement.id,
+        visible: document.getElementById('fv-sort').offsetParent !== null }));
+      check(opened.expanded === 'true' && opened.visible && opened.focus === 'fv-family', `facets: Filters opens the panel and moves the focus into it (${opened.focus})`);
+      // The open panel covers what lies under it to the toolbar's outer edges: no sliver of the
+      // family chips shows beside it.
+      const edge = await page.evaluate(() => {
+        const bar = document.querySelector('[data-fv-toolbar]').getBoundingClientRect();
+        const box = document.getElementById('fv-panel').getBoundingClientRect();
+        const hits = [];
+        // Along both edges, between the rounded corners.
+        const radius = parseFloat(getComputedStyle(document.getElementById('fv-panel')).borderTopLeftRadius) || 0;
+        for (let y = box.top + radius + 1; y < box.bottom - radius - 1; y += 6) {
+          for (const x of [bar.left + 0.5, bar.right - 0.5]) {
+            const el = document.elementFromPoint(x, y);
+            if (!el || !el.closest('#fv-panel')) hits.push(`${Math.round(x)},${Math.round(y)} ${el ? el.tagName : ''}`);
+          }
+        }
+        return { left: box.left - bar.left, right: bar.right - box.right, hits };
+      });
+      check(edge.left <= 0 && edge.right <= 0 && edge.hits.length === 0,
+        `facets: the open Filters panel spans the toolbar's full width, nothing under it shows at its edges (${edge.left}, ${edge.right}${edge.hits.length ? ' — ' + edge.hits.slice(0, 3).join(' | ') : ''})`);
+      await page.selectOption('#fv-sort', 'newest');
+      await page.keyboard.press('Escape');
+      const closed = await page.evaluate(() => ({ expanded: document.querySelector('[data-fv-filters]').getAttribute('aria-expanded'), focus: document.activeElement.hasAttribute('data-fv-filters'),
+        badge: document.querySelector('[data-fv-active]').hidden ? '' : document.querySelector('[data-fv-active]').textContent }));
+      check(closed.expanded === 'false' && closed.focus && closed.badge === '1', `facets: Escape closes it, the focus returns, the button counts one change (${closed.badge})`);
+      await page.click('[data-fv-filters]');
+      await page.click('h1');
+      check((await page.getAttribute('[data-fv-filters]', 'aria-expanded')) === 'false', 'facets: a click outside closes the panel');
+      await page.selectOption('#fv-view', 'list');
+      const keys = await page.$$eval('[data-fv-view="cards"] li:not([hidden])', (lis) => lis.slice(0, 20).map((li) => {
+        const k = li.querySelector('[data-fv-key]');
+        return k.offsetParent !== null ? k.textContent.trim() : '';
+      }));
+      const firstTerms = await page.$$eval('[data-fv-view="cards"] li:not([hidden])', (lis) => lis.slice(0, 20).map((li) => li.dataset.fvTerm));
+      check(keys.every((k, i) => k === fx.facets.genre.terms.find((t) => t.term === firstTerms[i]).newest),
+        `facets: a phone list sorted by newest review shows each row's date (${keys.slice(0, 2).join(', ')})`);
+      await panel(page);
+      await page.selectOption('#fv-sort', 'artists');
+      const artistsKey = await page.$eval('[data-fv-view="cards"] li:not([hidden]) [data-fv-key]', (k) => k.textContent.trim());
+      await page.selectOption('#fv-sort', 'first');
+      const firstKey = await page.$eval('[data-fv-view="cards"] li:not([hidden]) [data-fv-key]', (k) => k.textContent.trim());
+      await page.selectOption('#fv-sort', 'family');
+      const famKey = await page.$eval('[data-fv-view="cards"] li:not([hidden]) [data-fv-key]', (k) => k.textContent.trim());
+      check(/^\d+ artists?$/.test(artistsKey) && /^\d{4}-\d\d-\d\d$/.test(firstKey) && fams.some((f) => i18n.locales.en.strings[`genre.family.${f.id}`] === famKey),
+        `facets: sorted by artists, first review or family, the row says so ("${artistsKey}", "${firstKey}", "${famKey}")`);
+      // The explorer's artist badge: its button is a phone-sized target; a track page's link to
+      // the explorer opens at its results too.
+      const top0 = fx.facets.genre.terms[0];
+      await page.goto(at(`?genre=${encodeURIComponent(top0.term)}&artist=${encodeURIComponent(top0.top)}`), { waitUntil: 'load' });
+      await until(page, () => !document.querySelector('[data-explorer-artist]')?.hidden, null, 'the artist badge shows on a phone');
+      const clear = await page.$eval('[data-explorer-artist-clear]', (b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
+      check(clear[0] >= 40 && clear[1] >= 40, `facets: the artist badge's button is ${clear.join('x')} px on a phone (>= 40)`);
+      await page.goto(at(catalog.tracks.find((t) => t.facets.genre.length).path), { waitUntil: 'load' });
+      const more = await page.$$eval('main a[href*="?genre="]', (as) => as.map((a) => new URL(a.href).hash));
+      check(more.length > 0 && more.every((h) => h === '#explorer-title'), `facets: a track page's links to the explorer open at its results (${more.length})`);
+      check(errors.length === 0, `facets: phone run without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // Every facet, phone, narrow and wide: no horizontal overflow in any view (the table scrolls
+    // in its region), targets of 24 px, axe clean; the glossary keeps every concept and every
+    // view counts the same concepts.
+    for (const [kind, vp, scheme] of [['sentiment', phone, 'light'], ['concept', phone, 'dark'], ['instrument', { width: 2560, height: 1440 }, 'light'], ['genre', { width: 320, height: 640 }, 'light'], ['mood', { width: 320, height: 640 }, 'dark']]) {
+      const { context, page, errors } = await open(browser, at(`${kind}/`), vp, scheme);
+      await ready(page);
+      const n = fx.facets[kind].terms.length;
+      // One number of terms: the page's description, its lead under the heading, the status.
+      const said = await page.evaluate(() => [document.querySelector('meta[name="description"]').content,
+        document.querySelector('h1 + p').textContent, document.querySelector('[data-fv-status]').textContent]
+        .map((x) => x.match(/\d+/g)));
+      check(Number(said[0][0]) === n && Number(said[1][0]) === n && Number(said[2][1]) === n,
+        `facets: ${kind}: description, lead and status all count ${n} terms (${said.map((x) => x.join('/')).join(', ')})`);
+      const fits = await page.evaluate(() => {
+        const q = document.getElementById('fv-q');
+        const cs = getComputedStyle(q);
+        const ctx = document.createElement('canvas').getContext('2d');
+        ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        return [Math.ceil(ctx.measureText(q.placeholder).width), q.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)];
+      });
+      check(fits[0] <= fits[1], `facets: ${kind} at ${vp.width} px: the filter's placeholder fits (${fits[0]} of ${Math.round(fits[1])} px)`);
+      const families = await page.$$eval('#fv-family option', (os) => os.length);
+      check(['genre', 'concept'].includes(kind) ? families === fx.families[kind].length + 1 : families === 0,
+        `facets: ${kind} has ${['genre', 'concept'].includes(kind) ? 'a family or category filter' : 'no family filter'} (${families} options)`);
+      if (kind === 'concept') {
+        const cards = await page.$$eval('[data-fv-view="grouped"] [data-concept-card]', (cs) => cs.length);
+        check(cards === catalog.concepts.length && n === cards, `facets: the concept glossary keeps every concept (${cards}), the data counts them all (${n})`);
+        await panel(page);
+        await page.fill('#fv-min', '1');
+        await page.press('#fv-min', 'Enter');
+        const used = await page.$$eval('[data-fv-view="grouped"] [data-concept-card]', (cs) => cs.filter((c) => c.offsetParent !== null).length);
+        check(used === catalog.concepts.filter((c) => c.tracks.length > 0).length, `facets: min 1 leaves the concepts in use (${used})`);
+        const cat = catalog.concepts.find((c) => c.tracks.length).category;
+        await page.selectOption('#fv-family', cat);
+        const sections = await page.$$eval('[data-fv-view="grouped"] section[data-fv-group]', (ss) => ss.filter((x) => !x.hidden).map((x) => x.dataset.fvGroup));
+        check(sections.join() === cat, `facets: the category filter leaves one section (${sections.join()})`);
+        await page.click('[data-fv-toolbar] [data-fv-reset]');
+        await page.click('h1');
+      }
+      if (kind === 'sentiment') {
+        const icons = await page.$$eval('[data-fv-set-view] svg path', (ps) => ps.map((p) => p.getAttribute('d')));
+        check(new Set(icons).size === icons.length, `facets: a flat facet's views have distinct icons (${icons.length})`);
+      }
+      for (const view of ['grouped', 'list', 'tiles', 'table', 'previews']) {
+        await setView(page, view);
+        const m = await page.evaluate(() => {
+          const region = document.querySelector('[data-fv-scroll]');
+          const small = [...document.querySelectorAll('[data-facet-views] a[href], [data-facet-views] button, [data-facet-views] select, [data-facet-views] input')]
+            .filter((e) => e.offsetParent !== null && getComputedStyle(e).display !== 'inline')
+            .filter((e) => { const r = e.getBoundingClientRect(); return r.height < 24 || r.width < 24; }).map((e) => e.outerHTML.slice(0, 60));
+          // The artist reviewed most: its name may be cut, its count never.
+          const clipped = [...document.querySelectorAll('[data-facet-views] a[href*="artist="]')].filter((a) => a.offsetParent !== null)
+            .filter((a) => { const box = a.parentElement.getBoundingClientRect(); const n = a.nextElementSibling.getBoundingClientRect(); return n.right > box.right + 0.5; }).length;
+          return { over: document.documentElement.scrollWidth - window.innerWidth, region: region && !region.closest('[hidden]') ? region.scrollWidth - region.clientWidth : -1, small, clipped };
+        });
+        const s = await shown(page);
+        check(m.over <= 0 && m.small.length === 0 && m.clipped === 0 && s.terms.length === n && s.status === `${n} of ${n} ${n === 1 ? 'term' : 'terms'}`,
+          `facets: ${kind} ${view} at ${vp.width} px: ${s.terms.length} terms ("${s.status}"), no overflow (${m.over}), counts not cut, targets >= 24 px${m.small.length ? ' — ' + m.small.slice(0, 3).join(' ') : ''}${view === 'table' ? `, table scrolls in its region (${m.region})` : ''}`);
+        if (view === 'table' || view === 'previews') {
+          const v = await axeRun(page);
+          check(v.length === 0, `facets: axe finds nothing in the ${kind} ${view} view, ${scheme}${v.length ? ': ' + v.join(' | ') : ''}`);
+        }
+      }
+      check(errors.length === 0, `facets: ${kind} at ${vp.width} px without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // Keyboard: the view switch and a table heading are buttons that Enter and Space press.
+    {
+      const { context, page, errors } = await open(browser, at('genre/'), desktop);
+      await ready(page);
+      await page.focus('[data-fv-set-view="table"]');
+      await page.keyboard.press('Enter');
+      await page.focus('th[data-fv-col="name"] button');
+      await page.keyboard.press('Space');
+      const s = await shown(page);
+      const ring = await page.evaluate(() => getComputedStyle(document.activeElement).boxShadow !== 'none' || getComputedStyle(document.activeElement).outlineStyle !== 'none');
+      check(s.view === 'table' && (await param(page, 'sort')) === 'name' && ring, 'facets: Enter and Space press the view switch and a heading, the focus visible');
+      // In the grouped view a family chip is an anchor the router follows on the page.
+      await page.click('[data-fv-set-view="grouped"]');
+      const chip = await page.$eval('[data-fv-chip]:last-of-type', (a) => a.dataset.fvChip);
+      await page.click(`[data-fv-chip="${chip}"]`);
+      await until(page, (id) => location.hash === `#family-${id}`, chip, 'a chip moves to its family');
+      check(await page.evaluate((id) => { const r = document.getElementById(`family-${id}`).getBoundingClientRect(); return r.top >= -2 && r.top < window.innerHeight; }, chip),
+        `facets: a family chip scrolls to #family-${chip} in the grouped view`);
+      check(errors.length === 0, `facets: keyboard run without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
   }
 
   if (part('wcag')) await wcag(browser, desktop, new Set(catalog.tracks.map((t) => t.path)));

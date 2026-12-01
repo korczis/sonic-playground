@@ -9,8 +9,9 @@
 //
 // The sound, where it comes from and what is heard in it, is static/js/viz-audio.js
 // (window.SonicAudio); the controls always say which source is active. Nothing asks for a
-// permission by itself: the reader presses "Follow the music" (the tab on a computer that can
-// share one, the microphone elsewhere) or chooses a source in the settings.
+// permission by itself: the reader presses "Follow the music" (a loopback input the browser
+// already lists, else the microphone) or chooses a source in the settings. This tab or the screen
+// is shared only when the reader picks it there, and it is said as analysis (ADR 0009).
 //
 // Fullscreen: SonicVisualizer.open() lays the picture over the page below the player (z 35,
 // under the queue and panels at 40 and the bar at 50), with no chrome; it closes the queue and
@@ -32,11 +33,22 @@
   var body = document.body;
   var html = document.documentElement;
   var CONF = readConf();
-  var MODES = CONF.modes.map(function (m) { return m.id; });
-  /** @type {Record<string, {id: string, engine: string, group: string, params: string[], fallback?: string, pack?: string, defaults?: Record<string, number>}>} */
+  // Photosensitivity (data/visualizer.json "safety"): the modes over WCAG 2.3.1's three flashes a
+  // second are withheld - offered nowhere, and a link or saved choice naming one opens its safe
+  // mode - and react is capped. The smoke test lifts both (window.__vizSafetyOff, set before the
+  // page loads) to keep measuring the withheld modes; nothing a reader can do sets it.
+  var SAFETY = /** @type {any} */ (window).__vizSafetyOff ? {} : CONF.safety || {};
+  /** @type {Record<string, string>} */
+  var WITHHELD = SAFETY.withheld || {};
+  var MODES = CONF.modes.map(function (m) { return m.id; }).filter(function (id) { return !WITHHELD[id]; });
+  /** @type {Record<string, {id: string, engine: string, group: string, params: string[], fallback?: string, pack?: string, needs?: string[], defaults?: Record<string, number>}>} */
   var BY = {};
-  CONF.modes.forEach(function (m) { BY[m.id] = m; });
+  CONF.modes.forEach(function (m) { if (!WITHHELD[m.id]) BY[m.id] = m; });
   var PARAMS = CONF.params;
+  ['react', 'density'].forEach(function (k) {
+    var cap = SAFETY[k + '_max'];
+    if (cap != null && PARAMS[k]) PARAMS[k].max = Math.min(PARAMS[k].max, cap);
+  });
   var CALM = CONF.calm;
   var STORE = 'sonic.visualizer';
   // A projector's output window (static/js/viz-projector.js): the picture alone.
@@ -55,7 +67,7 @@
   /** A mode's id, an old id (?viz=tunnel) mapped to its successor, or null. */
   function resolve(id) {
     if (!id) return null;
-    var m = CONF.aliases[id] || id;
+    var m = CONF.aliases[id] || WITHHELD[id] || id;
     return BY[m] ? m : null;
   }
 
@@ -166,23 +178,33 @@
   }
   // WebGL 2 is asked once, before three.js is downloaded for nothing.
   var glState = /** @type {boolean | null} */ (null);
+  // Whether float or half-float targets can be rendered to: a mode declaring "needs": ["float"]
+  // (signed simulation state: a fluid's velocity and pressure, particle positions) draws its p5
+  // fallback without them, never a clamped, broken picture (the sim family's review, 2026-11-29).
+  var floatState = false;
   function glOk() {
     if (glState === null) {
       try {
         var c = document.createElement('canvas');
         var g = /** @type {WebGL2RenderingContext | null} */ (c.getContext('webgl2'));
         glState = !!g;
+        floatState = !!g && !!(g.getExtension('EXT_color_buffer_float') || g.getExtension('EXT_color_buffer_half_float'));
         var lose = g && g.getExtension('WEBGL_lose_context');
         if (lose) lose.loseContext();
       } catch (e) { glState = false; }
     }
     return glState;
   }
-  /** The mode that actually draws: a gl mode's p5 fallback where WebGL 2 or its family is missing. */
+  /**
+   * The mode that actually draws: a gl mode's p5 fallback where WebGL 2, its family or a capability
+   * it declares ("needs" in data/visualizer.json) is missing.
+   */
   function effective(mode) {
     var m = BY[mode];
-    var broken = !glOk() || (!!m.pack && packFailed[m.pack]);
-    return m.engine === 'gl' && broken && m.fallback ? m.fallback : mode;
+    // A fallback that is withheld (data/visualizer.json "safety") draws its safe mode instead.
+    var lacks = (m.needs || []).some(function (n) { return n === 'float' && !floatState; });
+    var broken = !glOk() || lacks || (!!m.pack && packFailed[m.pack]);
+    return m.engine === 'gl' && broken && m.fallback ? WITHHELD[m.fallback] || m.fallback : mode;
   }
 
   /**
@@ -858,14 +880,15 @@
       else if (source === 'clock') SA.stop();
       else if (device) {
         SA.listen('device', device).then(function () { rememberDevice(device); }, function () { refused(false); });
-      } else if (source === 'tab' || source === 'system' || source === 'mic' || source === 'connect') {
-        var kind = source === 'connect' ? SA.bestSource() : source;
+      } else if (source === 'connect') {
+        // The line-in or the microphone, never a shared tab (ADR 0009); a refusal is a toast.
+        SA.devices().then(function (list) {
+          var best = SA.bestSource(list);
+          return SA.listen(best.kind, best.id);
+        }).catch(function () { refused(true); });
+      } else if (source === 'tab' || source === 'system' || source === 'mic') {
         // A refusal is said beside the buttons that asked, not in a toast over them.
-        SA.listen(/** @type {'tab' | 'system' | 'mic'} */ (kind)).catch(function (err) {
-          // A shared tab without its audio is not a refusal: follow the room instead.
-          if (source === 'connect' && kind === 'tab' && err && err.message === 'no-audio') return SA.listen('mic');
-          throw err;
-        }).catch(function () { refused(source === 'connect'); });
+        SA.listen(source).catch(function () { refused(false); });
       } else if (btn.hasAttribute('data-viz-settings')) { toggleSettings(); return; }
       else if (btn.hasAttribute('data-viz-cinema')) setCinema(!cinema, false);
       else if (btn.hasAttribute('data-viz-share')) share();
