@@ -3462,7 +3462,9 @@ async function shot(page, name) {
   // any second, as 'viz flashes' counts them) and never cuts (no frame changes half the field).
   // At react 0 a bar-locked mode rests: the music no longer moves it. Leaving the modes frees
   // what they held on the GPU; at 3840x2160 they still keep black black; a family that fails to
-  // load is drawn by each mode's p5 fallback.
+  // load is drawn by each mode's p5 fallback. The family is withheld for photosensitivity (its
+  // readings in data/visualizer.json "safety"): it is measured with the safety lifted, and with the
+  // safety on it is offered nowhere.
   if (part('viz club-demo')) {
     const started = Date.now();
     const sel = '[data-visualizer-stage] canvas';
@@ -3549,6 +3551,9 @@ async function shot(page, name) {
     const projector = { width: 1920, height: 1080 };
     const { context, page, errors } = await open(browser, at('404.html'), projector, 'dark');
     await context.grantPermissions(['microphone']);
+    // The family is withheld for photosensitivity (data/visualizer.json "safety"): measured here
+    // with the safety lifted, as 'viz flashes' measures the withheld modes.
+    await page.addInitScript(() => { window.__vizSafetyOff = true; });
     await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
     await page.goto(at(''), { waitUntil: 'load' });
     // A new section on demand (window.__section()): one more section than the analysis counted,
@@ -3722,6 +3727,7 @@ async function shot(page, name) {
     {
       const { context: ctx2, page: p2, errors: errs } = await open(browser, at('404.html'), projector, 'dark');
       await ctx2.route('**/js/viz-demo.js*', (route) => route.abort());
+      await p2.addInitScript(() => { window.__vizSafetyOff = true; });
       await p2.goto(at(`?viz=${family[0].id}`), { waitUntil: 'load' });
       const drawn = [];
       for (const { id, fallback } of family) {
@@ -3735,6 +3741,22 @@ async function shot(page, name) {
       const other = errs.filter((e) => !/\/js\/viz-demo\.js/.test(e));
       check(other.length === 0, `club (demo, no family): no console error but the aborted request${other.length ? ': ' + other.join(' | ') : ''}`);
       await ctx2.close();
+    }
+    // With the safety on, a withheld mode is offered nowhere: a group of nothing but withheld
+    // modes has no heading, a link to one opens its safe mode, and the family file never loads.
+    {
+      const { context: ctx3, page: p3, errors: errs3 } = await open(browser, at(`?viz=${family[0].id}`), projector, 'dark');
+      await p3.waitForFunction(() => window.SonicVisualizer && window.SonicVisualizer.mode(), null, { timeout: 15000 }).catch(() => {});
+      const safe = await p3.evaluate((ids) => {
+        const held = (JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {};
+        return { mode: window.SonicVisualizer.mode(), want: held[ids[0]], heading: !!document.getElementById('viz-group-demo'),
+          chips: ids.filter((id) => document.querySelector(`[data-viz-mode="${id}"]`)), offered: ids.filter((id) => window.SonicVisualizer.modes().includes(id)),
+          loaded: performance.getEntriesByType('resource').some((r) => /\/js\/viz-demo\.js/.test(r.name)) };
+      }, family.map((m) => m.id));
+      check(safe.mode === safe.want && !safe.heading && !safe.chips.length && !safe.offered.length && !safe.loaded,
+        `club (demo, withheld): offered nowhere, no empty group, a link opens its safe mode (${JSON.stringify(safe)})`);
+      check(errs3.length === 0, `club (demo, withheld): no console error${errs3.length ? ': ' + errs3.join(' | ') : ''}`);
+      await ctx3.close();
     }
     console.log(`club (demo): the part ran ${((Date.now() - started) / 1000).toFixed(0)} s`);
   }

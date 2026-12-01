@@ -62,6 +62,11 @@
       <div>
         <p id="viz-modes-label" class="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-400" data-i18n="viz.modes">{{ l["viz.modes"] }}</p>
         {%- for group in vz.groups %}
+        {#- A group whose every mode is withheld (data/visualizer.json "safety") is not shown: an
+            empty heading over an empty radiogroup. -#}
+        {%- set_global offered = false %}
+        {%- for m in vz.modes %}{% if m.group == group and m.id not in vz.safety.withheld %}{% set_global offered = true %}{% endif %}{% endfor %}
+        {%- if offered %}
         <p id="viz-group-{{ group }}" class="mb-1.5 mt-3 text-[11px] font-medium uppercase tracking-wider text-gray-400" data-i18n="viz.group.{{ group }}">{{ l["viz.group." ~ group] }}</p>
         <div role="radiogroup" aria-labelledby="viz-modes-label viz-group-{{ group }}" class="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
           {#- A mode withheld for photosensitivity (data/visualizer.json "safety") is not offered. -#}
@@ -72,6 +77,7 @@
           </button>
           {%- endif %}{% endfor %}
         </div>
+        {%- endif %}
         {%- endfor %}
       </div>
       <div>
