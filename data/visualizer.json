@@ -1,7 +1,18 @@
 {
   "$comment": "The visualiser's modes, one list read by templates/partials/visualizer.html (load_data), static/js/visualizer.js (the JSON the template embeds), scripts/i18n.py (viz.mode.<id>, viz.hint.<id>, viz.param.<id>) and test/test_visualizer.py. Each mode is an original picture in homage to one Winamp-era visualisation, credited in its hint (viz.hint.<id>). 'engine' is p5 (static/js/viz-2d.js) or gl (three.js, static/js/viz-gl.js); a gl mode falls back to its p5 'fallback' where WebGL is missing. 'groups' are the settings' sections in order; 'needs' lists capabilities a mode cannot draw without ('float': renderable float or half-float targets), else its p5 fallback draws; 'pack' names a mode's family file static/js/viz-<pack>.js (listed in 'packs'), loaded after viz-gl.js only when one of its modes is shown. 'params' are the live controls, from the vocabulary below; 'defaults' overrides a parameter's default for that mode.",
-  "groups": ["plugin", "preset"],
-  "packs": [],
+  "groups": ["plugin", "preset", "club"],
+  "packs": ["stage"],
+  "safety": {
+    "$comment": "Photosensitivity (WCAG 2.3.1, at most 3 flashes in any second). On 2026-11-30 a measurement of main (e6532cc9) at the default setting with music (124 bpm, react 1) found these modes over the limit: hyperloop 8, flux 6.5, choir 5.5, ripple 4.5, tower 4 (field), pocket 3.5 (field), chrome 3.5. The owner ordered them withheld at once (owner-answers-2026-11-30): they are offered nowhere (settings, cycle, random) and a link or saved choice naming one opens the safe mode it maps to, a p5 mode under the limit, so it also serves as a WebGL fallback. react is capped at react_max, because the measured extremes rose with react. A second measurement (main c09ca903, the safety on, 175 bpm, react 1, density 2: the worst a reader could still set) found prism 5, fold 3.5 and swarm 3.5 (field) over the limit, every mode at or below 3 at density 1: prism and fold are withheld too, and density is capped at density_max (swarm is a background mode, which a cap keeps safe where withholding cannot). A third (main 4bc2757e, the safety on, react 1, density 1) found two stage modes over the limit: beams 6.5 and lasers 4.5 at the ordinary setting (124 bpm): both are withheld until fixed at source. A mode returns here only when it reads at most 3 flashes a second at every setting (SMOKE_FLASH_ALL). Redesigned at their source (owner-answers-2026-11-30-safe-modes) and measured, but kept withheld until the meter and the smoke's reader average light linearly (they averaged gamma-encoded bytes, so sparse bright detail read too low: a cell a quarter white read 0.051 for 0.25, a review of 2026-12-01): pocket (2026-11-30: 0.5/1.5 ordinary, 0.5/1.5 extreme, 0/0 reduced motion); tower (0.5/2, 0.5/2, 0.5/0.5); flux (2.5/2.5, 3/1 and 1/2, 0.5/0); choir (1.5/0, 0.5/0, 0/0); chrome (2/2, 2/1.5, 0/0.5). tidal (offered until 2026-12-01) read 3/0 at 175 bpm, react 3 and density 2 at 60 fps and 4.5/1 at a capped 44 fps on r2p3: over the limit where frames come slower, withheld until fixed at its source. ripple read 3/2, 2/2, 0/0.5 and returned to the withheld: 3 at the ordinary setting leaves no margin for a reading's noise, and with rings 0.45 s apart and half its surge it read 2.5/3 and 2.5/2.5 and lost its light (0.201, under 0.22). whirlpool and mercury (offered until 2026-12-01) read 3/1 and 3/1.5 at 175 bpm, react 1 and density 2 at 60 fps with the gamma reader (r2p3), 4/2 and 3/1 on main e6532cc9 at react 3, and 3.5 at react 1 and density 1 by a second reader (sonic-playground-44, 2026-12-01): no margin, never measured at 44 fps, withheld until a linear-light reading at every setting, uncapped and at 44, clears them. garden (offered until 2026-12-01) read 3.5/0.5 flashes a second at the ordinary setting (124 bpm, react 1, density 1; fix/visualizer-r2p3's run of f61edba3, 2026-12-01): withheld until fixed at its source.",
+    "react_max": 1,
+    "density_max": 1,
+    "withheld": {
+      "hyperloop": "starlane", "ripple": "moire", "tidal": "kaleido", "pocket": "kaleido",
+      "tower": "kaleido", "flux": "kaleido", "choir": "swarm", "chrome": "veil",
+      "prism": "kaleido", "fold": "kaleido", "beams": "kaleido", "lasers": "starlane",
+      "whirlpool": "kaleido", "garden": "kaleido", "mercury": "veil"
+    }
+  },
   "calm": "veil",
   "background": ["veil", "swarm"],
   "aliases": {
@@ -76,6 +87,11 @@
     { "id": "swarm",     "engine": "p5", "group": "preset", "params": ["density", "speed", "react", "hue"] },
     { "id": "mercury",   "engine": "gl", "group": "preset", "fallback": "veil",     "params": ["detail", "glow", "react", "hue"] },
     { "id": "fold",      "engine": "gl", "group": "preset", "fallback": "kaleido", "params": ["detail", "speed", "react", "hue"] },
-    { "id": "moire",     "engine": "p5", "group": "preset", "params": ["detail", "speed", "react", "hue"] }
+    { "id": "moire",     "engine": "p5", "group": "preset", "params": ["detail", "speed", "react", "hue"] },
+    { "id": "lasers",    "engine": "gl", "group": "club", "pack": "stage", "fallback": "starlane", "params": ["density", "speed", "react", "hue"] },
+    { "id": "beams",     "engine": "gl", "group": "club", "pack": "stage", "fallback": "rave",     "params": ["density", "speed", "react", "hue"] },
+    { "id": "ledwall",   "engine": "gl", "group": "club", "pack": "stage", "fallback": "tower",    "params": ["detail", "speed", "react", "hue"] },
+    { "id": "chroma",    "engine": "gl", "group": "club", "pack": "stage", "fallback": "moire",    "params": ["symmetry", "speed", "react", "hue"] },
+    { "id": "holo",      "engine": "gl", "group": "club", "pack": "stage", "fallback": "kaleido",  "params": ["zoom", "glow", "react", "hue"] }
   ]
 }

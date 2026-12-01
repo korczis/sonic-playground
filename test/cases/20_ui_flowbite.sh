@@ -13,7 +13,7 @@ grep -q 'aside id="sidebar"' templates/partials/sidebar.html || fail "Pro sideba
 grep -q 'data-drawer-toggle="sidebar"' templates/partials/nav.html || fail "drawer toggle missing"
 grep -q "vendor.libs.flowbite.js" templates/base.html || fail "Flowbite JS not self-hosted"
 if grep -rqE 'cdn\.|unpkg\.com|jsdelivr' templates static/js; then fail "a CDN reference"; fi
-for t in index page pages archive insights taxonomy_list taxonomy_single; do
+for t in index page welcome author archive insights taxonomy_list taxonomy_single; do
   grep -q '{{ <' "templates/$t.html" || fail "templates/$t.html composes no component"
 done
 python3 scripts/check-components.py >/dev/null || { python3 scripts/check-components.py; fail "components"; }

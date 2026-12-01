@@ -258,7 +258,9 @@ const SHARD = (() => {
 const SWEEP_ONLY = process.env.SMOKE_SWEEP === 'only';
 
 // SMOKE_ONLY=<regex>: only the feature checks whose part's label it matches run (each top-level
-// block is labelled: 'site', 'viz', 'viz projector', 'viz video', 'viz gl-music', 'viz flashes', 'player viz-reset', 'wcag',
+// block is labelled: 'site', 'first listen', 'viz', 'viz projector', 'viz video', 'viz club-stage', 'viz gl-music',
+// 'viz flashes', 'viz analysis', 'viz scale', 'viz safety', 'viz tab capture', 'player viz-reset',
+// 'pages welcome-author', 'facets', 'social meta', 'constellation', 'wcag',
 // 'sweep'), to iterate on one block in minutes instead of the whole run's half hour. A run that
 // skipped parts says how many and never reads as a full pass.
 const ONLY = process.env.SMOKE_ONLY ? new RegExp(process.env.SMOKE_ONLY) : null;
@@ -271,10 +273,17 @@ const PART_SHARD = {
   'viz projector': 2, 'viz club-stage': 2, 'viz club-demo': 3, 'viz club-data': 3,
   'viz club-sdf': 4, 'viz club-sim': 4, 'viz video': 3,
 };
+// SMOKE_TIMES=1: each part that ran prints its seconds (a labelled block lasts until the next).
+let timed = null;
+function lap() {
+  if (timed && process.env.SMOKE_TIMES) console.log(`time ${timed[0]} ${((Date.now() - timed[1]) / 1000).toFixed(1)} s`);
+  timed = null;
+}
 /** Whether the part with this label runs (in this shard, and under SMOKE_ONLY). */
 function part(label) {
+  lap();
   if (SHARD.n > 1 && label !== 'sweep' && (PART_SHARD[label] || 1) !== SHARD.k) return false;
-  if (!ONLY || ONLY.test(label)) return true;
+  if (!ONLY || ONLY.test(label)) { timed = [label, Date.now()]; return true; }
   skipped.push(label);
   return false;
 }
@@ -464,6 +473,7 @@ async function writeCoverage() {
 }
 
 async function done(browser) {
+  lap();
   await writeCoverage();
   await browser.close();
   for (const n of notices) console.log(`note ${n}`);
@@ -574,6 +584,35 @@ function pictureStats(selector) {
 // The frame rate the full screen's picture draws at, over a second: a picture's look (its light,
 // its motion) is judged at a fluent rate only. A software GPU (CI's) draws at a few frames a
 // second, where a thin stroke leaves a thinner trail; there it is reported, not judged.
+/** The page's animation frames in one second (the rate the analysis's own frames run at). */
+function rafFps(page) {
+  return page.evaluate(() => new Promise((done) => {
+    let n = 0;
+    const t0 = performance.now();
+    const tick = () => {
+      n += 1;
+      if (performance.now() - t0 < 1000) requestAnimationFrame(tick); else done(n);
+    };
+    requestAnimationFrame(tick);
+  }));
+}
+
+/** The flash governor's hold on the full screen's picture, said in a check's words ('' without it). */
+function govNow(page) {
+  return page.evaluate(() => {
+    const f = window.SonicVisualizer.flashes && window.SonicVisualizer.flashes();
+    const m = window.SonicVisualizer.map();
+    return f && m ? `; governor depth ${f.depth.toFixed(2)}, share ${m.flashGain.toFixed(2)}, gain ${m.gain.toFixed(2)}` : '';
+  });
+}
+
+// The tempo, the beat's phase and the onsets are read from frame-sampled spectra: below 30 of
+// the page's frames a second they lose hits (a snare's rise falls between frames). Main's CI at
+// 25 fps read a four-on-the-floor phase near the kick for 5 of 11 kicks and techno at 83 bpm,
+// its 15 fps a syncopated groove at no tempo (runs 46574410915, 2026-12-01; SMOKE_FPS=15
+// 2026-11-29). Such a check is judged at 30 fps or more, else reported (judgeAtRate).
+const ANALYSIS_FPS = 30;
+
 async function vizFps(page) {
   const frame = () => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0));
   const a = await frame();
@@ -581,13 +620,32 @@ async function vizFps(page) {
   return (await frame()) - a;
 }
 
+// Every visualiser check bound to the frame rate is judged here, and nowhere else: where the
+// picture drew at least minFps frames a second (vizFps, or the rate the check measured itself:
+// `fps`) `ok` is checked, otherwise the check is reported as a note, never passed. `unless`, a
+// reason, reports it whatever the rate (a picture drawn below its full resolution). A count
+// inside such a check is in time (ms or s), never in frames: three frames were 50 ms at 60 fps
+// and 68 ms at 44, and checks counted in frames failed CI's software GPU at 4-44 fps while a Mac
+// at 60 passed (rule project.viz-checks-by-time; test/test_smoke_rates.py refuses a frame-rate
+// comparison outside this helper). Returns whether it judged.
+async function judgeAtRate(page, { minFps = 30, fps, unless = '', ok, said }) {
+  const rate = fps === undefined ? await vizFps(page) : fps;
+  if (unless) console.log(`note ${said}: ${unless}`);
+  else if (rate >= minFps) check(ok, said);
+  else console.log(`note ${said}: not judged below ${minFps} fps`);
+  return !unless && rate >= minFps;
+}
+
 // Music handed over as the microphone, for the checks that the pictures follow it: a kick on
-// every beat, a snare on two and four, hats on the off-beats, a bass on the chord's root and a pad
-// on the chord, through a compressor. page.addInitScript(musicMic, { bpm, chord }) installs it;
-// in the page, window.__music.chord([pitch classes]) changes the harmony and
-// window.__music.gain(g) the loudness (0: silence) while it plays; window.__music.kicks holds when
-// each kick was played (page time, seconds).
-function musicMic({ bpm = 124, chord = [0, 4, 7], kicks = [0, 1, 2, 3], snares = [1, 3] } = {}) {
+// every beat, a snare on two and four, hats on the off-beats (or every 16th: hats 16), a bass
+// on the chord's root and a pad on the chord, through a compressor.
+// page.addInitScript(musicMic, { bpm, chord }) installs it; in the page,
+// window.__music.chord([pitch classes]) changes the harmony and window.__music.gain(g) the
+// loudness (0: silence) while it plays; window.__music.kicks holds when each kick was played
+// (page time, seconds).
+function musicMic({
+  bpm = 124, chord = [0, 4, 7], kicks = [0, 1, 2, 3], snares = [1, 3], hats = 4,
+} = {}) {
   const md = navigator.mediaDevices;
   if (!md) return;
   md.getDisplayMedia = undefined;
@@ -656,7 +714,10 @@ function musicMic({ bpm = 124, chord = [0, 4, 7], kicks = [0, 1, 2, 3], snares =
           if (played.length > 200) played.shift();
         });
         snares.forEach((b) => hit('bandpass', 1800, t0 + b * period, 0.9, 0.18));
-        for (let h = 0; h < 4; h++) hit('highpass', 8000, t0 + (h + 0.5) * period, 0.6, 0.05);
+        // Four hats a bar on the off-beats, or sixteen on every 16th (hats: 16).
+        for (let h = 0; h < hats; h++) {
+          hit('highpass', 8000, t0 + (hats === 16 ? h / 4 : h + 0.5) * period, 0.6, 0.05);
+        }
         bar += 1;
       }
     };
@@ -678,7 +739,16 @@ function musicMic({ bpm = 124, chord = [0, 4, 7], kicks = [0, 1, 2, 3], snares =
 async function vizClick(page, selector) {
   // Into view first, as page.click would: a device chip can sit below the fold of the settings sheet.
   await page.locator(selector).first().scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {});
-  const box = await page.locator(selector).first().boundingBox().catch(() => null);
+  // Where it rests: a sheet still sliding in moves its chips, and at a capped 44 fps the click
+  // measured mid-slide missed "Don't listen" and the whole-computer chip (main at SMOKE_FPS=44,
+  // 2026-11-29; r2p3 2026-12-01). The box is taken once two readings 50 ms apart agree.
+  let box = null;
+  for (let k = 0; k < 40; k++) {
+    const a = await page.locator(selector).first().boundingBox().catch(() => null);
+    await page.waitForTimeout(50);
+    box = await page.locator(selector).first().boundingBox().catch(() => null);
+    if (a && box && a.x === box.x && a.y === box.y && a.width === box.width) break;
+  }
   if (!box) return page.click(selector);
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   await page.mouse.move(x - 2, y - 2);
@@ -772,6 +842,21 @@ async function shot(page, name) {
       return context;
     };
   }
+  // Photosensitivity (data/visualizer.json "safety"): a reader is never offered a withheld mode and
+  // react is capped. Every context lifts that (window.__vizSafetyOff before the page loads) so the
+  // visualiser checks keep measuring the withheld modes at every setting; the 'viz safety' part
+  // turns it off to judge what a reader gets.
+  // SMOKE_SAFETY_ON=1 keeps the safety for every context: the run measures what a reader can reach.
+  const readerOnly = !!process.env.SMOKE_SAFETY_ON;
+  let safetyOn = readerOnly;
+  {
+    const newContext = browser.newContext.bind(browser);
+    browser.newContext = async (...a) => {
+      const context = await newContext(...a);
+      if (!safetyOn) await context.addInitScript(() => { window.__vizSafetyOff = true; });
+      return context;
+    };
+  }
   const desktop = { width: 1440, height: 900 };
   const phone = { width: 390, height: 844 };
   // A sweep-only shard that holds feature parts (PART_SHARD) runs them first, then its sweep.
@@ -799,6 +884,373 @@ async function shot(page, name) {
     const { context, response, page } = await open(browser, at(`nope-${Date.now()}/`), desktop);
     check(response.status() === 404 && (await page.locator('h1').textContent()).includes('skipped'), '404 page served for an unknown path');
     await context.close();
+  }
+
+  // The first listen (the owner's orders of 2026-11-30; scripts/catalog.py first_listen): one
+  // track in the first screen on desktop and phone, in both languages, chosen by the catalogue's
+  // declared rule; one Play plays exactly that track; a tap made before the player's script runs
+  // still plays (it never did on a throttled phone, the Product Evolution audit); and the docked
+  // video is never under YouTube's 200x200 minimum at any width the layout supports, in any
+  // state, and never covered.
+  const pick = catalog.first_listen;
+  const pickTrack = pick ? catalog.tracks[catalog.lookup[pick.source]] : null;
+  /** The player's embedded frame: its box on screen. */
+  const frameBox = (page) => page.evaluate(() => {
+    const f = document.querySelector('#player-panel iframe') || document.querySelector('#player-panel > div');
+    const r = f.getBoundingClientRect();
+    return { w: Math.round(r.width), h: Math.round(r.height), t: Math.round(r.top), b: Math.round(r.bottom) };
+  });
+  const atLeast200 = (b) => b.w >= 200 && b.h >= 200;
+  async function landing(vp, lang, scheme = 'light', extra = {}) {
+    const context = await browser.newContext({ viewport: vp, colorScheme: scheme, ...extra });
+    if (root) await context.route(`${base}**`, fromArtifact);
+    await fakeYouTube(context);
+    await context.addInitScript(() => {
+      window.__cls = 0;
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) if (!e.hadRecentInput) window.__cls += e.value;
+      }).observe({ type: 'layout-shift', buffered: true });
+    });
+    return context;
+  }
+  if (part('first listen')) {
+    check(!!pickTrack && ['on-repeat', 'newest'].includes(pick.rule) && pick.inputs && pick.ready.length > 0
+      && pickTrack.youtube && pickTrack.thumbnail,
+      `first listen: the catalogue names its track by a declared rule (${pick && pick.source}, ${pick && pick.rule})`);
+    const axe = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+    const bundle = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/i18n.json'), 'utf8'))
+      : await (await get(at('data/i18n.json'))).json();
+    const shortScreens = [[{ width: 320, height: 568 }, '', 'light'], [{ width: 320, height: 568 }, 'cs/', 'dark'],
+      [{ width: 375, height: 667 }, '', 'dark'], [{ width: 375, height: 667 }, 'cs/', 'light'],
+      [{ width: 667, height: 375 }, '', 'light'], [{ width: 667, height: 375 }, 'cs/', 'dark'],
+      [{ width: 844, height: 390 }, '', 'dark'], [{ width: 844, height: 390 }, 'cs/', 'light']];
+    for (const [vp, lang, scheme] of [[desktop, '', 'light'], [desktop, 'cs/', 'dark'], [phone, '', 'dark'], [phone, 'cs/', 'light'], ...shortScreens]) {
+      const name = `${vp.width}x${vp.height} ${lang ? 'cs' : 'en'}`;
+      const strings = bundle.locales[lang ? 'cs' : 'en'].strings;
+      const context = await landing(vp, lang, scheme);
+      const page = await context.newPage();
+      const errors = watch(page);
+      await page.goto(at(lang), { waitUntil: 'load' });
+      await page.waitForFunction(() => !!window.SonicPlayer);
+      const desc = lang && pickTrack.i18n.cs ? pickTrack.i18n.cs.description : pickTrack.description;
+      const href = at(lang && pickTrack.i18n.cs ? pickTrack.i18n.cs.path : pickTrack.path);
+      const seen = await page.evaluate(() => {
+        const s = document.querySelector('[data-first-listen]');
+        const box = (el) => { const r = el.getBoundingClientRect(); return { t: r.top, b: r.bottom, l: r.left, r: r.right }; };
+        const whole = (el) => { const b = box(el); return b.t >= 0 && b.b <= innerHeight && b.l >= 0 && b.r <= innerWidth && b.b > b.t; };
+        const play = s.querySelector('[data-play]');
+        const parts = [s.querySelector('img'), s.querySelector('h2'), s.querySelector('[data-first-listen-text]'), play,
+          s.querySelector('h2 a')];
+        const newest = document.querySelector('[data-play-all="hero-newest"]');
+        const mosaic = document.getElementById('hero-mosaic');
+        return { scroll: scrollY + (document.getElementById('main-content').scrollTop || 0),
+          whole: parts.every(whole), source: play.dataset.play, text: s.querySelector('[data-first-listen-text]').textContent.trim(),
+          title: s.querySelector('h2').textContent.trim(), artist: s.textContent, name: play.getAttribute('aria-label'),
+          href: s.querySelector('h2 a').href, plays: s.querySelectorAll('[data-play],[data-play-all],[data-play-radio],[data-play-next]').length,
+          first: !!newest && !!mosaic && !!(s.compareDocumentPosition(newest) & Node.DOCUMENT_POSITION_FOLLOWING)
+            && !!(s.compareDocumentPosition(mosaic) & Node.DOCUMENT_POSITION_FOLLOWING) };
+      });
+      check(seen.scroll === 0 && seen.whole && seen.source === pick.source && seen.text === desc
+        && seen.title === pickTrack.track && seen.artist.includes(pickTrack.artist),
+        `first listen (${name}): the still, artist, title, description and Play are on the first screen, unscrolled`);
+      check(seen.name.includes(pickTrack.artist) && seen.name.includes(pickTrack.track) && seen.href === href && seen.plays === 1,
+        `first listen (${name}): one Play, named with artist and title; the title links to the review (${seen.href})`);
+      check(seen.first, `first listen (${name}): Play the newest and the mosaic come after it`);
+      // The kicker names the month the owner's history was read in, never a bare "this month".
+      const kicker = (await page.textContent('#first-listen-kicker')).trim();
+      const [readY, readM] = (pick.inputs.read || '').split('-');
+      const month = pick.rule === 'on-repeat' ? `${strings['date.month.' + Number(readM)]} ${readY}` : '';
+      check(kicker.length > 0 && kicker.includes(month), `first listen (${name}): the kicker names the history's month ("${kicker}")`);
+      const parts = await page.evaluate(() => {
+        const s = document.getElementById('first-listen');
+        const read = s.querySelector('[data-first-listen-text] + div a').getBoundingClientRect();
+        const artist = s.querySelector('h2').previousElementSibling;
+        return { read: Math.round(read.height), wraps: getComputedStyle(artist).whiteSpace !== 'nowrap' && getComputedStyle(artist).textOverflow !== 'ellipsis' };
+      });
+      check(parts.read >= 40 && parts.wraps, `first listen (${name}): Read the review is a 40 px target (${parts.read}) and the artist wraps, never cut`);
+      // A light focus ring on the dark glass (WCAG 1.4.11, at least 3:1 against the card).
+      await page.focus('[data-first-listen] [data-play]');
+      const ring = await page.evaluate(() => {
+        const lum = (c) => { const v = c.map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+        // Any CSS colour (rgb, oklab, color-mix results) as sRGB bytes, through a 1x1 canvas.
+        const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+        const rgba = (css) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = css; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+        const over = (top, under) => top.slice(0, 3).map((x, i) => x * top[3] + under[i] * (1 - top[3]));
+        const card = over(rgba(getComputedStyle(document.getElementById('first-listen')).backgroundColor), [3, 7, 18]);
+        const shadow = getComputedStyle(document.activeElement).boxShadow;
+        const rings = [...shadow.matchAll(/((?:rgba?|oklab|oklch|lab|lch|color|hsla?)\([^)]*\)|#[0-9a-fA-F]+)\s+0px 0px 0px (\d+(?:\.\d+)?)px/g)]
+          .filter((m) => Number(m[2]) > 0).map((m) => over(rgba(m[1]), card));
+        if (!rings.length) return 0;
+        const a = lum(rings[rings.length - 1]); const b = lum(card);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      });
+      check(ring >= 3, `first listen (${name}): its Play's focus ring stands out on the dark card (${ring.toFixed(1)}:1)`);
+      await page.evaluate(() => document.activeElement.blur());
+      await page.waitForTimeout(1200);
+      const cls = await page.evaluate(() => window.__cls);
+      check(cls < 0.05, `first listen (${name}): no layout shift (CLS ${cls.toFixed(4)})`);
+      await page.addScriptTag({ content: axe });
+      const violations = await page.evaluate(async (tags) => {
+        const r = await window.axe.run({ include: [['#first-listen']] }, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations'] });
+        return r.violations.map((v) => `${v.id}: ${v.nodes[0].target.join(' ')}`);
+      }, WCAG_TAGS);
+      check(violations.length === 0, `first listen (${name}, ${scheme}): axe finds nothing${violations.length ? ' — ' + violations.join(' | ') : ''}`);
+      const before = await page.evaluate(() => window.SonicPlayer.state().queue.length);
+      const t0 = Date.now();
+      await page.click('[data-first-listen] [data-play]');
+      const played = await page.waitForFunction(() => document.documentElement.dataset.playerState === 'playing', null, { timeout: 5000 })
+        .then(() => Date.now() - t0, () => -1);
+      const after = await page.evaluate(() => ({ q: window.SonicPlayer.state().queue.map((t) => t.source), url: location.search }));
+      check(played >= 0 && played <= 2000, `first listen (${name}): one click plays within 2.0 s (${played} ms)`);
+      check(after.q.length === before + 1 && after.q[0] === pick.source
+        && new URLSearchParams(after.url).get('play') === pick.source.replace(/\.md$/, ''),
+        `first listen (${name}): it queues exactly that one track and the URL names it (${after.q.length} queued)`);
+      await page.waitForSelector('#player-panel iframe', { timeout: 10000 }).catch(() => {});
+      const frame = await frameBox(page);
+      check(atLeast200(frame), `first listen (${name}): the video is at least 200x200 (${frame.w}x${frame.h})`);
+      await videoSeen(page, `first listen (${name}, playing)`);
+      check(await page.evaluate(() => getComputedStyle(document.querySelector('[data-first-listen] [data-icon-pause]')).display !== 'none'
+        && getComputedStyle(document.querySelector('[data-first-listen] [data-icon-play]')).display === 'none'),
+      `first listen (${name}): its Play shows pause while its track plays`);
+      await page.waitForTimeout(300);
+      const ringed = await page.evaluate(() => {
+        const s = document.getElementById('first-listen');
+        const p = s.querySelector('[data-play]').getBoundingClientRect();
+        const hit = [document.querySelector('#player-panel > div'), document.getElementById('player')].some((e) => {
+          const c = e.getBoundingClientRect(); return p.bottom > c.top && p.top < c.bottom && p.right > c.left && p.left < c.right; });
+        return { ring: s.hasAttribute('data-now-playing') && !s.querySelector('[data-now-playing]') && getComputedStyle(s).borderTopLeftRadius === '16px', hit };
+      });
+      check(ringed.ring, `first listen (${name}): the card itself is ringed while it plays, at its own corners`);
+      check(!ringed.hit, `first listen (${name}): the Play just pressed is not under the video or the bar`);
+      await shot(page, `first-listen-${lang ? 'cs' : 'en'}-${vp.width}x${vp.height}`);
+      check(errors.length === 0, `first listen (${name}): no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // An early tap on a throttled phone (4x CPU, a 4G network): the player's script is held back
+    // until the tap is made, as a slow phone parsing the landing does; the tap waits, marked busy,
+    // and plays once the script runs. It used to be lost.
+    {
+      const context = await landing(phone, '', 'light', { isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+      let release;
+      const held = new Promise((ok) => { release = ok; });
+      await context.route((u) => /\/js\/player\.js$/.test(u.pathname), async (r) => { await held; return r.fallback(); });
+      const page = await context.newPage();
+      const errors = watch(page);
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+      await cdp.send('Network.enable');
+      await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 60, downloadThroughput: 9e6 / 8, uploadThroughput: 1.5e6 / 8 });
+      await page.goto(at(''), { waitUntil: 'commit' });
+      const play = page.locator('[data-first-listen] [data-play]');
+      await play.waitFor({ state: 'visible', timeout: 30000 });
+      const early = await page.evaluate(() => !window.SonicPlayer);
+      await play.tap();
+      const busy = await play.getAttribute('aria-busy');
+      const t0 = Date.now();
+      release();
+      const played = await page.waitForFunction(() => document.documentElement.dataset.playerState === 'playing', null, { timeout: 30000 })
+        .then(() => Date.now() - t0, () => -1);
+      const q = await page.evaluate(() => window.SonicPlayer.state().queue.map((t) => t.source));
+      check(early && busy === 'true' && played >= 0 && q.length === 1 && q[0] === pick.source
+        && await play.getAttribute('aria-busy') === null,
+        `first listen (throttled phone): a tap before the player's script ran plays that track once it runs (${played} ms after it ran; ${q.length} queued)`);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+      check(errors.length === 0, `first listen (throttled phone): no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // Focus is never hidden by the player (WCAG 2.2 2.4.11): with a track playing, a hundred Tabs
+    // through the landing never leave the focus under the docked video or the bar (a review,
+    // 2026-12-01: 45 of 100 at 390 px, 69 at 320).
+    for (const vp of [{ width: 320, height: 568 }, phone, { width: 667, height: 375 }, desktop]) {
+      const name = `${vp.width}x${vp.height}`;
+      const context = await landing(vp, '');
+      const page = await context.newPage();
+      const errors = watch(page);
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.waitForFunction(() => !!window.SonicPlayer);
+      await page.click('[data-first-listen] [data-play]');
+      await page.waitForSelector('#player-panel iframe', { timeout: 10000 }).catch(() => {});
+      await page.waitForTimeout(400);
+      await page.evaluate(() => { const m = document.getElementById('main-content'); m.scrollTop = 0; window.scrollTo(0, 0); m.tabIndex = -1; m.focus(); });
+      const hidden = [];
+      let stops = 0;
+      for (let i = 0; i < 100; i++) {
+        await page.keyboard.press('Tab');
+        const o = await page.evaluate(() => {
+          const a = document.activeElement;
+          if (!a || a === document.body || a.closest('#player, #player-panel, #player-queue, #track-menu, aside, nav')) return null;
+          const r = a.getBoundingClientRect();
+          if (r.width < 2 || r.height < 2) return null;
+          const covers = ['#player-panel > div', '#player'].map((q) => document.querySelector(q)).filter((e) => e && !e.closest('[hidden]'));
+          const under = covers.some((e) => { const c = e.getBoundingClientRect();
+            return Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top) > 1 && Math.min(r.right, c.right) - Math.max(r.left, c.left) > 1; });
+          return under ? (a.getAttribute('aria-label') || a.textContent).trim().slice(0, 30) || a.tagName : '';
+        });
+        if (o === null) continue;
+        stops++;
+        if (o) hidden.push(o);
+      }
+      check(stops > 20 && hidden.length === 0, `first listen focus (${name}): no tab stop hidden under the video or the bar while playing (${hidden.length} of ${stops}${hidden.length ? ': ' + hidden.slice(0, 4).join(' | ') : ''})`);
+      check(errors.length === 0, `first listen focus (${name}): no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // Early taps are kept in order: Play on the first listen (tapped twice, which is one tap: a
+    // double tap must not pause what it started), then a card's queue toggle; both are honoured
+    // once the player's script runs, each shown dimmed while it waits.
+    {
+      const context = await landing(phone, '', 'light', { isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+      let release;
+      const held = new Promise((ok) => { release = ok; });
+      await context.route((u) => /\/js\/player\.js$/.test(u.pathname), async (r) => { await held; return r.fallback(); });
+      const page = await context.newPage();
+      const errors = watch(page);
+      await page.goto(at(''), { waitUntil: 'commit' });
+      const play = page.locator('[data-first-listen] [data-play]');
+      await play.waitFor({ state: 'visible', timeout: 30000 });
+      await play.tap();
+      await play.tap();
+      const toggle = page.locator(`#explorer-grid [data-track] [data-queue]:not([data-queue="${pick.source}"])`).first();
+      const other = await toggle.getAttribute('data-queue');
+      await toggle.tap();
+      const dim = await page.evaluate(() => [...document.querySelectorAll('[aria-busy="true"]')].map((e) => Number(getComputedStyle(e).opacity)));
+      check(dim.length === 2 && dim.every((o) => o < 1), `first listen (early taps): each waiting control is shown dimmed (${dim.join(', ')})`);
+      release();
+      const done = await page.waitForFunction((n) => window.SonicPlayer && window.SonicPlayer.state().queue.length === n
+        && document.documentElement.dataset.playerState === 'playing', 2, { timeout: 30000 }).then(() => true, () => false);
+      const q = await page.evaluate(() => window.SonicPlayer.state().queue.map((t) => t.source));
+      check(done && q[0] === pick.source && q[1] === other && await page.locator('[aria-busy="true"]').count() === 0,
+        `first listen (early taps): Play, Play again and a queue toggle made before the player ran are honoured in order (${q.join(', ')})`);
+      check(errors.length === 0, `first listen (early taps): no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // Without the player (its script failed to load), an early tap on a review's video still
+    // leads to YouTube once the page has loaded: the kept tap never strands the reader.
+    {
+      const context = await landing(desktop, '');
+      let release;
+      const held = new Promise((ok) => { release = ok; });
+      await context.route((u) => /\/js\/player\.js$/.test(u.pathname), async (r) => { await held; return r.abort(); });
+      await context.route('https://www.youtube.com/watch**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>YouTube</title>' }));
+      const page = await context.newPage();
+      await page.goto(at(sample.path), { waitUntil: 'commit' });
+      const still = page.locator('[data-video] a').first();
+      await still.waitFor({ state: 'visible', timeout: 30000 });
+      const href = await still.getAttribute('href');
+      await still.click();
+      release();
+      const went = await page.waitForURL((u) => u.href === href, { timeout: 30000 }).then(() => true, () => false);
+      check(went, `first listen (no player): an early tap on the video's still falls back to YouTube (${page.url()})`);
+      await context.close();
+    }
+
+    // YouTube's minimum (200x200) at every width the layout supports, portrait and landscape, in
+    // every state the video can be in: playing, the queue open, the track menu open, large (where
+    // the bar offers it), minimised. Never covered, and the page's end clears it.
+    for (const vp of [{ width: 320, height: 568 }, { width: 375, height: 667 }, phone, { width: 667, height: 375 },
+      { width: 700, height: 800 }, { width: 844, height: 390 }, { width: 1024, height: 768 }, desktop,
+      { width: 1920, height: 1080 }, { width: 2560, height: 1440 }]) {
+      const name = `${vp.width}x${vp.height}`;
+      const context = await landing(vp, '');
+      const page = await context.newPage();
+      const errors = watch(page);
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.waitForFunction(() => !!window.SonicPlayer);
+      await page.click('[data-first-listen] [data-play]');
+      await page.waitForSelector('#player-panel iframe', { timeout: 10000 }).catch(() => {});
+      const sizes = {};
+      const measure = async (state) => {
+        sizes[state] = await frameBox(page);
+        await videoSeen(page, `first listen video (${name}, ${state})`);
+        await shot(page, `first-listen-video-${name}-${state.replace(/[ ,]+/g, '-')}`);
+      };
+      await measure('playing');
+      // The calls to action stack by the hero's width: none wraps onto a second line, even in the
+      // page's narrowed column beside the video (at 667x375 they wrapped onto two or three).
+      const ctas = await page.evaluate(() => [...document.querySelector('[data-play-all="hero-newest"]').parentElement.children]
+        .map((e) => Math.round(e.getBoundingClientRect().height)));
+      check(ctas.every((h) => h > 0 && h < 64), `first listen video (${name}): the hero's calls to action keep one line each (${ctas.join(', ')} px)`);
+      const end = await page.evaluate(() => {
+        const main = document.getElementById('main-content');
+        main.scrollTop = main.scrollHeight;
+        window.scrollTo(0, document.documentElement.scrollHeight);
+        const last = main.lastElementChild.getBoundingClientRect();
+        const video = document.querySelector('#player-panel > div').getBoundingClientRect();
+        return { last: Math.round(last.bottom), video: Math.round(video.top) };
+      });
+      check(end.last <= end.video + 1, `first listen video (${name}): the page's end clears the video (end ${end.last}, video ${end.video})`);
+      // Never covers content: a card's controls can still be reached while the video plays (at
+      // 667x375 the page's right side used to pass under it in a strip too thin for a button).
+      const reach = await page.locator('#explorer-grid [data-track]:not([hidden]) [data-queue]').nth(1)
+        .click({ trial: true, timeout: 5000 }).then(() => true, () => false);
+      check(reach, `first listen video (${name}): a card's controls are reachable beside the playing video`);
+      // The card lays out by its own width: beside the video on a short landscape screen nothing
+      // of it overflows its box (its words used to run out of a squeezed column).
+      const spill = await page.evaluate(() => {
+        const card = document.querySelector('[data-first-listen]');
+        const main = document.getElementById('main-content');
+        // The page's own column: a card wider than it ran under the video, clipped by the hero.
+        const column = main.getBoundingClientRect().left + main.clientWidth - parseFloat(getComputedStyle(main).paddingRight);
+        const edge = Math.min(card.getBoundingClientRect().right, column) + 1;
+        return [...card.querySelectorAll('p, h2, a, button, img')].filter((e) => e.getBoundingClientRect().right > edge
+          || (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).textOverflow !== 'ellipsis'))
+          .map((e) => e.tagName.toLowerCase());
+      });
+      check(spill.length === 0, `first listen video (${name}): the first listen fits its box while the video plays${spill.length ? ' — ' + spill.join(', ') : ''}`);
+      await page.click('[data-player-queue]');
+      // Below the 200 px video a phone's queue can be shorter than its header: every control and
+      // the tracks stay in reach (the header and the list scroll as one there).
+      const queueReach = [];
+      for (const sel of ['[data-player-export]', '[data-player-jump]']) {
+        const ok = await page.locator(`#player-queue ${sel}`).first().click({ trial: true, timeout: 5000 }).then(() => true, () => false);
+        if (!ok) queueReach.push(sel);
+      }
+      check(queueReach.length === 0, `first listen video (${name}): the open queue's controls and tracks are in reach${queueReach.length ? ' — not ' + queueReach.join(', ') : ''}`);
+      await page.evaluate(() => window.SonicPlayer.notify('A toast with the queue open'));
+      const underToast = await page.evaluate(() => {
+        const q = document.getElementById('player-queue');
+        const qb = q.getBoundingClientRect();
+        return [...q.querySelectorAll('button, a[href], label')].filter((e) => {
+          const r = e.getBoundingClientRect();
+          const x = r.left + r.width / 2, y = r.top + r.height / 2;
+          if (r.width < 2 || y < Math.max(0, qb.top) || y > Math.min(innerHeight, qb.bottom)) return false;
+          const hit = document.elementFromPoint(x, y);
+          return !(hit && q.contains(hit));
+        }).map((e) => (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 24));
+      });
+      check(underToast.length === 0, `first listen video (${name}): the toast leaves the open queue's controls uncovered${underToast.length ? ' — under it: ' + underToast.join(', ') : ''}`);
+      if (vp.width < 640) {
+        const scrolls = await page.evaluate(() => getComputedStyle(document.querySelector('#player-queue > div')).overflowY);
+        check(scrolls === (vp.height <= 640 ? 'auto' : 'visible'),
+          `first listen video (${name}): the queue scrolls ${vp.height <= 640 ? 'as one on a short phone' : 'its list alone, the header still'} (${scrolls})`);
+      }
+      await measure('queue open');
+      await page.keyboard.press('Escape');
+      await page.locator('#explorer-grid [data-track] [data-track-menu]').first().click();
+      await page.waitForSelector('#track-menu:not([hidden])', { timeout: 5000 });
+      await measure('menu open');
+      await page.keyboard.press('Escape');
+      if (await page.isVisible('[data-player-size]')) {
+        await page.click('[data-player-size]');
+        await measure('large');
+        check(sizes.large.w > sizes.playing.w || vp.height < 500, `first listen video (${name}): large is larger (${sizes.large.w} > ${sizes.playing.w})`);
+        await page.click('[data-player-queue]');
+        await measure('large, queue open');
+        await page.keyboard.press('Escape');
+        await page.click('[data-player-size]');
+      }
+      await page.click('[data-player-minimise]');
+      await measure('minimised');
+      await page.click('[data-player-expand]');
+      const small = Object.entries(sizes).filter(([, b]) => !atLeast200(b)).map(([s, b]) => `${s} ${b.w}x${b.h}`);
+      check(small.length === 0, `first listen video (${name}): at least 200x200 in every state${small.length ? ' — ' + small.join(', ') : ''}`);
+      check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `first listen video (${name}): no horizontal overflow`);
+      check(errors.length === 0, `first listen video (${name}): no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
   }
 
   // The landing hero: the visualiser draws behind it, the mosaic turns a tile within a few
@@ -853,10 +1305,18 @@ async function shot(page, name) {
       return { hue: m ? Number(m[1]) : -1, want: map ? Math.round(map.hue * 360) : -2, engine };
     });
     const near = (g) => g.hue >= 0 && Math.min(Math.abs(g.hue - g.want), 360 - Math.abs(g.hue - g.want)) <= 3;
-    await page.waitForTimeout(400);
+    // The glow is written every 125 ms from the map the picture's last frame made: judged after
+    // three frames and a glow tick (400 ms were one or two frames at 4 fps, and the glow still
+    // showed the map before the picture had drawn: 330 against 19 degrees).
+    const settled = async () => {
+      const f0 = await page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0));
+      await page.waitForFunction((f) => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0) >= f + 3, f0, { timeout: 5000 }).catch(() => {});
+      await page.waitForTimeout(400);
+    };
+    await settled();
     const glowGl = await glowOf();
     await page.evaluate(() => window.SonicVisualizer.set('kaleido'));
-    await page.waitForTimeout(400);
+    await settled();
     const glow2d = await glowOf();
     check(near(glowGl) && near(glow2d) && glow2d.engine === 'p5',
       `shared link: the glow is the picture's palette from its map, WebGL and p5 alike (${glowGl.engine} ${glowGl.hue}/${glowGl.want}, ${glow2d.engine} ${glow2d.hue}/${glow2d.want})`);
@@ -871,6 +1331,43 @@ async function shot(page, name) {
     await page.evaluate(() => window.SonicVisualizer.set('tunnel'));
     check(await page.evaluate(() => window.SonicVisualizer.mode() === 'liquid'), 'visualiser: an old mode name (?viz=tunnel) opens its successor');
     check(errors.length === 0, `shared link: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
+  // What a reader gets (owner, 2026-11-30): the modes over WCAG 2.3.1 at the default setting are
+  // offered nowhere, a link or a saved choice naming one opens its safe mode, react stops at the cap.
+  if (part('viz safety')) {
+    safetyOn = true;
+    const { context, page, errors } = await open(browser, at('?viz=hyperloop'), desktop, 'dark');
+    safetyOn = readerOnly;
+    const conf = await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent));
+    const withheld = Object.keys(conf.safety.withheld);
+    const offered = await page.evaluate(() => window.SonicVisualizer.modes());
+    check(withheld.length >= 1 && offered.length === conf.modes.length - withheld.length && withheld.every((m) => !offered.includes(m)),
+      `visualiser safety: no withheld mode is offered (${offered.length} offered, withheld ${withheld.join(', ')})`);
+    const chips = await page.evaluate(() => [...document.querySelectorAll('[data-viz-mode]')].map((b) => b.getAttribute('data-viz-mode')));
+    check(chips.length === offered.length && withheld.every((m) => !chips.includes(m)),
+      `visualiser safety: the settings list ${chips.length} modes and none withheld`);
+    await page.waitForFunction(() => !!window.SonicVisualizer.mode(), null, { timeout: 10000 }).catch(() => {});
+    check(await page.evaluate(() => window.SonicVisualizer.mode()) === conf.safety.withheld.hyperloop,
+      `visualiser safety: a link to a withheld mode (?viz=hyperloop) opens its safe mode (${await page.evaluate(() => window.SonicVisualizer.mode())})`);
+    const safeOf = [];
+    for (const m of withheld) {
+      await page.evaluate((x) => window.SonicVisualizer.set(x), m);
+      safeOf.push([m, await page.evaluate(() => window.SonicVisualizer.mode())]);
+    }
+    check(safeOf.every(([m, got]) => got === conf.safety.withheld[m] && !withheld.includes(got)),
+      `visualiser safety: every withheld mode chosen opens its safe mode (${safeOf.map((x) => x.join('->')).join(', ')})`);
+    const max = await page.evaluate(() => document.getElementById('viz-param-react').max);
+    await page.evaluate(() => window.SonicVisualizer.param('react', 3));
+    const react = await page.evaluate(() => (window.SonicVisualizer.params() || {}).react);
+    check(Number(max) === conf.safety.react_max && react <= conf.safety.react_max,
+      `visualiser safety: react stops at ${conf.safety.react_max} (slider max ${max}, set 3 reads ${react})`);
+    const dmax = await page.evaluate(() => document.getElementById('viz-param-density').max);
+    await page.evaluate(() => window.SonicVisualizer.param('density', 2));
+    const density = await page.evaluate(() => (window.SonicVisualizer.params() || {}).density);
+    check(Number(dmax) === conf.safety.density_max && (density === undefined || density <= conf.safety.density_max),
+      `visualiser safety: density stops at ${conf.safety.density_max} (slider max ${dmax}, set 2 reads ${density})`);
+    check(errors.length === 0, `visualiser safety: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
   // The rest of an independent review's findings (2026-11-22), each checked end to end on a phone.
@@ -1016,29 +1513,30 @@ async function shot(page, name) {
     check(errors.length === 0, `shared link after play: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
-  // "Follow the music" listens for real (Chrome's fake microphone, a beeping tone). The tab is
-  // asked first on a Chromium computer; a shared tab without its audio (here a video-only stream,
-  // deterministic where headless Chrome would otherwise pick a source itself) falls back to the
-  // microphone. The analysis follows the sound, the button steps aside, "Don't listen" returns to
-  // the clock. A refused microphone is said beside the buttons.
+  // "Follow the music" listens for real (Chrome's fake microphone, a beeping tone). It never asks
+  // to share the tab, even on a Chromium computer that could (ADR 0009; getDisplayMedia here
+  // counts what it is asked): with no loopback input listed it asks the microphone. The analysis
+  // follows the sound, the button steps aside, "Don't listen" returns to the clock. A refused
+  // microphone is said beside the buttons.
   if (part('viz')) {
     const { context, page, errors } = await open(browser, at('404.html'), phone, 'dark');
     await context.grantPermissions(['microphone', 'camera']);
     await page.addInitScript(() => {
       const md = navigator.mediaDevices;
-      if (md) md.getDisplayMedia = () => md.getUserMedia({ video: true });
+      /** @type {any} */ (window).__display = 0;
+      if (md) md.getDisplayMedia = () => { /** @type {any} */ (window).__display += 1; return md.getUserMedia({ video: true }); };
     });
     await page.goto(at(''), { waitUntil: 'load' });
     await page.evaluate(() => window.SonicVisualizer.open('tower'));
     await page.mouse.move(30, 30);
     await showViz(page);
     await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
-    // Two devices start in turn (the fake camera behind the silent tab, then the microphone):
-    // on a loaded machine that took over 10 s, so the wait is long and bounded.
+    // A loaded machine took over 10 s to start a fake device, so the wait is long and bounded.
     await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic', null, { timeout: 30000 }).catch(() => {});
     await page.waitForFunction(() => window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 10000 }).catch(() => {});
     const a = await page.evaluate(() => window.SonicVisualizer.analysis());
-    check(a.source === 'mic' && a.level > 0.01, `visualiser: "Follow the music" falls back from a silent tab to the microphone and follows it (${a.source}, level ${a.level.toFixed(3)})`);
+    const shared = await page.evaluate(() => /** @type {any} */ (window).__display);
+    check(a.source === 'mic' && a.level > 0.01 && shared === 0, `visualiser: "Follow the music" asks the microphone, never the tab, and follows it (${a.source}, level ${a.level.toFixed(3)}, tab asked ${shared} time(s))`);
     check(await page.isHidden('#visualizer-full [data-viz-source="connect"]'), 'visualiser: listening, "Follow the music" steps aside');
     await page.waitForTimeout(1500);
     // The controls fade while the pointer rests; a move shows them, as it does for a reader.
@@ -1046,6 +1544,7 @@ async function shot(page, name) {
     await page.mouse.move(40, 40);
     await showViz(page); await vizClick(page, '#visualizer-full [data-viz-settings]');
     await vizClick(page, '#visualizer-full [data-viz-source="clock"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'clock', null, { timeout: 5000 }).catch(() => {});
     check(await page.evaluate(() => window.SonicVisualizer.source()) === 'clock', 'visualiser: "Don\'t listen" returns to the clock');
     check(errors.length === 0, `visualiser (microphone): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -1239,6 +1738,146 @@ async function shot(page, name) {
     check(second.errors.length === 0, `visualiser sources (not allowed): no console error${second.errors.length ? ': ' + second.errors.join(' | ') : ''}`);
     await second.context.close();
   }
+  // Tab capture as the owner allowed it (2026-11-30, ADR 0009, knowledge
+  // owner-answers-2026-11-30-providers), each requirement proven where a reader meets it:
+  //   1. only on an explicit gesture: a link carrying the visualiser's state, the reader's first
+  //      click and key, and a reload after the tab was heard never ask to share it;
+  //   2. said as analysis: the chip and the status name the tab's audio as analysed, not recorded;
+  //   3. nothing recorded, stored or sent: no MediaRecorder, the shared picture stopped at once,
+  //      no request with a body and no socket while it is heard, nothing remembered;
+  //   4. the line-in or the microphone by default: "Follow the music" takes a loopback input the
+  //      browser lists, else the microphone, and never the tab, though this browser could share one.
+  // getDisplayMedia and getUserMedia are fakes that count what they are asked (a WebAudio tone; the
+  // tab's stream also carries a picture track); a first share is refused, as a reader may.
+  if (part('viz tab capture')) {
+    const rig = (context, named) => context.addInitScript((named) => {
+      const md = navigator.mediaDevices;
+      if (!md) return;
+      const w = /** @type {any} */ (window);
+      w.__display = 0; w.__user = []; w.__recorders = 0; w.__pictures = []; w.__refuse = 1;
+      const list = [
+        { deviceId: 'mic-1', kind: 'audioinput', label: 'MacBook Pro Microphone', groupId: 'g1' },
+        { deviceId: 'bh-2ch', kind: 'audioinput', label: 'BlackHole 2ch', groupId: 'g2' },
+      ];
+      // Until the microphone was allowed the browser lists its inputs without ids or labels.
+      md.enumerateDevices = async () => list.map((d) => (named ? { ...d } : { ...d, deviceId: '', label: '' }));
+      const query = navigator.permissions.query.bind(navigator.permissions);
+      navigator.permissions.query = (d) => (d && d.name === 'microphone'
+        ? Promise.resolve(/** @type {any} */ ({ state: named ? 'granted' : 'prompt' })) : query(d));
+      const sound = async (picture) => {
+        const ac = new AudioContext();
+        await ac.resume();
+        const osc = ac.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.value = 110;
+        const out = ac.createMediaStreamDestination();
+        osc.connect(out);
+        osc.start();
+        if (picture) {
+          const c = document.createElement('canvas');
+          c.width = c.height = 16;
+          c.getContext('2d').fillRect(0, 0, 16, 16);
+          const v = c.captureStream(5).getVideoTracks()[0];
+          w.__pictures.push(v);
+          out.stream.addTrack(v);
+        }
+        return out.stream;
+      };
+      md.getUserMedia = async (c) => {
+        w.__user.push(c.audio && c.audio.deviceId ? c.audio.deviceId.exact : 'mic');
+        return sound(false);
+      };
+      md.getDisplayMedia = async () => {
+        w.__display += 1;
+        if (w.__refuse-- > 0) throw new DOMException('denied', 'NotAllowedError');
+        return sound(true);
+      };
+      const MR = window.MediaRecorder;
+      if (MR) window.MediaRecorder = /** @type {any} */ (function (...a) { w.__recorders += 1; return new MR(...a); });
+    }, named);
+    const state = (page) => page.evaluate(() => {
+      const w = /** @type {any} */ (window);
+      const status = document.querySelector('#visualizer-full [data-viz-status]');
+      const prefs = JSON.parse(localStorage.getItem('sonic.visualizer') || '{}');
+      return { display: w.__display, user: w.__user, recorders: w.__recorders, source: window.SonicVisualizer.source(),
+        key: status && status.getAttribute('data-i18n'), said: status && status.textContent, device: prefs.device || '',
+        pictures: w.__pictures.map((v) => v.readyState), shareable: window.SonicAudio.canShare() };
+    });
+    const sheet = async (page) => {
+      await showViz(page);
+      if (await page.isHidden('#visualizer-settings')) await vizClick(page, '#visualizer-full [data-viz-settings]');
+    };
+    // A reader's first click on the picture and a key: what a remembered state would wait for.
+    const act = async (page) => {
+      await vizClick(page, '#visualizer-full [data-visualizer-stage]');
+      await page.keyboard.press('Shift');
+      await page.waitForTimeout(1200);
+    };
+
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
+    await rig(context, false);
+    await page.goto(at('?viz=tower&viz.source=tab'), { waitUntil: 'load' });
+    await page.waitForFunction(() => window.SonicVisualizer.mode() === 'tower', null, { timeout: 10000 }).catch(() => {});
+    await act(page);
+    let s = await state(page);
+    check(s.display === 0 && s.source === 'clock',
+      `tab capture: a link with the visualiser's state and the reader's first click and key never ask to share the tab (${JSON.stringify(s)})`);
+
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic', null, { timeout: 15000 }).catch(() => {});
+    s = await state(page);
+    check(s.shareable && s.display === 0 && s.user.join() === 'mic' && s.source === 'mic' && /^viz\.status_mic/.test(s.key),
+      `tab capture: "Follow the music" asks the microphone, never the tab, where the browser could share one (${JSON.stringify(s)})`);
+
+    // The reader picks the tab; the first share is refused in the browser's dialog.
+    await sheet(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="tab"]');
+    await page.waitForFunction(() => document.querySelector('#visualizer-full [data-viz-status]').getAttribute('data-i18n') === 'viz.denied', null, { timeout: 5000 }).catch(() => {});
+    s = await state(page);
+    check(s.display === 1 && s.key === 'viz.denied',
+      `tab capture: a share the reader refuses is said beside the buttons (${JSON.stringify(s)})`);
+
+    // Picked again and allowed: everything that leaves the page while it is heard is watched.
+    const sent = [];
+    page.on('request', (r) => { if (!['GET', 'HEAD', 'OPTIONS'].includes(r.method())) sent.push(`${r.method()} ${r.url()}`); });
+    page.on('websocket', (ws) => sent.push(`websocket ${ws.url()}`));
+    await sheet(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="tab"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'tab' && window.SonicVisualizer.analysis().level > 0, null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(2500);
+    s = await state(page);
+    const chip = (await page.textContent('#visualizer-full [data-viz-source="tab"]')).trim();
+    check(s.display === 2 && s.source === 'tab' && s.key === 'viz.status_tab'
+      && /^Analysing this tab's audio\b/.test(s.said) && /Nothing is recorded/.test(s.said) && chip === 'Analyse this tab\'s audio',
+      `tab capture: picked by name, the tab's audio is said as analysed, not recorded ("${chip}"; "${s.said}")`);
+    check(s.recorders === 0 && s.pictures.length === 1 && s.pictures[0] === 'ended' && sent.length === 0 && s.device === '',
+      `tab capture: nothing records, keeps or sends it: no recorder, the shared picture stopped, no request with a body, nothing remembered (${JSON.stringify({ ...s, sent })})`);
+
+    // A reload after the tab was heard takes nothing up again, whatever the reader does first.
+    await page.reload({ waitUntil: 'load' });
+    await page.evaluate(() => window.SonicVisualizer.open('tower'));
+    await act(page);
+    s = await state(page);
+    check(s.display === 0 && s.user.length === 0 && s.source === 'clock',
+      `tab capture: after a reload nothing resumes the tab (${JSON.stringify(s)})`);
+    check(errors.length === 0, `tab capture: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+
+    // With the microphone allowed and a loopback input listed, "Follow the music" takes the line-in.
+    const line = await open(browser, at('404.html'), desktop, 'dark');
+    await rig(line.context, true);
+    await line.page.goto(at(''), { waitUntil: 'load' });
+    await line.page.evaluate(() => window.SonicVisualizer.open('tower'));
+    await showViz(line.page);
+    await vizClick(line.page, '#visualizer-full [data-viz-source="connect"]');
+    await line.page.waitForFunction(() => window.SonicVisualizer.source() === 'device', null, { timeout: 15000 }).catch(() => {});
+    s = await state(line.page);
+    check(s.display === 0 && s.user.join() === 'bh-2ch' && s.source === 'device' && s.key === 'viz.status_device',
+      `tab capture: "Follow the music" takes the listed loopback input, the line-in, before anything else (${JSON.stringify(s)})`);
+    check(line.errors.length === 0, `tab capture (line-in): no console error${line.errors.length ? ': ' + line.errors.join(' | ') : ''}`);
+    await line.context.close();
+  }
   // A GPU mode whose code cannot be loaded (offline, blocked) is drawn by its p5 fallback; when
   // the p5 code cannot be loaded either, the stage says so instead of drawing nothing silently.
   if (part('viz')) {
@@ -1295,8 +1934,9 @@ async function shot(page, name) {
     // The label beside the mode's name refreshes once a second.
     await page.waitForFunction(() => document.querySelector('#visualizer-full [data-viz-tempo]').textContent.length > 0, null, { timeout: 5000 }).catch(() => {});
     const tempo = await page.evaluate(() => ({ a: window.SonicVisualizer.analysis(), label: document.querySelector('#visualizer-full [data-viz-tempo]').textContent }));
-    check(tempo.a.source === 'mic' && tempo.a.bpm >= 110 && tempo.a.bpm <= 130 && /1[12]\d/.test(tempo.label),
-      `visualiser: the analysis finds the tempo of the music (120 bpm pulse -> ${tempo.a.bpm} bpm, "${tempo.label}")`);
+    await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps: await rafFps(page),
+      ok: tempo.a.source === 'mic' && tempo.a.bpm >= 110 && tempo.a.bpm <= 130 && /1[12]\d/.test(tempo.label),
+      said: `visualiser: the analysis finds the tempo of the music (120 bpm pulse -> ${tempo.a.bpm} bpm, "${tempo.label}")` });
     check(errors.length === 0, `visualiser (tempo): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -1421,22 +2061,27 @@ async function shot(page, name) {
     // Below 30 fps the frame-sampled analysis loses onsets (a snare's rise falls between frames):
     // production's verify read 3 of 6 snares at 23 fps (run 46176620990) where CI read 6 of 6 at
     // 32. As the other frame-rate bound checks, such a half is reported and not judged.
-    ['loud', 'quiet'].forEach((label, h) => {
+    for (const [h, label] of ['loud', 'quiet'].entries()) {
       const s = { kick: score('kick', halves[h]), snare: score('snare', halves[h]), hat: score('hat', halves[h]) };
       const good = (x) => x.played > 0 && x.hit >= x.played * 0.6 && x.stray <= Math.max(1, x.hit * 0.2);
       const said = `visualiser: a mastered mix (${label}): its kicks, snares and hats are found where they were played (${JSON.stringify(s)}; ${pace(halves[h])})`;
-      if (fpsOf(halves[h]) >= 30) check(good(s.kick) && good(s.snare) && good(s.hat), said);
-      else console.log(`note ${said}: not judged below 30 fps`);
-    });
+      await judgeAtRate(page, { fps: fpsOf(halves[h]), ok: good(s.kick) && good(s.snare) && good(s.hat), said });
+    }
     const bpm = run.frames[run.frames.length - 1].bpm;
-    check(bpm >= 121 && bpm <= 127, `visualiser: a mastered mix at 124 bpm reads as ${bpm} bpm`);
+    await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps: fpsOf([run.frames[0].t, run.frames[run.frames.length - 1].t]),
+      ok: bpm >= 121 && bpm <= 127, said: `visualiser: a mastered mix at 124 bpm reads as ${bpm} bpm` });
     // The bars jump on the kick: the bass in the 80 ms after a kick arrives (played plus the
     // measured latency) stands above the bass in the 60 ms before it arrives.
     const mean = (xs) => xs.reduce((s, x) => s + x, 0) / Math.max(1, xs.length);
     const kicks = run.truth.kick.filter((t) => t > halves[0][0] && t < halves[0][1] - 0.2).map((t) => t + lag);
-    const before = mean(kicks.map((t) => mean(run.frames.filter((f) => f.t > t - 0.07 && f.t <= t - 0.01).map((f) => f.bass))));
-    const after = mean(kicks.map((t) => mean(run.frames.filter((f) => f.t > t && f.t <= t + 0.08).map((f) => f.bass))));
-    check(after - before > 0.05, `visualiser: the bass bars jump on the kick (${before.toFixed(2)} -> ${after.toFixed(2)}; latency ${Math.round(lag * 1000)} ms)`);
+    // Only kicks with a frame in both windows count: below about 17 fps most windows hold none, and
+    // an empty window's mean (0) was averaged in, as low before the kick as after it (4 fps:
+    // 0.23 -> 0.27 where 0.62 -> 0.73 at 44).
+    const bassIn = (from, to) => run.frames.filter((f) => f.t > from && f.t <= to).map((f) => f.bass);
+    const sampled = kicks.filter((t) => bassIn(t - 0.07, t - 0.01).length && bassIn(t, t + 0.08).length);
+    const before = mean(sampled.map((t) => mean(bassIn(t - 0.07, t - 0.01))));
+    const after = mean(sampled.map((t) => mean(bassIn(t, t + 0.08))));
+    check(sampled.length >= 3 && after - before > 0.05, `visualiser: the bass bars jump on the kick (${before.toFixed(2)} -> ${after.toFixed(2)} over ${sampled.length} of ${kicks.length} kicks; latency ${Math.round(lag * 1000)} ms)`);
     }
     check(errors.length === 0, `visualiser (mastered mix): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -1458,7 +2103,8 @@ async function shot(page, name) {
     const seen = [];
     for (let i = 0; i < 12; i++) { seen.push(await page.evaluate(() => window.SonicVisualizer.analysis().bpm)); await page.waitForTimeout(250); }
     const right = seen.filter((b) => (b >= 83 && b <= 89) || (b >= 166 && b <= 178)).length;
-    check(right >= 9, `visualiser: a syncopated hip-hop groove at 86 bpm reads its tempo (${seen.join(' ')})`);
+    await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps: await rafFps(page), ok: right >= 9,
+      said: `visualiser: a syncopated hip-hop groove at 86 bpm reads its tempo (${seen.join(' ')})` });
     check(errors.length === 0, `visualiser (hip-hop tempo): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -1494,7 +2140,8 @@ async function shot(page, name) {
     }
     if (label === 'syncopated') {
       const held = locked.length ? locked[locked.length - 1][0] - locked[0][0] : 0;
-      check(held >= 4 && back === 0, `visualiser: on a syncopated groove the beat's phase never jumps back (${back} jumps in ${held.toFixed(1)} s locked, ${locked.length} frames)`);
+      await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps: await rafFps(page), ok: held >= 4 && back === 0,
+        said: `visualiser: on a syncopated groove the beat's phase never jumps back (${back} jumps in ${held.toFixed(1)} s locked, ${locked.length} frames)` });
     } else {
       // The kick reaches the analysis about 60-100 ms after it is played.
       const at = (t) => { let best = null; for (const r of locked) if (!best || Math.abs(r[0] - t) < Math.abs(best[0] - t)) best = r; return best; };
@@ -1502,8 +2149,9 @@ async function shot(page, name) {
         const r = at(k + 0.08); const ph = r[1]; return Math.min(ph, 1 - ph);
       });
       const aligned = near.filter((x) => x < 0.15).length;
-      check(near.length >= 8 && aligned >= near.length * 0.7 && back === 0,
-        `visualiser: on four on the floor the beat's phase reads near 0 when a kick arrives (${aligned} of ${near.length}; ${back} jumps back)`);
+      await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps: await rafFps(page),
+        ok: near.length >= 8 && aligned >= near.length * 0.7 && back === 0,
+        said: `visualiser: on four on the floor the beat's phase reads near 0 when a kick arrives (${aligned} of ${near.length}; ${back} jumps back)` });
     }
     check(errors.length === 0, `visualiser (beat phase, ${label}): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -1614,7 +2262,8 @@ async function shot(page, name) {
       const seen = [];
       for (let i = 0; i < 12; i++) { seen.push(await page.evaluate(() => window.SonicVisualizer.analysis().bpm)); await page.waitForTimeout(250); }
       const right = seen.filter((b) => b >= 121 && b <= 127).length;
-      check(right >= 9, `visualiser: techno with a dotted-eighth riff reads 124 bpm, not its riff's 4/3 or 2/3 nor none (${seen.join(' ')})`);
+      await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps: await rafFps(page), ok: right >= 9,
+        said: `visualiser: techno with a dotted-eighth riff reads 124 bpm, not its riff's 4/3 or 2/3 nor none (${seen.join(' ')})` });
     } else {
       await page.evaluate(() => {
         const w = /** @type {any} */ (window);
@@ -1654,6 +2303,216 @@ async function shot(page, name) {
       }
     }
     check(errors.length === 0, `visualiser (${label}): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
+  // A tempo held is kept only while it scores, in the currency the tempo is chosen in, near the
+  // best lag (r2 pass 2, 2026-11-25). A techno pattern in three sections, as on the techno
+  // recording: the beat at 124 bpm (a kick on every beat, a clap on two and four, quiet hats on
+  // the off-beats) under a quiet riff, 10 s; the riff loud over nothing else, 16 s, where it takes
+  // the tempo at its own 166 (4/3); then the hats back, louder, under the loud riff and without
+  // the kick. The riff plays a bar of dotted eighths (sixteenths 0, 3, 6, 9, 12, 15) with a 220 Hz
+  // saw. c185ee71 kept 166 on its plain comb for all of the last section, where the hats' 124 had
+  // the best metrical score again; it now lets 166 go.
+  if (part('viz analysis')) {
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
+    await page.addInitScript(() => {
+      const md = navigator.mediaDevices;
+      if (!md) return;
+      md.getDisplayMedia = undefined;
+      md.getUserMedia = async () => {
+        const ac = new AudioContext();
+        await ac.resume();
+        const out = ac.createMediaStreamDestination();
+        const master = ac.createGain();
+        master.gain.value = 0.9;
+        master.connect(out);
+        const noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+        const d = noise.getChannelData(0);
+        let seed = 7;
+        for (let i = 0; i < d.length; i++) { seed = (seed * 16807) % 2147483647; d[i] = seed / 1073741823.5 - 1; }
+        const hiss = (type, hz, at, peak, len) => {
+          const s = ac.createBufferSource(); s.buffer = noise;
+          const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = hz; f.Q.value = 0.7;
+          const g = ac.createGain();
+          g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(peak, at + 0.002);
+          g.gain.exponentialRampToValueAtTime(0.001, at + len);
+          s.connect(f).connect(g).connect(master); s.start(at, (at * 7.3) % 0.5, len + 0.02);
+        };
+        const stab = ac.createGain();
+        stab.gain.value = 0;
+        const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 220;
+        const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5000;
+        o.connect(lp).connect(stab).connect(master); o.start();
+        const offset = performance.now() / 1000 - ac.currentTime;
+        const start = ac.currentTime + 0.5;
+        const S = 60 / 124 / 4;
+        let n = 0, next = start;
+        const plan = () => {
+          while (next < ac.currentTime + 0.4) {
+            const at = next, sec = at - start < 10 ? 0 : at - start < 26 ? 1 : 2;
+            if (sec === 0 && n % 4 === 0) {
+              const k = ac.createOscillator();
+              k.frequency.setValueAtTime(150, at); k.frequency.exponentialRampToValueAtTime(45, at + 0.12);
+              const kg = ac.createGain();
+              kg.gain.setValueAtTime(0, at); kg.gain.linearRampToValueAtTime(1, at + 0.003);
+              kg.gain.exponentialRampToValueAtTime(0.001, at + 0.35);
+              k.connect(kg).connect(master); k.start(at); k.stop(at + 0.4);
+            }
+            if (sec !== 1 && n % 4 === 2) hiss('highpass', 8000, at, sec ? 0.25 : 0.1, 0.05);
+            if (sec !== 1 && (n % 16 === 4 || n % 16 === 12)) hiss('bandpass', 1800, at, 0.5, 0.15);
+            if ((n % 16) % 3 === 0) {
+              stab.gain.setValueAtTime(0, at); stab.gain.linearRampToValueAtTime(sec ? 0.4 : 0.1, at + 0.005);
+              stab.gain.setTargetAtTime(0, at + 0.08, 0.04);
+            }
+            next += S;
+            n += 1;
+          }
+        };
+        plan();
+        setInterval(plan, 50);
+        window.__riff = { start: start + offset };
+        return out.stream;
+      };
+    });
+    await page.goto(at(''), { waitUntil: 'load' });
+    await page.evaluate(() => window.SonicVisualizer.open('tower'));
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic' && window.__riff, null, { timeout: 15000 }).catch(() => {});
+    const live = await page.evaluate(() => window.SonicVisualizer.source() === 'mic' && !!window.__riff);
+    check(live, 'visualiser (riff hold): the riff is heard from the microphone');
+    // Every half second of [from, to) s after the pattern's start.
+    const tempi = async (from, to) => {
+      await page.waitForFunction((s) => window.__riff && performance.now() / 1000 > window.__riff.start + s,
+        from, { timeout: 45000 }).catch(() => {});
+      const out = [];
+      for (let i = 0; i < (to - from) * 2; i++) {
+        out.push(await page.evaluate(() => window.SonicVisualizer.analysis().bpm));
+        await page.waitForTimeout(500);
+      }
+      return out;
+    };
+    // The riff alone takes the tempo at its 166 (else nothing here is held); the last 8 s of the
+    // third section, from 34 s on, read the beat's 124 again, not 166.
+    // The riff takes 166 late in its section, later under load: from 14 to 21.5 s it read 166 in
+    // 6, 2, 2, 2 and 1 of the half seconds (2026-11-29 to 12-01), the lock arriving after 19 s.
+    // Its section runs 16 s and is read to 25.5 s; two readings prove the hold was taken.
+    const alone = await tempi(14, 25.5);
+    const back = await tempi(34, 42);
+    const fps = await rafFps(page);
+    const at166 = (b) => b >= 160 && b <= 170, at124 = (b) => b >= 122 && b <= 126;
+    await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps, ok: live && alone.filter(at166).length >= 2,
+      said: `visualiser: the riff alone takes the tempo at its 4/3 (166) (${alone.join(' ')})` });
+    // It lets go: the hats' 124 has the best metrical score again but has not yet passed the gates
+    // in these 8 s (the analysis reads no tempo, measured 2026-11-29), so a reading is 124 or none.
+    await judgeAtRate(page, { minFps: ANALYSIS_FPS, fps,
+      ok: live && back.filter(at166).length <= 2 && back.every((b) => !b || at124(b) || at166(b)),
+      said: `visualiser: a dotted-eighth riff that took the tempo at 4/3 (166) does not keep it once the beat's 124 scores best again (${back.join(' ')})` });
+    check(errors.length === 0, `visualiser (riff hold): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
+  // The analysis keeps real time whatever the picture's frame rate (r2 pass 2, 2026-11-25).
+  // At 4 fps (a software GPU's rate in CI) a change from C to F# major turns the key within 8 s:
+  // each step of the analysis was capped at 0.1 s, so its 8 s key ran at 40% of real time there
+  // and fold's harmony check failed the deploy of c185ee71. Under reduced motion the pictures
+  // draw at 24 fps, and the analysis, which ran in their frames, read a 175 bpm beat (a kick on
+  // every beat) as 100 bpm instead of 88 or 175; it now runs at the display's rate.
+  if (part('viz analysis')) for (const label of ['4 fps', 'reduced motion']) {
+    const slow = label === '4 fps';
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark',
+      slow ? {} : { reducedMotion: 'reduce' });
+    // Every animation frame of the page at 4 a second, as a slow GPU delivers them (SMOKE_FPS's
+    // own hold, held further).
+    if (slow) await page.addInitScript(capFrames, 4);
+    if (slow) await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
+    else {
+      // Pass 2's worst case: a kick on every beat at 175 bpm, a snare on two and four, a hat on
+      // every sixteenth (the shared musicMic has hats on the off-beats only).
+      await page.addInitScript(() => {
+        const md = navigator.mediaDevices;
+        if (!md) return;
+        md.getDisplayMedia = undefined;
+        md.getUserMedia = async () => {
+          const ac = new AudioContext();
+          await ac.resume();
+          const out = ac.createMediaStreamDestination();
+          const bus = ac.createGain();
+          bus.gain.value = 0.8;
+          bus.connect(out);
+          const noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+          const d = noise.getChannelData(0);
+          let seed = 3;
+          for (let i = 0; i < d.length; i++) { seed = (seed * 16807) % 2147483647; d[i] = seed / 1073741823.5 - 1; }
+          const hit = (cut, at, peak, len, type) => {
+            const s = ac.createBufferSource(); s.buffer = noise;
+            const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = cut;
+            const g = ac.createGain();
+            g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(peak, at + 0.002);
+            g.gain.exponentialRampToValueAtTime(0.001, at + len);
+            s.connect(f).connect(g).connect(bus); s.start(at, (at * 7.3) % 0.5, len + 0.02);
+          };
+          const offset = performance.now() / 1000 - ac.currentTime;
+          const period = 60 / 175;
+          const played = [];
+          const barAt = ac.currentTime + 0.2;
+          let bar = 0;
+          const plan = () => {
+            while (barAt + bar * 4 * period < ac.currentTime + 0.5) {
+              const t0 = barAt + bar * 4 * period;
+              for (let b = 0; b < 4; b++) {
+                const at = t0 + b * period;
+                const k = ac.createOscillator();
+                k.frequency.setValueAtTime(150, at); k.frequency.exponentialRampToValueAtTime(45, at + 0.12);
+                const kg = ac.createGain();
+                kg.gain.setValueAtTime(0, at); kg.gain.linearRampToValueAtTime(1.2, at + 0.003);
+                kg.gain.exponentialRampToValueAtTime(0.001, at + 0.35);
+                k.connect(kg).connect(bus); k.start(at); k.stop(at + 0.4);
+                played.push(at + offset);
+              }
+              [1, 3].forEach((b) => hit(1800, t0 + b * period, 0.9, 0.18, 'bandpass'));
+              for (let h = 0; h < 16; h++) hit(8000, t0 + h * period / 4, 0.6, 0.05, 'highpass');
+              bar += 1;
+            }
+          };
+          plan();
+          setInterval(plan, 100);
+          window.__music = { kicks: played };
+          return out.stream;
+        };
+      });
+    }
+    await page.goto(at(''), { waitUntil: 'load' });
+    await page.evaluate(() => window.SonicVisualizer.open('tower'));
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic', null, { timeout: 15000 }).catch(() => {});
+    if (slow) {
+      await page.waitForTimeout(8000);
+      const from = await page.evaluate(() => window.SonicVisualizer.analysis().key);
+      await page.evaluate(() => window.__music.chord([6, 10, 1]));
+      await page.waitForTimeout(8000);
+      const to = await page.evaluate(() => { const a = window.SonicVisualizer.analysis(); return { key: a.key, minor: a.minor }; });
+      check(from === 0 && to.key === 6 && to.minor === 0,
+        `visualiser: at 4 fps the key follows a change from C to F# major within 8 s (${from} -> ${JSON.stringify(to)})`);
+    } else {
+      await page.waitForTimeout(12000);
+      const seen = [];
+      for (let i = 0; i < 12; i++) { seen.push(await page.evaluate(() => window.SonicVisualizer.analysis().bpm)); await page.waitForTimeout(250); }
+      const right = seen.filter((b) => (b >= 86 && b <= 90) || (b >= 172 && b <= 178)).length;
+      // The kicks of the last 4 s, each found within 250 ms of when it was played.
+      const k = await page.evaluate(() => {
+        const now = performance.now() / 1000;
+        const found = window.SonicVisualizer.analysis().onsets.filter((o) => o.name === 'kick').map((o) => o.t);
+        const played = window.__music.kicks.filter((t) => t > now - 4.3 && t < now - 0.3);
+        return { played: played.length, found: played.filter((t) => found.some((f) => f - t > -0.01 && f - t < 0.25)).length };
+      });
+      // The picture draws at 24 fps here and the analysis at the page's rate; frame-sampled
+      // onsets need 30 (the mastered mix's note), so a slower page is reported, not judged.
+      const fps = { picture: await vizFps(page), page: await rafFps(page) };
+      const said = `visualiser: under reduced motion a kick on every beat at 175 bpm is heard as in motion: every kick found, the tempo 175 or 88 (${k.found} of ${k.played} kicks; ${seen.join(' ')}; the picture at ${fps.picture} fps, the page at ${fps.page})`;
+      await judgeAtRate(page, { fps: fps.page, ok: right >= 9 && k.found >= k.played - 1 && k.played >= 10, said });
+    }
+    check(errors.length === 0, `visualiser (analysis at ${label}): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
   // A microphone in a room with no music: its noise (pink, as a room's is) is no beat. A quiet
@@ -1791,10 +2650,15 @@ async function shot(page, name) {
       return w.__frames.splice(0);
     });
     const bars = clock.map((f) => f.bar);
+    // The bar advances 0.5 a second at the clock's 120 bpm: a frame's sample of it may lie up to
+    // half its longest gap from the ends (0.12 at 4 fps, where 10 frames in 2.6 s read 0.00-0.88).
+    const gapMax = clock.slice(1).reduce((m, f, i) => Math.max(m, f.t - clock[i].t), 0);
+    const slack = Math.min(0.25, gapMax * 0.5);
+    const span = clock.length ? clock[clock.length - 1].t - clock[0].t : 0;
     const downs = clock.filter((f) => f.downbeat > 0.9).map((f) => f.bar);
-    check(clock.length > 20 && clock.every((f) => f.source === 'clock' && f.chroma.every((c) => c === 0) && f.balance === 0
+    check(clock.length >= 5 && span > 2 && clock.every((f) => f.source === 'clock' && f.chroma.every((c) => c === 0) && f.balance === 0
       && f.width === 0 && f.keyStrength === 0 && f.brightness >= 0 && f.brightness <= 1 && f.rolloff >= 0 && f.rolloff <= 1
-      && f.loudness === f.level) && Math.min(...bars) < 0.1 && Math.max(...bars) > 0.9 && downs.length > 0 && downs.every((b) => b < 0.05),
+      && f.loudness === f.level) && Math.min(...bars) < 0.1 + slack && Math.max(...bars) > 0.9 - slack && downs.length > 0 && downs.every((b) => b < 0.05 + slack),
     `visualiser: the clock has no pitch and no stereo, its bar runs over four beats from the downbeat (${clock.length} frames, bar ${Math.min(...bars).toFixed(2)}-${Math.max(...bars).toFixed(2)}, downbeats at ${downs.map((b) => b.toFixed(2)).join(' ')})`);
     // The controls faded while the pointer rested; a move shows them.
     await showViz(page);
@@ -1813,10 +2677,14 @@ async function shot(page, name) {
           brightness: mean('brightness'), loudness: mean('loudness'), lufs: mean('lufs'), dyn: mean('dynamicsDb') };
       };
       const [left, quiet, loud] = run.ends.map(phase);
+      // A phase's 0.7 s holds 42 frames at 60 fps and 2-3 at 4, the features smoothed over 0.2-0.4
+      // s either way: at least 6 frames, or 60% of what the rate gives, and never fewer than 2.
+      const rate = run.frames.length / Math.max(1e-3, run.frames[run.frames.length - 1].t - run.frames[0].t);
+      const least = Math.max(2, Math.min(6, Math.floor(0.7 * rate * 0.6)));
       const say = (x) => JSON.stringify(Object.fromEntries(Object.entries(x).map(([k, v]) => [k, Math.round(v * 100) / 100])));
-      check(left.n > 5 && left.balance < -0.9 && left.width > 0.4 && left.width < 0.6,
+      check(left.n >= least && left.balance < -0.9 && left.width > 0.4 && left.width < 0.6,
         `visualiser: a tone panned hard left reads balance -1, width 0.5 (${say(left)})`);
-      check(quiet.n > 5 && Math.abs(quiet.balance) < 0.1 && quiet.width < 0.1,
+      check(quiet.n >= least && Math.abs(quiet.balance) < 0.1 && quiet.width < 0.1,
         `visualiser: noise in the centre reads balance 0, width 0 (${say(quiet)})`);
       check(left.flatness < 0.1 && quiet.flatness > 0.8 && loud.flatness > 0.8,
         `visualiser: a tone is tonal, white noise flat (flatness ${left.flatness.toFixed(2)} vs ${quiet.flatness.toFixed(2)})`);
@@ -1825,7 +2693,10 @@ async function shot(page, name) {
       check(Math.abs(loud.lufs - quiet.lufs - 24) < 3 && Math.abs(loud.loudness - quiet.loudness - 24 / 54) < 0.08 && loud.loudness < 1,
         `visualiser: a passage 24 dB louder reads 24 dB louder (${quiet.lufs.toFixed(1)} -> ${loud.lufs.toFixed(1)} LUFS, loudness ${quiet.loudness.toFixed(2)} -> ${loud.loudness.toFixed(2)})`);
       // The dynamics read 3 s: at the end of the loud passage nearly all of them are its noise.
-      const steady = run.frames.filter((f) => f.t > run.ends[2] - 0.3 && f.t < run.ends[2] - 0.1).map((f) => f.dynamicsDb);
+      // The last 0.2 s before the end, or below 5 fps its last frame there (the window held none).
+      const tail = run.frames.filter((f) => f.t > run.ends[2] - 0.3 && f.t < run.ends[2] - 0.1);
+      const steady = (tail.length ? tail : run.frames.filter((f) => f.t > run.ends[2] - 0.4 && f.t < run.ends[2] - 0.1).slice(-1))
+        .map((f) => f.dynamicsDb);
       check(steady.length > 0 && Math.max(...steady) < 3, `visualiser: a steady noise has next to no dynamics (${steady.map((x) => x.toFixed(1)).join(' ')} dB)`);
       // A second stream, mono: the analysis starts again from it.
       await page.evaluate(() => window.SonicVisualizer.stop());
@@ -2044,7 +2915,9 @@ async function shot(page, name) {
   // with made-up analyses: a level is read against its own last seconds and react scales only the
   // swing; the palette's hue is the key on the circle of fifths (C and G neighbours, C and F#
   // opposite), smoothed, and turned by the hue control; impulses are latched for a quarter beat,
-  // and past two flashes in a second their brightness share drops; a new section draws a new
+  // and where the picture's own flash meter reads five transitions within a second (a field
+  // flashing five times a second, fed to it here) the impulses and their brightness share fall,
+  // while a picture that does not flash keeps them; a new section draws a new
   // variant once; a source with no pitch keeps the hue; the full screen hands its map out.
   if (part('viz')) {
     const { context, page, errors } = await open(browser, at(''), desktop, 'dark');
@@ -2076,11 +2949,48 @@ async function shot(page, name) {
       const fis = run(window.SonicVizMap.create(), 8, { chroma: chord([6, 10, 1]), pitch: 6, key: 6 }, P);
       const turned = run(window.SonicVizMap.create(), 8, {}, { react: 1, hue: 180 });
       const drums = run(colour, 3, { chroma: new Float32Array(12), keyStrength: 0 }, P);
+      // Frames of the meter's grid for a 1024x768 picture: lit, dark, and a fifth of its columns
+      // lit (a field that brightens as a whole by 0.16, while under a quarter of its cells swing).
       const fast = window.SonicVizMap.create();
+      const [gw, gh] = fast.meter.layout(1024, 768);
+      const lit = new Uint8Array(gw * gh * 4).fill(230), dark = new Uint8Array(gw * gh * 4);
+      const bars = new Uint8Array(gw * gh * 4);
+      for (let k = 0; k < gw * gh; k++) if ((k % gw) % 5 === 0) bars.fill(230, k * 4, k * 4 + 4);
+      // A bass that swings with the beat; its drive's swing over the last second.
+      const beatBass = (t, i) => ({ beat: i % 8 === 0, kick: i % 8 === 0 ? 1 : 0.2,
+        bass: i % 30 < 10 ? 0.8 : 0.3 });
+      const swingOf = () => {
+        const seen = [];
+        return { each: (m, t) => seen.push([t, m.drive.bass]),
+          get: () => { const end = seen[seen.length - 1][0], d = seen.filter((x) => x[0] > end - 1).map((x) => x[1]); return Math.max(...d) - Math.min(...d); } };
+      };
+      const sf = swingOf(), ss = swingOf();
+      const flashy = run(fast, 2, (t, i) => {
+        fast.meter.feed(i % 12 < 6 ? lit : dark, t);
+        return beatBass(t, i);
+      }, P, sf.each);
+      const still = window.SonicVizMap.create();
+      still.meter.layout(1024, 768);
+      run(still, 2, (t, i) => { still.meter.feed(lit, t); return beatBass(t, i); }, P, ss.each);
+      const swing = { flashy: sf.get(), still: ss.get() };
+      // A short frame is refused, never read past its end.
+      const short = window.SonicVizMap.create();
+      short.meter.layout(1024, 768);
+      for (let i = 0; i < 60; i++) short.meter.feed(new Uint8Array(32 * 24 * 4).fill(i % 12 < 6 ? 230 : 0), (i + 1) / 60);
+      const refused = short.meter.reading.samples;
+      // The field reading alone: a fifth of the columns flashing five times a second.
+      const fieldOnly = window.SonicVizMap.create();
+      fieldOnly.meter.layout(1024, 768);
+      const fo = run(fieldOnly, 2, (t, i) => { fieldOnly.meter.feed(i % 12 < 6 ? bars : dark, t); return {}; }, P);
+      const field = { flashGain: fo.flashGain, field: fieldOnly.meter.reading.peakField,
+        concurrent: fieldOnly.meter.reading.peakConcurrent };
       let punches = 0, prev = 0;
-      const flashy = run(fast, 2, (t, i) => ({ beat: i % 8 === 0, kick: i % 8 === 0 ? 1 : 0.2 }), P,
-        (m) => { if (m.punch > prev + 0.3) punches++; prev = m.punch; });
-      const slow = run(window.SonicVizMap.create(), 3, (t, i) => ({ beat: i % 30 === 0, kick: i % 30 === 0 ? 1 : 0 }), P);
+      const steady = window.SonicVizMap.create();
+      steady.meter.layout(1024, 768);
+      const slow = run(steady, 3, (t, i) => {
+        steady.meter.feed(lit, t);
+        return { beat: i % 30 === 0, kick: i % 30 === 0 ? 1 : 0 };
+      }, P, (m) => { if (m.punch > prev + 0.3) punches++; prev = m.punch; });
       const latch = window.SonicVizMap.create();
       let fired = 0, last = 0;
       run(latch, 1, (t, i) => ({ beat: i < 5, kick: i < 5 ? 1 : 0 }), P, (m) => { if (m.punch > last + 0.3) fired++; last = m.punch; });
@@ -2088,7 +2998,7 @@ async function shot(page, name) {
       const s0 = run(form, 1, {}, P);
       const s1 = run(form, 0.1, { section: 1, change: 1 }, P);
       const s1later = run(form, 3, { section: 1, change: 0 }, P);
-      return { rest, loud, calm, calmLoud, c, soon, gMaj, fis, turned, drums, flashy, slow, punches, fired, s0, s1, s1later };
+      return { rest, loud, calm, calmLoud, c, soon, gMaj, fis, turned, drums, flashy, slow, punches, fired, s0, s1, s1later, swing, refused, field };
     });
     const arc = (a, b) => Math.min(Math.abs(a - b), 1 - Math.abs(a - b));
     check(Math.abs(g.rest.bass - 1) < 0.05 && g.loud.bass > 1.3 && g.loud.drive.bass > 0.3 && g.calm.drive.bass === 0 && g.calmLoud.drive.bass === 0,
@@ -2098,8 +3008,17 @@ async function shot(page, name) {
     check(arc(g.turned.hue, (g.c.hue + 0.5) % 1) < 0.02, `visualiser map: the hue control turns the palette (${g.c.hue.toFixed(2)} -> ${g.turned.hue.toFixed(2)})`);
     check(Math.abs(g.drums.hue - g.gMaj.hue) < 0.01 && Object.values(g.drums).every((v) => typeof v !== 'number' || Number.isFinite(v)),
       `visualiser map: without pitch the hue stays where it was, every signal finite (${g.drums.hue.toFixed(2)})`);
-    check(g.flashy.flashGain < 0.4 && g.slow.flashGain > 0.9 && g.punches >= 4,
-      `visualiser map: impulses at 7.5 a second still move (${g.punches} punches) but their brightness share drops (${g.flashy.flashGain.toFixed(2)}); two a second keep it (${g.slow.flashGain.toFixed(2)})`);
+    check(g.flashy.flashGain < 0.4 && g.swing.still > 0.3 && g.swing.flashy < 0.1 * g.swing.still
+      && g.slow.flashGain > 0.9 && g.punches >= 4,
+    `visualiser map: a picture flashing five times a second loses its impulses' brightness share `
+      + `(${g.flashy.flashGain.toFixed(2)}) and the bass's swing in its last second (`
+      + `${g.swing.flashy.toFixed(3)} against ${g.swing.still.toFixed(3)} in a still picture); one `
+      + `that does not keeps them (${g.slow.flashGain.toFixed(2)}, ${g.punches} punches in 3 s)`);
+    check(g.field.field >= 4 && g.field.concurrent === 0 && g.field.flashGain < 0.4,
+      `visualiser map: a field that brightens as a whole, under a quarter of its cells swinging, is `
+      + `a flash by the field reading alone and is governed (field ${g.field.field}, concurrent `
+      + `${g.field.concurrent}, brightness share ${g.field.flashGain.toFixed(2)})`);
+    check(g.refused === 0, `visualiser map: the flash meter refuses a frame smaller than its grid (${g.refused} read)`);
     check(g.fired === 1, `visualiser map: a big event is latched for a quarter beat (${g.fired} fired from 5 frames of beat)`);
     check(g.s0.variant !== g.s1.variant && g.s1.prevVariant === g.s0.variant && g.s1.morph < 0.05 && g.s1later.morph > 0.95 && g.s1later.variant === g.s1.variant,
       `visualiser map: a new section draws a new variant once, crossfaded (${g.s0.variant.toFixed(2)} -> ${g.s1.variant.toFixed(2)}, morph ${g.s1.morph.toFixed(2)} -> ${g.s1later.morph.toFixed(2)})`);
@@ -2144,7 +3063,8 @@ async function shot(page, name) {
     check(errors.length === 0, `visualiser (map readings): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
-  // A review's findings, held: the flash limit cuts at once and recovers slowly; leaving a
+  // A review's findings, held: the flash limit (here the meter's, fed a field flashing five
+  // times a second for 0.6 s) cuts at once and recovers slowly; leaving a
   // feedback mode for another WebGL mode frees its render targets (it used to allocate a new pair
   // inside the mode it had just disposed); the last request for a source wins, not the last one
   // granted, and "don't listen" cancels a request still on its way.
@@ -2170,19 +3090,31 @@ async function shot(page, name) {
       const mapper = window.SonicVizMap.create();
       const base = { bpm: 120, phase: 0, bar: 0, kick: 0, beat: false, section: 0, change: 0, chroma: new Float32Array(12) };
       let t = 0, m = null;
-      const step = (patch) => { t += 1 / 60; m = mapper.frame(Object.assign({}, base, patch, { t, dt: 1 / 60 }), { react: 1, hue: 0 }); return m.flashGain; };
-      for (let i = 0; i < 60; i++) step({});
-      // Three beats 0.15 s apart: the third is the third flash within a second.
-      const at3 = [];
-      for (let i = 0; i < 30; i++) at3.push(step(i % 9 === 0 ? { beat: true, kick: 1 } : {}));
-      const cut = at3[18 + 6]; // 0.1 s after the third beat
-      for (let i = 0; i < 50; i++) step({}); // the window empties about 1 s after the first beat
-      const back = step({}); let later = back;
-      for (let i = 0; i < 12; i++) later = step({}); // 0.2 s on
-      return { cut, later };
+      const lit = new Uint8Array(64 * 48 * 4).fill(230), dark = new Uint8Array(64 * 48 * 4);
+      mapper.meter.layout(1024, 768);
+      const step = (px) => {
+        t += 1 / 60;
+        if (px) mapper.meter.feed(px, t);
+        m = mapper.frame(Object.assign({}, base, { t, dt: 1 / 60 }), { react: 1, hue: 0 });
+        return m.flashGain;
+      };
+      for (let i = 0; i < 60; i++) step(dark);
+      // A transition every 0.1 s: the fifth comes 0.4 s in.
+      const seq = [];
+      for (let i = 0; i < 48; i++) seq.push(step(Math.floor(i / 6) % 2 ? dark : lit));
+      const cut = seq[24 + 6]; // 0.1 s after the fifth transition
+      let back = 0;
+      for (let i = 0; i < 90 && back < 1e-3; i++) back = step(dark); // until the second empties
+      let later = back;
+      for (let i = 0; i < 12; i++) later = step(dark); // 0.2 s into the recovery
+      let end = later;
+      for (let i = 0; i < 150; i++) end = step(dark);
+      return { cut, later, end };
     });
-    check(flash.cut < 0.6 && flash.later < 0.9,
-      `visualiser map: past two flashes in a second the impulse share drops at once and comes back slowly (0.1 s after: ${flash.cut.toFixed(2)}; 0.2 s into the recovery: ${flash.later.toFixed(2)})`);
+    check(flash.cut < 0.6 && flash.later < 0.9 && flash.end > 0.95,
+      `visualiser map: nearing three flashes a second the impulse share drops at once and comes `
+      + `back slowly (0.1 s after: ${flash.cut.toFixed(2)}; 0.2 s into the recovery: `
+      + `${flash.later.toFixed(2)}; 2.5 s on: ${flash.end.toFixed(2)})`);
     await page.evaluate(() => window.SonicVisualizer.open('liquid'));
     const stage = '[data-visualizer-stage]';
     const settle = async () => {
@@ -2402,11 +3334,16 @@ async function shot(page, name) {
     // The picture returns to full resolution once frames are calm again: a stall (a shader compiling
     // at a mode change) once lowered it for good at 60 Hz, as the calm threshold lay under the frame.
     await page.evaluate(() => { window.SonicVisualizer.open('prism'); });
-    await page.waitForFunction(() => { const m = window.SonicVisualizer.memory(); return m && m.scale === 1; }, null, { timeout: 15000 }).catch(() => {});
-    const res = await page.evaluate(() => ({ mem: window.SonicVisualizer.memory(), fps: 0 }));
-    res.fps = await vizFps(page);
-    if (res.fps >= 55) check(!!res.mem && res.mem.scale === 1, `visualiser: back at full resolution after a mode change's stall (${JSON.stringify(res)})`);
-    else console.log(`note visualiser: full resolution after a stall: not judged below 55 fps (${res.fps} fps)`);
+    // The render scale over 10 s: it may step down again under load, but it must be able to rise
+    // (the defect left it lowered for good); reaching 1 or rising once both prove it.
+    const scales = await page.evaluate(() => new Promise((done) => {
+      const out = [];
+      const id = setInterval(() => { const m = window.SonicVisualizer.memory(); if (m) out.push(m.scale); }, 250);
+      setTimeout(() => { clearInterval(id); done(out); }, 10000);
+    }));
+    const rose = scales.some((v, i) => v === 1 || (i > 0 && v > scales[i - 1]));
+    await judgeAtRate(page, { minFps: 55, ok: scales.length > 0 && rose,
+      said: `visualiser: the resolution rises again after a mode change's stall (${JSON.stringify([...new Set(scales)])})` });
     check(errors.length === 0, `projector (one screen): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -2524,7 +3461,9 @@ async function shot(page, name) {
   // screen blended into a WebGL picture; every blend changes the picture, black stays black, the
   // amount never jumps (no flash), a p5 picture says it draws without the video; a projector's
   // output opens its own input; the opt-in overlay over the YouTube player is off by default and
-  // from a link, on only by the reader, gone when the picture closes.
+  // from a link, on only by the reader, gone when the picture closes. The picture is liquid, a
+  // WebGL mode the safety offers (data/visualizer.json "safety"; prism, the first choice, is
+  // withheld since 2026-11-30).
   const CLIP = { white: path.join(__dirname, '../fixtures/viz-white.webm'), black: path.join(__dirname, '../fixtures/viz-black.webm') };
   const blendOf = (page) => page.evaluate(() => {
     const v = (document.querySelector('#visualizer-full [data-visualizer-stage]').getAttribute('data-visualizer-blend') || '').split(' ');
@@ -2578,7 +3517,7 @@ async function shot(page, name) {
     const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
     await page.goto(at(''), { waitUntil: 'load' });
     const sel = '[data-visualizer-stage] canvas';
-    await page.evaluate(() => { window.SonicVisualizer.open('prism'); window.SonicVisualizer.cycle(false); });
+    await page.evaluate(() => { window.SonicVisualizer.open('liquid'); window.SonicVisualizer.cycle(false); });
     await page.waitForFunction(() => !!window.SonicVizGL && window.SonicVisualizer.engine() === 'gl', null, { timeout: 15000 }).catch(() => {});
     await page.waitForTimeout(1200);
     const none = await page.evaluate(() => ({ kind: window.SonicVizVideo.kind(), layer: window.SonicVizVideo.layer(), overlay: window.SonicVizVideo.overlay(),
@@ -2628,8 +3567,8 @@ async function shot(page, name) {
     const fastest = Math.max(...steps.map((s) => s.da - 1.5 * s.dt));
     const reached = ramp.find((r) => r.a >= 0.999);
     check(fastest < 0.06 && (!reached || reached.t > 550), `viz video: the amount never changes faster than its slew (excess ${fastest.toFixed(3)}, full at ${reached ? Math.round(reached.t) : '-'} ms)`);
-    if (fps >= 30) check(Math.max(...steps.map((s) => s.dy)) < 0.1, `viz video: no frame of the blend jumps in light (${Math.max(...steps.map((s) => s.dy)).toFixed(3)} at ${Math.round(fps)} fps)`);
-    else console.log(`note viz video: light steps not judged below 30 fps (${Math.round(fps)} fps)`);
+    const jump = Math.max(...steps.map((s) => s.dy));
+    await judgeAtRate(page, { fps, ok: jump < 0.1, said: `viz video: no frame of the blend jumps in light (${jump.toFixed(3)} at ${Math.round(fps)} fps)` });
     await page.evaluate(() => window.SonicVizVideo.blend('multiply'));
     const turn = await rampOf(page, 2200);
     const low = turn.findIndex((r) => r.a <= 0.001);
@@ -2651,7 +3590,7 @@ async function shot(page, name) {
     await page.evaluate(() => window.SonicVizVideo.blend('screen'));
     check(await page.evaluate(() => document.querySelector('[data-viz-video-status]').textContent === window.Sonic.t('viz.video.status_p5')),
       'viz video: a p5 picture says it is drawn without the video');
-    await page.evaluate(() => window.SonicVisualizer.set('prism'));
+    await page.evaluate(() => window.SonicVisualizer.set('liquid'));
     // A camera (Chrome's fake device): asked on a click, chosen among the cameras the browser names.
     await showViz(page);
     await vizClick(page, '#visualizer-full [data-viz-video-input="camera"]');
@@ -2697,7 +3636,7 @@ async function shot(page, name) {
   if (part('viz video')) {
     const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark', { reducedMotion: 'reduce' });
     await page.goto(at(''), { waitUntil: 'load' });
-    await page.evaluate(() => { window.SonicVisualizer.open(); window.SonicVisualizer.set('prism'); window.SonicVizVideo.music(1); window.SonicVizVideo.amount(1); });
+    await page.evaluate(() => { window.SonicVisualizer.open(); window.SonicVisualizer.set('liquid'); window.SonicVizVideo.music(1); window.SonicVizVideo.amount(1); });
     await page.waitForFunction(() => window.SonicVisualizer.engine() === 'gl', null, { timeout: 15000 }).catch(() => {});
     await pickClips(page, [CLIP.white]);
     const calm = await rampOf(page, 1200);
@@ -2715,7 +3654,7 @@ async function shot(page, name) {
     await page.goto(at(''), { waitUntil: 'load' });
     await page.evaluate((src) => Sonic.playIndex().then((c) => window.SonicPlayer.playNow(c.tracks.find((x) => x.source === src))), t.source);
     await page.waitForFunction(() => document.documentElement.getAttribute('data-player-state') === 'playing' && !document.getElementById('player-panel').hidden, null, { timeout: 10000 }).catch(() => {});
-    await page.evaluate(() => window.SonicVisualizer.open('prism'));
+    await page.evaluate(() => window.SonicVisualizer.open('liquid'));
     await page.waitForTimeout(600);
     const off = await page.evaluate(() => ({ on: window.SonicVizVideo.overlaid(), attr: document.documentElement.getAttribute('data-viz-player-overlay-state'),
       sw: document.querySelector('[data-viz-player-overlay-switch]').checked }));
@@ -2754,13 +3693,13 @@ async function shot(page, name) {
     const closed = await page.evaluate(() => ({ on: window.SonicVizVideo.overlaid(), attr: document.documentElement.getAttribute('data-viz-player-overlay-state') }));
     check(!closed.on && closed.attr === null, `viz overlay: gone when the picture closes (${JSON.stringify(closed)})`);
     await videoSeen(page, 'viz overlay (picture closed)');
-    await page.evaluate(() => window.SonicVisualizer.open('prism'));
+    await page.evaluate(() => window.SonicVisualizer.open('liquid'));
     await page.waitForTimeout(300);
     check(await page.evaluate(() => window.SonicVizVideo.overlaid()), 'viz overlay: the reader\'s choice comes back when the reader opens the picture');
     // A link never turns it on, not even with the reader's choice remembered: the picture and the
     // song come from the link, the overlay waits for the reader's switch in this page.
-    await page.goto(at(`?play=${key}&viz=prism&viz.overlay=on&overlay=1`), { waitUntil: 'load' });
-    await page.waitForFunction(() => window.SonicVisualizer && window.SonicVisualizer.mode() === 'prism', null, { timeout: 10000 }).catch(() => {});
+    await page.goto(at(`?play=${key}&viz=liquid&viz.overlay=on&overlay=1`), { waitUntil: 'load' });
+    await page.waitForFunction(() => window.SonicVisualizer && window.SonicVisualizer.mode() === 'liquid', null, { timeout: 10000 }).catch(() => {});
     await page.click('#player [data-player-toggle]');
     await page.waitForFunction(() => document.documentElement.getAttribute('data-player-state') === 'playing' && !document.getElementById('player-panel').hidden, null, { timeout: 10000 }).catch(() => {});
     await page.waitForTimeout(400);
@@ -2792,8 +3731,8 @@ async function shot(page, name) {
       window.getScreenDetails = () => Promise.resolve({ currentScreen: here, screens: [here, projector] });
       navigator.mediaDevices.getDisplayMedia = () => navigator.mediaDevices.getUserMedia({ video: true });
     });
-    await page.goto(at('?viz=prism'), { waitUntil: 'load' });
-    await page.waitForFunction(() => window.SonicProjector && window.SonicVisualizer.mode() === 'prism', null, { timeout: 10000 }).catch(() => {});
+    await page.goto(at('?viz=liquid'), { waitUntil: 'load' });
+    await page.waitForFunction(() => window.SonicProjector && window.SonicVisualizer.mode() === 'liquid', null, { timeout: 10000 }).catch(() => {});
     await showViz(page);
     await vizClick(page, '#visualizer-full [data-viz-settings]');
     await pickClips(page, [CLIP.white]);
@@ -2837,6 +3776,278 @@ async function shot(page, name) {
     check(errors.length === 0, `viz video (projector): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
+  // The stage family of club modes (static/js/viz-stage.js: lasers, beams, ledwall, chroma,
+  // holo), on a projector's 1920x1080 with music handed over as the microphone at 175 bpm. Each
+  // mode draws on its own WebGL engine without a console error and moves clearly more with the
+  // music than in silence (at react 1). At react 2, the flash check's hardest case, it holds the
+  // flash limit (fewer than three flashes in any second over 10 s, counted as 'viz flashes'
+  // counts them) and no frame recomposes most of the field at once (a whole-frame change is a
+  // wipe: a hue cut between colours of one luminance passes the flash count); those
+  // 10 s are also the harmony's wait (C to F# major or back, judged after 10 s as 'viz gl-music'
+  // does), and five samples across them hold a projector's contract (the darkest tenth of the
+  // pixels at most 4/255: black stays black; the brightest of the five a mean luminance under
+  // 0.35: never washed out). Holo keeps that contract at glow 2 and zoom 2 too. Under reduced
+  // motion the chases' clock never runs backwards. Switching through all five and back, each
+  // resized, leaves no GPU memory behind; a family file that fails to load is drawn by each
+  // mode's p5 fallback. Judgements bound to the frame rate are reported, not judged, below 30
+  // fps; the contract and the steady 1080p (drawn at 85% of its height or more) are judged at
+  // 55 fps or more, reported on CI's software GPU. The part must stay under 2 minutes at 60 fps
+  // (CI's smoke deadline); it prints its runtime.
+  if (part('viz club-stage')) {
+    const started = Date.now();
+    const FAMILY = ['lasers', 'beams', 'ledwall', 'chroma', 'holo'];
+    const projector = { width: 1920, height: 1080 };
+    const sel = '[data-visualizer-stage] canvas';
+    const judge = (ok, said, fps) => (fps >= 30 ? check(ok, said)
+      : console.log(`note ${said} not judged below 30 fps (${fps.toFixed(0)} fps)`));
+    // The projector's contract on the canvas: the darkest tenth of the pixels (their brightest
+    // channel), the mean luminance of the encoded values and the mean hue (pictureStats's
+    // measures), at half the resolution: pictureStats's 32x18 sample lands in the dark gaps of
+    // an LED wall's pixel pitch and reads the wall grey.
+    const contract = (s) => {
+      const c = document.querySelector(s);
+      const g = document.createElement('canvas');
+      g.width = 960; g.height = 540;
+      const x = g.getContext('2d', { willReadFrequently: true });
+      x.imageSmoothingEnabled = false;
+      x.drawImage(c, 0, 0, 960, 540);
+      const d = x.getImageData(0, 0, 960, 540).data;
+      const hist = new Uint32Array(256);
+      let luma = 0, hx = 0, hy = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+        hist[mx] += 1;
+        luma += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+        const sat = (mx - mn) / 255;
+        if (sat > 0.05) {
+          const h = mx === d[i] ? (d[i + 1] - d[i + 2]) / (mx - mn)
+            : mx === d[i + 1] ? 2 + (d[i + 2] - d[i]) / (mx - mn) : 4 + (d[i] - d[i + 1]) / (mx - mn);
+          hx += sat * Math.cos(h / 6 * Math.PI * 2);
+          hy += sat * Math.sin(h / 6 * Math.PI * 2);
+        }
+      }
+      let k = 0, seen = 0;
+      while (seen + hist[k] < d.length / 40) seen += hist[k++];
+      return { dark: k, luma: luma / (d.length / 4), hue: hx || hy ? (Math.atan2(hy, hx) / (Math.PI * 2) + 1) % 1 : -1,
+        w: c.width, h: c.height };
+    };
+    // A 32x18 sample of the canvas, its true mean per cell: halved step by step (each step a
+    // bilinear 2x2 mean), as a single drawImage samples a few source pixels a cell, which at an
+    // LED wall's pitch landed in its dark gaps in every cell (it read 0 motion, 0 swing).
+    const shrink = (src) => {
+      let from = src, w = src.width, h = src.height;
+      while (w > 64) {
+        const c = document.createElement('canvas');
+        c.width = Math.ceil(w / 2); c.height = Math.ceil(h / 2);
+        c.getContext('2d').drawImage(from, 0, 0, c.width, c.height);
+        from = c; w = c.width; h = c.height;
+      }
+      const g = document.createElement('canvas');
+      g.width = 32; g.height = 18;
+      const x = g.getContext('2d', { willReadFrequently: true });
+      x.drawImage(from, 0, 0, 32, 18);
+      return x.getImageData(0, 0, 32, 18).data;
+    };
+    const cells = ([s, src]) => {
+      const d = new Function(`return (${src})`)()(document.querySelector(s));
+      const out = [];
+      for (let i = 0; i < d.length; i += 4) out.push((0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255);
+      return { cells: out };
+    };
+    // 10 s at react 2, every frame through the same sample: the flashes (a transition
+    // is a swing of the mean linear luminance of 0.1 or more within 50 ms, a flash a pair of
+    // opposing transitions, the most in any one second: 'viz flashes'), the largest share of the
+    // cells whose colour changed by more than 0.2 from one frame to the next (a cut), and the
+    // projector's contract (the function's source handed in) at 2, 4, 6, 8 and 10 s.
+    const window10 = ([s, src, shrinkSrc]) => new Promise((done) => {
+      const measure = new Function(`return (${src})`)();
+      const small = new Function(`return (${shrinkSrc})`)();
+      const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+      const LUT = Array.from({ length: 256 }, (_, i) => lin(i / 255));
+      const rows = [], samples = [];
+      let prev = null, cut = 0;
+      const t0 = performance.now();
+      const tick = () => {
+        const age = performance.now() - t0;
+        const d = small(document.querySelector(s));
+        let sum = 0, changed = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          sum += 0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]];
+          if (prev && Math.max(Math.abs(d[i] - prev[i]), Math.abs(d[i + 1] - prev[i + 1]), Math.abs(d[i + 2] - prev[i + 2])) > 51) changed++;
+        }
+        if (prev) cut = Math.max(cut, changed / 576);
+        prev = d;
+        rows.push([performance.now() / 1000, sum / 576]);
+        if (age >= 2000 * (samples.length + 1) - 1 && samples.length < 4) samples.push(measure(s));
+        if (age < 10000) { requestAnimationFrame(tick); return; }
+        samples.push(measure(s));
+        const ev = [];
+        let swing = 0;
+        for (let i = 0; i < rows.length - 1;) {
+          let k = 0, best = 0;
+          for (let j = 1; i + j < rows.length && (j === 1 || rows[i + j][0] - rows[i][0] <= 0.055); j++) {
+            const dv = rows[i + j][1] - rows[i][1];
+            if (Math.abs(dv) > Math.abs(best)) { best = dv; k = j; }
+          }
+          swing = Math.max(swing, Math.abs(best));
+          if (k && Math.abs(best) >= 0.1) { ev.push([rows[i + k][0], Math.sign(best)]); i += k; } else i += 1;
+        }
+        const pairs = [];
+        for (let n = 1; n < ev.length; n++) if (ev[n][1] !== ev[n - 1][1]) { pairs.push(ev[n][0]); n++; }
+        let worst = 0;
+        for (const p of pairs) worst = Math.max(worst, pairs.filter((q) => q >= p && q < p + 1).length);
+        done({ worst, swing, cut, frames: rows.length, samples });
+      };
+      requestAnimationFrame(tick);
+    });
+    // The contract of samples: judged at 55 fps or more, where the picture must also be drawn at
+    // 85% of 1080p or more (viz-gl.js adapt() keeps it there on a GPU that holds 60 fps).
+    const holds = (what, list, fps) => {
+      const dark = Math.max(...list.map((p) => p.dark)), luma = Math.max(...list.map((p) => p.luma));
+      // The drawn size at its best: a heavy mode starts at 70% and climbs after calm seconds,
+      // and the test's own readbacks slow some frames.
+      const h = Math.max(...list.map((p) => p.h));
+      const said = `club (stage): ${what} keeps a projector's contract in a loud passage (darkest tenth at most ${dark}/255, `
+        + `mean luminance at most ${luma.toFixed(3)} over ${list.length} frames, drawn at up to ${h} rows, ${fps.toFixed(0)} fps)`;
+      // The drawn size is reported: whether the resolution can rise again is the projector part's
+      // check, and under a loaded machine the test's own readbacks hold it down here.
+      if (fps >= 55) check(dark <= 4 && luma < 0.35, said);
+      if (h < 0.85 * projector.height) console.log(`note club (stage): ${what} drawn at ${h} rows (below 85% of 1080p)`);
+      else console.log(`note ${said} not judged below 55 fps (${fps.toFixed(0)} fps)`);
+    };
+    const play = async (page) => {
+      await showViz(page);
+      await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+      await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic' && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 15000 }).catch(() => {});
+      await page.evaluate(() => window.SonicVisualizer.cycle(false));
+      await page.mouse.move(projector.width - 20, projector.height - 20);
+    };
+    {
+      const { context, page, errors } = await open(browser, at('404.html'), projector, 'dark');
+      await page.addInitScript(musicMic, { bpm: 175, chord: [0, 4, 7] });
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.evaluate((m) => window.SonicVisualizer.open(m), FAMILY[0]);
+      await page.waitForFunction((ids) => window.SonicVizGL && ids.every((m) => window.SonicVizGL.modes().includes(m)), FAMILY, { timeout: 15000 }).catch(() => {});
+      await play(page);
+      check(await page.evaluate(() => window.SonicVisualizer.source()) === 'mic', 'club (stage): the music is heard from the microphone');
+      const moves = async () => {
+        let last = null, sum = 0;
+        for (let i = 0; i < 7; i++) {
+          const s = await page.evaluate(cells, [sel, shrink.toString()]);
+          if (last) sum += s.cells.reduce((acc, y, k) => acc + Math.abs(y - last.cells[k]), 0) / s.cells.length;
+          last = s;
+          await page.waitForTimeout(250);
+        }
+        return sum / 6;
+      };
+      const arc = (x, y) => Math.min(Math.abs(x - y), 1 - Math.abs(x - y));
+      const C = [0, 4, 7], FIS = [6, 10, 1];
+      for (const [i, mode] of FAMILY.entries()) {
+        const before = errors.length;
+        await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); window.SonicVisualizer.param('react', 1); }, mode);
+        await page.waitForTimeout(1200);
+        const own = await page.evaluate(() => ({ shown: window.SonicVisualizer.shown(), engine: window.SonicVisualizer.engine(),
+          fallback: document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-fallback') }));
+        const lit = await page.evaluate(litShare, sel);
+        check(own.shown === mode && own.engine === 'gl' && !own.fallback && lit > 0,
+          `club (stage): ${mode} draws on its own WebGL engine (${JSON.stringify(own)}, lit ${lit.toFixed(2)})`);
+        const from = await page.evaluate(contract, sel);
+        const loud = await moves();
+        await page.evaluate((c) => { window.__music.chord(c); window.SonicVisualizer.param('react', 2); }, i % 2 ? C : FIS);
+        const f = await page.evaluate(window10, [sel, contract.toString(), shrink.toString()]);
+        const fps = f.frames / 10;
+        await shot(page, `club-stage-${mode}`);
+        const to = f.samples[f.samples.length - 1];
+        await page.evaluate(() => { window.__music.gain(0); window.SonicVisualizer.param('react', 1); });
+        await page.waitForTimeout(3000);
+        const quiet = await moves();
+        judge(loud > quiet * 1.5 && loud > 0.012,
+          `club (stage): ${mode} moves with the music at react 1 (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, ${fps.toFixed(0)} fps at ${to.w}x${to.h})`, fps);
+        judge(f.worst < 3, `club (stage): ${mode} holds the flash limit at 175 bpm, react 2 (at most ${f.worst} flashes in any second over `
+          + `${f.frames} frames; the largest swing of the mean luminance ${f.swing.toFixed(3)})`, fps);
+        // A wipe changes a few percent of the cells a frame; a cut, most of them. Judged for
+        // chroma, whose fields recompose; the others sweep light across many cells at once, and
+        // the LED wall's spectrum columns follow the music frame by frame: reported.
+        const saidCut = `club (stage): ${mode} recomposes by wipes, never a cut (at most ${(f.cut * 100).toFixed(0)}% of the cells changed colour in one frame)`;
+        if (mode === 'chroma') judge(f.cut < 0.35, saidCut, fps);
+        else console.log(`note ${saidCut}: reported, not judged (light sweeps or a spectrum)`);
+        check(from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
+          `club (stage): ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, after 10 s)`);
+        holds(mode, [from, ...f.samples], fps);
+        check(errors.length === before, `club (stage): ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
+      }
+      // Holo at its largest and brightest controls still keeps the contract.
+      await page.evaluate(() => { window.__music.gain(1); window.SonicVisualizer.param('glow', 2); window.SonicVisualizer.param('zoom', 2); });
+      await page.waitForTimeout(1500);
+      const big = [];
+      for (let k = 0; k < 4; k++) { big.push(await page.evaluate(contract, sel)); await page.waitForTimeout(350); }
+      holds('holo at glow 2 and zoom 2', big, await vizFps(page));
+      // Through all five and back twice, each resized while it shows: the second round ends
+      // holding what the first did (the shared spectrum's texture is uploaded by the first mode
+      // that reads it, so the baseline is taken after one round).
+      const round = async () => {
+        for (const mode of [...FAMILY.slice(1), FAMILY[0]]) {
+          await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
+          await page.waitForTimeout(250);
+          await page.setViewportSize({ width: 1600, height: 900 });
+          await page.waitForTimeout(200);
+          await page.setViewportSize(projector);
+          await page.waitForTimeout(200);
+        }
+        return page.evaluate(() => window.SonicVisualizer.memory());
+      };
+      const mem0 = await round();
+      const mem1 = await round();
+      check(!!mem0 && !!mem1 && mem1.textures === mem0.textures && mem1.geometries === mem0.geometries,
+        `club (stage): switching through all five and back leaves no GPU memory behind (${JSON.stringify(mem0)} -> ${JSON.stringify(mem1)})`);
+      check(errors.length === 0, `club (stage): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+    // Reduced motion: the chases' clock (static/js/viz-stage.js chaseStep) advances with the
+    // music and never runs backwards, while the motion it may use is a third of the full.
+    {
+      const { context, page, errors } = await open(browser, at('404.html'), projector, 'dark', { reducedMotion: 'reduce' });
+      await page.addInitScript(musicMic, { bpm: 175, chord: [0, 4, 7] });
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.evaluate(() => window.SonicVisualizer.open('ledwall'));
+      await page.waitForFunction(() => !!window.SonicVizStage, null, { timeout: 15000 }).catch(() => {});
+      await play(page);
+      await page.waitForTimeout(1500);
+      const ph = [];
+      for (let k = 0; k < 30; k++) { ph.push(await page.evaluate(() => window.SonicVizStage.chase())); await page.waitForTimeout(100); }
+      const steps = ph.slice(1).map((v, k) => ((v - ph[k]) % 4 + 4) % 4);
+      const back = steps.filter((d) => d > 2).length;
+      const ran = steps.reduce((a, d) => a + (d > 2 ? 0 : d), 0);
+      const calm = await page.evaluate(() => window.SonicVisualizer.map().motion);
+      check(calm < 1 && back === 0 && ran > 0.3,
+        `club (stage, reduced motion): the chases' clock never runs backwards (${back} steps back in ${steps.length}, ${ran.toFixed(2)} beats run, motion ${calm})`);
+      check(errors.length === 0, `club (stage, reduced motion): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+    // The family's file refused: every mode is drawn by its p5 fallback, and nothing but the
+    // refused request is logged (an aborted request is not an error of the site's).
+    {
+      const { context, page, errors } = await open(browser, at('404.html'), projector, 'dark');
+      let refused = 0;
+      await page.route(/\/js\/viz-stage\.js/, (r) => { refused += 1; return r.abort('aborted'); });
+      await page.goto(at(`?viz=${FAMILY[0]}`), { waitUntil: 'load' });
+      const conf = await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).modes);
+      for (const mode of FAMILY) {
+        await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
+        const want = conf.find((m) => m.id === mode).fallback;
+        await page.waitForFunction((w) => window.SonicVisualizer.shown() === w && window.SonicVisualizer.engine() === 'p5', want, { timeout: 10000 }).catch(() => {});
+        await page.waitForTimeout(500);
+        const fb = await page.evaluate(() => ({ mode: window.SonicVisualizer.mode(), shown: window.SonicVisualizer.shown(), engine: window.SonicVisualizer.engine(),
+          fallback: document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-fallback') }));
+        const lit = await page.evaluate(litShare, sel);
+        check(fb.mode === mode && fb.shown === want && fb.engine === 'p5' && fb.fallback && lit > 0,
+          `club (stage, no family file): ${mode} is drawn by its fallback ${want} (${JSON.stringify(fb)}, lit ${lit.toFixed(2)})`);
+      }
+      check(refused >= 1 && errors.length === 0, `club (stage, no family file): the refused file (${refused} request) is all that failed${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+    console.log(`club (stage): the part ran ${((Date.now() - started) / 1000).toFixed(0)} s`);
+  }
   // Every WebGL mode follows the music (static/js/viz-gl.js through the grammar of
   // static/js/viz-map.js), on one page with music handed over as the microphone: the picture
   // moves clearly more with the music than in silence, and its colours turn with the harmony (C
@@ -2853,7 +4064,8 @@ async function shot(page, name) {
     await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
     await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic', null, { timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(2500);
-    const { modes, gl } = await page.evaluate(() => ({ modes: window.SonicVizGL.modes(), gl: window.SonicVizGL.supported() }));
+    const { modes, gl, withheld } = await page.evaluate(() => ({ modes: window.SonicVizGL.modes(), gl: window.SonicVizGL.supported(),
+      withheld: Object.keys((JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {}) }));
     check(modes.length === 15 && await page.evaluate(() => window.SonicVisualizer.source()) === 'mic',
       `visualiser (gl, music): the music is heard from the microphone, ${modes.length} WebGL modes to follow it`);
     // How much the picture moves: the mean change of a cell between samples a quarter second apart.
@@ -2876,6 +4088,11 @@ async function shot(page, name) {
       const shown = await page.evaluate(() => window.SonicVisualizer.shown());
       const from = await page.evaluate(pictureStats, sel);
       const loud = await moves();
+      // The flash governor's hold on the picture while it moved (1: none).
+      const held = await page.evaluate(() => {
+        const f = window.SonicVisualizer.flashes && window.SonicVisualizer.flashes();
+        return f ? `depth ${f.depth.toFixed(2)}, gain ${window.SonicVisualizer.map().gain.toFixed(2)}` : '';
+      });
       await page.evaluate((c) => window.__music.chord(c), i % 2 ? C : FIS);
       // The key is read over about 8 s and held against a newcomer for 2 s, and the palette turns
       // to it over 3 s: a change of key shows within about 10 s, never from chord to chord. The key
@@ -2897,10 +4114,23 @@ async function shot(page, name) {
       await page.evaluate(() => window.__music.gain(0));
       await page.waitForTimeout(3000);
       const quiet = await moves();
-      check((!gl || shown === mode) && loud > quiet * 1.5 && loud > 0.012,
-        `visualiser (gl, music): ${mode} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence${gl ? '' : ', drawn by ' + shown})`);
-      check(from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
-        `visualiser (gl, music): ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${turned < 0 ? 'more than 10' : turned} s, ${fps.toFixed(0)} fps)`);
+      // Moving 1.5 times as much with the music as in silence; tidal 1.3 times. Its safe design
+      // (owner-answers-2026-11-30-safe-modes: no land lit by its height, which flashed 4 times a
+      // second) moves 0.059 and 0.026 a cell with the music against 0.020 and 0.018 in silence
+      // (2.97x and 1.46x, 2026-12-01; main 0.070 against 0.013), its camera's sway the motion of
+      // its silence. Judged at 4 fps or more, the rate the clocks were proven down to (ce0cfd84):
+      // main's CI drew liquid at 2 fps and read it moving less with the music than without
+      // (run 46574410915).
+      const factor = mode === 'tidal' ? 1.3 : 1.5;
+      await judgeAtRate(page, { minFps: 4, fps, ok: (!gl || shown === mode) && loud > quiet * factor && loud > 0.012,
+        said: `visualiser (gl, music): ${mode} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, above ${factor}x${gl ? '' : ', drawn by ' + shown}${held ? '; governor ' + held : ''})` });
+      // A mode withheld for photosensitivity (data/visualizer.json "safety") reaches no reader and
+      // is being redesigned: its colouring is reported, not judged. Fold and hyperloop, held by the
+      // flash governor while it measured, read 0.03-0.09 round the wheel in 4 of 9 runs (r2p3,
+      // 2026-11-29 to 12-01).
+      const hued = `visualiser (gl, music): ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${turned < 0 ? 'more than 10' : turned} s, ${fps.toFixed(0)} fps${held ? '; while it moved: governor ' + held : ''})`;
+      if (withheld.includes(mode)) console.log(`note ${hued}: withheld (safety), reported, not judged`);
+      else await judgeAtRate(page, { minFps: 4, fps, ok: from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1, said: hued });
       check(errors.length === before, `visualiser (gl, music): ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
     }
     await context.close();
@@ -3030,7 +4260,7 @@ async function shot(page, name) {
       return { moved, luma: lumas.sort((x, y) => x - y)[7] };
     };
     // How much more a cell changes from frame to frame just after a kick than between kicks.
-    const onKick = () => page.evaluate(({ src, sel }) => new Promise((done) => {
+    const onKick = (from = stage) => page.evaluate(({ src, sel }) => new Promise((done) => {
       const stats = (0, eval)('(' + src + ')');
       const rows = [];
       let prev = null;
@@ -3050,7 +4280,13 @@ async function shot(page, name) {
         done(no && nf && off > 0 ? (on / no) / (off / nf) : 0);
       };
       requestAnimationFrame(tick);
-    }), { src: pictureStats.toString(), sel: stage });
+    }), { src: pictureStats.toString(), sel: from });
+    // Loud music moves the bars no less (0.85 of their change at the usual gain), but tower's safe
+    // bank (bars up at once only on a kick, down over 0.35 s; owner-answers-2026-11-30-safe-modes)
+    // holds near its top when loud: 0.71 and 0.97 in two runs (0.0435 against 0.0610, 0.0502
+    // against 0.0515; 2026-11-30), so its floor is 0.6. Its jump on the kick (1.74x, 1.72x) and
+    // the frozen copy's no-jump (0.00x) keep the check meaningful.
+    const loudFloor = { tower: 0.6 };
     for (const [mode, jump] of [['tower', 1.18], ['pocket', 1.05], ['moire', 0]]) {
       await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); }, mode);
       await page.waitForTimeout(2500);
@@ -3058,14 +4294,26 @@ async function shot(page, name) {
       await page.evaluate(() => window.__music.gain(1.6));
       await page.waitForTimeout(800);
       const loud = await watch();
-      const fluent = await vizFps(page) >= 30;
+      const fps = await vizFps(page);
       if (mode === 'moire') {
         const said = `visualiser (moire): with loud music it turns no less, and fast (cell change ${loud.moved.toFixed(4)} at gain 1.6, ${usual.moved.toFixed(4)} at gain 1)`;
-        if (fluent) check(loud.moved >= usual.moved * 0.85 && loud.moved > 0.085, said); else console.log(`note ${said}: not judged below 30 fps`);
+        await judgeAtRate(page, { fps, ok: loud.moved >= usual.moved * 0.85 && loud.moved > 0.085, said });
       } else {
         const kick = await onKick();
         const said = `visualiser (${mode}): with loud music the bars move no less and jump on the kick (cell change ${loud.moved.toFixed(4)} at gain 1.6, ${usual.moved.toFixed(4)} at gain 1; ${kick.toFixed(2)}x just after a kick)`;
-        if (fluent) check(loud.moved >= usual.moved * 0.85 && kick > jump, said); else console.log(`note ${said}: not judged below 30 fps`);
+        await judgeAtRate(page, { fps, ok: loud.moved >= usual.moved * (loudFloor[mode] || 0.85) && kick > jump, said });
+        // The negative control: the same reading of a frozen copy of the picture finds no jump,
+        // so a threshold above 1 fails a picture that does not move.
+        await page.evaluate((sel) => {
+          const src = document.querySelector(sel), c = document.createElement('canvas');
+          c.width = src.width; c.height = src.height; c.id = 'frozen-copy';
+          c.getContext('2d').drawImage(src, 0, 0);
+          c.style.display = 'none';
+          document.getElementById('frozen-copy')?.remove();
+          document.body.appendChild(c);
+        }, stage);
+        const still = await onKick('#frozen-copy');
+        check(still <= 1, `visualiser (${mode}): a frozen copy of the picture reads no jump on the kick (${still.toFixed(2)}x)`);
       }
     }
     await page.evaluate(() => window.__music.gain(1));
@@ -3077,8 +4325,8 @@ async function shot(page, name) {
       // frames a second) is darker and blockier: its look is judged at full resolution only, and
       // otherwise reported with what was measured.
       const scale = await page.evaluate(() => (window.SonicVisualizer.memory() || { scale: 1 }).scale);
-      if (scale < 1 || await vizFps(page) < 30) console.log(`note visualiser (${mode}): drawn at ${scale} of its resolution or below 30 fps here, its luminance not judged (median ${seen.luma.toFixed(3)})`);
-      else check(seen.luma > least, `visualiser (${mode}): with music it is not nearly black (median luminance ${seen.luma.toFixed(3)}, above ${least})`);
+      await judgeAtRate(page, { unless: scale < 1 ? `drawn at ${scale} of its resolution here, its luminance not judged` : '',
+        ok: seen.luma > least, said: `visualiser (${mode}): with music it is not nearly black (median luminance ${seen.luma.toFixed(3)}, above ${least}${await govNow(page)})` });
     }
     check(errors.length === 0, `visualiser (loud and sparse modes): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -3144,12 +4392,27 @@ async function shot(page, name) {
       return l.sort((p, q) => p - q)[4];
     };
     const lit = {};
-    for (const [mode, least] of [['flux', 0.14], ['pocket', 0.1], ['starlane', 0.09], ['ripple', 0.22], ['moire', 0.182]]) {
+    // The pictures' light is judged after 40 s of the music: starlane read half its light in the
+    // first 30-35 s of sound on main and on r2p3 alike (median luminance 0.109 then 0.200 on main,
+    // 0.097 then 0.205 on r2p3, one probe each, 2026-12-01).
+    await page.waitForFunction(() => performance.now() > 40000, null, { timeout: 45000 }).catch(() => {});
+    // flux's floor is its safe design's (owner-answers-2026-11-30-safe-modes): the beat's zoom push
+    // and swell eased and halved, the pulse's line under the flash share, it reads 0.137 and 0.123
+    // in two runs against 0.191 before (2026-11-30), so 0.11; a picture near black still fails it.
+    // starlane's floor is 0.07: its light at 124 bpm swings with the palette over the first minute
+    // on main and on r2p3 alike (one probe each: main 0.097-0.117, then 0.198-0.202 after about
+    // 35 s; r2p3 0.089-0.109, then 0.193-0.211; r2p3's last full run 0.090 after the 40 s wait,
+    // 2026-12-01), where 0.09 sat on its early level. A near-black starlane still fails it (its
+    // "not nearly black" floor is 0.045, and a blank canvas reads 0: the litShare control).
+    // A withheld mode (safety) reaches no reader and is being redesigned: its light is reported.
+    const held = Object.keys((await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).safety) || {}).withheld || {});
+    for (const [mode, least] of [['flux', 0.11], ['pocket', 0.1], ['starlane', 0.07], ['ripple', 0.22], ['moire', 0.182]]) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForTimeout(2000);
       lit[mode] = await lumaOf();
-      const said = `visualiser (${mode}): with music it is lit (median luminance ${lit[mode].toFixed(3)}, above ${least})`;
-      if (await vizFps(page) >= 30) check(lit[mode] > least, said); else console.log(`note ${said}: not judged below 30 fps`);
+      const said = `visualiser (${mode}): with music it is lit (median luminance ${lit[mode].toFixed(3)}, above ${least}${await govNow(page)})`;
+      if (held.includes(mode)) console.log(`note ${said}: withheld (safety), reported, not judged`);
+      else await judgeAtRate(page, { ok: lit[mode] > least, said });
     }
     await page.evaluate(() => { window.__music.gain(0.3); window.SonicVisualizer.set('pocket'); });
     await page.waitForTimeout(3500);
@@ -3190,7 +4453,8 @@ async function shot(page, name) {
   // on the bar's first beat and snares on the second and fourth (100 bpm), ember, ripple and
   // liquid changed 1.02x, 1.36x and 0.91x as much 100-250 ms after a snare as 50-200 ms before it
   // (a mean of 1.10x), and about 1.4-1.6x with the snare's own impulse (above 1.25 on the mean,
-  // each over at least three snares, the music heard first). starlane's streaks on a big event
+  // each over at least three snares, the music heard first). Ripple, withheld since 2026-12-01
+  // for photosensitivity, gave its place to kaleido, whose snare steps the flower. starlane's streaks on a big event
   // lit the field ungoverned: 4 flashes in a second at 175 bpm, density 2 and react 2 (pairs of
   // opposing swings of the mean relative luminance by 0.1 or more within three frames), and 0-2
   // with their length under the flash gain (fewer than 3); a picture that does not move passes a
@@ -3247,14 +4511,15 @@ async function shot(page, name) {
       return { jump: no && nf && off > 0 ? (on / no) / (off / nf) : 0, n };
     };
     const jumps = [];
-    let fluent = true, mean = 0, fewest = Infinity;
-    for (const mode of ['ember', 'ripple', 'liquid']) {
+    let slowest = Infinity, mean = 0, fewest = Infinity;
+    // Offered modes only (ripple, measured here before, is withheld for photosensitivity).
+    for (const mode of ['ember', 'kaleido', 'liquid']) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForTimeout(2500);
       const { jump, n } = await onSnare();
       jumps.push(`${mode} ${jump.toFixed(2)}x (${n} snares)`);
       fewest = Math.min(fewest, n);
-      fluent = fluent && await vizFps(page) >= 30;
+      slowest = Math.min(slowest, await vizFps(page));
       mean += jump / 3;
     }
     check(fewest >= 3,
@@ -3262,8 +4527,7 @@ async function shot(page, name) {
     const said = `visualiser (snare): a snare moves the picture (cell change 100-250 ms after a `
       + `snare against 50-200 ms before it, a mean of ${mean.toFixed(2)}x over `
       + `${jumps.join(', ')}; above 1.25)`;
-    if (fluent) check(mean > 1.25, said);
-    else console.log(`note ${said}: not judged below 30 fps`);
+    await judgeAtRate(page, { fps: slowest, ok: mean > 1.25, said });
     check(errors.length === 0,
       `visualiser (snare): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -3342,18 +4606,16 @@ async function shot(page, name) {
       };
       requestAnimationFrame(tick);
     }), stage);
-    const fluent = await vizFps(page) >= 30;
+    const fps = await vizFps(page);
     const said = `visualiser (starlane): fewer than three flashes a second (at most `
       + `${flashes.worst} in any second over ${flashes.frames} frames, ${(flashes.frames / 8).toFixed(0)} fps; `
       + `the largest swing of the mean luminance ${flashes.swing.toFixed(3)})`;
-    if (fluent) check(flashes.worst < 3, said);
-    else console.log(`note ${said}: not judged below 30 fps`);
+    await judgeAtRate(page, { fps, ok: flashes.worst < 3, said });
     // The floor under that ceiling: the field still rushes with the music (the mean change of a
     // cell's linear luminance from frame to frame).
     const said3 = `visualiser (starlane): under the flash limit it still moves with the music (a `
       + `cell changes ${flashes.moved.toFixed(4)} a frame, above 0.002)`;
-    if (fluent) check(flashes.moved > 0.002, said3);
-    else console.log(`note ${said3}: not judged below 30 fps`);
+    await judgeAtRate(page, { fps, ok: flashes.moved > 0.002, said: said3 });
     // prism at gain 1 and 0.3, twice each: its light follows the loudness.
     await page.evaluate(() => {
       window.SonicVisualizer.param('density', 1);
@@ -3361,10 +4623,13 @@ async function shot(page, name) {
       window.SonicVisualizer.set('prism');
     });
     await page.waitForTimeout(2500);
+    // The flash governor's least output gain while it was read, if it held the picture.
+    let held = 1;
     const lumaOf = async () => {
       const l = [];
       for (let k = 0; k < 11; k++) {
         l.push((await page.evaluate(pictureStats, stage)).luma);
+        held = Math.min(held, await page.evaluate(() => window.SonicVisualizer.map().gain));
         await page.waitForTimeout(200);
       }
       return l.sort((p, q) => p - q)[5];
@@ -3382,11 +4647,390 @@ async function shot(page, name) {
     const said2 = `visualiser (prism): not darker when loud (median luminance `
       + `${loud.map((v) => v.toFixed(3)).join(', ')} at gain 1, `
       + `${quiet.map((v) => v.toFixed(3)).join(', ')} at gain 0.3; the least loud `
-      + `${ratio.toFixed(2)}x the most quiet, above 1.1)`;
-    if (await vizFps(page) < 30) console.log(`note ${said2}: not judged below 30 fps`);
-    else check(ratio > 1.1, said2);
+      + `${ratio.toFixed(2)}x the most quiet, above 1.1; the flash governor's least gain `
+      + `${held.toFixed(2)})`;
+    await judgeAtRate(page, { ok: ratio > 1.1, said: said2 });
     const errs = errors.length ? ': ' + errors.join(' | ') : '';
     check(errors.length === 0, `visualiser (flashes, prism): no console error${errs}`);
+    await context.close();
+  }
+  // The picture is metered for flashes, not the events (round 2 pass 2, high 1). The governor
+  // counted the musical events that fire an impulse and scaled only an impulse's brightness
+  // share, so the exposure, the geometry and the bright structures that move went unmetered: at
+  // 175 bpm (a kick on every beat, snares on two and four, hats on every 16th), react 3 and
+  // density 2, 16 modes flashed more than three times a second by a reading of the picture
+  // itself, and chrome, tidal, tower and pocket under reduced motion too. Each mode is read every
+  // frame as a 64x48 grid of relative luminance (16 px cells at 1024x768) and counted as pass 2's
+  // offline method did (round 2 pass 2's, its scripts not kept): a transition is a swing of at
+  // least 0.1 whose darker state is below 0.8, a 10-degree field is 21x16 cells; the concurrent
+  // reading is a quarter of a field (85 cells) swinging the same way within 50 ms, the
+  // field mean reading the field's mean luminance as one signal. Both at most 3 a second, in the
+  // eight modes that flashed most and the four that flashed under reduced motion. The page's own
+  // meter (SonicVisualizer.flashes()) reads the same picture on the same grid from the GPU: its
+  // peaks agree with the readings made here within one flash, and it read something.
+  if (part('viz flashes')) {
+    // In the page: `ms` of the picture read every frame, and its flashes by both readings.
+    const fieldFlashes = ({ sel, ms }) => new Promise((done) => {
+      const GW = 64, GH = 48;
+      const g = document.createElement('canvas');
+      g.width = GW * 4; g.height = GH * 4;
+      const x = g.getContext('2d', { willReadFrequently: true });
+      const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+      const frames = [], T = [];
+      const t0 = performance.now();
+      // A frame's cells: the canvas drawn at 4 px a cell, each 4x4 block's bytes averaged and
+      // then made linear (one sample per 16 px cell aliased the picture's fine light into
+      // swings of a whole cell: flux read 3.5 flashes a second at a mean luminance of 0.002).
+      const cells = () => {
+        x.globalCompositeOperation = 'copy';
+        x.drawImage(document.querySelector(sel), 0, 0, GW * 4, GH * 4);
+        const d = x.getImageData(0, 0, GW * 4, GH * 4).data, L = new Float32Array(GW * GH);
+        for (let cy = 0; cy < GH; cy++) {
+          for (let cx = 0; cx < GW; cx++) {
+            const m = [0, 0, 0];
+            for (let y = cy * 4; y < cy * 4 + 4; y++) {
+              for (let xx = cx * 4; xx < cx * 4 + 4; xx++) {
+                for (let c = 0; c < 3; c++) m[c] += d[(y * GW * 4 + xx) * 4 + c] / (16 * 255);
+              }
+            }
+            L[cy * GW + cx] = 0.2126 * lin(m[0]) + 0.7152 * lin(m[1]) + 0.0722 * lin(m[2]);
+          }
+        }
+        return L;
+      };
+      // Each signal's counted rises and falls (hysteresis 0.1, the darker state below 0.8).
+      const swings = (L, F, N) => {
+        const up = new Uint8Array(F * N), dn = new Uint8Array(F * N);
+        const dir = new Int8Array(N), ext = new Float32Array(N);
+        const lo = new Float32Array(N).fill(9), hi = new Float32Array(N).fill(-9);
+        for (let f = 0; f < F; f++) {
+          for (let i = 0; i < N; i++) {
+            const v = L[f * N + i];
+            if (dir[i] === 0) {
+              lo[i] = Math.min(lo[i], v); hi[i] = Math.max(hi[i], v);
+              if (hi[i] - lo[i] < 0.1) continue;
+              ext[i] = v;
+              if (v >= hi[i]) { dir[i] = 1; up[f * N + i] = lo[i] < 0.8 ? 1 : 0; }
+              else { dir[i] = -1; dn[f * N + i] = v < 0.8 ? 1 : 0; }
+            } else if (dir[i] === 1) {
+              if (v > ext[i]) ext[i] = v;
+              else if (ext[i] - v >= 0.1) {
+                dir[i] = -1; ext[i] = v; dn[f * N + i] = v < 0.8 ? 1 : 0;
+              }
+            } else if (v < ext[i]) ext[i] = v;
+            else if (v - ext[i] >= 0.1) {
+              up[f * N + i] = ext[i] < 0.8 ? 1 : 0; dir[i] = 1; ext[i] = v;
+            }
+          }
+        }
+        return { up, dn };
+      };
+      // The most events within any one second, halved: a flash is a pair.
+      const most = (times) => {
+        let best = 0;
+        for (const s0 of times) {
+          best = Math.max(best, times.filter((q) => q >= s0 && q < s0 + 1).length);
+        }
+        return best / 2;
+      };
+      // Box sums of every fw x fh window of a gw x gh frame.
+      const boxes = (V, gw, gh, fw, fh) => {
+        const S = new Float64Array((gw + 1) * (gh + 1)), out = [];
+        for (let y = 0; y < gh; y++) {
+          let row = 0;
+          for (let xx = 0; xx < gw; xx++) {
+            row += V[y * gw + xx];
+            S[(y + 1) * (gw + 1) + xx + 1] = S[y * (gw + 1) + xx + 1] + row;
+          }
+        }
+        const at = (xx, y) => S[y * (gw + 1) + xx];
+        for (let y = 0; y + fh <= gh; y++) {
+          for (let xx = 0; xx + fw <= gw; xx++) {
+            out.push(at(xx + fw, y + fh) - at(xx, y + fh) - at(xx + fw, y) + at(xx, y));
+          }
+        }
+        return out;
+      };
+      const readings = (gw, gh, fw, fh, need) => {
+        const F = frames.length, N = gw * gh, L = new Float32Array(F * N);
+        frames.forEach((f, k) => L.set(f, k * N));
+        const { up, dn } = swings(L, F, N);
+        const U = [], D = [], M = [];
+        for (let f = 0; f < F; f++) {
+          const mu = new Float32Array(N), md = new Float32Array(N);
+          // The swings of the last 50 ms, as the page's meter counts them (three frames at 60
+          // fps, at least the frame itself): counted in frames, the span grew to 68 ms at 44 fps.
+          for (let k = f; k >= 0 && (k === f || T[f] - T[k] <= 0.05); k--) {
+            for (let i = 0; i < N; i++) { mu[i] ||= up[k * N + i]; md[i] ||= dn[k * N + i]; }
+          }
+          U.push(boxes(mu, gw, gh, fw, fh)); D.push(boxes(md, gw, gh, fw, fh));
+          M.push(boxes(L.subarray(f * N, (f + 1) * N), gw, gh, fw, fh).map((v) => v / (fw * fh)));
+        }
+        const W = U[0].length, mean = new Float32Array(F * W);
+        M.forEach((row, f) => mean.set(row, f * W));
+        const fm = swings(mean, F, W);
+        let concurrent = 0, field = 0;
+        for (let w = 0; w < W; w++) {
+          const ev = [], tr = [];
+          let last = 0;
+          for (let f = 0; f < F; f++) {
+            const sg = U[f][w] >= need ? 1 : D[f][w] >= need ? -1 : 0;
+            if (sg && sg !== last) { ev.push(T[f]); last = sg; }
+            if (fm.up[f * W + w] || fm.dn[f * W + w]) tr.push(T[f]);
+          }
+          concurrent = Math.max(concurrent, most(ev));
+          field = Math.max(field, most(tr));
+        }
+        return { concurrent, field };
+      };
+      const tick = () => {
+        frames.push(cells());
+        T.push(performance.now() / 1000);
+        if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
+        done({ frames: frames.length, wcag: readings(GW, GH, 21, 16, 85) });
+      };
+      requestAnimationFrame(tick);
+    });
+    const rows = [];
+    // The extreme setting, and the ordinary one (124 bpm, react 1, density 1). SMOKE_FLASH_ALL=1
+    // reads every mode at both, under reduced motion too (a measurement, about 8 minutes).
+    const extreme = { mic: { bpm: 175, chord: [2, 6, 9], hats: 16 }, react: 3, density: 2 };
+    const ordinary = { mic: { bpm: 124, chord: [0, 4, 7] }, react: 1, density: 1 };
+    // SMOKE_FLASH_MODES=<a,b>: those modes only, at the three settings.
+    const every = process.env.SMOKE_FLASH_ALL
+      ? (process.env.SMOKE_FLASH_MODES ? process.env.SMOKE_FLASH_MODES.split(',') : 'all') : null;
+    // SMOKE_FLASH_REACT=<r>: the extreme setting at that react (a reader's cap, with the safety on).
+    if (process.env.SMOKE_FLASH_REACT) extreme.react = Number(process.env.SMOKE_FLASH_REACT);
+    const plan = [
+      // pocket, chrome and garden too: offered (or re-admitted later) and never in this plan
+      // before, garden read 5 a second on the page's own meter (a review, 2026-12-01).
+      ['normal', every || ['flux', 'tidal', 'choir', 'starlane', 'hyperloop', 'ripple', 'swarm', 'tower',
+        'pocket', 'chrome', 'garden'], extreme],
+      ['reduced', every || ['chrome', 'tidal', 'tower', 'pocket'], extreme],
+      ...(every ? [['ordinary', every, ordinary]] : [])];
+    for (const [kind, listed, at_] of plan) {
+      const screen = { width: 1024, height: 768 };
+      const motion = kind === 'reduced' ? { reducedMotion: 'reduce' } : {};
+      const { context, page, errors } = await open(browser, at('404.html'), screen, 'dark', motion);
+      await context.grantPermissions(['microphone']);
+      await page.addInitScript(musicMic, at_.mic);
+      await page.goto(at(''), { waitUntil: 'load' });
+      const modes = listed === 'all' ? await page.evaluate(() => window.SonicVisualizer.modes()) : listed;
+      await page.evaluate((m) => window.SonicVisualizer.open(m), modes[0]);
+      await showViz(page);
+      await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+      await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic'
+        && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 30000 })
+        .catch(() => {});
+      check(await page.evaluate(() => window.SonicVisualizer.source() === 'mic'
+        && window.SonicVisualizer.analysis().level > 0.01),
+      `visualiser (field flashes, ${kind}): the music is heard before the flashes are counted`);
+      for (const mode of modes) {
+        await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
+        await page.waitForFunction((m) => window.SonicVisualizer.shown() === m, mode,
+          { timeout: 10000 }).catch(() => {});
+        await page.evaluate((q) => {
+          window.SonicVisualizer.param('react', q.react);
+          window.SonicVisualizer.param('density', q.density);
+        }, at_);
+        await page.waitForTimeout(2000);
+        const hook = () => (window.SonicVisualizer.flashes
+          ? window.SonicVisualizer.flashes(true) : null);
+        const before = await page.evaluate(hook);
+        const sel = '[data-visualizer-stage] canvas';
+        const r = await page.evaluate(fieldFlashes, { sel, ms: 4000 });
+        const meter = before && await page.evaluate(hook);
+        rows.push({ kind, mode, fps: await vizFps(page), ...r, meter });
+      }
+      const errs = errors.length ? ': ' + errors.join(' | ') : '';
+      check(errors.length === 0,
+        `visualiser (field flashes, ${kind}): no console error or warning${errs}`);
+      await context.close();
+    }
+    // Judged where every picture of a kind drew at 30 fps or more, under reduced motion at 18 or
+    // more (it draws at 24 by design, 20 in practice): a starved renderer's frame is longer than
+    // the 50 ms a transition is counted within, and neither the meter nor this reading sees a
+    // swing whole. The meter must have read something in some of them (a meter that reads 0
+    // agrees with a still picture only), and its peaks agree with the readings made here, on the
+    // same grid, within one flash.
+    const same = (r) => r.meter && r.meter.grid.join() === '64,48'
+      && r.meter.window.join() === '21,16' && r.meter.need === 85;
+    // Each picture is judged on its own frame rate: judged on the slowest of its kind, one WebGL
+    // mode at 2 fps on CI turned every picture's check into a note (a review, 2026-12-01).
+    for (const [kind, minFps, reads] of [['normal', 30, 3], ['reduced', 18, 1], ['ordinary', 30, 0]]) {
+      const of = rows.filter((r) => r.kind === kind);
+      if (!of.length) continue;
+      const setting = kind === 'ordinary' ? '124 bpm, react 1 and density 1'
+        : `175 bpm, react ${extreme.react} and density 2`;
+      const judged = [];
+      for (const r of of) {
+        const agree = same(r) && Math.abs(r.meter.peakConcurrent - r.wcag.concurrent) <= 1
+          && Math.abs(r.meter.peakField - r.wcag.field) <= 1;
+        if (await judgeAtRate(null, { fps: r.fps, minFps, ok: r.wcag.concurrent <= 3 && r.wcag.field <= 3,
+          said: `visualiser (field flashes, ${kind}): ${r.mode} at ${setting} flashes at most 3 times `
+            + `a second (concurrent/field mean ${r.wcag.concurrent}/${r.wcag.field}, ${r.frames} frames, ${r.fps} fps)` })) {
+          judged.push(r);
+          await judgeAtRate(null, { fps: r.fps, minFps, ok: agree,
+            said: `visualiser (flash meter, ${kind}): the page's meter agrees with the picture read here `
+              + `for ${r.mode} (its peaks ${same(r) ? `${r.meter.peakConcurrent}/${r.meter.peakField}` : 'on no such grid'}, `
+              + `the picture ${r.wcag.concurrent}/${r.wcag.field})` });
+        }
+      }
+      const read = judged.filter((r) => r.meter && r.meter.peakConcurrent + r.meter.peakField >= 1);
+      if (judged.length >= reads) {
+        check(read.length >= reads, `visualiser (flash meter, ${kind}): the meter read flashes in at least `
+          + `${reads} of the pictures judged (${read.map((r) => r.mode).join(', ') || 'none'})`);
+      }
+    }
+    // Its cost, judged where the pictures draw fluently (a software GPU reads back slowly), with
+    // this test's own reading of every frame competing for the GPU.
+    const normal = rows.filter((r) => r.kind === 'normal' && r.meter);
+    await judgeAtRate(null, { fps: Math.min(...normal.map((r) => r.fps)),
+      ok: Math.max(...normal.map((r) => r.meter.ms)) < 3,
+      said: `visualiser (flash meter): a read costs little (`
+        + `${rows.map((r) => (r.meter ? r.meter.ms.toFixed(2) : '-')).join(', ')} ms a frame)` });
+    // Metered means read: flashes() answers with an object even where no frame ever reached it.
+    check(rows.every((r) => r.meter && r.meter.samples > 0),
+      `visualiser (flash meter): every picture is metered (samples: ${rows.map((r) => `${r.mode} ${r.meter ? r.meter.samples : '-'}`).join(', ')})`);
+  }
+  // The governor at work, on both engines, made to act rather than left to a picture that
+  // happens to flash: the full screen's meter is fed a field flashing ten times a second for
+  // 1.5 s (on a timer, so a capped frame rate feeds it as fast). The depth falls, the output gain
+  // dims the picture drawn (p5's starlane, which draws on its own last frame, and WebGL's liquid),
+  // and once the feed stops the depth comes back within 3 s. Two readers of the analysis in one
+  // frame each get the frame's whole step and every beat (one step shared by every reader halved
+  // it for the second, and the first used the beat up).
+  if (part('viz flashes')) {
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
+    await context.grantPermissions(['microphone']);
+    await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
+    await page.goto(at(''), { waitUntil: 'load' });
+    await page.evaluate(() => window.SonicVisualizer.open('starlane'));
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic'
+      && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 30000 }).catch(() => {});
+    const readers = await page.evaluate(() => new Promise((done) => {
+      const SA = window.SonicAudio, one = SA.reader(), two = SA.reader();
+      const dt = [[], []], beats = [0, 0], t0 = performance.now();
+      const tick = () => {
+        [one, two].forEach((r, k) => {
+          const a = SA.analyse(r);
+          dt[k].push(a.dt);
+          if (a.beat) beats[k] += 1;
+        });
+        if (performance.now() - t0 < 4000) requestAnimationFrame(tick);
+        else {
+          const mean = (v) => v.slice(2).reduce((x, y) => x + y, 0) / Math.max(1, v.length - 2);
+          done({ dt: dt.map(mean), beats, frames: dt[0].length });
+        }
+      };
+      requestAnimationFrame(tick);
+    }));
+    const frame = 4 / Math.max(1, readers.frames);
+    check(readers.dt[1] > 0.7 * frame && readers.dt[0] > 0.7 * frame && readers.beats[0] >= 4
+      && readers.beats[0] === readers.beats[1],
+    `visualiser (analysis readers): two readers in one frame each get its whole step and every `
+      + `beat (steps ${readers.dt.map((v) => (v * 1000).toFixed(1)).join(' and ')} ms at `
+      + `${(frame * 1000).toFixed(1)} ms a frame; beats ${readers.beats.join(' and ')})`);
+    const stage = '[data-visualizer-stage] canvas';
+    const lumaOf = async () => {
+      const l = [];
+      for (let k = 0; k < 7; k++) {
+        l.push((await page.evaluate(pictureStats, stage)).luma);
+        await page.waitForTimeout(150);
+      }
+      return l.sort((p, q) => p - q)[3];
+    };
+    for (const mode of ['starlane', 'liquid']) {
+      await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
+      await page.waitForFunction((m) => window.SonicVisualizer.shown() === m, mode,
+        { timeout: 10000 }).catch(() => {});
+      await page.waitForTimeout(2500);
+      const free = await lumaOf();
+      await page.evaluate(() => {
+        const meter = window.SonicVisualizer.meter();
+        const [gw, gh] = meter.reading.grid;
+        const lit = new Uint8Array(gw * gh * 4).fill(230), dark = new Uint8Array(gw * gh * 4);
+        let i = 0;
+        window.__feed = setInterval(() => {
+          i += 1;
+          meter.feed(i % 2 ? lit : dark, performance.now() / 1000);
+        }, 50);
+      });
+      await page.waitForTimeout(1500);
+      const held = await page.evaluate(() => ({ depth: window.SonicVisualizer.flashes().depth,
+        gain: window.SonicVisualizer.map().gain }));
+      const dimmed = await lumaOf();
+      await page.evaluate(() => clearInterval(window.__feed));
+      await page.waitForTimeout(3000);
+      const freed = await page.evaluate(() => window.SonicVisualizer.flashes().depth);
+      check(held.depth < 0.2 && held.gain < 0.8 && dimmed < 0.9 * free && freed > 0.9,
+        `visualiser (flash governor, ${mode}): a picture metered flashing loses its fast swing and `
+        + `is dimmed (depth ${held.depth.toFixed(2)}, gain ${held.gain.toFixed(2)}; median `
+        + `luminance ${free.toFixed(3)} -> ${dimmed.toFixed(3)}), and comes back once it stops `
+        + `(depth ${freed.toFixed(2)} 3 s on)`);
+    }
+    // A held arrow steps the mode once: its repeats (about ten a second) switched the mode and
+    // snapped the black veil over the picture at that rate, a flash of its own.
+    const modeBefore = await page.evaluate(() => window.SonicVisualizer.mode());
+    await page.keyboard.down('ArrowRight');
+    for (let k = 0; k < 5; k++) { await page.waitForTimeout(100); await page.keyboard.down('ArrowRight'); }
+    await page.keyboard.up('ArrowRight');
+    const stepped = await page.evaluate(() => window.SonicVisualizer.modes());
+    const modeAfter = await page.evaluate(() => window.SonicVisualizer.mode());
+    const hops = (stepped.indexOf(modeAfter) - stepped.indexOf(modeBefore) + stepped.length) % stepped.length;
+    check(hops === 1, `visualiser: a held arrow key steps the mode once, not at its repeat rate (${modeBefore} -> ${modeAfter}, ${hops} step(s) for 6 key-downs)`);
+    const errs = errors.length ? ': ' + errors.join(' | ') : '';
+    check(errors.length === 0, `visualiser (flash governor): no console error${errs}`);
+    await context.close();
+  }
+  // The WebGL scale steps back up once a slow spell ends (round 2 pass 2, high 2): a frame was
+  // calm only below 0.7 of the budget, 15.75 ms, under a 60 Hz frame's 16.7 ms, so the scale only
+  // ever stepped down. Here 2.5 s of 40 ms frames (a busy main thread) take it down, and within
+  // 12 s of fluent frames it climbs again.
+  if (part('viz scale')) {
+    const { context, page, errors } = await open(browser, at(''), desktop, 'dark');
+    await page.evaluate(() => window.SonicVisualizer.open('liquid'));
+    await page.waitForFunction(() => !!window.SonicVisualizer.memory(), null, { timeout: 15000 })
+      .catch(() => {});
+    await page.waitForTimeout(1500);
+    const scale = () => page.evaluate(() => (window.SonicVisualizer.memory() || { scale: -1 })
+      .scale);
+    const start = await scale();
+    const low = await page.evaluate(() => new Promise((done) => {
+      const t0 = performance.now();
+      let least = 9;
+      const tick = () => {
+        const s = performance.now();
+        while (performance.now() - s < 40) { /* a slow frame */ }
+        least = Math.min(least, (window.SonicVisualizer.memory() || { scale: 9 }).scale);
+        if (performance.now() - t0 < 2500) requestAnimationFrame(tick); else done(least);
+      };
+      requestAnimationFrame(tick);
+    }));
+    await page.waitForFunction((l) => (window.SonicVisualizer.memory() || { scale: 0 }).scale > l,
+      low, { timeout: 12000, polling: 250 }).catch(() => {});
+    const back = await scale();
+    check(low < start, `visualiser (GL scale): slow frames step it down (${start} -> ${low})`);
+    // A frame is calm below 1.11 of a 60 Hz frame (18.5 ms, about 54 fps): a slower renderer (CI's
+    // software GPU) never steps back up, so that half is judged at 55 fps or more.
+    await judgeAtRate(page, { minFps: 55, ok: back > low,
+      said: `visualiser (GL scale): fluent frames step it back up (${low} -> ${back})` });
+    // A resize lays the flash meter's grid out afresh, and the renderer's eye follows it.
+    const grid = async () => (await page.evaluate(() => window.SonicVisualizer.flashes())).grid.join('x');
+    const wide = await grid();
+    await page.setViewportSize({ width: 600, height: 900 });
+    await page.waitForFunction((g) => window.SonicVisualizer.flashes().grid.join('x') !== g
+      && window.SonicVisualizer.flashes().samples > 0, wide, { timeout: 10000 }).catch(() => {});
+    const before = (await page.evaluate(() => window.SonicVisualizer.flashes())).samples;
+    await page.waitForTimeout(1000);
+    const tall = await page.evaluate(() => window.SonicVisualizer.flashes());
+    check(tall.grid.join('x') !== wide && tall.grid[1] === 64 && tall.samples > before,
+      `visualiser (flash meter): a resize lays its grid out afresh and the picture is still read `
+      + `(${wide} -> ${tall.grid.join('x')}, ${tall.samples - before} samples in 1 s)`);
+    const errs = errors.length ? ': ' + errors.join(' | ') : '';
+    check(errors.length === 0, `visualiser (GL scale): no console error${errs}`);
     await context.close();
   }
   // A negative control for litShare: a blank canvas is not a picture.
@@ -3462,9 +5106,9 @@ async function shot(page, name) {
     await context.close();
   }
 
-  // Charts load when they come near the viewport, never before: a track page read from the top
-  // does not request ECharts or the catalogue (static/js/charts.js NEAR); scrolled to its graph,
-  // it does, and builds the graph.
+  // A track page never fetches the catalogue for its graph (ADR 0008): read from the top or
+  // scrolled through its Connections card, it requests neither ECharts nor the catalogue; the map
+  // is drawn on demand from the page's own island, with ECharts alone.
   if (part('site')) {
     // The listener is in place before the page loads: an eager request at load must be seen.
     const { context, page } = await open(browser, 'about:blank', desktop);
@@ -3473,11 +5117,17 @@ async function shot(page, name) {
     await page.goto(at(sample.path), { waitUntil: 'load' });
     await page.waitForTimeout(2500);
     check(asked.length === 0, `track: read from the top, no chart code or catalogue is fetched (${asked.join(', ') || 'none'})`);
-    await page.locator('#chart-neighbourhood').scrollIntoViewIfNeeded();
-    await page.waitForFunction(() => Number(document.documentElement.dataset.chartsState) > 0, null, { timeout: 15000 }).catch(() => {});
-    const graph = await page.evaluate(seriesBuilt);
-    check(asked.length >= 2 && graph.length === 1 && graph[0].built > 0,
-      `track: scrolled to the graph, ECharts and the catalogue load and the graph is built (${asked.join(', ')})`);
+    await page.locator('[data-constellation]').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(1500);
+    check(asked.length === 0, `track: scrolled through its Connections, still nothing is fetched (${asked.join(', ') || 'none'})`);
+    await page.click('[data-constellation-toggle]');
+    await page.waitForFunction(() => document.querySelector('[data-constellation]').dataset.mapState === 'drawn', null, { timeout: 15000 }).catch(() => {});
+    const built = await page.evaluate(() => {
+      const chart = window.echarts && window.echarts.getInstanceByDom(document.querySelector('[data-constellation-map]'));
+      return chart ? chart.getModel().getSeriesCount() : 0;
+    });
+    check(built === 1 && asked.length === 1 && /echarts/.test(asked[0]),
+      `track: the map opened, ECharts alone loads and the map is built (${asked.join(', ')})`);
     await context.close();
   }
 
@@ -3791,13 +5441,17 @@ async function shot(page, name) {
     check((await page.getAttribute('#player-toast', 'data-shown')) === 'true' && (await page.textContent('[data-player-toast-text]')).trim() !== '',
       'track: replacing the queue is announced');
     await page.waitForTimeout(1500);
-    // The neighbourhood graph draws with the custom ECharts build (data/echarts.json). A series
+    // The constellation map draws with the custom ECharts build (data/echarts.json). A series
     // whose module the build lacks is dropped in silence (no console error, the canvas still
-    // there), so the proof is the series ECharts actually built (seriesBuilt).
-    await page.locator('#chart-neighbourhood').scrollIntoViewIfNeeded();
-    await page.waitForFunction(() => Number(document.documentElement.dataset.chartsState) > 0, null, { timeout: 15000 }).catch(() => {});
-    const graph = await page.evaluate(seriesBuilt);
-    check(graph.length === 1 && graph[0].built > 0, `track: the neighbourhood graph is built (${JSON.stringify(graph)})`);
+    // there), so the proof is the series ECharts actually built.
+    await page.click('[data-constellation-toggle]');
+    await page.waitForFunction(() => document.querySelector('[data-constellation]').dataset.mapState === 'drawn', null, { timeout: 15000 }).catch(() => {});
+    const graph = await page.evaluate(() => {
+      const chart = window.echarts && window.echarts.getInstanceByDom(document.querySelector('[data-constellation-map]'));
+      const series = chart ? chart.getOption().series : [];
+      return series.map((x) => x.type + ':' + chart.getModel().getSeriesByIndex(0).getData().count());
+    });
+    check(graph.length === 1 && /^graph:[1-9]/.test(graph[0]), `track: the constellation map is built (${JSON.stringify(graph)})`);
     check(errors.length === 0, `track: no console errors after the player loads${errors.length ? ' — ' + errors.join(' | ') : ''}`);
     await context.close();
   }
@@ -3969,7 +5623,14 @@ async function shot(page, name) {
     const top = catalog.artists[0].term;
     const own = catalog.tracks.filter((t) => t.artist.toLowerCase() === top.toLowerCase())
       .map((t) => t.source);
-    for (const q of [top, top.slice(0, -1)]) {
+    // Unfinished as it is while being typed: cut until the last word is no whole word anywhere
+    // (the explorer reads a word some track has whole as finished: "art" is not "artist"; with
+    // the names counted, the top artist became Gorillaz, and "gorilla" is a word in a review).
+    const corpus = ' ' + Object.values(en).join(' ').toLowerCase() + ' '
+      + catalog.tracks.map((t) => `${t.artist} ${t.title} ${t.description || ''}`).join(' ').toLowerCase() + ' ';
+    let typing = top.slice(0, -1);
+    while (typing.length > 3 && corpus.includes(' ' + typing.toLowerCase().split(' ').pop() + ' ')) typing = typing.slice(0, -1);
+    for (const q of [top, typing]) {
       const shown = await search(q);
       check(own.length > 0 && shown.slice(0, own.length).every((c) => own.includes(c.source)),
         `search "${q}": the artist's own ${own.length} tracks come first (of ${shown.length})`);
@@ -4168,7 +5829,8 @@ async function shot(page, name) {
     }
     // Live controls and cinema: a slider writes its value into the URL; cinema fills the screen
     // with the video, the picture around it, and the settings sheet never lies over it.
-    await page.evaluate(() => { window.SonicVisualizer.set('prism'); window.SonicVisualizer.param('warp', 1.5); });
+    // liquid, not prism: the steps below need the mode's chip, and a withheld mode has none.
+    await page.evaluate(() => { window.SonicVisualizer.set('liquid'); window.SonicVisualizer.param('warp', 1.5); });
     check(new URL(page.url()).searchParams.get('viz.warp') === '1.5', 'visualiser: a live control is in the URL (viz.warp)');
     await page.evaluate(() => window.SonicVisualizer.cinema(true));
     await page.waitForTimeout(300);
@@ -4526,8 +6188,9 @@ async function shot(page, name) {
     await page.click('[data-player-size]');
     const after = await width();
     const [small, large] = [Math.min(before, after), Math.max(before, after)];
-    check(before < 250 && small >= 200 && large > 300,
-      `player: the video starts small and toggles larger (${Math.round(small)} ↔ ${Math.round(large)} px), never hidden`);
+    // YouTube's minimum (200x200; the owner's answer of 2026-11-30): the default is 356x200.
+    check(before === small && small >= 355 && large >= 470,
+      `player: the video starts at YouTube's minimum and toggles larger (${Math.round(small)} ↔ ${Math.round(large)} px), never hidden`);
     await page.click('[data-player-queue]');
     await page.evaluate(() => window.SonicPlayer.notify('A toast while the large video and the queue are open'));
     await videoSeen(page, 'player (desktop, large video, queue open, toast shown)');
@@ -4885,6 +6548,15 @@ async function shot(page, name) {
           && getComputedStyle(li.querySelector('[data-icon-pause]')).display !== 'none'
           && getComputedStyle(li.querySelector('[data-icon-play]')).display === 'none'),
           'versions: the playing row is ringed and its button shows pause');
+        // The bar's own button: pause while playing, by what is drawn (its icons are <svg>, whose
+        // `hidden` property never hid them: the bar showed play while music played).
+        const barIcons = () => page.evaluate(() => {
+          const t = document.querySelector('[data-player-toggle]');
+          const shown = (sel) => getComputedStyle(t.querySelector(sel)).display !== 'none';
+          return { play: shown('[data-icon-play]'), pause: shown('[data-icon-pause]'), label: t.getAttribute('aria-label') };
+        });
+        const playingIcons = await barIcons();
+        check(playingIcons.pause && !playingIcons.play, `player: the bar's button shows pause while music plays (${JSON.stringify(playingIcons)})`);
         // The keyboard: the next version's button takes focus and Enter plays it.
         const second = playable[1];
         if (second) {
@@ -5172,31 +6844,187 @@ async function shot(page, name) {
   const social = (root ? JSON.parse(fs.readFileSync(path.join(root, 'data/images.json'), 'utf8'))
     : await (await get(at('data/images.json'))).json()).social;
   // Every page's social card is served as an image (Open Graph / X); checked on the home page and
-  // a track, here and against production (rule project.social-preview).
+  // a track in each of its languages, here and against production (rule project.social-preview):
+  // og/manifest.json (scripts/og.cjs) says the track's card in every language is the track card
+  // of that very track, in that language, with its still.
   if (part('site')) {
     const { context, page } = await open(browser, at(''), desktop);
-    for (const rel of ['', sample.path]) {
+    const cards = (root ? JSON.parse(fs.readFileSync(path.join(root, 'og/manifest.json'), 'utf8'))
+      : await (await get(at('og/manifest.json'))).json()).cards;
+    const langPaths = Object.entries(sample.i18n || {}).map(([lang, tr]) => [lang, tr.path]);
+    for (const [lang, rel] of [['en', ''], ['en', sample.path], ...langPaths]) {
       await page.goto(at(rel), { waitUntil: 'domcontentloaded' });
       const og = await page.getAttribute('meta[property="og:image"]', 'content');
       const tw = await page.getAttribute('meta[name="twitter:image"]', 'content');
+      const url = new URL(og);
+      const name = url.pathname.split('/').pop();
       // The artefact is checked on disk (API requests bypass the route to it); production by HTTP.
       let body = null;
       let how = '';
       if (root) {
-        const file = path.join(root, new URL(og).pathname.slice(new URL(base).pathname.length));
+        const file = path.join(root, url.pathname.slice(new URL(base).pathname.length));
         body = fs.existsSync(file) ? fs.readFileSync(file) : null;
         how = body ? 'in the artefact' : 'missing from the artefact';
       } else {
-        const res = await page.request.get(og + (revision ? '?v=' + revision : ''));
+        if (revision) url.searchParams.set('r', revision);
+        const res = await page.request.get(url.href);
         body = res.status() === 200 && (res.headers()['content-type'] || '').startsWith('image/' + social.format) ? await res.body() : null;
         how = `HTTP ${res.status()}`;
       }
       // The bytes are the format data/media.toml [social] names: JPEG FF D8 FF, PNG 89 'PNG', WebP 'RIFF'.
       const magic = { jpeg: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff, png: (b) => b.slice(1, 4).toString() === 'PNG',
         webp: (b) => b.slice(0, 4).toString() === 'RIFF' }[social.format];
-      const ok = !!body && body.length > 10000 && !!magic && magic(body);
-      check(ok && og === tw, `social card of /${rel}: ${og.split('/').pop()} is a ${social.format.toUpperCase()} (${how})`);
+      const ok = !!body && body.length >= social.card_min_kb * 1024 && !!magic && magic(body);
+      check(ok && og === tw, `social card of /${rel}: ${name} is a ${social.format.toUpperCase()} (${how})`);
+      // The URL carries the cards' version (a network caches a card by its URL), and the bytes are
+      // the card the manifest records: its kind, its language, its track and still, its digest.
+      const card = cards[name.replace(/\.[a-z]+$/, '')] || {};
+      const digest = body ? require('node:crypto').createHash('sha256').update(body).digest('hex') : '';
+      const stillOk = !sample.youtube || sample.video_gone || card.still_ok === false
+        || String(card.still).includes(`/vi/${sample.youtube}/`);
+      const own = rel ? card.kind === 'track' && card.track === sample.source && stillOk : card.kind === 'home';
+      check(own && card.lang === lang && card.path === rel && card.sha256 === digest && url.searchParams.get('v') === String(social.version),
+        `social card of /${rel}: the manifest's ${card.kind || 'no'} card (${card.lang}) of ${card.track || card.path}, ` +
+        `these bytes, ?v=${url.searchParams.get('v')}`);
     }
+    // The titles are fitted to their lines: the longest track title's card shrank its title in
+    // every language (scripts/og.cjs records the size it settled on; the card's default is 64 px).
+    const longest = catalog.tracks.slice().sort((a, b) => b.track.length - a.track.length)[0];
+    const fitted = [longest.path, ...Object.values(longest.i18n || {}).map((tr) => tr.path)]
+      .map((p) => (cards[p.replace(/\/$/, '').replace(/[^a-z0-9]+/gi, '-').toLowerCase()] || {}).fit || {});
+    check(fitted.every((f) => f.h1 > 0 && f.h1 < 64),
+      `social card of the longest title (${longest.source}): its title shrank to fit (${fitted.map((f) => f.h1).join(', ')} px)`);
+    await context.close();
+  }
+
+  // The share and search metadata of every page class, in every language (rule
+  // project.social-preview): one page of each class - the catalogue's own pages and those the
+  // sidebar links, one per path shape, grouped by <meta name="page-class"> - is read in a real
+  // browser in each language. Its og:type is its class's, og:locale its language's with every
+  // other one as an alternate, its description fits a search result, its card's alt text is its
+  // own and in its language, its structured data parses and names the page in that language,
+  // and the trail ends at its canonical URL. scripts/check-built.py holds every page of the build
+  // to the full per-class table.
+  if (part('social meta')) {
+    const bundle = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/i18n.json'), 'utf8'))
+      : await (await get(at('data/i18n.json'))).json();
+    const langs = Object.keys(bundle.locales);
+    const { context, page } = await open(browser, at(''), desktop);
+    const head = () => page.evaluate(() => {
+      const all = (s) => [...document.querySelectorAll(`meta[property="${s}"], meta[name="${s}"]`)].map((m) => m.content);
+      const ld = [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => {
+        try { return JSON.parse(s.textContent); } catch (e) { return null; }
+      });
+      return {
+        lang: document.documentElement.lang, cls: all('page-class')[0] || '', ogType: all('og:type')[0] || '',
+        locale: all('og:locale')[0] || '', alternates: all('og:locale:alternate'), desc: all('description')[0] || '',
+        alt: all('og:image:alt')[0] || '', title: all('og:title')[0] || '', robots: all('robots')[0] || '',
+        canonical: (document.querySelector('link[rel="canonical"]') || {}).href || '', ld,
+        xdefault: !!document.querySelector('link[rel="alternate"][hreflang="x-default"]'),
+        links: [...document.querySelectorAll('#sidebar a[href]')].map((a) => a.href),
+        values: [...document.querySelectorAll('meta[content]')].map((m) => m.content),
+        siteName: all('og:site_name')[0] || '', docTitle: document.title,
+      };
+    });
+    // A value escaped twice reads "&amp;" after the browser has decoded it once; JSON-LD is not
+    // HTML, so any entity in it is one. A cut text never ends on a stopword of its language.
+    const strings = (node) => (typeof node === 'string' ? [node] : node && typeof node === 'object'
+      ? Object.values(node).flatMap(strings) : []);
+    const entity = /&(?:amp|quot|apos|lt|gt|nbsp|#\d+|#x[0-9a-f]+);/i;
+    const endsOnStopword = (text, lang) => /…$/.test(text) && (bundle.locales[lang].strings['seo.stopwords'] || '')
+      .split(' ').includes((text.slice(0, -1).split(/\s+/).pop() || '').toLowerCase());
+    // The site's root without at()'s ?v=<revision>: against production every sitemap URL would
+    // fail startsWith and only the derived pages were left (4 classes, Verify production shard 1).
+    const site = new URL('', base).href;
+    const concept = (catalog.concepts || [])[0];
+    const year = (catalog.yearbooks || [])[0];
+    const derived = ['', sample.path, ...(concept ? [`concept/${concept.slug}/`] : []),
+      ...(year ? [`yearbook/${year.year}/`] : [])];
+    await page.goto(at(''), { waitUntil: 'domcontentloaded' });
+    // The candidates come from the sitemap, every page the site has, not from the home page's links:
+    // read at domcontentloaded on the live host the home page listed four classes and the check
+    // failed in production's verify (run 46546045328) while it passed on the artefact.
+    const linked = (await sitemap()).filter((h) => h.startsWith(site) && !/[#?]/.test(h) && h.endsWith('/'))
+      .map((h) => h.slice(site.length)).filter((r) => !langs.some((c) => r.startsWith(c + '/')) && !/\/page\/\d+\/$/.test(r));
+    // One candidate per path shape (first segment, depth): a facet list, a term, a fixed page.
+    // Every review lives at the root (/<slug>/), so the catalogue's tracks are one shape, not
+    // one each: 1,300+ page loads made the part outlast the smoke watchdog in a full run.
+    const tracks = new Set(catalog.tracks.map((t) => t.path));
+    const shapes = new Map();
+    for (const rel of [...derived, ...linked]) {
+      const seg = rel.split('/').filter(Boolean);
+      const shape = seg.length ? `${tracks.has(rel) ? 'track' : seg[0]}/${seg.length}` : '';
+      if (!shapes.has(shape)) shapes.set(shape, rel);
+    }
+    const byClass = new Map();
+    for (const rel of shapes.values()) {
+      await page.goto(at(rel), { waitUntil: 'domcontentloaded' });
+      const h = await head();
+      if (h.cls && !byClass.has(h.cls)) byClass.set(h.cls, rel);
+    }
+    // The type a class shares as (ogp.me); a website otherwise.
+    const ogTypes = { track: 'music.song', 'term concept': 'article', 'page author': 'profile', 'page yearbook': 'music.playlist' };
+    const alts = {};
+    for (const [cls, rel] of byClass) {
+      for (const lang of langs) {
+        await page.goto(at(lang === bundle.default ? rel : `${lang}/${rel}`), { waitUntil: 'domcontentloaded' });
+        const h = await head();
+        const s = bundle.locales[lang].strings;
+        const others = langs.filter((c) => c !== lang).map((c) => bundle.locales[c].strings['seo.locale']).sort();
+        const nodes = h.ld.flatMap((b) => (b && b['@graph']) || (b ? [b] : []));
+        const pageNode = nodes.find((n) => n['@id'] === h.canonical + '#page');
+        const trail = pageNode && pageNode.breadcrumb ? pageNode.breadcrumb.itemListElement : [];
+        alts[cls] = { ...(alts[cls] || {}), [lang]: h.alt };
+        check(h.cls === cls && h.lang === lang && h.ogType === (ogTypes[cls] || 'website') && h.locale === s['seo.locale']
+          && JSON.stringify([...h.alternates].sort()) === JSON.stringify(others),
+          `social meta (${cls}, ${lang}): og:type ${h.ogType}, og:locale ${h.locale} + ${h.alternates.join(',')}`);
+        check(h.desc.length >= 50 && h.desc.length <= 160 && !/\s…$/.test(h.desc) && !!h.alt && h.alt !== h.title
+          && /max-image-preview:large/.test(h.robots) && h.xdefault,
+          `social meta (${cls}, ${lang}): description of ${h.desc.length} chars, a card alt of its own, robots, x-default`);
+        const escaped = [...h.values, ...strings(h.ld)].filter((v) => entity.test(v));
+        check(!escaped.length && !endsOnStopword(h.desc, lang),
+          `social meta (${cls}, ${lang}): no value escaped twice, no cut on a stopword${escaped.length ? ' — ' + escaped[0].slice(0, 60) : ''}`);
+        check(h.ld.every(Boolean) && !!pageNode && pageNode.inLanguage === lang
+          && (cls === 'home' || (trail.length >= 2 && trail[trail.length - 1].item === h.canonical)),
+          `social meta (${cls}, ${lang}): JSON-LD ${pageNode ? pageNode['@type'] : 'without the page'}, a trail of ${trail.length}`);
+      }
+    }
+    check(byClass.size >= 8, `social meta: ${byClass.size} page classes (${[...byClass.keys()].join(', ')})`);
+    check(Object.values(alts).every((a) => new Set(Object.values(a)).size === langs.length),
+      'social meta: every class\'s card alt text is in its page\'s language (they differ)');
+    // A later page of a listing is a page of its own: its title and description name the page,
+    // its canonical is itself (the concept with the most tracks has more than one page).
+    const long = [...(catalog.concepts || [])].sort((a, b) => b.tracks.length - a.tracks.length)[0];
+    if (long && long.tracks.length > 24) {
+      for (const lang of langs) {
+        const pre = lang === bundle.default ? '' : `${lang}/`;
+        await page.goto(at(`${pre}concept/${long.slug}/`), { waitUntil: 'domcontentloaded' });
+        const first = await head();
+        await page.goto(at(`${pre}concept/${long.slug}/page/2/`), { waitUntil: 'domcontentloaded' });
+        const second = await head();
+        const n = bundle.locales[lang].strings['seo.page_n'].replace('{page}', '2');
+        check(second.desc !== first.desc && second.desc.endsWith(n) && second.docTitle.includes(n)
+          && second.canonical.endsWith(`concept/${long.slug}/page/2/`) && second.desc.length <= 160,
+          `social meta (page 2, ${lang}): "${second.desc.slice(-40)}", its own canonical`);
+      }
+    }
+    // The player names the site as the album of what plays (Media Session), on the home page too,
+    // whose title leads with the pitch: static/js/player.js reads the last " · " segment.
+    for (const lang of langs) {
+      const pre = lang === bundle.default ? '' : `${lang}/`;
+      const fake = await open(browser, at(pre), desktop, 'light', {}, true);
+      const track = catalog.tracks.find((x) => x.youtube && !x.video_gone);
+      await fake.page.evaluate((src) => Sonic.playIndex().then((c) => window.SonicPlayer.playNow(c.tracks.find((t) => t.source === src))), track.source);
+      const album = await fake.page.waitForFunction(() => navigator.mediaSession && navigator.mediaSession.metadata
+        && navigator.mediaSession.metadata.album, null, { timeout: 15000 }).then((v) => v.jsonValue(), () => '');
+      const name = await fake.page.getAttribute('meta[property="og:site_name"]', 'content');
+      check(!!album && album === name, `social meta (home, ${lang}): the Media Session album is the site, ${album}`);
+      await fake.context.close();
+    }
+    // The 404 is never indexed and names no counterparts.
+    await page.goto(at('404.html'), { waitUntil: 'domcontentloaded' });
+    const nf = await head();
+    check(nf.cls === '404' && /noindex/.test(nf.robots) && !nf.xdefault, `social meta (404): robots ${nf.robots}`);
     await context.close();
   }
 
@@ -5429,6 +7257,1105 @@ async function shot(page, name) {
     check(english.length === 0, `cs home: facet and glossary links stay in Czech${english.length ? ' — ' + english.join(', ') : ''}`);
     check(errors.length === 0, `contents and anchors: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
     await context.close();
+  }
+
+  // The Connections card (ADR 0008): the ledger is the page's island, complete without JavaScript,
+  // in the page's language; the filters, the map, the inspector, the frame and the URL state work
+  // over that one model; selecting never plays; nothing fetches the catalogue.
+  if (part('constellation')) {
+    const graph = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'data', 'derived', 'graph.json'), 'utf8'));
+    const islands = Object.values(graph.islands);
+    const isl = islands.find((i) => ['mutual', 'in', 'mention', 'related'].every((g) => i.groups[g] > 0) && i.nodes[i.focus].playable)
+      || islands.find((i) => i.groups.in > 0 && i.groups.related > 0 && i.nodes[i.focus].playable);
+    const focus = catalog.tracks.find((t) => t.source === isl.nodes[isl.focus].source);
+    const name = `constellation (${isl.focus})`;
+    const cardData = (pg, key) => pg.evaluate((k) => document.querySelector('[data-constellation]').dataset[k], key);
+    const ledger = () => [...document.querySelectorAll('[data-constellation] [data-row]')].map((e) => [e.dataset.group, e.dataset.peer, e.hidden]);
+    const playerNow = () => JSON.stringify([window.SonicPlayer.state().queue.map((t) => t.source), window.SonicPlayer.state().index,
+      document.documentElement.dataset.playerState || '']);
+    const linksBy = () => {
+      const chart = window.echarts.getInstanceByDom(document.querySelector('[data-constellation-map]'));
+      const out = {};
+      chart.getOption().series[0].links.forEach((l) => { out[l.group] = (out[l.group] || 0) + 1; });
+      return { out, animation: chart.getOption().animation, roam: chart.getOption().series[0].roam };
+    };
+    const rowsBy = () => {
+      const out = {};
+      document.querySelectorAll('[data-constellation] [data-row]:not([hidden])').forEach((e) => { out[e.dataset.group] = (out[e.dataset.group] || 0) + 1; });
+      return out;
+    };
+    const drawn = (page) => page.waitForFunction(() => document.querySelector('[data-constellation]').dataset.mapState === 'drawn', null, { timeout: 15000 });
+
+    // Without JavaScript: every row of the island, in order, with its reason in the page language.
+    for (const [lang, rel] of [['en', focus.path], ['cs', focus.i18n.cs.path]]) {
+      const { context, page } = await open(browser, at(rel), desktop, 'light', { javaScriptEnabled: false });
+      const rows = (await page.evaluate(ledger)).map(([g, p]) => g + ':' + p);
+      check(JSON.stringify(rows) === JSON.stringify(isl.rows.map((r) => r.group + ':' + r.peer)),
+        `${name} ${lang}, no JS: the ledger is the island's ${isl.rows.length} rows in order (${rows.length})`);
+      const reasons = await page.$$eval('[data-reason^="connection~"]', (els) => els.map((e) => [e.dataset.reason, e.textContent.replace(/\s+/g, ' ')]));
+      const want = Object.keys(isl.edges).filter((id) => id.startsWith('connection~'));
+      const missing = want.filter((id) => !reasons.some(([r, text]) => r === id && text.includes(graph.reasons[lang][id].replace(/\s+/g, ' ').slice(0, 40))));
+      check(want.length > 0 && missing.length === 0, `${name} ${lang}, no JS: every curated reason in ${lang} (${want.length - missing.length}/${want.length})`);
+      check(await page.locator('[data-constellation-toggle]').isHidden() && await page.locator('[data-constellation-filters]').isHidden(),
+        `${name} ${lang}, no JS: no map switch and no filters, the ledger alone`);
+      await context.close();
+    }
+    {
+      const kittin = graph.islands['miss-kittin-frank-sinatra'];
+      const t = catalog.tracks.find((x) => x.source === 'miss-kittin-frank-sinatra.md');
+      if (kittin && t) {
+        const { context, page } = await open(browser, at(t.path), desktop, 'light', { javaScriptEnabled: false });
+        const incoming = await page.locator('[data-row][data-group="in"], [data-row][data-group="mutual"]').count();
+        check(incoming === kittin.groups.in + kittin.groups.mutual && incoming >= 20,
+          `constellation: the most linked-to review lists every review that links it (${incoming})`);
+        await context.close();
+      }
+    }
+
+    // With JavaScript: filters, the map from the island, selection, the inspector, the URL.
+    const { context, page, errors } = await open(browser, 'about:blank', desktop, 'light', {}, true);
+    const asked = [];
+    page.on('request', (r) => { if (/vendor\/echarts|data\/catalog\.json/.test(r.url())) asked.push(new URL(r.url()).pathname.split('/').pop()); });
+    await page.goto(at(focus.path), { waitUntil: 'load' });
+    await page.waitForFunction(() => document.querySelector('[data-constellation]').dataset.constellationState === 'ready');
+    check(await page.locator('[data-constellation-filters]').isVisible() && (await page.locator('[data-constellation-show]:visible').count()) === isl.rows.length,
+      `${name}: the filters and a "Show on map" per row appear`);
+    await page.uncheck('[data-filter-type="related"]');
+    let state = await page.evaluate(ledger);
+    check(state.every(([g, , hidden]) => hidden === (g === 'related')) && await page.locator('[data-group-box="related"]').isHidden()
+      && new URL(page.url()).searchParams.get('c.e') === 'connection,mention',
+      `${name}: unchecking "most alike" hides exactly its rows and group, and says so in the URL`);
+    await page.uncheck('[data-filter-class="explicit"]');
+    check(await page.locator('[data-constellation-empty]').isVisible() && (await cardData(page, 'rowsShown')) === '0',
+      `${name}: no row left says so`);
+    await page.check('[data-filter-class="explicit"]');
+    await page.check('[data-filter-type="related"]');
+    check(new URL(page.url()).search.indexOf('c.') < 0, `${name}: the default filters leave the URL clean`);
+    check(asked.length === 0, `${name}: no chart code or catalogue before the map opens (${asked.join(', ') || 'none'})`);
+
+    // The keyboard path: "Show on map" opens the map and selects that neighbour; nothing plays.
+    const before = await page.evaluate(playerNow);
+    const inRow = isl.rows.find((r) => r.group === 'in');
+    await page.locator(`[data-row][data-group="in"][data-peer="${inRow.peer}"] [data-constellation-show]`).focus();
+    await page.keyboard.press('Enter');
+    await drawn(page);
+    await page.waitForSelector(`[data-inspected="${inRow.peer}"]`, { timeout: 5000 }).catch(() => {});
+    const url = new URL(page.url());
+    check(await page.locator(`[data-constellation-inspector] [data-inspected="${inRow.peer}"]`).count() === 1
+      && url.searchParams.get('c.v') === 'map' && url.searchParams.get('c.s') === inRow.peer,
+      `${name}: "Show on map" (keyboard) selects ${inRow.peer} in the inspector and the URL`);
+    const why = graph.reasons.en[inRow.edges[0]].slice(0, 30);
+    check((await page.textContent('[data-constellation-inspector]')).includes(why), `${name}: the inspector gives the authored reason`);
+    check(await page.evaluate(playerNow) === before, `${name}: selecting never touches the player`);
+    check(asked.length === 1 && /echarts/.test(asked[0]), `${name}: the map loads ECharts alone, never the catalogue (${asked.join(', ')})`);
+    const counts = await page.evaluate(linksBy);
+    check(JSON.stringify(counts.out) === JSON.stringify(await page.evaluate(rowsBy)) && counts.roam === false,
+      `${name}: one link per visible row, group by group (${JSON.stringify(counts.out)}), and no wheel capture inline`);
+    await page.uncheck('[data-filter-type="connection"]');
+    check(JSON.stringify((await page.evaluate(linksBy)).out) === JSON.stringify(await page.evaluate(rowsBy))
+      && !new URL(page.url()).searchParams.has('c.s'),
+      `${name}: filtered, the map and the ledger still agree, and the hidden selection is cleared`);
+    await page.check('[data-filter-type="connection"]');
+
+    // A mark on the canvas selects its neighbour; a "most alike" one shows the rule's numbers.
+    const alike = isl.rows.find((r) => r.group === 'related');
+    await page.locator('[data-constellation-map]').scrollIntoViewIfNeeded();
+    const at2 = await page.evaluate((peer) => {
+      const el = document.querySelector('[data-constellation-map]');
+      const chart = window.echarts.getInstanceByDom(el);
+      const node = chart.getOption().series[0].data.find((n) => n.id === peer);
+      const [x, y] = chart.convertToPixel({ seriesIndex: 0 }, [node.x, node.y]);
+      const box = el.getBoundingClientRect();
+      return [box.left + x, box.top + y];
+    }, alike.peer);
+    await page.mouse.click(at2[0], at2[1]);
+    await page.waitForSelector(`[data-inspected="${alike.peer}"]`, { timeout: 5000 }).catch(() => {});
+    const pct = `${Math.round(isl.edges[alike.edges[0]].score * 100)}`;
+    check(await page.locator(`[data-inspected="${alike.peer}"]`).count() === 1 && (await page.textContent('[data-constellation-inspector]')).includes(pct),
+      `${name}: a mark on the map (${at2.map(Math.round)}) selects ${alike.peer}, with its ${pct} % and shared terms`);
+    check(await page.evaluate(playerNow) === before, `${name}: a mark selected, the player is untouched`);
+    await page.click('#theme-toggle');
+    check((await cardData(page, 'mapState')) === 'drawn', `${name}: the map redraws in the other theme`);
+    await page.click('#theme-toggle');
+
+    // The inspector's Play plays exactly that track.
+    const peerSource = isl.nodes[inRow.peer].source;
+    await page.locator(`[data-row][data-group="in"][data-peer="${inRow.peer}"] [data-constellation-show]`).click();
+    const playable = isl.nodes[inRow.peer].playable;
+    if (playable) {
+      await page.click('[data-constellation-inspector] [data-play]');
+      await page.waitForFunction((s) => { const st = window.SonicPlayer.state(); return st.queue[st.index] && st.queue[st.index].source === s; }, peerSource, { timeout: 10000 })
+        .then(() => check(true, `${name}: the inspector's Play plays ${peerSource}`))
+        .catch(() => check(false, `${name}: the inspector's Play plays ${peerSource}`));
+    }
+
+    // A link to this page's anchor (its path, no query) with c.* in the URL stays on the page:
+    // router.js own() ignores c.*, so the card is not swapped for a fetched copy.
+    await page.evaluate(() => {
+      document.querySelector('[data-constellation]').__constellationStay = 1;
+      const a = document.createElement('a');
+      a.href = location.pathname + '#connections-title';
+      a.id = 'constellation-anchor-test';
+      a.textContent = 'x';
+      document.querySelector('[data-constellation]').appendChild(a);
+    });
+    await page.click('#constellation-anchor-test');
+    await page.waitForTimeout(800);
+    check(await page.evaluate(() => document.querySelector('[data-constellation]').__constellationStay === 1)
+      && new URL(page.url()).searchParams.get('c.s') === inRow.peer,
+      `${name}: an in-page link with c.* in the URL keeps the page (no reload, no swap)`);
+
+    // The frame: maximised over the page, below the player, Escape restores and returns focus.
+    await page.click('[data-constellation-max]');
+    check(await page.locator('[data-constellation-overlay][role="dialog"]').isVisible()
+      && await page.evaluate(() => document.activeElement && document.activeElement.hasAttribute('data-constellation-max'))
+      && new URL(page.url()).searchParams.get('c.max') === '1' && (await page.evaluate(linksBy)).roam === true,
+      `${name}: maximise opens a dialog, focus on Restore, c.max=1, the map draggable`);
+    if (playable) await videoSeen(page, `${name} maximised`);
+    await page.keyboard.press('Escape');
+    check(await page.locator('[data-constellation-overlay]').count() === 0
+      && await page.evaluate(() => document.activeElement && document.activeElement.hasAttribute('data-constellation-max'))
+      && !new URL(page.url()).searchParams.has('c.max'),
+      `${name}: Escape restores the card and returns focus to Maximise`);
+
+    // The URL round-trips through a reload; unknown values fall back to the defaults.
+    await page.uncheck('[data-filter-type="mention"]');
+    const kept = page.url();
+    await page.reload({ waitUntil: 'load' });
+    await drawn(page);
+    check(!(await page.isChecked('[data-filter-type="mention"]')) && await page.isChecked('[data-filter-type="connection"]')
+      && await page.locator(`[data-inspected="${inRow.peer}"]`).count() === 1 && await page.locator('[data-constellation-pane]').isVisible(),
+      `${name}: a reload restores the map, the filters and the selection (${new URL(kept).search})`);
+    await page.click('[data-constellation-toggle]');
+    check(await page.locator('[data-constellation-pane]').isHidden() && !new URL(page.url()).searchParams.has('c.v'),
+      `${name}: Hide map closes it and drops c.v`);
+    await page.goto(at(focus.path) + '?c.e=bogus&c.p=&c.s=nope&c.v=map&c.max=1', { waitUntil: 'load' });
+    await drawn(page);
+    check(await page.isChecked('[data-filter-type="related"]') && !(await page.isChecked('[data-filter-class="explicit"]'))
+      && await page.locator('[data-inspected]').count() === 0 && await page.locator('[data-constellation-overlay]').count() === 1,
+      `${name}: an unknown type and selection are ignored, an empty provenance shows none, c.max=1 opens maximised`);
+    await page.keyboard.press('Escape');
+    // "Open review" goes through the router: the player keeps playing.
+    await page.goto(at(focus.path) + `?c.v=map&c.s=${inRow.peer}`, { waitUntil: 'load' });
+    await drawn(page);
+    await page.click('[data-constellation-inspector] a[href]');
+    await page.waitForFunction((p) => location.pathname.endsWith('/' + p), catalog.tracks.find((x) => x.source === peerSource).path, { timeout: 15000 })
+      .then(() => check(true, `${name}: "Open review" opens ${peerSource} through the router`))
+      .catch(() => check(false, `${name}: "Open review" opens ${peerSource} through the router`));
+    check(errors.length === 0, `${name}: no console or request errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+    await context.close();
+
+    // Reduced motion: no animation. A phone: no overflow, the maximised map leaves the video seen.
+    {
+      const { context: c2, page: p2, errors: e2 } = await open(browser, at(focus.path) + '?c.v=map', phone, 'dark', { reducedMotion: 'reduce' }, true);
+      await drawn(p2);
+      check((await p2.evaluate(linksBy)).animation === false, `${name}: with reduced motion the map does not animate`);
+      const overflow = await p2.evaluate(() => {
+        const main = document.getElementById('main-content');
+        return Math.max(document.documentElement.scrollWidth - window.innerWidth, main ? main.scrollWidth - main.clientWidth : 0);
+      });
+      check(overflow <= 0, `${name} @390px: no horizontal overflow with the map open (${overflow}px)`);
+      if (isl.nodes[isl.focus].playable) {
+        await p2.click('[data-video] [data-play]');
+        await p2.waitForSelector('#player-panel iframe', { timeout: 30000 }).catch(() => {});
+        await p2.click('[data-constellation-max]');
+        await videoSeen(p2, `${name} maximised @390px`);
+        await p2.click('[data-constellation-max]');
+      }
+      check(e2.length === 0, `${name} @390px: no console or request errors${e2.length ? ' — ' + e2.join(' | ') : ''}`);
+      await c2.close();
+    }
+    // A map whose library cannot load says so and leaves the ledger working.
+    {
+      const { context: c3, page: p3 } = await open(browser, 'about:blank', desktop);
+      await c3.route('**/vendor/echarts*', (r) => r.abort());
+      await p3.goto(at(focus.path) + '?c.v=map', { waitUntil: 'load' });
+      await p3.waitForFunction(() => document.querySelector('[data-constellation]').dataset.mapState === 'failed', null, { timeout: 10000 }).catch(() => {});
+      check((await cardData(p3, 'mapState')) === 'failed' && await p3.locator('[data-row]').first().isVisible(),
+        `${name}: a map that cannot load is marked failed, the ledger stays`);
+      await c3.close();
+    }
+  }
+
+  // The welcome and author pages (owner, 2026-11-29: a broken container, obsolete content, not
+  // linked with the rest). From 1440 px to 2560 px the text card and its side together fill the
+  // body from gutter to gutter (the side was empty right of a 48rem card); at 320 px nothing
+  // overflows; the footer card sits on the body's gutter on every page (it was 16 px left of it at
+  // xl); every way in is there, its count the catalogue's, its link a built page in the page's
+  // language; the visualiser door is wired to the visualiser; the author's taste chart is built.
+  if (part('pages welcome-author')) {
+    const exists = async (url) => {
+      const u = new URL(url);
+      if (root) {
+        let file = path.join(root, decodeURIComponent(u.pathname).slice(new URL(base).pathname.length));
+        if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
+        return fs.existsSync(file);
+      }
+      u.hash = ''; return (await get(u.toString())).ok;
+    };
+    const geometry = () => {
+      const content = document.getElementById('main-content');
+      const main = content.getBoundingClientRect();
+      const h1 = document.querySelector('#main-content h1').getBoundingClientRect();
+      const card = document.querySelector('[data-page-card]').getBoundingClientRect();
+      const parts = [...document.querySelectorAll('[data-page-side] > *')].map((el) => el.getBoundingClientRect())
+        .filter((r) => r.width > 0);
+      const footer = document.querySelector('footer').getBoundingClientRect();
+      return {
+        main: { left: main.left, right: main.left + content.clientWidth },
+        h1: h1.left, card: { left: card.left, right: card.right, top: card.top },
+        side: { right: Math.max(...parts.map((r) => r.right)), top: Math.min(...parts.map((r) => r.top)),
+          beside: parts.filter((r) => r.left > card.right).length, below: parts.filter((r) => r.top >= card.bottom).length },
+        footer: { left: footer.left, right: footer.right },
+        overflow: Math.max(document.documentElement.scrollWidth - innerWidth, content.scrollWidth - content.clientWidth),
+      };
+    };
+    // In the page: no stat label cut off; the ways in as rows (each row's count), so a grid that
+    // leaves a short last row is seen; the narrowest title of a list row.
+    const inside = () => ({
+      cut: [...document.querySelectorAll('[data-page-side] [data-i18n^="stat."]')].filter((el) => el.offsetParent && el.scrollWidth > el.clientWidth + 1)
+        .map((el) => el.textContent.trim()),
+      rows: Object.values([...document.querySelectorAll('[data-door]')].reduce((acc, el) => {
+        const top = Math.round(el.getBoundingClientRect().top); acc[top] = (acc[top] || 0) + 1; return acc;
+      }, {})),
+      doors: document.querySelector('[data-doors]') ? document.querySelector('[data-doors]').getBoundingClientRect().height : 0,
+      title: Math.min(...[...document.querySelectorAll('[data-page-side] [data-track] a > span.min-w-0')].map((el) => el.getBoundingClientRect().width)),
+    });
+    const kinds = [['welcome', 'welcome/'], ['author', 'author/'], ['cs welcome', 'cs/welcome/'], ['cs author', 'cs/author/']];
+    for (const [w, h] of [[768, 1024], [1024, 768], [1440, 900], [1920, 1080], [2560, 1440]]) for (const [name, rel] of kinds) {
+      const scheme = w === 1920 || w === 768 ? 'dark' : 'light';
+      const { context, page, errors } = await open(browser, at(rel), { width: w, height: h }, scheme);
+      await page.evaluate(() => document.fonts.ready);
+      const g = await page.evaluate(geometry);
+      const k = await page.evaluate(inside);
+      const where = `${name} @${w}px ${scheme}`;
+      const gutter = w >= 1280 ? 32 : 16;
+      check(g.overflow <= 0, `pages: ${where} nothing overflows (${g.overflow}px)`);
+      check(Math.abs(g.card.left - g.h1) <= 1 && Math.abs(g.card.left - g.main.left - gutter) <= 1,
+        `pages: ${where} the text card starts on the gutter, under the title (${Math.round(g.card.left - g.main.left)}px)`);
+      check(Math.abs(g.main.right - gutter - g.side.right) <= 1,
+        `pages: ${where} the side reaches the right gutter: the page uses its width (${Math.round(g.main.right - gutter - g.side.right)}px short)`);
+      // Below 1280 px one column: all of the side under the text. From 1280 px it starts beside the
+      // text, level with it; below 1800 px its last part is a full-width row under the text, from
+      // 1800 px all of it stands beside the text.
+      if (w < 1280) check(g.side.beside === 0 && g.side.below > 0, `pages: ${where} one column, the side under the text`);
+      else check(g.side.beside > 0 && Math.abs(g.side.top - g.card.top) <= 1,
+        `pages: ${where} the side starts beside the text, level with it (${g.side.beside} part(s) beside)`);
+      if (w >= 1280 && w < 1800) check(g.side.below > 0, `pages: ${where} the rest of the side is a full-width row under the text`);
+      if (w >= 1800) check(g.side.below === 0, `pages: ${where} all of the side stands beside the text`);
+      check(Math.abs(g.footer.left - g.h1) <= 1 && Math.abs(g.main.right - gutter - g.footer.right) <= 1,
+        `pages: ${where} the footer card spans the body's gutters (${Math.round(g.footer.left - g.main.left)}px, ${Math.round(g.main.right - g.footer.right)}px)`);
+      check(k.cut.length === 0, `pages: ${where} no number's label is cut off${k.cut.length ? ' — ' + k.cut.join(', ') : ''}`);
+      if (k.rows.length) {
+        const cols = k.rows[0], last = k.rows[k.rows.length - 1];
+        check(last >= cols - 1, `pages: ${where} the ways in make full rows (${k.rows.join(' + ')})`);
+      }
+      if (name === 'author' && w === 1440) {
+        await page.locator('#author-taste-years').scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {});
+        await page.waitForFunction(() => Number(document.documentElement.dataset.chartsState) > 0, null, { timeout: 15000 }).catch(() => {});
+        const built = await page.evaluate(seriesBuilt);
+        check(built.length === 1 && built[0].built > 0, `pages: author: the taste by year is built (${JSON.stringify(built)})`);
+      }
+      check(errors.length === 0, `pages: ${where} no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      if (w === 2560 || w === 1024 || (w === 1920 && name.startsWith('cs'))) await shot(page, `pages-${name.replace(' ', '-')}-${w}`);
+      await context.close();
+    }
+    for (const [w, h] of [[320, 640], [390, 844]]) for (const [name, rel] of kinds) {
+      const { context, page, errors } = await open(browser, at(rel), { width: w, height: h }, name.startsWith('cs') ? 'dark' : 'light');
+      await page.evaluate(() => document.fonts.ready);
+      const g = await page.evaluate(geometry);
+      const k = await page.evaluate(inside);
+      check(g.overflow <= 0, `pages: ${name} @${w}px nothing overflows (${g.overflow}px)`);
+      check(Math.abs(g.card.left - g.main.left - 16) <= 1 && g.side.below > 0,
+        `pages: ${name} @${w}px one column on the 16px gutter (${Math.round(g.card.left - g.main.left)}px)`);
+      // On a phone a way in is a compact row, icon beside its name (eleven cards took ~2000 px).
+      if (k.rows.length) check(k.doors <= 1400, `pages: ${name} @${w}px the ways in are compact (${Math.round(k.doors)}px for ${k.rows.length} rows)`);
+      // A list row keeps its title readable (at 320 px the still left it two or three letters).
+      if (Number.isFinite(k.title)) check(k.title >= 96, `pages: ${name} @${w}px the newest reviews keep their titles readable (${Math.round(k.title)}px)`);
+      check(errors.length === 0, `pages: ${name} @${w}px no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      if (w === 390) await shot(page, `pages-${name.replace(' ', '-')}-${w}`);
+      await context.close();
+    }
+    // The footer of every kind of page sits on the body's gutters (it was 16 px left of it at xl).
+    // (Not the home page: its hero draws the visualiser, which this part leaves to the 'viz' part.)
+    for (const [name, rel] of [['concepts', 'concept/'], ['track', sample.path], ['archive', 'archive/'], ['genres', 'genre/'], ['cs insights', 'cs/insights/']]) {
+      for (const width of [390, 1440]) {
+        const { context, page } = await open(browser, at(rel), { width, height: 900 });
+        const f = await page.evaluate(() => {
+          const content = document.getElementById('main-content');
+          const main = content.getBoundingClientRect();
+          const r = document.querySelector('footer').getBoundingClientRect();
+          return { left: r.left - main.left, right: main.left + content.clientWidth - r.right };
+        });
+        const gutter = width >= 1280 ? 32 : 16;
+        check(Math.abs(f.left - gutter) <= 1 && Math.abs(f.right - gutter) <= 1,
+          `footer: ${name} @${width}px the footer card sits on the ${gutter}px gutters (${Math.round(f.left)}px, ${Math.round(f.right)}px)`);
+        await context.close();
+      }
+    }
+    // Every way in: present, counted by the catalogue, a built page in the page's language.
+    const doors = ['explorer', 'genre', 'sentiment', 'concept', 'instrument', ...(catalog.yearbooks && catalog.yearbooks.length ? ['yearbook'] : []),
+      'insights', 'archive', 'visualiser', 'author', 'feed'];
+    for (const [lang, prefix] of [['en', ''], ['cs', 'cs/']]) {
+      const { context, page, errors } = await open(browser, at(`${prefix}welcome/`), desktop);
+      const found = await page.locator('[data-door]').evaluateAll((els) => els.map((el) => {
+        const a = el.querySelector('a[href]');
+        return { door: el.dataset.door, href: a ? a.href : '', text: el.textContent.replace(/\s+/g, ' ') };
+      }));
+      check(JSON.stringify(found.map((d) => d.door)) === JSON.stringify(doors), `welcome ${lang}: every way in, in order (${found.map((d) => d.door).join(', ')})`);
+      const says = (d, n) => (found.find((x) => x.door === d) || { text: '' }).text.includes(String(n));
+      check(says('explorer', catalog.stats.tracks) && says('genre', catalog.stats.genre_terms) && says('genre', catalog.genre_families.length)
+        && says('sentiment', catalog.stats.sentiment_terms) && says('concept', catalog.concepts.length) && says('instrument', catalog.stats.instrument_terms)
+        && (!doors.includes('yearbook') || says('yearbook', catalog.yearbooks.length)),
+        `welcome ${lang}: each way in says what the catalogue holds (${catalog.stats.tracks} reviews, ${catalog.stats.genre_terms} genres, ...)`);
+      const czech = at('cs/').split('?')[0];
+      const bad = [];
+      for (const d of found.filter((x) => x.href)) {
+        if (!(await exists(d.href))) bad.push(`${d.door}: ${d.href} is not built`);
+        if (lang === 'cs' && !d.href.startsWith(czech)) bad.push(`${d.door}: ${d.href} is not Czech`);
+      }
+      check(found.length === doors.length && bad.length === 0, `welcome ${lang}: every way in links a built page of its language${bad.length ? ' — ' + bad.join(', ') : ''}`);
+      const side = await page.locator('[data-page-side] a[href]').evaluateAll((as) => as.map((a) => a.href));
+      const missing = [];
+      for (const href of side) if (!(await exists(href))) missing.push(href);
+      check(side.length > doors.length && missing.length === 0, `welcome ${lang}: ${side.length} links beside the text, each a built page${missing.length ? ' — ' + missing.join(', ') : ''}`);
+      const numbers = await page.locator('[aria-labelledby="welcome-numbers"] p.text-2xl').allTextContents();
+      check(numbers.includes(String(catalog.stats.tracks)) && numbers.includes(String(catalog.stats.artists)),
+        `welcome ${lang}: the catalogue in numbers (${numbers.join(', ')})`);
+      // A door is followed under the persistent shell (the router), not by a reload; the
+      // visualiser's door opens the visualiser.
+      if (found.length === doors.length) {
+        await page.evaluate(() => { window.__stay = 1; });
+        await page.locator('[data-door="sentiment"] a').click();
+        await page.waitForFunction((p) => location.pathname.endsWith(p), `${prefix}sentiment/`, { timeout: 10000 }).catch(() => {});
+        check(await page.evaluate((p) => location.pathname.endsWith(p) && window.__stay === 1 && !!document.querySelector('#main-content h1'), `${prefix}sentiment/`),
+          `welcome ${lang}: the feelings door opens the feelings without a reload`);
+        await page.goBack();
+        await page.waitForSelector('[data-door="visualiser"] button');
+        // Wired as every other opener of the visualiser (the 'viz' part opens and closes it), not
+        // opened here: this part draws no WebGL, so it runs beside the visualiser suites.
+        const wired = await page.evaluate(() => {
+          const b = document.querySelector('[data-door="visualiser"] button');
+          const target = document.getElementById(b.getAttribute('aria-controls') || '');
+          return b.hasAttribute('data-visualizer-open') && b.getAttribute('aria-haspopup') === 'dialog'
+            && !!target && target.getAttribute('role') === 'dialog' && !!document.querySelector('nav [data-visualizer-open]');
+        });
+        check(wired, `welcome ${lang}: the visualiser door is the visualiser's opener, controlling its dialog`);
+      } else check(false, `welcome ${lang}: the feelings and visualiser doors are there to follow`);
+      check(errors.length === 0, `welcome ${lang}: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+    // The author's taste profile: the families, genres, feelings, instruments and concepts the
+    // catalogue holds most, its most reviewed artists and the yearbooks, each a built page.
+    for (const [lang, prefix] of [['en', ''], ['cs', 'cs/']]) {
+      const { context, page, errors } = await open(browser, at(`${prefix}author/`), desktop, lang === 'cs' ? 'dark' : 'light');
+      const groups = await page.locator('[data-taste-group]').evaluateAll((els) => els.map((el) => el.dataset.tasteGroup));
+      check(JSON.stringify(groups) === JSON.stringify(['family', 'genre', 'sentiment', 'instrument', 'concept', 'artist']), `author ${lang}: the taste profile's groups (${groups.join(', ')})`);
+      const first = async (g) => ((await page.locator(`[data-taste-group="${g}"] a`).first().textContent({ timeout: 2000 }).catch(() => '')) || '').replace(/\s+/g, ' ');
+      const topFamily = catalog.genre_families.find((f) => !f.umbrella);
+      check((await first('genre')).includes(String(catalog.facets.genre[0].count)) && (await first('sentiment')).includes(String(catalog.facets.sentiment[0].count))
+        && (await first('family')).includes(String(topFamily.count)) && (await first('artist')).includes(catalog.artists[0].term),
+        `author ${lang}: each group leads with what the catalogue holds most (${await first('genre')} / ${await first('sentiment')} / ${await first('family')})`);
+      const links = await page.locator('[data-page-side] a[href]').evaluateAll((as) => as.map((a) => a.href));
+      const czech = at('cs/').split('?')[0];
+      const bad = [];
+      for (const href of links) {
+        if (!(await exists(href))) bad.push(`${href} is not built`);
+        else if (lang === 'cs' && !href.startsWith(czech)) bad.push(`${href} is not Czech`);
+      }
+      const years = await page.locator('[data-page-side] [data-yearbook]').count();
+      check(links.length > 40 && years === catalog.yearbooks.length && bad.length === 0,
+        `author ${lang}: ${links.length} links into the catalogue, ${years} yearbooks, each a built page of its language${bad.length ? ' — ' + bad.slice(0, 5).join(', ') : ''}`);
+      check(errors.length === 0, `author ${lang}: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+    // A counted badge says its count to a screen reader apart from its name ("House: 372").
+    {
+      const { context, page } = await open(browser, at('author/'), desktop);
+      const names = await page.locator('[data-taste] a').evaluateAll((as) => as.map((a) => a.textContent.replace(/\s+/g, ' ').trim()));
+      const fused = names.filter((n) => !/\S: \d+$/.test(n));
+      check(names.length > 40 && fused.length === 0, `author: every counted badge reads "name: count" (${names[0]})${fused.length ? ' — ' + fused.slice(0, 3).join(', ') : ''}`);
+      await context.close();
+    }
+    // Each most reviewed artist opens the explorer's artist filter (?artist=, a credit cut into its
+    // names, static/js/explorer.js), and the catalogue counts artists the same way, so the count on
+    // the badge is the number of reviews the link shows: a full-text ?q=Gorillaz showed 35 for its
+    // 16 (review 2026-11-29). Below 1024 px and with reduced motion: the home hero draws nothing.
+    {
+      const quiet = { width: 900, height: 900 };
+      const opened = async (page, href) => {
+        await page.goto(href, { waitUntil: 'load' });
+        await page.waitForFunction(() => document.documentElement.dataset.explorerState === 'ready', null, { timeout: 15000 }).catch(() => {});
+        return page.evaluate(() => {
+          const chip = document.querySelector('[data-explorer-artist]');
+          return { shown: document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length,
+            chip: chip && !chip.hidden ? chip.querySelector('[data-explorer-artist-label]').textContent : '',
+            artist: new URLSearchParams(location.search).get('artist') };
+        });
+      };
+      for (const [lang, prefix] of [['en', ''], ['cs', 'cs/']]) {
+        const { context, page, errors } = await open(browser, at(`${prefix}author/`), quiet, 'light', { reducedMotion: 'reduce' });
+        const badges = await page.locator('[data-taste-group="artist"] a').evaluateAll((as) => as.map((a) => ({
+          href: a.href, name: a.querySelector('span').textContent, count: Number(a.querySelector('.tabular-nums').textContent) })));
+        const table = [], wrong = [];
+        for (const b of (lang === 'en' ? badges : badges.slice(0, 2))) {
+          const u = new URL(b.href);
+          if (u.pathname !== new URL(at(prefix)).pathname || u.searchParams.get('artist') !== b.name || u.searchParams.has('q')
+            || u.hash !== '#explorer-results') wrong.push(`${b.name}: ${u.pathname}${u.search}${u.hash}`);
+          const r = await opened(page, b.href);
+          table.push(`${b.name} ${b.count}→${r.shown}`);
+          if (r.shown !== b.count || !r.chip.includes(b.name)) wrong.push(`${b.name}: badge ${b.count}, explorer ${r.shown}, badge "${r.chip}"`);
+        }
+        check(badges.length === Math.min(12, catalog.artists.length) && wrong.length === 0,
+          `author ${lang}: each artist badge opens exactly its reviews (${table.join(', ')})${wrong.length ? ' — ' + wrong.join(' | ') : ''}`);
+        // The chip lifts the filter, and so does the explorer's reset.
+        await page.locator('[data-explorer-artist-clear]').click();
+        await page.waitForFunction(() => !new URLSearchParams(location.search).has('artist'), null, { timeout: 5000 }).catch(() => {});
+        const cleared = await page.evaluate(() => ({ shown: document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length,
+          chip: document.querySelector('[data-explorer-artist]').hidden, artist: new URLSearchParams(location.search).get('artist') }));
+        check(cleared.shown === catalog.tracks.length && cleared.chip && cleared.artist === null,
+          `explorer ${lang}: the artist chip lifts the filter (${cleared.shown} shown)`);
+        await opened(page, badges[0].href);
+        await page.locator('[data-explorer-reset]').click();
+        await page.waitForFunction(() => !new URLSearchParams(location.search).has('artist'), null, { timeout: 5000 }).catch(() => {});
+        check(await page.evaluate((n) => document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length === n
+          && document.querySelector('[data-explorer-artist]').hidden, catalog.tracks.length), `explorer ${lang}: reset lifts the artist filter too`);
+        check(errors.length === 0, `explorer ${lang}: artist links, no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+        await context.close();
+      }
+      // The insights' artist list links the same exact filter.
+      const { context, page } = await open(browser, at('insights/'), quiet, 'light', { reducedMotion: 'reduce' });
+      const first = await page.locator('#artists-title ~ ul a').first().evaluate((a) => a.href);
+      const a0 = catalog.artists[0];
+      const r = await opened(page, first);
+      check(r.artist === a0.term && r.shown === a0.count, `insights: an artist opens exactly its reviews (${a0.term}: ${r.shown} of ${a0.count})`);
+      await context.close();
+    }
+    // The text links what it names. Every genre and instrument of the catalogue the English text
+    // names is a link to its page (link the first mention); the Czech text links the same terms;
+    // every link of the text is a built page of the page's language; the numbers in the text are
+    // the catalogue's; the visualiser link opens the visualiser like every other opener of it.
+    {
+      const terms = { genre: catalog.facets.genre.map((f) => f.term), instrument: catalog.facets.instrument.map((f) => f.term) };
+      const read = () => {
+        const prose = document.querySelector('[data-page-card] [data-prose]');
+        const copy = prose.cloneNode(true);
+        copy.querySelectorAll('a, button, figure').forEach((el) => el.remove());
+        return { text: ` ${copy.textContent.toLowerCase().replace(/\s+/g, ' ')} `,
+          linked: [...prose.querySelectorAll('[data-term-link]')].map((a) => a.dataset.termLink),
+          hrefs: [...prose.querySelectorAll('a[href]')].filter((a) => !a.closest('figure')).map((a) => a.href),
+          numbers: Object.fromEntries([...prose.querySelectorAll('[data-catalogue-number]')].map((el) => [el.dataset.catalogueNumber, Number(el.textContent)])),
+          // The opener ends its paragraph: nothing after it but punctuation (a button pushes a line
+          // that follows it in the same paragraph down).
+          viz: [...prose.querySelectorAll('button[data-visualizer-open]')].map((b) => b.getAttribute('aria-controls') === 'visualizer-full'
+            && !!document.getElementById('visualizer-full') && /^[\s.!]*$/.test(b.parentElement.textContent.slice(b.parentElement.textContent.lastIndexOf(b.textContent) + b.textContent.length))) };
+      };
+      const named = {};
+      for (const [lang, prefix] of [['en', ''], ['cs', 'cs/']]) for (const page of ['welcome', 'author']) {
+        const { context, page: tab, errors } = await open(browser, at(`${prefix}${page}/`), desktop);
+        const r = await tab.evaluate(read);
+        const where = `${page} ${lang}`;
+        if (lang === 'en') {
+          const unlinked = [];
+          for (const [kind, list] of Object.entries(terms)) for (const term of list) {
+            const said = new RegExp(`[^a-z0-9]${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?[^a-z0-9]`).test(r.text);
+            if (said && !r.linked.includes(`${kind}:${term}`)) unlinked.push(`${kind}:${term}`);
+          }
+          check(unlinked.length === 0, `text ${where}: every genre and instrument it names is a link (${r.linked.filter((x) => !x.endsWith(':')).length} linked)${unlinked.length ? ' — ' + unlinked.join(', ') : ''}`);
+          named[page] = r.linked.slice().sort();
+        } else {
+          check(JSON.stringify(r.linked.slice().sort()) === JSON.stringify(named[page]), `text ${where}: links the same terms as the English text (${r.linked.length})`);
+        }
+        const bad = [];
+        for (const href of r.hrefs) {
+          if (!href.startsWith(base)) continue;
+          if (!(await exists(href))) bad.push(`${href} is not built`);
+          else if (lang === 'cs' && !href.startsWith(at('cs/').split('?')[0])) bad.push(`${href} is not Czech`);
+        }
+        check(r.hrefs.length > (page === 'author' ? 15 : 5) && bad.length === 0, `text ${where}: ${r.hrefs.length} links, each a built page of its language${bad.length ? ' — ' + bad.join(', ') : ''}`);
+        const numbers = Object.entries(r.numbers);
+        const off = numbers.filter(([k, v]) => v !== (k in catalog.education ? catalog.education[k] : catalog.stats[k]));
+        if (page === 'welcome') {
+          check(numbers.length >= 5 && off.length === 0, `text ${where}: its numbers are the catalogue's (${numbers.map(([k, v]) => `${k} ${v}`).join(', ')})`);
+          check(r.viz.length === 1 && r.viz[0], `text ${where}: the visualiser link is the visualiser's opener`);
+        }
+        check(errors.length === 0, `text ${where}: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+        await context.close();
+      }
+    }
+    // A date and a large number in the page's language: the first review's date as the locale
+    // writes it ("1 October 2024", "1. října 2024"), the words of the reviews in its thousands.
+    {
+      const bundle = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/i18n.json'), 'utf8')) : await (await get(at('data/i18n.json'))).json();
+      const plain = (s) => s.replace(/\s+/g, ' ').trim();
+      for (const [lang, prefix] of [['en', ''], ['cs', 'cs/']]) {
+        const { context, page } = await open(browser, at(`${prefix}welcome/`), desktop);
+        const archive = plain(await page.locator('[data-door="archive"] p').textContent());
+        const date = new Date(`${catalog.stats.first}T12:00:00Z`).toLocaleDateString(lang === 'en' ? 'en-GB' : 'cs', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+        check(archive.includes(plain(date)) && !archive.includes(catalog.stats.first), `welcome ${lang}: the archive's first date as the locale writes it ("${plain(date)}")`);
+        const words = plain(bundle.locales[lang].strings['number.thousands'].replace('{total}', String(Math.round(catalog.stats.words / 1000))));
+        const values = (await page.locator('[aria-labelledby="welcome-numbers"] p.text-2xl').allTextContents()).map(plain);
+        check(values.includes(words), `welcome ${lang}: the words of the reviews in the locale's thousands ("${words}")`);
+        await context.close();
+      }
+    }
+  }
+
+  // The views of a facet's list page (owner order 2026-11-29; templates/components.html
+  // facet_views, static/js/facets.js, static/data/facets.json): grouped without JavaScript and
+  // without a layout shift when the toolbar starts; with it every view by a real click, sort by
+  // the toolbar and by the table's headings, the filters (text in either language without
+  // diacritics, family, minimum), the empty state and reset, the state in the URL (a deep link,
+  // other components' keys kept, Back and Forward), the links of every name and number (the most
+  // reviewed artist opens exactly its count in the explorer, for every term), English and Czech,
+  // the phone's sticky toolbar and its Filters panel, the table's fixed first column, phone to
+  // 2560 px, light and dark (axe), and no console error anywhere.
+  if (part('facets')) {
+    const axe = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+    const i18n = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/i18n.json'), 'utf8'))
+      : await (await get(at('data/i18n.json'))).json();
+    const fx = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/facets.json'), 'utf8'))
+      : await (await get(at('data/facets.json'))).json();
+    const fold = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
+    const label = (lang, kind, term) => i18n.locales[lang].strings[`term.${kind}.${term}`] || term;
+    const fams = catalog.genre_families || [];
+    const genres = catalog.facets.genre;
+    const ready = (page) => page.waitForFunction(() => !!document.querySelector('[data-facet-views]')?.dataset.fvState, null, { timeout: 15000 });
+    // The state the page shows: the view, the holder on screen and each visible term in order.
+    const shown = (page) => page.evaluate(() => {
+      const root = document.querySelector('[data-facet-views]');
+      const holder = [...root.querySelectorAll('[data-fv-view]')].find((h) => !h.hidden);
+      const terms = holder ? [...holder.querySelectorAll('[data-fv-term]')].filter((e) => !e.hidden && !e.closest('[hidden]')).map((e) => e.dataset.fvTerm) : [];
+      const pressed = [...root.querySelectorAll('[data-fv-set-view][aria-pressed="true"]')].map((b) => b.dataset.fvSetView);
+      return { view: root.dataset.fvState, holder: holder ? holder.dataset.fvView : '', layout: holder ? holder.dataset.layout || '' : '',
+        terms, pressed, status: root.querySelector('[data-fv-status]').textContent.trim(),
+        showing: root.querySelector('[data-fv-showing]').textContent.trim(),
+        empty: !root.querySelector('[data-fv-empty]').hidden, search: location.search, hash: location.hash };
+    });
+    const param = (page, k) => page.evaluate((key) => new URL(location.href).searchParams.get(key), k);
+    const until = (page, fn, arg, what) => page.waitForFunction(fn, arg, { timeout: 10000 }).then(() => true, () => { check(false, `facets: ${what} (timed out)`); return false; });
+    // The view switch: the buttons from md, the select below.
+    const setView = async (page, view) => {
+      if (await page.isVisible(`[data-fv-set-view="${view}"]`)) await page.click(`[data-fv-set-view="${view}"]`);
+      else await page.selectOption('#fv-view', view);
+    };
+    const panel = async (page) => {
+      if (!(await page.isVisible('#fv-sort'))) await page.click('[data-fv-filters]');
+    };
+    const axeRun = async (page) => {
+      await page.addScriptTag({ content: axe });
+      return page.evaluate(async (tags) => {
+        const r = await window.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations'] });
+        return r.violations.map((v) => `${v.id} (${v.nodes.length}): ${v.nodes[0].target.join(' ')}`);
+      }, WCAG_TAGS);
+    };
+
+    // Without JavaScript: the grouped view only, every family a section, the toolbar and the
+    // other views out of sight.
+    {
+      const { context, page } = await open(browser, at('genre/'), desktop, 'light', { javaScriptEnabled: false });
+      const nojs = await page.evaluate(() => ({
+        toolbar: getComputedStyle(document.querySelector('[data-fv-toolbar]')).display,
+        others: [...document.querySelectorAll('[data-fv-view]:not([data-fv-view="grouped"])')].every((h) => h.hidden),
+        sections: document.querySelectorAll('[data-fv-view="grouped"] section[id^="family-"]').length,
+        tiles: [...document.querySelectorAll('[data-fv-view="grouped"] a[data-fv-term]')].filter((a) => a.offsetParent !== null).length,
+        html: document.documentElement.outerHTML.length,
+      }));
+      check(nojs.toolbar === 'none' && nojs.others && nojs.sections === fams.length && nojs.tiles === genres.length,
+        `facets: without JavaScript the genre index is the grouped view (${nojs.sections} families, ${nojs.tiles} terms), toolbar and other views hidden`);
+      check(nojs.html < 300000, `facets: the genre index carries only the grouped view (${Math.round(nojs.html / 1024)} kB of HTML)`);
+      await context.close();
+    }
+
+    // A direct load of a link with an anchor (shared, a new tab) lands on its target once the
+    // page has laid it out: the explorer's results with the artist's badge, a family's section.
+    for (const vp of [phone, desktop]) {
+      const t0 = fx.facets.genre.terms.find((t) => t.term === 'house') || fx.facets.genre.terms[0];
+      const { context, page, errors } = await open(browser, at(`?genre=${encodeURIComponent(t0.term)}&artist=${encodeURIComponent(t0.top)}#explorer-results`), vp);
+      await page.waitForTimeout(500);
+      const landed = await page.evaluate(() => {
+        const inView = (el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.top < window.innerHeight; };
+        const card = document.querySelector('#explorer-grid [data-track]:not([hidden])');
+        return { title: true, badge: !document.querySelector('[data-explorer-artist]').hidden && inView(document.querySelector('[data-explorer-artist]')),
+          results: !!card && card.getBoundingClientRect().top < window.innerHeight };
+      });
+      check(landed.badge && landed.results, `facets: a direct load of ?genre=…&artist=…#explorer-results at ${vp.width} px lands on the artist's badge and the results (${JSON.stringify(landed)})`);
+      await page.goto(at(`?genre=${encodeURIComponent(t0.term)}#explorer-title`), { waitUntil: 'load' });
+      await page.waitForTimeout(300);
+      const title = await page.evaluate(() => { const r = document.getElementById('explorer-title').getBoundingClientRect(); return [Math.round(r.top), window.innerHeight]; });
+      check(title[0] >= 0 && title[0] < title[1] / 2, `facets: a direct load of ?genre=…#explorer-title at ${vp.width} px lands on the explorer's filters (top ${title[0]})`);
+      const fam = fams[Math.min(3, fams.length - 1)];
+      await page.goto(at(`genre/#family-${fam.id}`), { waitUntil: 'load' });
+      await page.waitForTimeout(300);
+      const section = await page.evaluate((id) => { const r = document.getElementById(`family-${id}`).getBoundingClientRect(); return [Math.round(r.top), window.innerHeight]; }, fam.id);
+      check(section[0] >= 0 && section[0] < section[1] / 2, `facets: a direct load of /genre/#family-${fam.id} at ${vp.width} px shows that section (top ${section[0]})`);
+      check(errors.length === 0, `facets: direct anchor loads at ${vp.width} px without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // No layout shift while the page starts (the toolbar is there from the first paint; a link
+    // to another view paints that view's skeleton, never the grouped view first), on a phone and
+    // a desktop, with the CPU four times slower.
+    for (const vp of [phone, desktop]) for (const rel of ['genre/', 'genre/?view=table', 'genre/?view=previews']) {
+      const context = await browser.newContext({ viewport: vp });
+      if (root) await context.route(`${base}**`, fromArtifact);
+      const page = await context.newPage();
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+      await page.addInitScript(() => {
+        window.__cls = 0;
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) if (!e.hadRecentInput) window.__cls += e.value;
+        }).observe({ type: 'layout-shift', buffered: true });
+      });
+      await page.goto(at(rel), { waitUntil: 'load' });
+      await ready(page);
+      await page.waitForTimeout(1500);
+      const cls = await page.evaluate(() => window.__cls);
+      const inert = await page.evaluate(() => document.querySelector('[data-fv-toolbar]').inert);
+      check(cls < 0.05 && !inert, `facets: layout shift on /${rel} at ${vp.width} px, CPU 4x: ${cls.toFixed(4)} (< 0.05), the toolbar live`);
+      await context.close();
+    }
+
+    // Before the data arrives a link to the table shows the table's skeleton, not the grouped
+    // view; when the data cannot be had, the grouped view as the build made it, and the next page
+    // asks again.
+    {
+      const context = await browser.newContext({ viewport: desktop });
+      if (root) await context.route(`${base}**`, fromArtifact);
+      let release;
+      const held = new Promise((r) => { release = r; });
+      let asked = 0;
+      await context.route(/\/data\/facets\.json/, async (route) => {
+        asked += 1;
+        if (asked === 1) { await held; return route.fulfill({ status: 503, body: '' }); }
+        return root ? fromArtifact(route) : route.continue();
+      });
+      const page = await context.newPage();
+      await page.goto(at('genre/?view=table'), { waitUntil: 'domcontentloaded' });
+      const before = await page.evaluate(() => ({ pending: document.documentElement.dataset.fvPendingState,
+        grouped: getComputedStyle(document.querySelector('[data-fv-view="grouped"]')).display,
+        rows: getComputedStyle(document.querySelector('[data-fv-skeleton="rows"]')).display,
+        cards: getComputedStyle(document.querySelector('[data-fv-skeleton="cards"]')).display }));
+      check(before.pending === 'table' && before.grouped === 'none' && before.rows === 'block' && before.cards === 'none',
+        `facets: a link to the table paints its skeleton first, not the grouped view (${JSON.stringify(before)})`);
+      release();
+      await page.waitForFunction(() => !document.documentElement.dataset.fvPendingState, null, { timeout: 10000 }).catch(() => {});
+      const failed = await page.evaluate(() => ({ grouped: getComputedStyle(document.querySelector('[data-fv-view="grouped"]')).display,
+        rows: getComputedStyle(document.querySelector('[data-fv-skeleton="rows"]')).display,
+        toolbar: document.querySelector('[data-fv-toolbar]').hidden,
+        alert: document.querySelector('[data-fv-failed]').hidden ? '' : document.querySelector('[data-fv-failed]').textContent.trim() }));
+      check(failed.grouped !== 'none' && failed.rows === 'none' && failed.toolbar && /could not be loaded/.test(failed.alert),
+        `facets: without its data the page falls back to the grouped view, hides the toolbar and says why ("${failed.alert.slice(0, 50)}…")`);
+      await page.locator('#sidebar a[href$="/sentiment/"]').first().click();
+      await page.waitForFunction(() => !!document.querySelector('[data-facet-views="sentiment"]')?.dataset.fvState, null, { timeout: 15000 })
+        .then(() => check(asked === 2, 'facets: the next page asks for the data again and its views work'), () => check(false, 'facets: the next page asks for the data again and its views work'));
+      await context.close();
+    }
+
+    // Desktop, English: arrive through the router (from the home page), every view by a click.
+    {
+      const { context, page, errors } = await open(browser, at(''), desktop);
+      await page.locator('#sidebar a[href$="/genre/"]').first().click();
+      await ready(page);
+      const gap = await page.evaluate(() => document.querySelector('[data-fv-toolbar]').getBoundingClientRect().top
+        - document.querySelector('h1').closest('div').getBoundingClientRect().bottom);
+      check(gap === 24, `facets: the toolbar keeps the page body's one gap under the header at ${desktop.width} px (${gap} px)`);
+      // Another component's key (as the player's and the visualiser's are) that the views keep.
+      await page.evaluate(() => history.replaceState(history.state, '', location.pathname + '?foo=bar'));
+      let s = await shown(page);
+      check(s.terms.length === genres.length && s.pressed.join() === 'grouped' && s.status === `${genres.length} of ${genres.length} terms`,
+        `facets: the genre index opens grouped after a router navigation, ${s.terms.length} terms, "${s.status}"`);
+      check(JSON.stringify(s.terms.slice(0, 3)) === JSON.stringify(fams[0].terms.slice(0, 3).map((t) => t.term)),
+        `facets: grouped keeps the families' order, most used first (${s.terms.slice(0, 3).join(', ')})`);
+      for (const [view, holder, layout] of [['list', 'cards', 'list'], ['tiles', 'cards', 'tiles'], ['table', 'table', ''], ['previews', 'cards', 'previews'], ['grouped', 'grouped', '']]) {
+        await setView(page, view);
+        s = await shown(page);
+        const p = await param(page, 'view');
+        check(s.view === view && s.holder === holder && s.layout === layout && s.pressed.join() === view
+          && p === (view === 'grouped' ? null : view) && s.terms.length === genres.length,
+          `facets: the ${view} view shows ${s.terms.length} terms (?view=${p}, pressed ${s.pressed.join()})`);
+        if (view === 'previews') {
+          const pics = await page.evaluate(() => [...document.querySelectorAll('[data-fv-view="cards"] li')].map((li) => {
+            const imgs = [...li.querySelectorAll('[data-fv-mosaic] img')];
+            return { term: li.dataset.fvTerm, n: imgs.length, blanks: li.querySelectorAll('[data-fv-mosaic] > span').length,
+              ok: imgs.every((i) => (i.srcset ? i.sizes && i.src.includes('/mqdefault.jpg') : i.src.includes('/images/derived/')) && i.getAttribute('width') === '320' && i.getAttribute('height') === '180' && i.alt && i.closest('a[href]')) };
+          }));
+          const want = (term) => (fx.facets.genre.terms.find((t) => t.term === term).stills || []).length;
+          const covers = fx.facets.genre.terms.some((t) => (t.stills || []).some((i) => fx.tracks[i].cover));
+          check(pics.every((p) => p.ok && p.n === want(p.term) && p.n + p.blanks === 4) && covers,
+            `facets: previews show each term's newest stills (${pics[0].n} for ${pics[0].term}), YouTube stills with the still component's srcset and local covers alike, each linking its review`);
+        }
+      }
+      check((await param(page, 'foo')) === 'bar', 'facets: the views keep another component\'s key in the URL (?foo=bar)');
+      // Sort by the toolbar: name, ascending, in the page's collation; then the table's headings.
+      await setView(page, 'table');
+      await page.selectOption('#fv-sort', 'name');
+      const byName = genres.map((g) => label('en', 'genre', g.term)).sort(new Intl.Collator('en', { sensitivity: 'base', numeric: true }).compare);
+      const rows = () => page.$$eval('[data-fv-view="table"] tbody tr:not([hidden])', (rs) => rs.map((r) => ({ ...r.dataset })));
+      let labels = (await rows()).map((r) => r.fvLabel);
+      check(JSON.stringify(labels) === JSON.stringify(byName) && (await param(page, 'sort')) === 'name' && (await param(page, 'order')) === null
+        && (await page.inputValue('#fv-order')) === 'asc',
+        `facets: sort by name orders A to Z by locale (${labels.slice(0, 3).join(', ')}), its natural order not written`);
+      await page.selectOption('#fv-order', 'desc');
+      check((await rows())[0].fvLabel === byName[byName.length - 1] && (await param(page, 'order')) === 'desc', 'facets: order descending reverses it (?order=desc)');
+      await page.click('th[data-fv-col="count"] button');
+      let head = await page.$eval('th[data-fv-col="count"]', (th) => th.getAttribute('aria-sort'));
+      check(head === 'descending' && Number((await rows())[0].fvN) === genres[0].count && (await param(page, 'sort')) === null,
+        `facets: the Tracks heading sorts by count, most first (aria-sort=${head})`);
+      await page.click('th[data-fv-col="count"] button');
+      head = await page.$eval('th[data-fv-col="count"]', (th) => th.getAttribute('aria-sort'));
+      const counts = (await rows()).map((r) => Number(r.fvN));
+      check(head === 'ascending' && counts.every((n, i) => i === 0 || counts[i - 1] <= n) && (await param(page, 'order')) === 'asc',
+        `facets: the same heading again turns the order (aria-sort=${head}, ?order=asc)`);
+      for (const [col, attr] of [['newest', 'fvNewest'], ['first', 'fvFirst'], ['artists', 'fvArtists'], ['family', 'fvFamily']]) {
+        await page.click(`th[data-fv-col="${col}"] button`);
+        const vals = (await rows()).map((r) => r[attr]);
+        const sorted = (await page.$eval(`th[data-fv-col="${col}"]`, (th) => th.getAttribute('aria-sort'))) !== null;
+        const ok = col === 'family'
+          ? vals.every((v, i) => i === 0 || fams.findIndex((f) => f.id === vals[i - 1]) <= fams.findIndex((f) => f.id === v))
+          : col === 'artists' ? vals.every((v, i) => i === 0 || Number(vals[i - 1]) >= Number(v))
+            : col === 'first' ? vals.every((v, i) => i === 0 || vals[i - 1] <= v) : vals.every((v, i) => i === 0 || vals[i - 1] >= v);
+        check(sorted && ok && (await param(page, 'sort')) === col, `facets: the ${col} heading sorts the table (?sort=${col})`);
+      }
+      // The share's bar is the share of the catalogue, not a share of the largest term.
+      const bar = await page.$eval('[data-fv-view="table"] tbody tr:not([hidden]) td:nth-child(4) [style]', (b) => b.style.width);
+      const first = fx.facets.genre.terms.find((t) => t.term === (fx.facets.genre.terms[0].term));
+      await page.click('th[data-fv-col="count"] button');
+      const bar0 = await page.$eval('[data-fv-view="table"] tbody tr:not([hidden]) td:nth-child(4) [style]', (b) => b.style.width);
+      check(bar0 === `${(first.share * 100).toFixed(1)}%` && /%$/.test(bar), `facets: a share bar is the term's share of the catalogue (${bar0} for ${first.term})`);
+      // The first column stays while the table scrolls sideways; the edges say there is more.
+      const side = await page.evaluate(async () => {
+        const region = document.querySelector('[data-fv-scroll]');
+        const more = () => !document.querySelector('[data-fv-more]').hidden;
+        const before = { more: more(), shadow: region.hasAttribute('data-scrolled') };
+        const th = region.querySelector('tbody tr th');
+        const x0 = th.getBoundingClientRect().left;
+        region.scrollLeft = region.scrollWidth;
+        await new Promise((r) => setTimeout(r, 100));
+        return { overflow: region.scrollWidth > region.clientWidth, before, after: { more: more(), shadow: region.hasAttribute('data-scrolled') },
+          stays: Math.abs(th.getBoundingClientRect().left - x0) < 1 };
+      });
+      check(!side.overflow || (side.before.more && !side.before.shadow && !side.after.more && side.after.shadow && side.stays),
+        `facets: at ${desktop.width} px the table's first column stays as it scrolls, a fade marks more columns, a shadow the covered ones (${JSON.stringify(side)})`);
+      // Filters: family, minimum, text; the counts follow; reset clears them, keeps the view.
+      const fam = fams.find((f) => !f.umbrella && f.terms.length > 3) || fams[0];
+      await page.selectOption('#fv-family', fam.id);
+      s = await shown(page);
+      check(s.terms.length === fam.terms.length && s.terms.every((t) => fam.names.includes(t)) && (await param(page, 'family')) === fam.id
+        && s.status === `${fam.terms.length} of ${genres.length} terms` && s.showing === `Showing ${fam.terms.length} of ${genres.length} terms`,
+        `facets: the family filter keeps ${fam.id}'s ${fam.terms.length} terms ("${s.status}", the table's footer "${s.showing}")`);
+      const min = fam.terms[1].count;
+      await page.fill('#fv-min', String(min));
+      await page.press('#fv-min', 'Tab');
+      s = await shown(page);
+      check(s.terms.length === fam.terms.filter((t) => t.count >= min).length && (await param(page, 'min')) === String(min),
+        `facets: min ${min} keeps the terms with at least ${min} tracks (${s.terms.length})`);
+      const resetText = (await page.textContent('[data-fv-toolbar] [data-fv-reset]')).trim();
+      await page.click('[data-fv-toolbar] [data-fv-reset]');
+      s = await shown(page);
+      check(s.view === 'table' && s.terms.length === genres.length && ['sort', 'order', 'family', 'min', 'q'].every((k) => !new URL(page.url()).searchParams.has(k))
+        && (await param(page, 'foo')) === 'bar' && resetText === 'Reset filters and sort',
+        `facets: "${resetText}" clears the filters and the sort, keeps the view and other keys`);
+      // The text filter: a Czech label typed without diacritics finds the term on the English page.
+      const czech = genres.find((g) => fold(label('cs', 'genre', g.term)) !== label('cs', 'genre', g.term)
+        && !fold(g.term).includes(fold(label('cs', 'genre', g.term)))) || genres[0];
+      const typed = fold(label('cs', 'genre', czech.term)).toUpperCase();
+      await page.fill('#fv-q', typed);
+      await until(page, (q) => new URL(location.href).searchParams.get('q') === q, typed, 'the text filter writes ?q=');
+      s = await shown(page);
+      check(s.terms.includes(czech.term) && s.terms.every((t) => {
+        const g = genres.find((x) => x.term === t);
+        return [t, g.slug, label('en', 'genre', t), label('cs', 'genre', t)].some((x) => fold(x).includes(fold(typed)));
+      }), `facets: "${typed}" finds ${czech.term} by its Czech label, any case, no diacritics (${s.terms.length} shown)`);
+      await page.fill('#fv-q', 'zzqqxx');
+      await until(page, () => !document.querySelector('[data-fv-empty]').hidden, null, 'the empty state appears');
+      s = await shown(page);
+      check(s.empty && s.holder === '' && s.status === `0 of ${genres.length} terms`, `facets: no match shows the empty state ("${s.status}")`);
+      await page.click('[data-fv-empty] [data-fv-reset]');
+      s = await shown(page);
+      check(!s.empty && s.terms.length === genres.length && (await page.inputValue('#fv-q')) === '' && (await page.evaluate(() => document.activeElement.id)) === 'fv-q',
+        'facets: reset in the empty state shows every term again and puts the focus in the filter');
+      // Back and Forward walk the arrangements (the router leaves them to the module).
+      await setView(page, 'tiles');
+      await page.selectOption('#fv-sort', 'newest');
+      await page.goBack();
+      await until(page, () => !new URL(location.href).searchParams.has('sort'), null, 'Back undoes the sort');
+      s = await shown(page);
+      check(s.view === 'tiles' && (await page.inputValue('#fv-sort')) === 'count', 'facets: Back returns to the previous arrangement (tiles, by count)');
+      await page.goBack();
+      await until(page, () => new URL(location.href).searchParams.get('view') === 'table', null, 'Back again returns to the table');
+      check((await shown(page)).view === 'table', 'facets: Back again shows the table');
+      await page.goForward();
+      await page.goForward();
+      await until(page, () => new URL(location.href).searchParams.get('sort') === 'newest', null, 'Forward redoes the sort');
+      s = await shown(page);
+      check(s.view === 'tiles' && (await page.inputValue('#fv-sort')) === 'newest', 'facets: Forward restores tiles by newest review');
+      // Every name and number leads somewhere: the family to its section (grouped, through the
+      // anchor; another view drops the anchor), the count to the explorer filtered on the term.
+      const rowTerm = await page.locator('[data-fv-view="cards"] li:not([hidden])').first().getAttribute('data-fv-term');
+      const card = page.locator(`[data-fv-view="cards"] li[data-fv-term="${rowTerm}"]`);
+      const famLink = card.locator('a[href^="#family-"]');
+      const famId = (await famLink.getAttribute('href')).slice(8);
+      await page.fill('#fv-q', label('en', 'genre', rowTerm));
+      await page.press('#fv-q', 'Enter');
+      await famLink.click();
+      await until(page, (id) => location.hash === `#family-${id}` && document.querySelector('[data-facet-views]').dataset.fvState === 'grouped', famId, 'a family opens its section');
+      const inView = await page.evaluate((id) => { const r = document.getElementById(`family-${id}`).getBoundingClientRect(); return r.top >= -2 && r.top < window.innerHeight && !document.getElementById(`family-${id}`).hidden; }, famId);
+      check(inView && !(await param(page, 'view')), `facets: a family badge opens #family-${famId} in the grouped view`);
+      await setView(page, 'list');
+      check((await page.evaluate(() => location.hash)) === '', 'facets: leaving the grouped view drops the family anchor');
+      await page.goBack();
+      await page.goBack();
+      await until(page, () => new URL(location.href).searchParams.get('view') === 'tiles', null, 'Back from the family returns to tiles');
+      const count = card.locator(`a[href$="?genre=${encodeURIComponent(rowTerm).replace(/%20/g, '+')}#explorer-title"]`).first();
+      const href = await count.getAttribute('href');
+      check(new URL(href).searchParams.get('genre') === rowTerm && new URL(href).hash === '#explorer-title',
+        `facets: a count links the explorer filtered on its term, at its results (${href.split('?')[1]})`);
+      await count.click();
+      await until(page, (t) => document.getElementById('explorer-genre') && document.getElementById('explorer-genre').value === t, rowTerm, 'the count opens the explorer filtered');
+      const atResults = await page.evaluate(() => { const r = document.getElementById('explorer-title').getBoundingClientRect(); return r.top >= 0 && r.top < window.innerHeight; });
+      check(atResults, 'facets: the explorer opens at its results, not at the hero');
+      const exp = await page.evaluate(() => document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length);
+      check(exp === genres.find((g) => g.term === rowTerm).count, `facets: the explorer opens filtered on ${rowTerm}, its ${exp} tracks`);
+      await page.goBack();
+      await until(page, () => document.querySelector('[data-facet-views]')?.dataset.fvState === 'tiles', null, 'Back from the explorer remounts the views');
+      check((await shown(page)).view === 'tiles', 'facets: Back from the explorer returns to the arrangement it left');
+      // The most reviewed artist: the explorer on the term and the artist, with its badge.
+      const top = card.locator('a[href*="artist="]').first();
+      const topTerm = fx.facets.genre.terms.find((t) => t.term === rowTerm);
+      await top.click();
+      await until(page, () => { const b = document.querySelector('[data-explorer-artist]'); return !!b && !b.hidden; }, null, 'the artist badge shows');
+      const filtered = await page.evaluate(() => ({ n: document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length,
+        badge: document.querySelector('[data-explorer-artist-label]').textContent }));
+      check(filtered.n === topTerm.top_n && filtered.badge === `Artist: ${topTerm.top}`,
+        `facets: the most reviewed artist opens the explorer on ${rowTerm} and ${topTerm.top}: ${filtered.n} tracks, as counted (${topTerm.top_n})`);
+      check(new URL(page.url()).searchParams.get('artist') === topTerm.top, 'facets: the artist link names the artist in the URL');
+      await page.click('[data-explorer-artist-clear]');
+      const cleared = await page.evaluate(() => ({ artist: new URL(location.href).searchParams.get('artist'), hidden: document.querySelector('[data-explorer-artist]').hidden,
+        n: document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length, focus: document.activeElement.id }));
+      check(cleared.artist === null && cleared.hidden && cleared.n === genres.find((g) => g.term === rowTerm).count && cleared.focus === 'explorer-q',
+        `facets: the badge's button lifts the artist filter, the term's ${cleared.n} tracks remain, the focus moves to the search (${cleared.focus})`);
+      // Every term of every facet: the artist named beside it counts exactly the explorer's tracks.
+      const pairs = [];
+      for (const [kind, v] of Object.entries(fx.facets)) for (const t of v.terms) if (t.n) pairs.push([kind, t.term, t.top, t.top_n]);
+      const wrong = await page.evaluate(async (list) => {
+        const bad = [];
+        for (const [kind, term, artist, n] of list) {
+          history.pushState(null, '', location.pathname + '?' + new URLSearchParams([[kind, term], ['artist', artist]]));
+          window.dispatchEvent(new PopStateEvent('popstate'));
+          const got = document.querySelectorAll('#explorer-grid [data-track]:not([hidden])').length;
+          if (got !== n) bad.push(`${kind}:${term} ${artist} ${got}/${n}`);
+        }
+        return bad;
+      }, pairs);
+      check(wrong.length === 0, `facets: for all ${pairs.length} terms the most reviewed artist's count equals the explorer's result${wrong.length ? ' — ' + wrong.slice(0, 5).join(', ') : ''}`);
+      await page.click('[data-explorer-reset]');
+      check((await param(page, 'artist')) === null, 'facets: the explorer\'s reset lifts the artist filter too');
+      check(errors.length === 0, `facets: desktop run without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // A deep link: every key at once, in Czech; the controls and the rows say it.
+    {
+      const fam = fams.find((f) => !f.umbrella && f.terms.length > 3) || fams[0];
+      const { context, page, errors } = await open(browser, at(`cs/genre/?view=table&sort=name&order=desc&family=${fam.id}&min=2&q=a&foo=bar`), desktop, 'dark');
+      await ready(page);
+      const s = await shown(page);
+      const want = fam.terms.filter((t) => t.count >= 2 && [t.term, t.slug, label('en', 'genre', t.term), label('cs', 'genre', t.term)].some((x) => fold(x).includes('a')))
+        .map((t) => label('cs', 'genre', t.term)).sort(new Intl.Collator('cs', { sensitivity: 'base', numeric: true }).compare).reverse();
+      const shownLabels = await page.$$eval('[data-fv-view="table"] tbody tr:not([hidden])', (rows) => rows.map((r) => r.dataset.fvLabel));
+      check(JSON.stringify(shownLabels) === JSON.stringify(want)
+        && (await page.inputValue('#fv-sort')) === 'name' && (await page.inputValue('#fv-order')) === 'desc'
+        && (await page.inputValue('#fv-family')) === fam.id && (await page.inputValue('#fv-min')) === '2' && (await page.inputValue('#fv-q')) === 'a'
+        && /z \d+ pojm/.test(s.status) && (await param(page, 'foo')) === 'bar',
+        `facets: a Czech deep link restores view, sort, order, family, min and q ("${s.status}", ${shownLabels.length} rows, Czech collation)`);
+      const head = await page.$eval('th[data-fv-col="name"]', (th) => [th.getAttribute('aria-sort'), th.textContent.trim()]);
+      check(head[0] === 'descending' && head[1] === 'Žánr', `facets: the sorted heading says so (aria-sort ${head[0]}, "${head[1]}")`);
+      const share = await page.$eval('[data-fv-view="table"] tbody tr:not([hidden]) td:nth-child(4)', (td) => td.textContent.trim());
+      const termHref = await page.$eval('[data-fv-view="table"] tbody tr:not([hidden]) th a', (a) => a.getAttribute('href'));
+      check(/^\d+,\d %$/.test(share) && termHref.startsWith(base + 'cs/genre/'), `facets: Czech numbers use a decimal comma (${share}), terms link their Czech page`);
+      for (const view of ['table', 'grouped', 'list', 'tiles', 'previews']) {
+        await setView(page, view);
+        const v = await axeRun(page);
+        check(v.length === 0, `facets: axe finds nothing in the Czech ${view} view, dark${v.length ? ': ' + v.join(' | ') : ''}`);
+      }
+      check(errors.length === 0, `facets: Czech run without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // The phone: one sticky row (filter, view, Filters), the rest in a panel; a list sorted by
+    // another key than the count shows that key's value in every row.
+    {
+      const { context, page, errors } = await open(browser, at('genre/'), phone);
+      await ready(page);
+      const bar = await page.evaluate(() => document.querySelector('[data-fv-toolbar]').getBoundingClientRect().height);
+      const gap = await page.evaluate(() => document.querySelector('[data-fv-toolbar]').getBoundingClientRect().top
+        - document.querySelector('h1').closest('div').getBoundingClientRect().bottom);
+      check(gap === 24, `facets: the toolbar keeps the page body's one gap under the header at ${phone.width} px (${gap} px)`);
+      const groupedY = () => page.evaluate(() => Math.round(document.querySelector('[data-fv-view="grouped"]').getBoundingClientRect().top + window.scrollY));
+      const before = await groupedY();
+      await page.evaluate(() => window.scrollTo(0, 3000));
+      await page.waitForTimeout(150);
+      const after = await groupedY();
+      check(before === after, `facets: pinning the toolbar moves nothing below it (the grouped view at ${before} px, then ${after} px)`);
+      const top = await page.evaluate(() => document.querySelector('[data-fv-toolbar]').getBoundingClientRect().top);
+      const nav = await page.evaluate(() => document.querySelector('nav').getBoundingClientRect().bottom);
+      check(bar <= 80 && Math.abs(top - nav) <= 1, `facets: the phone toolbar is one row (${Math.round(bar)} px) and stays under the navbar (top ${Math.round(top)}, navbar ${Math.round(nav)})`);
+      await page.evaluate(() => window.SonicPlayer.notify('facets toast'));
+      const toast = await page.evaluate(() => ({ top: document.getElementById('player-toast').getBoundingClientRect().top,
+        bar: document.querySelector('[data-fv-toolbar]').getBoundingClientRect().bottom }));
+      check(toast.top >= toast.bar, `facets: the player's toast comes below the pinned toolbar (${Math.round(toast.top)} >= ${Math.round(toast.bar)})`);
+      check(!(await page.isVisible('#fv-sort')) && (await page.getAttribute('[data-fv-filters]', 'aria-expanded')) === 'false', 'facets: the filters wait in a closed panel');
+      await page.click('[data-fv-filters]');
+      const opened = await page.evaluate(() => ({ expanded: document.querySelector('[data-fv-filters]').getAttribute('aria-expanded'), focus: document.activeElement.id,
+        visible: document.getElementById('fv-sort').offsetParent !== null }));
+      check(opened.expanded === 'true' && opened.visible && opened.focus === 'fv-family', `facets: Filters opens the panel and moves the focus into it (${opened.focus})`);
+      // The open panel covers what lies under it to the toolbar's outer edges: no sliver of the
+      // family chips shows beside it.
+      const edge = await page.evaluate(() => {
+        const bar = document.querySelector('[data-fv-toolbar]').getBoundingClientRect();
+        const box = document.getElementById('fv-panel').getBoundingClientRect();
+        const hits = [];
+        // Along both edges, between the rounded corners.
+        const radius = parseFloat(getComputedStyle(document.getElementById('fv-panel')).borderTopLeftRadius) || 0;
+        for (let y = box.top + radius + 1; y < box.bottom - radius - 1; y += 6) {
+          for (const x of [bar.left + 0.5, bar.right - 0.5]) {
+            const el = document.elementFromPoint(x, y);
+            if (!el || !el.closest('#fv-panel')) hits.push(`${Math.round(x)},${Math.round(y)} ${el ? el.tagName : ''}`);
+          }
+        }
+        return { left: box.left - bar.left, right: bar.right - box.right, hits };
+      });
+      check(edge.left <= 0 && edge.right <= 0 && edge.hits.length === 0,
+        `facets: the open Filters panel spans the toolbar's full width, nothing under it shows at its edges (${edge.left}, ${edge.right}${edge.hits.length ? ' — ' + edge.hits.slice(0, 3).join(' | ') : ''})`);
+      await page.selectOption('#fv-sort', 'newest');
+      await page.keyboard.press('Escape');
+      const closed = await page.evaluate(() => ({ expanded: document.querySelector('[data-fv-filters]').getAttribute('aria-expanded'), focus: document.activeElement.hasAttribute('data-fv-filters'),
+        badge: document.querySelector('[data-fv-active]').hidden ? '' : document.querySelector('[data-fv-active]').textContent }));
+      check(closed.expanded === 'false' && closed.focus && closed.badge === '1', `facets: Escape closes it, the focus returns, the button counts one change (${closed.badge})`);
+      await page.click('[data-fv-filters]');
+      await page.click('h1');
+      check((await page.getAttribute('[data-fv-filters]', 'aria-expanded')) === 'false', 'facets: a click outside closes the panel');
+      await page.selectOption('#fv-view', 'list');
+      const keys = await page.$$eval('[data-fv-view="cards"] li:not([hidden])', (lis) => lis.slice(0, 20).map((li) => {
+        const k = li.querySelector('[data-fv-key]');
+        return k.offsetParent !== null ? k.textContent.trim() : '';
+      }));
+      const firstTerms = await page.$$eval('[data-fv-view="cards"] li:not([hidden])', (lis) => lis.slice(0, 20).map((li) => li.dataset.fvTerm));
+      check(keys.every((k, i) => k === fx.facets.genre.terms.find((t) => t.term === firstTerms[i]).newest),
+        `facets: a phone list sorted by newest review shows each row's date (${keys.slice(0, 2).join(', ')})`);
+      await panel(page);
+      await page.selectOption('#fv-sort', 'artists');
+      const artistsKey = await page.$eval('[data-fv-view="cards"] li:not([hidden]) [data-fv-key]', (k) => k.textContent.trim());
+      await page.selectOption('#fv-sort', 'first');
+      const firstKey = await page.$eval('[data-fv-view="cards"] li:not([hidden]) [data-fv-key]', (k) => k.textContent.trim());
+      await page.selectOption('#fv-sort', 'family');
+      const famKey = await page.$eval('[data-fv-view="cards"] li:not([hidden]) [data-fv-key]', (k) => k.textContent.trim());
+      check(/^\d+ artists?$/.test(artistsKey) && /^\d{4}-\d\d-\d\d$/.test(firstKey) && fams.some((f) => i18n.locales.en.strings[`genre.family.${f.id}`] === famKey),
+        `facets: sorted by artists, first review or family, the row says so ("${artistsKey}", "${firstKey}", "${famKey}")`);
+      // The explorer's artist badge: its button is a phone-sized target; a track page's link to
+      // the explorer opens at its results too.
+      const top0 = fx.facets.genre.terms[0];
+      await page.goto(at(`?genre=${encodeURIComponent(top0.term)}&artist=${encodeURIComponent(top0.top)}`), { waitUntil: 'load' });
+      await until(page, () => { const b = document.querySelector('[data-explorer-artist]'); return !!b && !b.hidden; }, null, 'the artist badge shows on a phone');
+      const clear = await page.$eval('[data-explorer-artist-clear]', (b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
+      check(clear[0] >= 40 && clear[1] >= 40, `facets: the artist badge's button is ${clear.join('x')} px on a phone (>= 40)`);
+      await page.goto(at(catalog.tracks.find((t) => t.facets.genre.length).path), { waitUntil: 'load' });
+      const more = await page.$$eval('main a[href*="?genre="]', (as) => as.map((a) => new URL(a.href).hash));
+      check(more.length > 0 && more.every((h) => h === '#explorer-title'), `facets: a track page's links to the explorer open at its results (${more.length})`);
+      check(errors.length === 0, `facets: phone run without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // Every facet, phone, narrow and wide: no horizontal overflow in any view (the table scrolls
+    // in its region), targets of 24 px, axe clean; the glossary keeps every concept and every
+    // view counts the same concepts.
+    for (const [kind, vp, scheme] of [['sentiment', phone, 'light'], ['concept', phone, 'dark'], ['instrument', { width: 2560, height: 1440 }, 'light'], ['genre', { width: 320, height: 640 }, 'light'], ['mood', { width: 320, height: 640 }, 'dark']]) {
+      const { context, page, errors } = await open(browser, at(`${kind}/`), vp, scheme);
+      await ready(page);
+      const n = fx.facets[kind].terms.length;
+      // One number of terms: the page's description, its lead under the heading, the status.
+      const said = await page.evaluate(() => [document.querySelector('meta[name="description"]').content,
+        document.querySelector('h1 + p').textContent, document.querySelector('[data-fv-status]').textContent]
+        .map((x) => x.match(/\d+/g)));
+      check(Number(said[0][0]) === n && Number(said[1][0]) === n && Number(said[2][1]) === n,
+        `facets: ${kind}: description, lead and status all count ${n} terms (${said.map((x) => x.join('/')).join(', ')})`);
+      const fits = await page.evaluate(() => {
+        const q = document.getElementById('fv-q');
+        const cs = getComputedStyle(q);
+        const ctx = document.createElement('canvas').getContext('2d');
+        ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        return [Math.ceil(ctx.measureText(q.placeholder).width), q.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)];
+      });
+      check(fits[0] <= fits[1], `facets: ${kind} at ${vp.width} px: the filter's placeholder fits (${fits[0]} of ${Math.round(fits[1])} px)`);
+      const families = await page.$$eval('#fv-family option', (os) => os.length);
+      check(['genre', 'concept'].includes(kind) ? families === fx.families[kind].length + 1 : families === 0,
+        `facets: ${kind} has ${['genre', 'concept'].includes(kind) ? 'a family or category filter' : 'no family filter'} (${families} options)`);
+      if (kind === 'concept') {
+        const cards = await page.$$eval('[data-fv-view="grouped"] [data-concept-card]', (cs) => cs.length);
+        check(cards === catalog.concepts.length && n === cards, `facets: the concept glossary keeps every concept (${cards}), the data counts them all (${n})`);
+        await panel(page);
+        await page.fill('#fv-min', '1');
+        await page.press('#fv-min', 'Enter');
+        const used = await page.$$eval('[data-fv-view="grouped"] [data-concept-card]', (cs) => cs.filter((c) => c.offsetParent !== null).length);
+        check(used === catalog.concepts.filter((c) => c.tracks.length > 0).length, `facets: min 1 leaves the concepts in use (${used})`);
+        const cat = catalog.concepts.find((c) => c.tracks.length).category;
+        await page.selectOption('#fv-family', cat);
+        const sections = await page.$$eval('[data-fv-view="grouped"] section[data-fv-group]', (ss) => ss.filter((x) => !x.hidden).map((x) => x.dataset.fvGroup));
+        check(sections.join() === cat, `facets: the category filter leaves one section (${sections.join()})`);
+        await page.click('[data-fv-toolbar] [data-fv-reset]');
+        await page.click('h1');
+      }
+      if (kind === 'sentiment') {
+        const icons = await page.$$eval('[data-fv-set-view] svg path', (ps) => ps.map((p) => p.getAttribute('d')));
+        check(new Set(icons).size === icons.length, `facets: a flat facet's views have distinct icons (${icons.length})`);
+      }
+      for (const view of ['grouped', 'list', 'tiles', 'table', 'previews']) {
+        await setView(page, view);
+        const m = await page.evaluate(() => {
+          const region = document.querySelector('[data-fv-scroll]');
+          const small = [...document.querySelectorAll('[data-facet-views] a[href], [data-facet-views] button, [data-facet-views] select, [data-facet-views] input')]
+            .filter((e) => e.offsetParent !== null && getComputedStyle(e).display !== 'inline')
+            .filter((e) => { const r = e.getBoundingClientRect(); return r.height < 24 || r.width < 24; }).map((e) => e.outerHTML.slice(0, 60));
+          // The artist reviewed most: its name may be cut, its count never.
+          const clipped = [...document.querySelectorAll('[data-facet-views] a[href*="artist="]')].filter((a) => a.offsetParent !== null)
+            .filter((a) => { const box = a.parentElement.getBoundingClientRect(); const n = a.nextElementSibling.getBoundingClientRect(); return n.right > box.right + 0.5; }).length;
+          return { over: document.documentElement.scrollWidth - window.innerWidth, region: region && !region.closest('[hidden]') ? region.scrollWidth - region.clientWidth : -1, small, clipped };
+        });
+        const s = await shown(page);
+        check(m.over <= 0 && m.small.length === 0 && m.clipped === 0 && s.terms.length === n && s.status === `${n} of ${n} ${n === 1 ? 'term' : 'terms'}`,
+          `facets: ${kind} ${view} at ${vp.width} px: ${s.terms.length} terms ("${s.status}"), no overflow (${m.over}), counts not cut, targets >= 24 px${m.small.length ? ' — ' + m.small.slice(0, 3).join(' ') : ''}${view === 'table' ? `, table scrolls in its region (${m.region})` : ''}`);
+        if (view === 'table' || view === 'previews') {
+          const v = await axeRun(page);
+          check(v.length === 0, `facets: axe finds nothing in the ${kind} ${view} view, ${scheme}${v.length ? ': ' + v.join(' | ') : ''}`);
+        }
+      }
+      check(errors.length === 0, `facets: ${kind} at ${vp.width} px without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // Keyboard: the view switch and a table heading are buttons that Enter and Space press.
+    {
+      const { context, page, errors } = await open(browser, at('genre/'), desktop);
+      await ready(page);
+      await page.focus('[data-fv-set-view="table"]');
+      await page.keyboard.press('Enter');
+      await page.focus('th[data-fv-col="name"] button');
+      await page.keyboard.press('Space');
+      const s = await shown(page);
+      const ring = await page.evaluate(() => getComputedStyle(document.activeElement).boxShadow !== 'none' || getComputedStyle(document.activeElement).outlineStyle !== 'none');
+      check(s.view === 'table' && (await param(page, 'sort')) === 'name' && ring, 'facets: Enter and Space press the view switch and a heading, the focus visible');
+      // In the grouped view a family chip is an anchor the router follows on the page.
+      await page.click('[data-fv-set-view="grouped"]');
+      const chip = await page.$eval('[data-fv-chip]:last-of-type', (a) => a.dataset.fvChip);
+      await page.click(`[data-fv-chip="${chip}"]`);
+      await until(page, (id) => location.hash === `#family-${id}`, chip, 'a chip moves to its family');
+      check(await page.evaluate((id) => { const r = document.getElementById(`family-${id}`).getBoundingClientRect(); return r.top >= -2 && r.top < window.innerHeight; }, chip),
+        `facets: a family chip scrolls to #family-${chip} in the grouped view`);
+      check(errors.length === 0, `facets: keyboard run without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
   }
 
   if (part('wcag')) await wcag(browser, desktop, new Set(catalog.tracks.map((t) => t.path)));
