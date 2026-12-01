@@ -9,6 +9,9 @@ set -euo pipefail
 # A hook exports an absolute GIT_DIR; the scratch repository must never act on the calling one.
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
+# The plan's own switches: a gate run with VERIFY_FULL=1 (or a sweep list) must not decide what
+# this case expects (it read "full" for "no change" under VERIFY_FULL=1 bash scripts/verify.sh).
+unset VERIFY_FULL SMOKE_PATHS_FILE
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/changed-pages.XXXXXX")
 trap 'rm -rf "$work"' EXIT
