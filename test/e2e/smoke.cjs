@@ -4975,23 +4975,37 @@ async function shot(page, name) {
         const mean = (c) => c.reduce((a, v) => a + v, 0) / c.length;
         const scale = () => (window.SonicVisualizer.memory() || { scale: -1 }).scale;
         const s0 = scale(), t0 = performance.now(), after = [];
-        let before = null;
+        let before = null, over = false;
+        // It always settles: after 8 s, or on an error, with what it read (a frame that never came
+        // or a canvas that went away hung the whole run at a capped 4 fps, 2026-12-02).
+        const finish = (error) => {
+          if (over) return;
+          over = true;
+          const most = before ? after.reduce((m, c) => Math.max(m, c.reduce((a, v, k) => a + (Math.abs(v - before[k]) > 0.1 ? 1 : 0), 0) / 576), 0) : 0;
+          done({ from: s0, to: scale(), stepped: !error && !!before && after.length > 0, most, error,
+            lit: [before ? mean(before) : 0, after.length ? mean(after[after.length - 1]) : 0] });
+        };
+        setTimeout(() => finish(after.length ? '' : 'no frame after 8 s'), 8000);
         const tick = () => {
-          const c = read();
-          if (scale() === s0) {
-            before = c;
-            const b = performance.now();
-            while (performance.now() - b < 40) { /* a slow frame: the scale steps down */ }
-          } else after.push(c);
+          if (over) return;
+          try {
+            const c = read();
+            if (scale() === s0) {
+              before = c;
+              const b = performance.now();
+              while (performance.now() - b < 40) { /* a slow frame: the scale steps down */ }
+            } else after.push(c);
+          } catch (e) { finish(String(e)); return; }
           if (after.length < 3 && performance.now() - t0 < 6000) { requestAnimationFrame(tick); return; }
-          const most = after.reduce((m, c) => Math.max(m, c.reduce((a, v, k) => a + (Math.abs(v - before[k]) > 0.1 ? 1 : 0), 0) / 576), 0);
-          done({ from: s0, to: scale(), stepped: after.length > 0, most, lit: [mean(before), after.length ? mean(after[after.length - 1]) : 0] });
+          finish('');
         };
         requestAnimationFrame(tick);
       }), '[data-visualizer-stage] canvas');
       const saidStep = `club-data: emergence keeps its crystal across a step of the render scale (${across.from} -> ${across.to}; `
         + `at most ${(across.most * 100).toFixed(0)}% of the field changed in a frame, light ${across.lit.map((v) => v.toFixed(4)).join(' -> ')})`;
-      if (!opened.float || !across.stepped) console.log(`note ${saidStep}: not judged (${opened.float ? 'the scale did not step' : 'no float targets'})`);
+      if (!opened.float || !across.stepped) {
+        console.log(`note ${saidStep}: not judged (${!opened.float ? 'no float targets' : across.error || 'the scale did not step'})`);
+      }
       else check(across.most < 0.34 && across.lit[1] >= 0.5 * across.lit[0] && across.lit[0] > 0, saidStep);
       // A new aspect makes the grid again at another size: the crystal is carried into it.
       const light = () => deep.page.evaluate((s) => {
