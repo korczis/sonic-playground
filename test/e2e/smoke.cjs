@@ -3685,6 +3685,14 @@ async function shot(page, name) {
       }
       return sum / 6;
     };
+    // The same, with the rate the picture drew at over that window (frames counted across it):
+    // a frame-rate bound verdict is judged on its own window's rate, never on one read after it.
+    const frameNo = () => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0));
+    const movesAt = async () => {
+      const f0 = await frameNo(), t0 = Date.now();
+      const moved = await moves();
+      return { moved, rate: ((await frameNo()) - f0) / Math.max(0.001, (Date.now() - t0) / 1000) };
+    };
     const arc = (x, y) => Math.min(Math.abs(x - y), 1 - Math.abs(x - y));
     const C = [0, 4, 7], FIS = [6, 10, 1];
     const shown = (id) => page.waitForFunction((m) => window.SonicVisualizer.shown() === m
@@ -3702,7 +3710,8 @@ async function shot(page, name) {
       await shot(page, `club-demo-${id}-1-music`);
       const from = await page.evaluate(pictureStats, sel);
       await page.evaluate(() => window.SonicVisualizer.flashes(true));
-      const loud = await moves();
+      const loudAt = await movesAt();
+      const loud = loudAt.moved;
       // The page's flash meter over that motion: a picture it reads flashing is governed, its
       // music's motion cut (static/js/viz-map.js), which is why these modes are withheld.
       const metered = await page.evaluate(() => window.SonicVisualizer.flashes());
@@ -3733,7 +3742,8 @@ async function shot(page, name) {
       }
       const flashes = await counted;
       const to = await page.evaluate(pictureStats, sel);
-      const fps = await vizFps(page);
+      // The flash window's own rate: the frames it read over its 10 s.
+      const fps = Math.round(flashes.frames / 10);
       const sectioned = await page.evaluate((v) => window.SonicVisualizer.map().variant !== v, variant);
       await shot(page, `club-demo-${id}-3-bright`);
       await page.evaluate(({ k, v }) => {
@@ -3743,7 +3753,8 @@ async function shot(page, name) {
       await page.waitForTimeout(3000);
       const scaleOf = () => page.evaluate(() => (window.SonicVisualizer.memory() || { scale: 1 }).scale);
       const quietFrom = await scaleOf();
-      const quiet = await moves();
+      const quietAt = await movesAt();
+      const quiet = quietAt.moved;
       const quietTo = await scaleOf();
       const rested = await page.evaluate((q) => document.querySelector(q).height, sel);
       await shot(page, `club-demo-${id}-4-silence`);
@@ -3752,8 +3763,9 @@ async function shot(page, name) {
       // The adaptive resolution steps down while a frame runs long (this shared machine, the test's
       // own readbacks) and back up after calm seconds: the best of the mode's run is its contract.
       const rows = Math.max(drawn.height, rested);
-      const said0 = `club (demo): ${id} draws at 0.85 of 1080p or more (${rows} rows at best: ${drawn.height} with the music, ${rested} after the silence; ${fps} fps)`;
-      await judgeAtRate(page, { fps, minFps: 55, ok: rows >= 0.85 * 1080, said: said0 });
+      const drawnFps = Math.round(Math.min(loudAt.rate, quietAt.rate));
+      const said0 = `club (demo): ${id} draws at 0.85 of 1080p or more (${rows} rows at best: ${drawn.height} with the music, ${rested} after the silence; ${drawnFps} fps over those readings)`;
+      await judgeAtRate(page, { fps: drawnFps, minFps: 55, ok: rows >= 0.85 * 1080, said: said0 });
       const governed = metered && (metered.depth < 0.95 || Math.max(metered.peakConcurrent, metered.peakField) >= 2);
       const said1 = `club (demo): ${id} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence)`;
       // Where frames run long the resolution steps back up after calm seconds, the silence's own
@@ -3785,13 +3797,15 @@ async function shot(page, name) {
       await shown(id);
       await page.evaluate(() => window.SonicVisualizer.param('react', 0));
       await page.waitForTimeout(700);
-      const withMusic = await moves();
+      const withAt = await movesAt();
+      const withMusic = withAt.moved;
       await page.evaluate(() => window.__music.gain(0));
       await page.waitForTimeout(1200);
-      const without = await moves();
+      const withoutAt = await movesAt();
+      const without = withoutAt.moved;
       await page.evaluate(() => window.SonicVisualizer.param('react', 1));
       const said3 = `club (demo): ${id} at react 0 rests (${withMusic.toFixed(4)} a cell with the music, ${without.toFixed(4)} without)`;
-      await judgeAtRate(page, { ok: withMusic < without * 1.5 && without < withMusic * 1.5, said: said3 });
+      await judgeAtRate(page, { fps: Math.min(withAt.rate, withoutAt.rate), ok: withMusic < without * 1.5 && without < withMusic * 1.5, said: said3 });
     }
     // Through all five and back to the first: what the modes held on the GPU is freed.
     for (const { id } of family.slice(1).concat(family.slice(0, 1))) {
