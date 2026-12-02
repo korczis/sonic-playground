@@ -55,10 +55,12 @@
     st.bar += clamp(d, 0, 2 * h);
     return st.bar;
   }
-  /** A big event starts on this frame (the rule of viz-gl.js's shockwave). */
-  function rise(st, m, react) {
-    var up = m.punch > st.punch + 0.2 && react > 0;
+  /** A big event starts on this frame (the rule of viz-gl.js's shockwave), at most one in 0.3 s
+   *  of the analysis's time t (a kick and the beat that latch the punch again count once). */
+  function rise(st, m, react, t) {
+    var up = m.punch > st.punch + 0.2 && react > 0 && t - (st.rose === undefined ? -9 : st.rose) >= 0.3;
     st.punch = m.punch;
+    if (up) st.rose = t;
     return up;
   }
   /** Width and height of a grid whose short side is `short`, in the screen's aspect. */
@@ -316,7 +318,7 @@
           var beat = 60 / clamp(an.bpm || 120, 60, 200);
           // One throw a beat at most, by either path: guarded on the beat's wrap alone, a kick
           // heard 0-0.4 of a beat after the wrap threw dye a second time in that beat.
-          var heardKick = rise(st, m, p.react);
+          var heardKick = rise(st, m, p.react, an.t);
           var onBeat = wrap && p.react > 0 && hd > 0.35;
           if ((heardKick || onBeat) && an.t - st.at > 0.6 * beat) {
             st.at = an.t;
@@ -481,8 +483,9 @@
     '  vec4 sd = texture2D(uSeed, uv);',
     '  vec3 hm = home(cell, sd);',
     '  vec3 x = hm + texture2D(uP, uv).xyz;',
-    // The beat's swell grows the lit area: under the flash gain.
-    '  x *= 1.0 + (0.06 * uPulse + 0.05 * uSnap) * uMotion * mix(0.4, 1.0, uFlash);',
+    // The beat's swell grows the lit area a little (2%; 6% on every beat moved a dense shape's
+    // edge over its neighbouring cells): under the flash gain.
+    '  x *= 1.0 + (0.02 * uPulse + 0.02 * uSnap) * uMotion * mix(0.4, 1.0, uFlash);',
     '  vec4 mv = modelViewMatrix * vec4(x, 1.0);',
     '  gl_Position = projectionMatrix * mv;',
     '  float depth = max(0.2, -mv.z);',
@@ -536,7 +539,8 @@
       var scene = new THREE.Scene();
       var cam = new THREE.PerspectiveCamera(48, ctx.w / ctx.h, 0.05, 40);
       var geo = null, points = null, S = 0, SD = null, Pt = null, Vt = null, glow = null;
-      var st = { punch: 0, spin: 0, tilt: 0, section: -1, live: 0, t: 0, scale: 1, built: 1, slow: 1 / 60, dropped: 0 };
+      var st = { punch: 0, spin: 0, tilt: 0, section: -1, live: 0, t: 0, scale: 1, built: 1, slow: 1 / 60, dropped: 0,
+        burst: -9 };
       function free(list) { list.forEach(function (t) { if (t) t.dispose(); }); }
       // The flow of this section: four plane waves, their directions and wavelengths its own.
       function waves(v) {
@@ -592,11 +596,15 @@
           var t = st.t;
           ph.set(t * 0.7, t * 0.53 + 1.3, t * 0.61 + 2.9, t * 0.47 + 4.1);
           // A punch throws the sculpture apart; the flow stirs harder as the passage is loud.
-          // A kick on the downbeat blows it apart, every other kick ripples it.
-          var big = (an.downbeat || 0) > 0.5 ? 2.4 : 0.8;
-          // The burst spreads the light over more of the screen: under the flash gain too.
-          vel.u.uBoom.value = rise(st, m, p.react)
-            ? big * Math.min(2, p.react) * m.motion * (0.7 + 0.3 * m.punch) * (0.4 + 0.6 * m.flashGain) : 0;
+          // Only the downbeat's kick blows it apart, at most once in 1.2 s: the burst and the
+          // spring back move a dense shape's light over a quarter of the field at once, and a
+          // ripple on every other kick read 3.5 concurrent flashes a second at 124 bpm and 44 fps
+          // in linear light (2026-12-02). The burst is under the flash gain too.
+          var kick = rise(st, m, p.react, an.t);
+          var burst = kick && (an.downbeat || 0) > 0.5 && an.t - st.burst >= 1.2;
+          if (burst) st.burst = an.t;
+          vel.u.uBoom.value = burst
+            ? 2 * Math.min(2, p.react) * m.motion * (0.7 + 0.3 * m.punch) * (0.4 + 0.6 * m.flashGain) : 0;
           vel.u.uFlow.value = (0.3 + 0.9 * hd) * (0.5 + 0.5 * p.warp) * m.motion;
           shared.uDt.value = h;
           vel.u.uP.value = Pt[0].texture; vel.u.uV.value = Vt[0].texture;
@@ -726,7 +734,7 @@
           var m = s.m, p = s.params, rr = Math.min(1, p.react), h = step(an);
           if (Math.abs(p.detail - detail) > 0.05) { detail = p.detail; make(); }
           // The surge: a kick's heat, its light under the flash gain, decaying over 0.35 s.
-          if (rise(st, m, p.react)) st.surge = Math.min(1.5, p.react) * (0.4 + 0.6 * m.flashGain) * m.motion;
+          if (rise(st, m, p.react, an.t)) st.surge = Math.min(1.5, p.react) * (0.4 + 0.6 * m.flashGain) * m.motion;
           st.surge *= Math.exp(-h / 0.35);
           st.gust = Math.max(st.gust * Math.exp(-h / 0.25), m.snap * rr * m.motion);
           // A section burns a new emblem, crossfaded.
@@ -887,7 +895,7 @@
           // bpm and react 2 the kicks once caught it in the air, each throwing it higher).
           var beat = 60 / clamp(an.bpm || 120, 60, 200);
           var first = Math.floor(ctx.U.uBeats.value + 0.25) % 4 === 0;
-          if (rise(st, m, p.react) && first) {
+          if (rise(st, m, p.react, an.t) && first) {
             var up = 1.3 * Math.min(1.5, p.react) * m.motion * (0.7 + 0.3 * m.punch);
             st.vy = Math.max(st.vy, Math.min(up, 15 * beat * 0.45));
           }
