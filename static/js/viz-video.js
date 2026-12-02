@@ -78,7 +78,9 @@
   // ---- The input: one muted video element, never in the page. ---------------------------------
 
   var live = { kind: '', files: /** @type {{name: string, url: string, own: boolean}[]} */ ([]), index: 0,
-    stream: /** @type {MediaStream | null} */ (null), device: '', label: '', waiting: false, shown: false };
+    stream: /** @type {MediaStream | null} */ (null), device: '', label: '', waiting: false, shown: false,
+    /** The camera a projector's output waits to open at a gesture in its own window. */
+    wants: { device: '', label: '' } };
   /** @type {HTMLVideoElement | null} */
   var video = null;
   function element() {
@@ -179,6 +181,9 @@
   }
   /** @param {MediaStream} stream @param {'camera' | 'capture'} kind */
   function useStream(stream, kind) {
+    // Granted after the picture closed (the reader left while the browser asked): nothing of it
+    // stays live.
+    if (!V.mode()) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
     later(function () { attach(stream, kind); }, function () {
       stream.getTracks().forEach(function (t) { t.stop(); });
     });
@@ -223,7 +228,11 @@
       // output asks with its controller's): the camera of that name, or the default one.
       if (!label || e.name !== 'OverconstrainedError') throw e;
       return md.getUserMedia({ video: true, audio: false }).then(function (s) {
-        return md.enumerateDevices().then(function (list) {
+        return md.enumerateDevices().catch(function (err) {
+          // No list to find the name in: the camera just opened is not kept running.
+          s.getTracks().forEach(function (t) { t.stop(); });
+          throw err;
+        }).then(function (list) {
           var named = list.filter(function (d) { return d.kind === 'videoinput' && d.label === label; })[0];
           var got = s.getVideoTracks()[0];
           if (!named || got.label === label) return s;
@@ -320,7 +329,7 @@
   // The names are composed from data/visualizer.json (scripts/i18n.py derives viz.video.blend.<id>).
   function blendName(id) { var key = 'viz.video.blend.' + id; return Sonic.t(key); }
   function status() {
-    if (live.waiting) return ['viz.video.status_waiting', {}];
+    if (live.waiting) return [live.kind === 'camera' ? 'viz.video.status_waiting_camera' : 'viz.video.status_waiting', {}];
     if (live.kind && CONF.engines.indexOf(V.engine() || 'gl') < 0) return ['viz.video.status_p5', {}];
     if (live.kind === 'file') {
       var f = live.files[live.index];
@@ -363,6 +372,14 @@
       st.setAttribute('data-i18n-vars', JSON.stringify(s[1]));
       st.textContent = Sonic.t(key, /** @type {Record<string, string>} */ (s[1]));
     }
+    // A projector's output waiting for a gesture shows what it waits to start.
+    var resume = /** @type {HTMLElement | null} */ (document.querySelector('[data-viz-video-resume]'));
+    if (resume) {
+      resume.hidden = !live.waiting;
+      var rk = live.kind === 'camera' ? 'viz.video.resume_camera' : 'viz.video.resume_capture';
+      resume.setAttribute('data-i18n', rk);
+      resume.textContent = Sonic.t(rk);
+    }
     html.setAttribute('data-viz-video-input-state', live.kind || 'none');
   }
 
@@ -391,6 +408,10 @@
   // A picture opened from a link (?viz) shows no overlay until the reader switches it on here.
   var linked = here.has('viz');
   var overlayRaf = 0;
+  // The overlay fades in and out over FADE ms (its CSS transition, templates/partials/
+  // visualizer.html): shown or hidden at once it changed the player's light in one frame.
+  var FADE = 400;
+  var fadeTimer = 0;
   function overlayWanted() {
     var panel = document.getElementById('player-panel');
     return !OUTPUT && cfg.overlay && !linked && !!V.mode() && !html.hasAttribute('data-viz-bare')
@@ -400,10 +421,25 @@
     var box = document.getElementById('viz-player-overlay');
     if (!box) return; // untested: the overlay's layer is on every page
     var on = overlayWanted();
-    box.hidden = !on;
     if (on) html.setAttribute('data-viz-player-overlay-state', 'on'); else html.removeAttribute('data-viz-player-overlay-state');
-    cancelAnimationFrame(overlayRaf);
-    overlayRaf = on ? requestAnimationFrame(overlayFrame) : 0;
+    clearTimeout(fadeTimer);
+    if (on) {
+      if (box.hidden) {
+        box.style.opacity = '0';
+        box.hidden = false;
+        void box.offsetWidth; // the transition starts from 0
+      }
+      box.style.opacity = String(CONF.overlay.opacity);
+      if (!overlayRaf) overlayRaf = requestAnimationFrame(overlayFrame);
+    } else if (!box.hidden) {
+      box.style.opacity = '0';
+      fadeTimer = window.setTimeout(function () {
+        if (overlayWanted()) return; // untested: switched on again within the fade
+        box.hidden = true;
+        cancelAnimationFrame(overlayRaf);
+        overlayRaf = 0;
+      }, FADE);
+    }
   }
   /** The part of the picture under the player's video, copied over it every frame. */
   function overlayFrame() {
@@ -412,7 +448,8 @@
     var panel = /** @type {HTMLElement} */ (document.getElementById('player-panel'));
     var stage = document.querySelector('#visualizer-full [data-visualizer-stage]');
     var src = /** @type {HTMLCanvasElement | null} */ (stage && stage.querySelector('canvas'));
-    if (!overlayWanted()) { overlaySync(); return; }
+    // No longer wanted: it fades out, still drawn meanwhile.
+    if (!overlayWanted() && html.hasAttribute('data-viz-player-overlay-state')) overlaySync();
     var r = (panel.firstElementChild || panel).getBoundingClientRect();
     box.style.transform = 'translate(' + r.left + 'px,' + r.top + 'px)';
     box.style.width = r.width + 'px';
@@ -436,11 +473,15 @@
   }
   // The picture opened or closed, the player's video shown or hidden: the overlay follows. A
   // picture closed leaves no overlay, and the next one opened by the reader may show it again.
+  // A camera or a shared screen runs only while the picture is open: closed, or the page left,
+  // their tracks stop (the browser's recording light goes out).
   V.onState(function () {
     if (!V.mode()) linked = false;
+    if (!V.mode() && live.stream) stop();
     sync();
     overlaySync();
   });
+  window.addEventListener('pagehide', function () { if (live.stream || swap.cancel) stop(); });
   new MutationObserver(overlaySync).observe(html, { attributes: true,
     attributeFilter: ['data-player-panel-state', 'data-viz-bare'] });
 
@@ -448,8 +489,9 @@
 
   document.addEventListener('click', function (e) {
     var t = /** @type {HTMLElement} */ (e.target);
-    var b = t.closest && /** @type {HTMLElement | null} */ (t.closest('[data-viz-video-input], [data-viz-video-blend], [data-viz-camera]'));
+    var b = t.closest && /** @type {HTMLElement | null} */ (t.closest('[data-viz-video-input], [data-viz-video-blend], [data-viz-camera], [data-viz-video-resume]'));
     if (!b) return;
+    if (b.hasAttribute('data-viz-video-resume')) { gesture(); return; }
     if (b.hasAttribute('data-viz-video-blend')) { setBlend(b.getAttribute('data-viz-video-blend')); return; }
     if (b.hasAttribute('data-viz-camera')) {
       var id = b.getAttribute('data-viz-camera') || '';
@@ -502,7 +544,6 @@
       files: live.files.map(function (f) { return f.url; }), device: live.device, label: live.label,
       blend: cfg.blend, amount: cfg.amount, music: cfg.music };
   }
-  var asking = false;
   var followed = '';
   /** @param {SonicVizVideoState} v */
   function follow(v) {
@@ -511,7 +552,7 @@
     cfg.music = clampParam('music', v.music);
     // A source already on its way (fading the old one out) is not asked for again.
     var want = v.kind + ' ' + (v.kind === 'file' ? v.files.join() : v.kind === 'camera' ? v.label || v.device : '');
-    if (swap.fn && want === followed) { sync(); return; }
+    if ((swap.fn || live.waiting) && want === followed) { sync(); return; }
     var same = v.kind === live.kind && (v.kind !== 'file' || v.files.join() === live.files.map(function (f) { return f.url; }).join())
       // A camera is the same by its name (its id is each document's own), else by its id.
       && (v.kind !== 'camera' || (v.label ? v.label === live.label : !v.device || v.device === live.device));
@@ -519,20 +560,25 @@
       followed = want;
       if (!v.kind) stop();
       else if (v.kind === 'file') useFiles(v.files.map(function (u, i) { return { name: String(i + 1), url: u, own: false }; }));
-      // One ask at a time: the controller's messages keep coming while the camera opens.
-      else if (v.kind === 'camera') {
-        if (!asking) {
-          asking = true;
-          camera(v.device, v.label).catch(function () { stop(); }).then(function () { asking = false; });
-        }
+      // A camera or a screen is asked for only at a gesture in this window (gesture), never from
+      // a message: the output shows what it waits to start.
+      else {
+        release();
+        live.kind = v.kind;
+        live.wants = { device: v.device, label: v.label };
+        live.waiting = true;
+        changed();
       }
-      else { release(); live.kind = 'capture'; live.waiting = true; changed(); }
     }
     sync();
   }
-  /** A click or key in the output window: a capture it follows is asked for now. */
+  /** A click or key in the output window: the camera or capture it follows is asked for now. */
   function gesture() {
-    if (live.kind === 'capture' && live.waiting) capture().catch(function () { live.waiting = true; sync(); });
+    if (!live.waiting) return;
+    live.waiting = false;
+    sync();
+    var asked = live.kind === 'camera' ? camera(live.wants.device, live.wants.label) : capture();
+    asked.catch(function () { live.waiting = true; sync(); });
   }
 
   sync();
@@ -546,7 +592,7 @@
     amount: function (v) { if (typeof v === 'number') setParam('amount', v); return cfg.amount; },
     music: function (v) { if (typeof v === 'number') setParam('music', v); return cfg.music; },
     overlay: function (on) { if (typeof on === 'boolean') setOverlay(on); return cfg.overlay && !linked; },
-    overlaid: function () { var b = document.getElementById('viz-player-overlay'); return !!b && !b.hidden; },
+    overlaid: function () { return html.getAttribute('data-viz-player-overlay-state') === 'on'; },
     state: state,
     follow: follow,
     gesture: gesture,

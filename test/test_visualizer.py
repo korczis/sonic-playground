@@ -239,10 +239,6 @@ class Visualizer(unittest.TestCase):
         self.assertRegex(CSS, r"prefers-reduced-motion: reduce\)\s*\{\s*#visualizer-bg \{ display: none; \}")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 VIDEO = CONF["video"]
 JS_VIDEO = (ROOT / "static/js/viz-video.js").read_text(encoding="utf-8")
 
@@ -303,3 +299,14 @@ class Video(unittest.TestCase):
         self.assertEqual(cam.count("getUserMedia("), JS_VIDEO.count("getUserMedia("))
         self.assertEqual(JS_VIDEO.count("getDisplayMedia("), 1)
         self.assertIn('"viz-video"', BASE)
+
+    def test_the_blend_target_stands_in_for_the_screen(self):
+        # Every pass a mode draws to the screen draws into the blend's target while a video
+        # blends, the 3D scenes with depth testing among them: it has a depth buffer, as the
+        # screen has (a review, 2026-12-02).
+        made = JS_GL.split("vid.target = new THREE.WebGLRenderTarget(")[1].split(");")[0]
+        self.assertIn("depthBuffer: true", made)
+
+
+if __name__ == "__main__":
+    unittest.main()

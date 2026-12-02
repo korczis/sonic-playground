@@ -25,6 +25,9 @@
 <div id="visualizer-full" hidden tabindex="-1" role="dialog" aria-modal="false" aria-label="{{ l["viz.region"] }}" data-i18n-aria-label="viz.region" data-controls="shown" class="group fixed inset-0 z-[35] bg-black outline-none data-[controls=hidden]:cursor-none">
   <div data-visualizer-stage class="absolute inset-0"></div>
   <p data-viz-live class="sr-only" aria-live="polite"></p>
+  {#- A projector's output waiting to start a camera or a shared screen: they start only at a
+      gesture in this window (static/js/viz-video.js gesture), and this says so (and is one). -#}
+  <button type="button" data-viz-video-resume hidden class="absolute bottom-6 left-1/2 z-10 inline-flex min-h-10 -translate-x-1/2 items-center gap-1.5 rounded-full bg-primary-600 px-4 py-2 text-sm font-medium text-white shadow-2xl shadow-black/50 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-300" data-i18n="viz.video.resume_camera">{{ l["viz.video.resume_camera"] }}</button>
   <div data-viz-cluster class="pointer-events-none absolute left-0 top-0 flex max-w-full flex-col items-start gap-2 p-3 transition-opacity duration-500 group-data-[controls=hidden]:opacity-0 sm:p-4">
     <div class="pointer-events-auto flex items-center gap-0.5 rounded-full bg-gray-900/70 p-1 shadow-2xl shadow-black/50 ring-1 ring-white/15 backdrop-blur-md group-data-[controls=hidden]:pointer-events-none">
       <button type="button" data-viz-settings aria-expanded="false" aria-controls="visualizer-settings" class="{{ round }}" aria-label="{{ l["viz.settings"] }}" data-i18n-aria-label="viz.settings" title="{{ l["viz.settings"] }}" data-i18n-title="viz.settings">
@@ -185,4 +188,4 @@
     pointer through so the player stays usable. Hidden unless the reader switched it on while the
     picture is open (never by a link); above the video panel (40), under the bar (50) and the
     toast (60). -#}
-<div id="viz-player-overlay" hidden aria-hidden="true" class="pointer-events-none fixed left-0 top-0 z-[45] overflow-hidden" style="mix-blend-mode: {{ vz.video.overlay.blend }}; opacity: {{ vz.video.overlay.opacity }};"><canvas class="block h-full w-full"></canvas></div>
+<div id="viz-player-overlay" hidden aria-hidden="true" class="pointer-events-none fixed left-0 top-0 z-[45] overflow-hidden transition-opacity duration-[400ms] ease-linear" style="mix-blend-mode: {{ vz.video.overlay.blend }}; opacity: 0;"><canvas class="block h-full w-full"></canvas></div>

@@ -3573,6 +3573,20 @@ async function shot(page, name) {
     };
     requestAnimationFrame(tick);
   }), ms);
+  // The light of a blend from one sample of rampOf to the next: a step may be what the slew moves
+  // in the time between them (1.5 a second) plus 0.05 of the picture's own motion. Samples more
+  // than 50 ms apart cannot tell a cut from the slew (a cut of 0.2 fits the slew of 250 ms at
+  // 4 fps), so a reading with such a gap is a note, never a pass; within 50 ms the allowance is
+  // at most 0.125 and a cut of 0.2 fails.
+  const lightJudge = (rs) => {
+    const pairs = rs.slice(1).map((r, i) => ({ t: Math.round(r.t), a: r.a, dt: r.t - rs[i].t, dy: Math.abs(r.y - rs[i].y) }));
+    const worst = pairs.reduce((m, q) => (q.dy - 1.5 * q.dt / 1000 > m.x ? { ...q, x: q.dy - 1.5 * q.dt / 1000 } : m),
+      { x: -1, dy: 0, dt: 0, t: 0, a: 0 });
+    const gap = Math.max(0, ...pairs.map((q) => q.dt));
+    return { worst, n: pairs.length, ok: pairs.length > 0 && worst.x < 0.05,
+      unless: gap > 50 ? `a sample gap of ${Math.round(gap)} ms is too long to tell a cut from the slew` : '',
+      says: `${worst.dy.toFixed(3)} in ${Math.round(worst.dt)} ms at ${worst.t} ms, amount ${worst.a}, ${pairs.length} steps` };
+  };
   /** The brightest channel of the whole picture, at its full resolution (0 is no light at all). */
   const brightest = (page) => page.evaluate(() => {
     const c = document.querySelector('#visualizer-full [data-visualizer-stage] canvas');
@@ -3660,14 +3674,10 @@ async function shot(page, name) {
     // 0.375, a quarter second apart), so it is judged at 30 fps or more.
     await judgeAtRate(page, { fps: cutFps, ok: into > 0 && cut[into].a <= atChange && cut[into - 1].a <= atChange,
       said: `viz video: the playing clip fades out before the next comes in (${cutSeen}, ${Math.round(cutFps)} fps)` });
-    // A step of light is allowed what the slew moves in the time between two samples (a long
-    // frame on a loaded machine is a longer step) and 0.05 of the picture's own motion; a cut of
-    // the white clip at an amount of 0.2 or more is not.
-    const near = cut.slice(1).map((r, i) => ({ t: r.t, a: r.a, dy: Math.abs(r.y - cut[i].y), dt: Math.round(r.t - cut[i].t), x: Math.abs(r.y - cut[i].y) - 1.5 * (r.t - cut[i].t) / 1000 }))
-      .filter((q) => into > 0 && Math.abs(q.t - cut[into].t) <= 150);
-    const cutStep = near.reduce((m, q) => (q.x > m.x ? q : m), { t: 0, a: 0, dy: 0, x: -1 });
-    await judgeAtRate(page, { fps: cutFps, ok: near.length > 0 && cutStep.x < 0.05,
-      said: `viz video: no sample around a change of clip jumps in light (${cutStep.dy.toFixed(3)}, ${cutStep.x.toFixed(3)} over the slew in ${cutStep.dt} ms, at ${Math.round(cutStep.t - (into > 0 ? cut[into].t : 0))} ms from the change, amount ${cutStep.a}, over ${near.length} samples, ${Math.round(cutFps)} fps)` });
+    // The light around the change (150 ms either side), judged by lightJudge.
+    const cutLight = lightJudge(into > 0 ? cut.filter((r) => Math.abs(r.t - cut[into].t) <= 150) : []);
+    await judgeAtRate(page, { fps: cutFps, unless: cutLight.unless, ok: cutLight.ok,
+      said: `viz video: no sample around a change of clip jumps in light (${cutLight.says}, ${Math.round(cutFps)} fps)` });
     // B: the next blend.
     await page.keyboard.press('b');
     check(await page.evaluate(() => window.SonicVizVideo.state().blend) === 'add', 'viz video: B plays the next blend');
@@ -3781,12 +3791,49 @@ async function shot(page, name) {
     // (At full within blendAt's own 0.002: at 15 fps its last step can still be on its way.)
     check(cam.kind === 'camera' && cam.device.length > 0 && cam.chips >= 1 && cam.status && camBlend.amount >= 0.998,
       `viz video: a camera blends, chosen among the cameras (${JSON.stringify({ ...cam, blend: camBlend })})`);
-    // Its chip starts that camera from no video, and the chip of the camera playing changes nothing.
-    await page.evaluate(() => window.SonicVizVideo.stop());
-    await page.evaluate(() => document.querySelector('[data-viz-camera]').click());
+    // "No video" and at once a camera's chip, the white clip at full: the clip's last frame fades
+    // out before the camera comes in, never cut (the light read across exactly that), and the
+    // chip starts that camera.
+    await pickClips(page, [CLIP.white]);
+    await page.evaluate(() => { window.SonicVizVideo.blend('screen'); window.SonicVizVideo.music(0); window.SonicVizVideo.amount(1); });
+    await blendAt(page, 'screen', 1);
+    const across = rampOf(page, 2500);
+    await page.evaluate(() => { window.SonicVizVideo.stop(); document.querySelector('[data-viz-camera]').click(); });
+    const handed = await across;
+    const handedFps = handed.length / 2.5;
+    const handedLight = lightJudge(handed);
+    const gone = handed.findIndex((r) => r.a <= 0.002);
+    console.log(`viz video: the light from "No video" to a camera, every sixth sample: ${handed.filter((r, i) => i % 6 === 0).map((r) => `${Math.round(r.t)}ms a${r.a.toFixed(2)} y${r.y.toFixed(3)}`).join(', ')}`);
+    check(gone > 0 && handed.slice(0, gone).every((r, i) => i === 0 || r.a <= handed[i - 1].a + 0.002) && handed.slice(gone).some((r) => r.a > 0.5),
+      `viz video: from "No video" to a camera the old frame fades out before the camera comes in (${handed.filter((r, i) => i % 6 === 0).map((r) => r.a.toFixed(2)).join(' ')})`);
+    await judgeAtRate(page, { fps: handedFps, unless: handedLight.unless, ok: handedLight.ok,
+      said: `viz video: from "No video" to a camera no sample jumps in light (${handedLight.says}, ${Math.round(handedFps)} fps)` });
     await page.waitForFunction(() => window.SonicVizVideo.kind() === 'camera' && !!window.SonicVizVideo.layer(), null, { timeout: 8000 }).catch(() => {});
     const chipped = await page.evaluate(() => window.SonicVizVideo.state().device);
     check(chipped === cam.device, `viz video: a camera's chip starts that camera (${chipped === cam.device})`);
+    // A camera runs only while the picture is open: closed, its tracks stop; the page left
+    // (pagehide), too; and one granted after the picture closed is not kept.
+    const camLive = () => page.evaluate(() => window.__streams.some((st) => st.getTracks().some((t) => t.readyState === 'live')));
+    await page.evaluate(() => window.SonicVisualizer.close());
+    await page.waitForTimeout(200);
+    const shut = { kind: await page.evaluate(() => window.SonicVizVideo.kind()), live: await camLive() };
+    check(shut.kind === '' && !shut.live, `viz video: closing the picture stops the camera (${JSON.stringify(shut)})`);
+    await page.evaluate(() => { window.SonicVisualizer.open('liquid'); window.SonicVisualizer.cycle(false); });
+    await page.waitForFunction(() => window.SonicVisualizer.engine() === 'gl', null, { timeout: 10000 }).catch(() => {});
+    await page.evaluate(() => window.SonicVizVideo.start('camera'));
+    await page.waitForFunction(() => window.SonicVizVideo.kind() === 'camera', null, { timeout: 8000 }).catch(() => {});
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })));
+    const left = { kind: await page.evaluate(() => window.SonicVizVideo.kind()), live: await camLive() };
+    check(left.kind === '' && !left.live, `viz video: leaving the page stops the camera (${JSON.stringify(left)})`);
+    await page.evaluate(() => { const ask = window.SonicVizVideo.start('camera'); window.SonicVisualizer.close(); return ask; });
+    await page.waitForTimeout(300);
+    const late = { kind: await page.evaluate(() => window.SonicVizVideo.kind()), live: await camLive() };
+    check(late.kind === '' && !late.live, `viz video: a camera granted after the picture closed is not kept (${JSON.stringify(late)})`);
+    await page.evaluate(() => { window.SonicVisualizer.open('liquid'); window.SonicVisualizer.cycle(false); });
+    await page.waitForFunction(() => window.SonicVisualizer.engine() === 'gl', null, { timeout: 10000 }).catch(() => {});
+    // (The picture opened again: its settings open again for the steps below.)
+    await showViz(page);
+    if (await page.evaluate(() => document.getElementById('visualizer-settings').hidden)) await vizClick(page, '#visualizer-full [data-viz-settings]');
     // A shared screen: blended until the reader stops sharing, then faded out on its last frame.
     await page.evaluate(() => { navigator.mediaDevices.getDisplayMedia = (c) => navigator.mediaDevices.getUserMedia({ video: true }); });
     await showViz(page);
@@ -3895,8 +3942,21 @@ async function shot(page, name) {
     await videoSeen(page, 'viz overlay (default: off)');
     // A negative control: the check sees the overlay when it is there.
     await page.mouse.move(80, 80);
+    // The overlay fades in by time (its opacity read every frame for 700 ms after the key): some
+    // frame shows it between none and full, never a cut from none to full.
+    const fadeOf = () => page.evaluate(() => new Promise((done) => {
+      const ov = document.getElementById('viz-player-overlay'), out = [], t0 = performance.now();
+      const tick = () => {
+        out.push(ov.hidden ? 0 : Number(getComputedStyle(ov).opacity));
+        if (performance.now() - t0 < 700) requestAnimationFrame(tick); else done(out);
+      };
+      requestAnimationFrame(tick);
+    }));
+    const fadingIn = fadeOf();
     await page.keyboard.press('y');
-    await page.waitForTimeout(400);
+    const faded = await fadingIn;
+    check(faded.some((o) => o > 0.02 && o < 0.58) && Math.abs(faded[faded.length - 1] - 0.6) < 0.01,
+      `viz overlay: Y fades it in (${faded.filter((o, i) => i % 4 === 0).map((o) => o.toFixed(2)).join(' ')})`);
     const on = await page.evaluate(() => {
       const v = document.querySelector('#player-panel > div').getBoundingClientRect();
       const o = document.getElementById('viz-player-overlay').getBoundingClientRect();
@@ -3925,6 +3985,8 @@ async function shot(page, name) {
     await page.waitForFunction(() => !window.SonicVisualizer.mode(), null, { timeout: 3000 }).catch(() => {});
     const closed = await page.evaluate(() => ({ on: window.SonicVizVideo.overlaid(), attr: document.documentElement.getAttribute('data-viz-player-overlay-state') }));
     check(!closed.on && closed.attr === null, `viz overlay: gone when the picture closes (${JSON.stringify(closed)})`);
+    // It fades out (400 ms), then is gone.
+    await page.waitForFunction(() => document.getElementById('viz-player-overlay').hidden, null, { timeout: 3000 }).catch(() => {});
     await videoSeen(page, 'viz overlay (picture closed)');
     await page.evaluate(() => window.SonicVisualizer.open('liquid'));
     await page.waitForTimeout(300);
@@ -3954,6 +4016,7 @@ async function shot(page, name) {
     await page.evaluate(() => window.SonicVisualizer.close());
     await page.waitForTimeout(200);
     check(await page.evaluate(() => !window.SonicVizVideo.overlaid()), 'viz overlay: off when the picture closes');
+    await page.waitForFunction(() => document.getElementById('viz-player-overlay').hidden, null, { timeout: 3000 }).catch(() => {});
     await videoSeen(page, 'viz overlay (closed after the switch)');
     check(errors.length === 0, `viz overlay: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -3986,7 +4049,8 @@ async function shot(page, name) {
       await view.addInitScript(() => {
         const md = navigator.mediaDevices, gum = md.getUserMedia.bind(md);
         window.__asked = [];
-        md.getUserMedia = (c) => gum(c).then((st) => { window.__asked.push('ok ' + JSON.stringify(c)); return st; },
+        window.__streams = [];
+        md.getUserMedia = (c) => gum(c).then((st) => { window.__asked.push('ok ' + JSON.stringify(c)); window.__streams.push(st); return st; },
           (e) => { window.__asked.push(e.name + ': ' + e.message + ' ' + JSON.stringify(c)); throw e; });
       });
       await view.goto(out.url(), { waitUntil: 'load' });
@@ -3997,8 +4061,32 @@ async function shot(page, name) {
         blend: document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-blend') }));
       check(o.kind === 'file' && o.s.blend === 'add' && o.s.amount === 0.9 && /^add /.test(o.blend || ''),
         `viz video (projector): the output plays the controller's clips with its blend (${JSON.stringify(o)})`);
-      // A camera: the output opens the same camera itself.
+      // A camera: the output asks for it only at a gesture in its own window, and shows a control
+      // that says so; never from the controller's message.
       await page.evaluate(() => window.SonicVizVideo.start('camera'));
+      await view.waitForFunction(() => window.SonicVizVideo.kind() === 'camera', null, { timeout: 10000 }).catch(() => {});
+      await view.waitForTimeout(500);
+      const asks = await view.evaluate(() => {
+        const b = document.querySelector('[data-viz-video-resume]');
+        return { asked: window.__asked.length, status: document.querySelector('[data-viz-video-status]').getAttribute('data-i18n'),
+          control: !!b && !b.hidden && b.getAttribute('data-i18n') === 'viz.video.resume_camera' && b.getBoundingClientRect().width > 0 };
+      });
+      check(asks.asked === 0 && asks.status === 'viz.video.status_waiting_camera' && asks.control,
+        `viz video (projector): the output asks for no camera from a message, and shows a control to start it (${JSON.stringify(asks)})`);
+      // A camera list that cannot be read (its name not found) leaves no camera running, and the
+      // output still waits.
+      await view.evaluate(() => {
+        const md = navigator.mediaDevices, list = md.enumerateDevices.bind(md);
+        md.enumerateDevices = () => { md.enumerateDevices = list; return Promise.reject(new DOMException('no list', 'NotAllowedError')); };
+      });
+      await view.click('[data-viz-video-resume]');
+      await view.waitForTimeout(800);
+      const unread = await view.evaluate(() => ({ waiting: !document.querySelector('[data-viz-video-resume]').hidden, kind: window.SonicVizVideo.kind(),
+        streams: window.__streams.length, live: window.__streams.some((st) => st.getTracks().some((t) => t.readyState === 'live')), asked: window.__asked }));
+      check(unread.waiting && unread.kind === 'camera' && unread.streams >= 1 && !unread.live,
+        `viz video (projector): a camera opened where its name cannot be found is stopped (${JSON.stringify(unread)})`);
+      // The control (a gesture there) starts the controller's camera, found by its name.
+      await view.click('[data-viz-video-resume]');
       await view.waitForFunction(() => window.SonicVizVideo.kind() === 'camera' && !!window.SonicVizVideo.layer(), null, { timeout: 10000 }).catch(() => {});
       const oc = await view.evaluate(() => window.SonicVizVideo.state());
       const pc = await page.evaluate(() => window.SonicVizVideo.state());

@@ -1446,7 +1446,7 @@
     // video, released when the video has gone.
     var setTarget = renderer.setRenderTarget.bind(renderer);
     var vid = { target: null, pass: null, tex: null, el: null, src: null, op: '', now: 0, last: null, aspect: 16 / 9,
-      fresh: false, call: 0 };
+      fresh: false, call: 0, up: false };
     // The video's frames, uploaded only while the element has one: three's VideoTexture marks a
     // frame for upload when the video presents it and uploads at the next render, and where that
     // render comes later (a capped or slow frame rate) the element may have lost its data by then
@@ -1506,7 +1506,6 @@
       // A video that has gone fades out on its last frame first.
       var layer = v || (vid.last && vid.now > 1e-3 ? Object.assign({}, vid.last, { amount: 0 }) : null);
       if (!layer) { if (vid.pass) blendFree(); return null; }
-      vid.last = layer;
       if (!vid.pass) {
         vid.pass = pass(ctx, BLEND.join('\n'), { uPic: { value: null }, uVid: { value: null }, uOp: { value: 0 },
           uAmount: { value: 0 }, uKeyLo: { value: 0.3 }, uKeyHi: { value: 0.65 }, uFloor: { value: 0 },
@@ -1516,20 +1515,36 @@
       // requestVideoFrameCallback, which a new source can break, leaving the last clip's frame
       // on screen. (A video that has gone keeps its texture: it fades out on its last frame.)
       var src = v ? v.el.srcObject || v.el.currentSrc || v.el.src : vid.src;
-      if (vid.el !== layer.el || vid.src !== src || !vid.tex) {
-        videoFree();
-        vid.el = layer.el;
-        vid.src = src;
-        vid.tex = videoTexture(layer.el);
+      var other = !!vid.tex && (vid.el !== layer.el || vid.src !== src);
+      // A new source while the last one's frame is still on screen (a camera chosen just after
+      // "No video", a projector's output following its controller): that frame fades out first,
+      // its texture kept and nothing uploaded into it, and the new source comes in from 0 only
+      // after. Swapped at once, the old frame vanished in one frame at whatever amount it had.
+      var holding = other && vid.now > 1e-3;
+      if (holding) layer = Object.assign({}, vid.last, { amount: 0 });
+      else {
+        vid.last = layer;
+        if (other || !vid.tex) {
+          videoFree();
+          vid.el = layer.el;
+          vid.src = src;
+          vid.tex = videoTexture(layer.el);
+          vid.up = false;
+        }
+        if (vid.fresh && layer.el.readyState >= 2) {
+          vid.fresh = false;
+          vid.tex.needsUpdate = true;
+          vid.up = true;
+        }
+        // Nothing of a source shows before its first frame is uploaded (an empty texture is black).
+        if (!vid.up) layer = Object.assign({}, layer, { amount: 0 });
       }
-      if (vid.fresh && layer.el.readyState >= 2) {
-        vid.fresh = false;
-        vid.tex.needsUpdate = true;
-      }
+      // It stands in for the screen, so it has what the screen has: a depth buffer (every pass a
+      // mode draws to the screen draws here, the 3D scenes with depth testing among them).
       if (!vid.target || vid.target.width !== ctx.w || vid.target.height !== ctx.h) {
         if (vid.target) vid.target.dispose();
         vid.target = new THREE.WebGLRenderTarget(ctx.w, ctx.h, { minFilter: THREE.LinearFilter,
-          magFilter: THREE.LinearFilter, depthBuffer: false });
+          magFilter: THREE.LinearFilter, depthBuffer: true });
       }
       var a = blendAmount(layer, s.m, dt);
       var u = vid.pass.u;
@@ -1542,7 +1557,7 @@
       u.uFloor.value = layer.floor;
       // Cover the screen: the video's longer side is cropped.
       // (A video that has gone keeps the shape of its last frame while it fades.)
-      if (layer.el.videoWidth && layer.el.videoHeight) vid.aspect = layer.el.videoWidth / layer.el.videoHeight;
+      if (!holding && layer.el.videoWidth && layer.el.videoHeight) vid.aspect = layer.el.videoWidth / layer.el.videoHeight;
       var screenAspect = ctx.w / ctx.h;
       u.uVidScale.value.set(screenAspect > vid.aspect ? 1 : screenAspect / vid.aspect,
         screenAspect > vid.aspect ? vid.aspect / screenAspect : 1);

@@ -100,7 +100,9 @@ DYNAMIC = {
     "viz.video.param.": list(VIZ["video"]["params"]),
     "viz.video.key.": [k["action"] for k in VIZ["video"]["keys"]],
     # The input's status line (static/js/viz-video.js status()), its key chosen at run time.
-    "viz.video.status_": ["none", "waiting", "p5", "file", "camera", "capture"],
+    "viz.video.status_": ["none", "waiting", "waiting_camera", "p5", "file", "camera", "capture"],
+    # The output window's start control (static/js/viz-video.js sync), for what it waits to start.
+    "viz.video.resume_": ["camera", "capture"],
     "yearbook.page_": ["title", "description"],  # scripts/catalog.py, the derived yearbook pages
     # The facet list pages (templates/components.html facet_views, static/js/facets.js): their
     # views, sorts and table columns, and the group names of every facet that has groups
