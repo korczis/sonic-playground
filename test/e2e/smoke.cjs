@@ -3915,9 +3915,9 @@ async function shot(page, name) {
     const C = [0, 4, 7], FIS = [6, 10, 1];
     // A withheld mode (data/visualizer.json safety.withheld) is drawn here, so its code still runs
     // under the tests, but its look is reported, never judged (rule project.viz-flash-safe: no
-    // smoke loop judges a withheld mode). held() says so and returns true for such a mode.
+    // smoke loop judges a withheld mode). reportHeld() says so and returns true for such a mode.
     let withheld = [];
-    const held = (mode, said) => withheld.includes(mode)
+    const reportHeld = (mode, said) => withheld.includes(mode)
       && !console.log(`note ${said}: withheld (safety), reported, not judged`);
     const drewAt = {};
     {
@@ -3957,13 +3957,13 @@ async function shot(page, name) {
         // mode turned 0.1 or more round the wheel; at 4 fps it was not named within 10 s and no
         // mode turned more than 0.01 (SMOKE_FPS=15 and 4, 2026-12-02): judged at 10 fps or more.
         const hued = `visualiser (club, sdf): ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${w.turned < 0 ? 'more than 10' : w.turned.toFixed(1)} s, ${drawn.toFixed(0)} fps)`;
-        if (!held(mode, hued)) await judgeAtRate(page, { minFps: 10, fps: drawn, ok: from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1, said: hued });
+        if (!reportHeld(mode, hued)) await judgeAtRate(page, { minFps: 10, fps: drawn, ok: from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1, said: hued });
         const lit = `visualiser (club, sdf): ${mode} on a projector at react 2 and its brightest controls: black stays black (the darkest tenth at most ${w.dark}/255) and it is never washed out (the most mean luminance of five frames ${w.luma.toFixed(3)})`;
-        if (!held(mode, lit)) check(w.dark <= 4 && w.luma < 0.35, lit);
+        if (!reportHeld(mode, lit)) check(w.dark <= 4 && w.luma < 0.35, lit);
         const said = `visualiser (club, sdf): ${mode} never cuts at react 2 and its brightest controls (one frame changed at most ${(w.cut * 100).toFixed(0)}% of the field over 10 s at 175 bpm)`;
-        if (!held(mode, said)) await judgeAtRate(page, { fps: drawn, ok: w.cut < 0.35, said });
+        if (!reportHeld(mode, said)) await judgeAtRate(page, { fps: drawn, ok: w.cut < 0.35, said });
         const sharp = `visualiser (club, sdf): ${mode} is drawn at 1080p (scale ${scale} at ${drawn.toFixed(0)} fps, at least 0.85)`;
-        if (!held(mode, sharp)) await judgeAtRate(page, { minFps: 55, fps: drawn, ok: scale >= 0.85, said: sharp });
+        if (!reportHeld(mode, sharp)) await judgeAtRate(page, { minFps: 55, fps: drawn, ok: scale >= 0.85, said: sharp });
         check(errors.length === before, `visualiser (club, sdf): ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
       }
       await context.close();
@@ -3999,9 +3999,9 @@ async function shot(page, name) {
         const quiet = await moves();
         await shot(page, `club-sdf-${mode}-3-silence`);
         const said = `visualiser (club, sdf): ${mode} moves with the music at react 1, 124 bpm (${loud.motion.toFixed(4)} a cell with it, ${quiet.motion.toFixed(4)} in silence, ${drawn.toFixed(0)} fps at 1920x1080)`;
-        if (!held(mode, said)) await judgeAtRate(page, { fps: drawn, ok: loud.motion > quiet.motion * 1.5 && loud.motion > 0.012, said });
+        if (!reportHeld(mode, said)) await judgeAtRate(page, { fps: drawn, ok: loud.motion > quiet.motion * 1.5 && loud.motion > 0.012, said });
         const black = `visualiser (club, sdf): ${mode} keeps black black, loud and silent (the darkest tenth at most ${Math.max(loud.dark, quiet.dark)}/255)`;
-        if (!held(mode, black)) check(quiet.dark <= 4 && loud.dark <= 4, black);
+        if (!reportHeld(mode, black)) check(quiet.dark <= 4 && loud.dark <= 4, black);
       }
       // Through all five and back, resized on the way: nothing left on the GPU.
       await page.evaluate(() => window.__music.gain(1));
