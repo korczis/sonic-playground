@@ -6638,7 +6638,10 @@ async function shot(page, name) {
   // Czech page carries the Czech notes and kind labels; every control is named; nothing overflows
   // at 390 px; no console errors. Everything expected is read from the catalogue and the strings.
   if (part('site')) {
-    const vt = catalog.tracks.find((t) => t.versions && t.versions.length);
+    // A review whose versions carry notes, so the other language's notes are read; a review whose
+    // versions have none (a new song's often do not) is still a review with versions.
+    const versioned = catalog.tracks.filter((t) => t.versions && t.versions.length);
+    const vt = versioned.find((t) => t.versions.some((v) => v.note)) || versioned[0];
     const strings = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/i18n.json'), 'utf8'))
       : await (await get(at('data/i18n.json'))).json();
     const plural = (s, key, n) => {
