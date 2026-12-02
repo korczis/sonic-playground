@@ -27,7 +27,7 @@ Each an original picture in homage to one visualisation of the Winamp era. A Web
 | Point Choir | `choir` | Presets | WebGL (three.js) | Starlane | `density`, `speed`, `react`, `hue` | After UnConeD's Whacko AVS presets |
 | Equation Garden | `garden` | Presets | WebGL (three.js) | Withheld (it flashes): plays Kaleido | `detail`, `speed`, `react`, `hue` | After Jheriko's scripted AVS presets |
 | Kaleido | `kaleido` | Presets | 2D canvas (p5.js) |  | `symmetry`, `speed`, `react`, `hue` | After Tuggummi's AVS compositions |
-| Starlane | `starlane` | Presets | 2D canvas (p5.js) |  | `speed`, `density`, `react`, `hue` | After the AVS presets Winamp 5 shipped with |
+| Starlane | `starlane` | Presets | 2D canvas (p5.js) | Withheld (it flashes): plays Kaleido | `speed`, `density`, `react`, `hue` | After the AVS presets Winamp 5 shipped with |
 | Silk Current | `silk` | Presets | WebGL (three.js) | Northern Veil | `warp`, `trails`, `react`, `hue` | After Krash's MilkDrop presets |
 | Fractal Cathedral | `cathedral` | Presets | WebGL (three.js) | Kaleido | `symmetry`, `zoom`, `react`, `hue`, `rays` | After Rovastar's fractal MilkDrop presets |
 | Polygon Rave | `rave` | Presets | 2D canvas (p5.js) | Withheld (it flashes): plays Kaleido | `symmetry`, `trails`, `react`, `hue` | After Unchained's geometric MilkDrop presets |

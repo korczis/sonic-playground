@@ -78,10 +78,12 @@
       return { modes: [], params: {}, aliases: {}, calm: '', background: [], keys: {}, overlays: [] }; // untested: every built page embeds a valid #viz-conf (test_visualizer.py)
     }
   }
-  /** A mode's id, an old id (?viz=tunnel) mapped to its successor, or null. */
+  /** A mode's id, an old id (?viz=tunnel) mapped to its successor, or null. A withheld mode, or
+   *  an old id whose successor is withheld (?viz=warp, starlane), opens its safe mode. */
   function resolve(id) {
     if (!id) return null;
-    var m = CONF.aliases[id] || WITHHELD[id] || id;
+    var a = CONF.aliases[id] || id;
+    var m = WITHHELD[a] || a;
     return BY[m] ? m : null;
   }
 

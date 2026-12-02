@@ -1394,6 +1394,14 @@ async function shot(page, name) {
     }
     check(safeOf.every(([m, got]) => got === conf.safety.withheld[m] && !withheld.includes(got)),
       `visualiser safety: every withheld mode chosen opens its safe mode (${safeOf.map((x) => x.join('->')).join(', ')})`);
+    // An old name whose successor is withheld (warp, now starlane) opens the successor's safe mode.
+    const oldOf = [];
+    for (const [old, now] of Object.entries(conf.aliases).filter(([, now]) => withheld.includes(now))) {
+      await page.evaluate((x) => window.SonicVisualizer.set(x), old);
+      oldOf.push([old, now, await page.evaluate(() => window.SonicVisualizer.mode())]);
+    }
+    check(oldOf.every(([, now, got]) => got === conf.safety.withheld[now]),
+      `visualiser safety: an old name for a withheld mode opens its safe mode (${oldOf.map((x) => x.join('->')).join(', ') || 'none'})`);
     const max = await page.evaluate(() => document.getElementById('viz-param-react').max);
     await page.evaluate(() => window.SonicVisualizer.param('react', 3));
     const react = await page.evaluate(() => (window.SonicVisualizer.params() || {}).react);
@@ -4091,7 +4099,7 @@ async function shot(page, name) {
     // plays its safe mode.
     const safety = await V(() => window.SonicVisualizer.registry().conf.safety || {});
     const withheldOne = Object.keys(safety.withheld || {})[0];
-    await V(() => { window.SonicVisualizer.set('starlane'); window.SonicVisualizer.hud(true); window.SonicVisualizer.param('react', 3); window.SonicVisualizer.param('density', 2); });
+    await V(() => { window.SonicVisualizer.set('swarm'); window.SonicVisualizer.hud(true); window.SonicVisualizer.param('react', 3); window.SonicVisualizer.param('density', 2); });
     await page.waitForFunction(() => document.getElementById('viz-hud-param-density'), null, { timeout: 4000 }).catch(() => {});
     await page.evaluate(() => document.getElementById('visualizer-full').focus());
     const worst = { react: (await state()).params.react, density: (await state()).params.density };
@@ -4912,6 +4920,8 @@ async function shot(page, name) {
       }
     }
     await page.evaluate(() => window.__music.gain(1));
+    // A withheld mode (safety: starlane, prism) reaches no reader: its light is reported, not judged.
+    const heldModes = Object.keys((await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).safety) || {}).withheld || {});
     for (const [mode, least] of [['starlane', 0.045], ['swarm', 0.06], ['prism', 0.075]]) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForTimeout(2500);
@@ -4920,8 +4930,9 @@ async function shot(page, name) {
       // frames a second) is darker and blockier: its look is judged at full resolution only, and
       // otherwise reported with what was measured.
       const scale = await page.evaluate(() => (window.SonicVisualizer.memory() || { scale: 1 }).scale);
-      await judgeAtRate(page, { unless: scale < 1 ? `drawn at ${scale} of its resolution here, its luminance not judged` : '',
-        ok: seen.luma > least, said: `visualiser (${mode}): with music it is not nearly black (median luminance ${seen.luma.toFixed(3)}, above ${least}${await govNow(page)})` });
+      const said = `visualiser (${mode}): with music it is not nearly black (median luminance ${seen.luma.toFixed(3)}, above ${least}${await govNow(page)})`;
+      if (heldModes.includes(mode)) console.log(`note ${said}: withheld (safety), reported, not judged`);
+      else await judgeAtRate(page, { unless: scale < 1 ? `drawn at ${scale} of its resolution here, its luminance not judged` : '', ok: seen.luma > least, said });
     }
     check(errors.length === 0, `visualiser (loud and sparse modes): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -5220,12 +5231,19 @@ async function shot(page, name) {
     const said = `visualiser (starlane): fewer than three flashes a second (at most `
       + `${flashes.worst} in any second over ${flashes.frames} frames, ${(flashes.frames / 8).toFixed(0)} fps; `
       + `the largest swing of the mean luminance ${flashes.swing.toFixed(3)})`;
-    await judgeAtRate(page, { fps, ok: flashes.worst < 3, said });
     // The floor under that ceiling: the field still rushes with the music (the mean change of a
     // cell's linear luminance from frame to frame).
     const said3 = `visualiser (starlane): under the flash limit it still moves with the music (a `
       + `cell changes ${flashes.moved.toFixed(4)} a frame, above 0.002)`;
-    await judgeAtRate(page, { fps, ok: flashes.moved > 0.002, said: said3 });
+    // starlane is withheld (safety, 2026-12-02): its flashes and motion are reported, not judged.
+    const starHeld = await page.evaluate(() => 'starlane' in ((JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {}));
+    if (starHeld) {
+      console.log(`note ${said}: withheld (safety), reported, not judged`);
+      console.log(`note ${said3}: withheld (safety), reported, not judged`);
+    } else {
+      await judgeAtRate(page, { fps, ok: flashes.worst < 3, said });
+      await judgeAtRate(page, { fps, ok: flashes.moved > 0.002, said: said3 });
+    }
     // prism at gain 1 and 0.3, twice each: its light follows the loudness.
     await page.evaluate(() => {
       window.SonicVisualizer.param('density', 1);
@@ -5896,16 +5914,17 @@ async function shot(page, name) {
   // The governor at work, on both engines, made to act rather than left to a picture that
   // happens to flash: the full screen's meter is fed a field flashing ten times a second for
   // 1.5 s (on a timer, so a capped frame rate feeds it as fast). The depth falls, the output gain
-  // dims the picture drawn (p5's starlane, which draws on its own last frame, and WebGL's liquid),
-  // and once the feed stops the depth comes back within 3 s. Two readers of the analysis in one
-  // frame each get the frame's whole step and every beat (one step shared by every reader halved
-  // it for the second, and the first used the beat up).
+  // dims the picture drawn (p5's kaleido, which draws on its own last frame, and WebGL's liquid),
+  // and once the feed stops the depth comes back within 3 s. kaleido stands in for starlane,
+  // withheld on 2026-12-02: the safe mode of the withheld, it is offered whatever is withheld.
+  // Two readers of the analysis in one frame each get the frame's whole step and every beat (one
+  // step shared by every reader halved it for the second, and the first used the beat up).
   if (part('viz flashes')) {
     const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
     await context.grantPermissions(['microphone']);
     await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
     await page.goto(at(''), { waitUntil: 'load' });
-    await page.evaluate(() => window.SonicVisualizer.open('starlane'));
+    await page.evaluate(() => window.SonicVisualizer.open('kaleido'));
     await showViz(page);
     await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
     await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic'
@@ -5950,7 +5969,7 @@ async function shot(page, name) {
     // governor's, not the rate's.
     const drawn = () => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]')
       .getAttribute('data-visualizer-frame') || 0));
-    for (const mode of ['starlane', 'liquid']) {
+    for (const mode of ['kaleido', 'liquid']) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForFunction((m) => window.SonicVisualizer.shown() === m, mode,
         { timeout: 10000 }).catch(() => {});
