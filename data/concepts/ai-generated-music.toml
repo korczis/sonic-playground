@@ -1,0 +1,11 @@
+term = "ai-generated music"
+category = "technology"
+wikipedia = "https://en.wikipedia.org/wiki/Music_and_artificial_intelligence"
+see_also = ["stage persona", "self-release"]
+
+[en]
+definition = "Music whose composition, performance or vocals come wholly or partly from a generative model trained on existing music, rather than from a person writing and playing it. Such records reach streaming services through the same digital distributors as any other release, and a credit line, a label note or the artist's own statement is often the only sign of how they were made."
+
+[cs]
+term = "hudba generovaná umělou inteligencí"
+definition = "Hudba, jejíž kompozice, provedení nebo zpěv pocházejí zcela či zčásti z generativního modelu natrénovaného na existující hudbě, a ne od člověka, který ji píše a hraje. Na streamovací služby se takové nahrávky dostávají přes stejné digitální distributory jako jakékoli jiné vydání a o tom, jak vznikly, často prozradí jen údaj v kreditech, poznámka vydavatele nebo vyjádření samotného umělce."
