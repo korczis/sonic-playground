@@ -201,7 +201,9 @@
     '  vec3 n = normalize(vec3(r - l, t - b, 0.35));',
     '  float shade = clamp(dot(n, normalize(vec3(-0.35, 0.55, 0.75))) * 0.7 + 0.45, 0.4, 1.15);',
     '  float edge = clamp(length(vec2(r - l, t - b)) * 6.0, 0.0, 1.0);',
-    '  c = max(c - 0.006, 0.0) * shade * (1.0 + 0.6 * edge * uShimmer * uFlash);',
+    // The hats lift the edges by at most 15% (60% at the hats' sixteenths read as a flicker of
+    // every edge at once where the trails and warp are at their top).
+    '  c = max(c - 0.006, 0.0) * shade * (1.0 + 0.15 * edge * uShimmer * uFlash);',
     // Dyes of the harmony's far hues grey where they mix: the colour is pushed back out of grey.
     '  float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));',
     '  c = max(mix(vec3(lum), c, 1.7), 0.0);',
@@ -312,7 +314,11 @@
           var wrap = (an.phase || 0) < st.phase - 0.5;
           st.phase = an.phase || 0;
           var beat = 60 / clamp(an.bpm || 120, 60, 200);
-          if (rise(st, m, p.react) || (wrap && p.react > 0 && hd > 0.35 && an.t - st.at > 0.6 * beat)) {
+          // One throw a beat at most, by either path: guarded on the beat's wrap alone, a kick
+          // heard 0-0.4 of a beat after the wrap threw dye a second time in that beat.
+          var heardKick = rise(st, m, p.react);
+          var onBeat = wrap && p.react > 0 && hd > 0.35;
+          if ((heardKick || onBeat) && an.t - st.at > 0.6 * beat) {
             st.at = an.t;
             st.kicks += 1;
             var cx = 0.5 + clamp(m.pan * 1.6, -0.35, 0.35);
@@ -600,7 +606,9 @@
           shared.uP.value = Pt[0].texture;
           // A turn at the tempo's pace, faster as more music is heard, a slow tilt; a snare pushes.
           var paced = h * ctx.pace * rate(m, p.react) * p.speed;
-          st.spin += paced * (0.12 + 0.35 * hd + 1.2 * m.snap * rr);
+          // At most 0.6 rad/s, whatever the speed and the tempo: the turn grew with both, and a
+          // sculpture of bright points turning fast sweeps light over the field.
+          st.spin += Math.min(0.6 * h, paced * (0.12 + 0.35 * hd + 1.2 * m.snap * rr));
           st.tilt += paced * 0.09;
           points.rotation.set(0.35 * Math.sin(st.tilt), st.spin, 0.12 * Math.sin(st.tilt * 0.7));
           var back = 1 / Math.pow(Math.min(1, ctx.w / ctx.h), 0.85);
@@ -962,7 +970,7 @@
     '}',
   ].join('\n');
   var MP_FS = [
-    'uniform float uB, uScan, uLit;',
+    'uniform float uB, uSweep, uRelight, uScan, uLit;',
     'varying vec2 vF; varying vec3 vN; varying float vFace; varying float vCube; varying float vPat; varying float vSeed; varying float vFade;',
     // A band of width w (face units) around 0, its edges antialiased over a pixel and a half.
     'float band(float d, float w, float fw) { return 1.0 - smoothstep(w, w + fw * 1.5, abs(d)); }',
@@ -977,26 +985,28 @@
     '  float k = floor(vPat * 4.0); float lit = 0.0;',
     '  float along = vSeed < 0.5 ? f.x : f.y;',
     '  if (k < 0.5) {',
-    // Bars sweeping across the face, as many as the detail, each at least three pixels.
+    // Bars sweeping across the face, as many as the detail, each at least three pixels; a bar
+    // passes a point at most 1.5 times a second (uSweep, capped in time).
     '    float n = floor(2.0 + 4.0 * uDetail);',
-    '    float x = fract(along * n - uB * (vSeed < 0.25 || vSeed > 0.75 ? 0.5 : -0.5));',
+    '    float x = fract(along * n - uSweep * (vSeed < 0.25 || vSeed > 0.75 ? 1.0 : -1.0));',
     '    lit = band(x - 0.5, max(0.2, fw * n * 1.5), fw * n);',
     '  } else if (k < 1.5) {',
-    // A grid of cells, a few of them lit, a new few every two beats (a chase, under 3 Hz at any
-    // tempo), the gaps three pixels.
+    // A grid of cells, a few of them lit, a new few every two beats and at most 1.25 times a
+    // second at any tempo and speed (uRelight, capped in time), the gaps three pixels.
     '    float n = floor(2.0 + 2.5 * uDetail);',
     '    vec2 g = floor(f * n); vec2 r = fract(f * n);',
     '    float gap = fw * n * 3.0;',
     '    float cell = smoothstep(gap, gap + fw * n, min(min(r.x, 1.0 - r.x), min(r.y, 1.0 - r.y)));',
-    '    float on = step(0.62, hash(g + vec2(vCube * 7.0 + vFace * 3.0, floor(uB * 0.5) * 1.7)));',
-    '    lit = cell * on * (0.75 + 0.25 * cos(fract(uB * 0.5) * TAU));',
+    '    float on = step(0.62, hash(g + vec2(vCube * 7.0 + vFace * 3.0, floor(uRelight) * 1.7)));',
+    '    lit = cell * on * (0.75 + 0.25 * cos(fract(uRelight) * TAU));',
     '  } else if (k < 2.5) {',
-    // A band scanning the face over the bar, wrapping round it (never a jump from edge to edge).
+    // A band scanning the face over the bar, at most once a second (uScan, capped in time),
+    // wrapping round it (never a jump from edge to edge).
     '    float dd = fract(along - fract(uScan + vSeed) + 0.5) - 0.5;',
     '    lit = band(dd, max(0.06, fw * 3.0), fw * 2.0) + 0.35 * exp(-abs(dd) * 9.0);',
     '  } else {',
     // A fill wiping in over a third of its beat of six and fading out by the next: a wipe, never
-    // a cut; its light under the flash gain.
+    // a cut; its light under the flash gain. Its beats (uB) run at most 4 a second.
     '    float mine = mod(floor(uB) - floor(vSeed * 6.0), 6.0);',
     '    float ph = fract(uB);',
     '    lit = mine < 0.5 ? (1.0 - smoothstep(ph * 3.3 - 0.1, ph * 3.3, along)) * (1.0 - ph) * mix(0.4, 1.0, uFlash) : 0.0;',
@@ -1018,7 +1028,7 @@
     build: function (ctx) {
       var box = vec4s(CUBES), turn = vec4s(CUBES);
       var mat = K.material(ctx, MP_FS, { uBox: { value: box }, uYaw: { value: turn }, uB: { value: 0 },
-        uScan: { value: 0 }, uLit: { value: 0 } }, { vertexShader: MP_VS, depthTest: true, depthWrite: true });
+        uSweep: { value: 0 }, uRelight: { value: 0 }, uScan: { value: 0 }, uLit: { value: 0 } }, { vertexShader: MP_VS, depthTest: true, depthWrite: true });
       // Nine unit cubes in one geometry, each vertex knowing its face's coordinates, face and cube.
       var pos = [], fc = [], idx = [];
       var axes = [[0, 1, 2], [1, 2, 0], [2, 0, 1]];
@@ -1044,7 +1054,8 @@
       var scene = new THREE.Scene();
       scene.add(mesh);
       var cam = new THREE.PerspectiveCamera(38, ctx.w / ctx.h, 0.05, 40);
-      var st = { beats: 0, clock: -1, step: 0, heard: 0, section: -1, from: 0, to: 0, drift: 0 };
+      var st = { beats: 0, clock: -1, step: 0, heard: 0, section: -1, from: 0, to: 0, drift: 0, fill: 0, sweep: 0,
+        relight: 0, scan: 0 };
       return {
         frame: function (an, s) {
           var m = s.m, p = s.params, h = step(an);
@@ -1073,16 +1084,28 @@
           st.heard += (heard(m, p.react) - st.heard) * (1 - Math.exp(-h / 0.4));
           var rr = Math.min(1, p.react), r = rate(m, p.react);
           // The first frame takes the clock's own place in the beat, so whole steps fall on beats.
-          if (st.clock < 0) { st.clock = ctx.U.uBeats.value; st.beats = st.clock % 1; }
+          if (st.clock < 0) { st.clock = ctx.U.uBeats.value; st.beats = st.fill = st.clock % 1; }
           var db = ctx.U.uBeats.value - st.clock;
           st.clock = ctx.U.uBeats.value;
-          st.beats += (rr * (db >= 0 && db < 1.5 ? db : 0) + (1 - rr) * h * 2) * p.speed;
+          var inc = (rr * (db >= 0 && db < 1.5 ? db : 0) + (1 - rr) * h * 2) * p.speed;
+          st.beats += inc;
+          // Each pattern's own clock follows the beats up to a cap in time, whatever the tempo
+          // and the speed (0.25-3): at speed 3 and 175 bpm the beats run 8.75 a second, and the
+          // grid relit 4.4 times a second and the bars swept a point as often. Fills step at
+          // most 4 beats a second, bars pass a point at most 1.5 times, the grid relights at most
+          // 1.25 times and the scan crosses a face at most once a second.
+          st.fill += Math.min(inc, 4 * h);
+          st.sweep += Math.min(inc * 0.5, 1.5 * h);
+          st.relight += Math.min(inc * 0.5, 1.25 * h);
+          st.scan += Math.min(inc / 4, h);
           st.drift += h * r * p.speed * (0.05 + 0.95 * st.heard);
-          mat.uniforms.uB.value = st.beats;
-          mat.uniforms.uScan.value = st.beats / 4;
+          mat.uniforms.uB.value = st.fill;
+          mat.uniforms.uSweep.value = st.sweep;
+          mat.uniforms.uRelight.value = st.relight;
+          mat.uniforms.uScan.value = st.scan;
           mat.uniforms.uLit.value = st.heard * st.heard;
-          // The step a chase is on, for the tests (a kick and a step coincide).
-          if (Math.floor(st.beats) !== st.step) { st.step = Math.floor(st.beats); ctx.renderer.domElement.setAttribute('data-viz-step', String(st.step)); }
+          // The step the fills are on, for the tests (a kick and a step coincide).
+          if (Math.floor(st.fill) !== st.step) { st.step = Math.floor(st.fill); ctx.renderer.domElement.setAttribute('data-viz-step', String(st.step)); }
           // A projector stands still in front of the set: the camera drifts only a little, and
           // hardly at all in a silence.
           var back = 1 / Math.pow(Math.min(1, ctx.w / ctx.h), 0.85);
