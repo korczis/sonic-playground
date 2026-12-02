@@ -48,6 +48,11 @@ Each an original picture in homage to one visualisation of the Winamp era. A Web
 | Copper Rasters | `rasters` | Demoscene | WebGL (three.js) (`viz-demo.js`) | Withheld (it flashes): plays Northern Veil | `density`, `speed`, `react`, `hue` | After the Amiga's copper bars |
 | Twister | `twister` | Demoscene | WebGL (three.js) (`viz-demo.js`) | Withheld (it flashes): plays Kaleido | `detail`, `speed`, `react`, `hue` | After the twisters of the Amiga demos |
 | Glenz Vectors | `glenz` | Demoscene | WebGL (three.js) (`viz-demo.js`) | Withheld (it flashes): plays Kaleido | `detail`, `speed`, `react`, `hue` | After the first glenz vectors of the Amiga megademos |
+| Metaballs | `metaballs` | Demoscene | WebGL (three.js) (`viz-sdf.js`) | Ripple Pulse | `density`, `glow`, `react`, `hue` | Raymarched chrome blobs that melt together on the kick, after the demoscene's metaballs |
+| Menger Flight | `menger` | Demoscene | WebGL (three.js) (`viz-sdf.js`) | Withheld (it flashes): plays Kaleido | `detail`, `speed`, `react`, `hue` | A flight down a Menger sponge's neon-edged corridors, after the fractal fly-throughs of 4k intros |
+| Neon Struts | `lattice` | Demoscene | WebGL (three.js) (`viz-sdf.js`) | Withheld (it flashes): plays Kaleido | `density`, `speed`, `react`, `glow` | An endless lattice of glowing struts flown through, pulsing with the beat, after the neon lattices of 4k intros |
+| Monolith | `monolith` | Club | WebGL (three.js) (`viz-sdf.js`) | Northern Veil | `zoom`, `glow`, `react`, `hue` | One vast twisted, faceted form turning in a black void, rim-lit in the key's colours, after the giant CGI sculptures of arena electronic shows |
+| Grid Run | `gridrun` | Club | WebGL (three.js) (`viz-sdf.js`) | Signal Tower | `glow`, `react`, `hue` | A neon grid racing to a banded sun and mountains of the spectrum's history, after synthwave and the grids of 80s computer films |
 
 ## Parameters
 
@@ -55,16 +60,16 @@ The live controls: one vocabulary every mode draws from, and a mode's own. Each 
 
 | Parameter | URL key | Range / step | Default | What it does | Modes |
 |---|---|---|---|---|---|
-| Speed | `viz.speed` | 0.25 - 3 / 0.05 | 1 | How fast the picture's own time runs. | patchbay, ember, tidal, hyperloop, chrome, choir, garden, kaleido, starlane, ripple, veil, reef, swarm, fold, moire, lasers, beams, ledwall, chroma, wormhole, rotozoom, rasters, twister, glenz |
-| Reacts to the music | `viz.react` | 0 - 3 / 0.05 (capped at 1 for the reader) | 1 | How strongly it follows the music; 0 is a resting picture. | liquid, patchbay, prism, ember, flux, tidal, tower, hyperloop, chrome, pocket, whirlpool, choir, garden, kaleido, starlane, silk, cathedral, rave, ripple, veil, reef, swarm, mercury, fold, moire, lasers, beams, ledwall, chroma, holo, wormhole, rotozoom, rasters, twister, glenz |
-| Colour shift | `viz.hue` | 0 - 360 / 1 | 0 | Turns the whole palette round the colour wheel, in degrees. | liquid, prism, ember, flux, tidal, hyperloop, pocket, whirlpool, choir, garden, kaleido, starlane, silk, cathedral, rave, ripple, veil, reef, swarm, mercury, fold, moire, lasers, beams, ledwall, chroma, holo, wormhole, rotozoom, rasters, twister, glenz |
+| Speed | `viz.speed` | 0.25 - 3 / 0.05 | 1 | How fast the picture's own time runs. | patchbay, ember, tidal, hyperloop, chrome, choir, garden, kaleido, starlane, ripple, veil, reef, swarm, fold, moire, lasers, beams, ledwall, chroma, wormhole, rotozoom, rasters, twister, glenz, menger, lattice |
+| Reacts to the music | `viz.react` | 0 - 3 / 0.05 (capped at 1 for the reader) | 1 | How strongly it follows the music; 0 is a resting picture. | liquid, patchbay, prism, ember, flux, tidal, tower, hyperloop, chrome, pocket, whirlpool, choir, garden, kaleido, starlane, silk, cathedral, rave, ripple, veil, reef, swarm, mercury, fold, moire, lasers, beams, ledwall, chroma, holo, wormhole, rotozoom, rasters, twister, glenz, metaballs, menger, lattice, monolith, gridrun |
+| Colour shift | `viz.hue` | 0 - 360 / 1 | 0 | Turns the whole palette round the colour wheel, in degrees. | liquid, prism, ember, flux, tidal, hyperloop, pocket, whirlpool, choir, garden, kaleido, starlane, silk, cathedral, rave, ripple, veil, reef, swarm, mercury, fold, moire, lasers, beams, ledwall, chroma, holo, wormhole, rotozoom, rasters, twister, glenz, metaballs, menger, monolith, gridrun |
 | Trails | `viz.trails` | 0 - 1 / 0.01 | 0.85 | How long the last frames linger. | liquid, patchbay, ember, flux, whirlpool, silk, rave |
 | Warp | `viz.warp` | 0 - 2 / 0.01 | 1 | How far the space bends. | liquid, prism, flux, hyperloop, chrome, whirlpool, silk, wormhole |
-| Zoom | `viz.zoom` | 0.5 - 2 / 0.01 | 1 | How close the camera is. | tidal, cathedral, holo, rotozoom |
+| Zoom | `viz.zoom` | 0.5 - 2 / 0.01 | 1 | How close the camera is. | tidal, cathedral, holo, rotozoom, monolith |
 | Symmetry | `viz.symmetry` | 2 - 12 / 1 | 6 | How many mirrored parts. | patchbay, kaleido, cathedral, rave, chroma |
-| Detail | `viz.detail` | 0.25 - 2 / 0.05 | 1 | How fine the shapes are. | tower, pocket, garden, ripple, reef, mercury, fold, moire, ledwall, twister, glenz |
-| Density | `viz.density` | 0.25 - 2 / 0.05 (capped at 1 for the reader) | 1 | How many things are drawn. | choir, starlane, swarm, lasers, beams, rasters |
-| Glow | `viz.glow` | 0 - 2 / 0.05 | 1 | How strongly the light blooms. | prism, tower, chrome, veil, mercury, holo |
+| Detail | `viz.detail` | 0.25 - 2 / 0.05 | 1 | How fine the shapes are. | tower, pocket, garden, ripple, reef, mercury, fold, moire, ledwall, twister, glenz, menger |
+| Density | `viz.density` | 0.25 - 2 / 0.05 (capped at 1 for the reader) | 1 | How many things are drawn. | choir, starlane, swarm, lasers, beams, rasters, metaballs, lattice |
+| Glow | `viz.glow` | 0 - 2 / 0.05 | 1 | How strongly the light blooms. | prism, tower, chrome, veil, mercury, holo, metaballs, lattice, monolith, gridrun |
 | Rays | `viz.rays` | 1 - 4 / 0.5 | 2 | Fractal Cathedral's own: rays per mirrored part. | cathedral |
 
 ## Keys
