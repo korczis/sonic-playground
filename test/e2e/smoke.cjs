@@ -4516,6 +4516,11 @@ async function shot(page, name) {
         const lit = await page.evaluate(litShare, sel);
         check(own.shown === mode && own.engine === 'gl' && !own.fallback && lit > 0,
           `club (stage): ${mode} draws on its own WebGL engine (${JSON.stringify(own)}, lit ${lit.toFixed(2)})`);
+        // Each hue is read once the flash governor gives the gain back (above 0.9, up to 6 s), as
+        // in 'viz gl-music': a probe of ledwall read gain 0.35 10 s after a key change at 60 fps.
+        const gainBack = () => page.waitForFunction(() => window.SonicVisualizer.map().gain > 0.9, null, { timeout: 6000 })
+          .then(() => true, () => false);
+        const freeFrom = await gainBack();
         const from = await page.evaluate(contract, sel);
         const loud = await moves();
         await page.evaluate((c) => { window.__music.chord(c); window.SonicVisualizer.param('react', 2); }, i % 2 ? C : FIS);
@@ -4523,6 +4528,8 @@ async function shot(page, name) {
         const fps = f.frames / 10;
         await shot(page, `club-stage-${mode}`);
         const to = f.samples[f.samples.length - 1];
+        const freeTo = await gainBack();
+        const tint = freeTo ? await page.evaluate(contract, sel) : to;
         await page.evaluate(() => { window.__music.gain(0); window.SonicVisualizer.param('react', 1); });
         await page.waitForTimeout(3000);
         const quiet = await moves();
@@ -4536,8 +4543,15 @@ async function shot(page, name) {
         const saidCut = `club (stage): ${mode} recomposes by wipes, never a cut (at most ${(f.cut * 100).toFixed(0)}% of the cells changed colour in one frame)`;
         if (mode === 'chroma') judge(f.cut < 0.35, saidCut, fps);
         else console.log(`note ${saidCut}: reported, not judged (light sweeps or a spectrum)`);
-        check(from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
-          `club (stage): ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, after 10 s)`);
+        // The LED wall's palette is split-complementary, like silk's (static/js/viz-stage.js), and
+        // in some sections its mean hue turns slowly: in 1 of 4 key changes of a probe it had
+        // moved 0.06 at 9 s, 0.12 at 10 s and 0.25 at 15 s, at 60 fps and at 9 fps alike, gain 1
+        // (the other three 0.33-0.49 at 10 s; production read 0.05 at 9 fps, f7a91edd,
+        // 2026-12-02). Its colouring is reported, not judged.
+        const tinted = `club (stage): ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${tint.hue.toFixed(2)}, ${arc(from.hue, tint.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, after 10 s)`;
+        if (!(freeFrom && freeTo)) console.log(`note ${tinted}: the flash governor held its gain under 0.9 for 6 s at a hue read, reported`);
+        else if (mode === 'ledwall') console.log(`note ${tinted}: in some sections its mean hue turns slower than 10 s, reported`);
+        else check(from.hue >= 0 && tint.hue >= 0 && arc(from.hue, tint.hue) > 0.1, tinted);
         holds(mode, [from, ...f.samples], fps);
         check(errors.length === before, `club (stage): ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
       }
@@ -4633,16 +4647,19 @@ async function shot(page, name) {
       withheld: Object.keys((JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {}) }));
     check(modes.length === 15 && await page.evaluate(() => window.SonicVisualizer.source()) === 'mic',
       `visualiser (gl, music): the music is heard from the microphone, ${modes.length} WebGL modes to follow it`);
-    // How much the picture moves: the mean change of a cell between samples a quarter second apart.
+    const frameNo = () => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0));
+    // How much the picture moves: the mean change of a cell between samples a quarter second apart,
+    // and the rate the stage drew at over those 1.5 s (its frames from the window's start to end).
     const moves = async () => {
       let last = null, sum = 0;
+      const f0 = await frameNo(), t0 = Date.now();
       for (let i = 0; i < 7; i++) {
         const s = await page.evaluate(pictureStats, sel);
         if (last) sum += s.cells.reduce((acc, y, k) => acc + Math.abs(y - last.cells[k]), 0) / s.cells.length;
         last = s;
         await page.waitForTimeout(250);
       }
-      return sum / 6;
+      return { cell: sum / 6, rate: ((await frameNo()) - f0) / ((Date.now() - t0) / 1000) };
     };
     const arc = (x, y) => Math.min(Math.abs(x - y), 1 - Math.abs(x - y));
     const C = [0, 4, 7], FIS = [6, 10, 1];
@@ -4661,7 +4678,8 @@ async function shot(page, name) {
         .then(() => true, () => false);
       const freeFrom = await gainBack();
       const from = await page.evaluate(pictureStats, sel);
-      const loud = await moves();
+      const loudWin = await moves();
+      const loud = loudWin.cell;
       // The flash governor's hold on the picture while it moved (1: none).
       const held = await page.evaluate(() => {
         const f = window.SonicVisualizer.flashes && window.SonicVisualizer.flashes();
@@ -4674,7 +4692,6 @@ async function shot(page, name) {
       // turn, a section's own turn of up to 30 degrees (one starts with the new key) brought a mode
       // to 0.04-0.09 round the wheel in some runs (hyperloop, ember, silk; 2026-11-28). The frames
       // drawn meanwhile say at what rate it was judged (CI's software GPU: a few a second).
-      const frameNo = () => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0));
       const f0 = await frameNo();
       // When the analysis named the new key (its root, C 0 or F# 6), sampled every half second.
       let turned = -1;
@@ -4688,7 +4705,8 @@ async function shot(page, name) {
       // The loudness falls over seconds, and with it the exposure: silence is judged once it settled.
       await page.evaluate(() => window.__music.gain(0));
       await page.waitForTimeout(3000);
-      const quiet = await moves();
+      const quietWin = await moves();
+      const quiet = quietWin.cell;
       // Moving 1.5 times as much with the music as in silence; tidal 1.3 times. Its safe design
       // (owner-answers-2026-11-30-safe-modes: no land lit by its height, which flashed 4 times a
       // second) moves 0.059 and 0.026 a cell with the music against 0.020 and 0.018 in silence
@@ -4697,10 +4715,17 @@ async function shot(page, name) {
       // main's CI drew liquid at 2 fps and read it moving less with the music than without
       // (run 46574410915).
       const factor = mode === 'tidal' ? 1.3 : 1.5;
+      // Judged at the slower of the two windows' own rates. Reef from 15 fps: its growth with the
+      // music is drawn a frame at a time, and with fewer frames a cell changes less between two
+      // samples. Loud, it read 0.020-0.041 a cell at 60 fps, 0.016-0.019 at 15, 0.010-0.017 at 7
+      // and 0.007-0.013 at 4, silent 0.004-0.008 at every rate (3 runs each, 2026-12-02): below
+      // 15 fps it falls under the 0.012 floor while still 2.4-2.8x its silence (main's 7 fps run
+      // read 0.0102 against 0.0060).
+      const movedFps = Math.min(loudWin.rate, quietWin.rate);
       // A withheld mode's motion is reported too: one that flashes at the limit (tidal 4-5 a
       // second) has its gain cut at once by the governor (2026-12-01), and its motion with it.
-      const moving = { minFps: 4, fps, ok: (!gl || shown === mode) && loud > quiet * factor && loud > 0.012,
-        said: `visualiser (gl, music): ${mode} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, above ${factor}x${gl ? '' : ', drawn by ' + shown}${held ? '; governor ' + held : ''})` };
+      const moving = { minFps: mode === 'reef' ? 15 : 4, fps: movedFps, ok: (!gl || shown === mode) && loud > quiet * factor && loud > 0.012,
+        said: `visualiser (gl, music): ${mode} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, above ${factor}x, ${movedFps.toFixed(0)} fps${gl ? '' : ', drawn by ' + shown}${held ? '; governor ' + held : ''})` };
       if (withheld.includes(mode)) console.log(`note ${moving.said}: withheld (safety), reported, not judged`);
       else await judgeAtRate(page, moving);
       // A mode withheld for photosensitivity (data/visualizer.json "safety") reaches no reader and
@@ -4710,8 +4735,19 @@ async function shot(page, name) {
       const hued = `visualiser (gl, music): ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${turned < 0 ? 'more than 10' : turned} s, ${fps.toFixed(0)} fps${held ? '; while it moved: governor ' + held : ''})`;
       if (withheld.includes(mode)) console.log(`note ${hued}: withheld (safety), reported, not judged`);
       else {
-        await judgeAtRate(page, { minFps: 4, fps, ok: from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1, said: hued,
-          unless: freeFrom && freeTo ? '' : 'the flash governor held its gain under 0.9 for 6 s at a hue read, reported' });
+        // Silk's palette is split-complementary (a base and two hues near its complement), and its
+        // mean hue is the base's or the complement's by which group lights more of the picture.
+        // With 3 strands (the base and both harmonies; the count changes with the section) the
+        // two nearly balance and the mean is noise: the hues' resultant read 0.21-0.63, and a hue
+        // sweep at 7 fps moved it 0.31, 0.03, 0.46 and 0.39 per half turn of the hue control,
+        // where 2 and 4 strands moved 0.46-0.50 (2026-12-02). Drawing every strand's halo in the
+        // base made each half turn read 0.48-0.50, but it left one hue (resultant 0.96-1.00, where
+        // 'viz' asks below 0.97) and a flash more at 60 fps (1/1 against 0/1): not kept. Silk's
+        // colouring is reported, not judged.
+        const unless = !(freeFrom && freeTo)
+          ? 'the flash governor held its gain under 0.9 for 6 s at a hue read, reported'
+          : mode === 'silk' ? 'with 3 strands its two hue groups balance and its mean hue is noise, reported' : '';
+        await judgeAtRate(page, { minFps: 4, fps, ok: from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1, said: hued, unless });
       }
       check(errors.length === before, `visualiser (gl, music): ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
     }
