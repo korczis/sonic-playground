@@ -1454,9 +1454,9 @@ async function shot(page, name) {
     await page.waitForTimeout(2500);
     const b = await page.evaluate(() => window.SonicVisualizer.flashes());
     // From 4 fps up a pair is drawn every 0.5 s or sooner, before one slot's 0.67 s read is back.
-    await judgeAtRate(null, { fps: b.eye.drawn, minFps: 4, ok: b.missed > a.missed && b.eye.fed < b.eye.drawn,
+    await judgeAtRate(null, { fps: b.cover.drawn, minFps: 4, ok: b.missed > a.missed && b.cover.fed < b.cover.drawn,
       said: `visualiser (flash meter): an eye whose readback ring is full counts each frame it cannot read (`
-        + `${b.missed - a.missed} unread in 2.5 s; ${b.eye.fed} of ${b.eye.drawn} frames read in a second, `
+        + `${b.missed - a.missed} unread in 2.5 s; ${b.cover.fed} of ${b.cover.drawn} frames read in a second, `
         + `one slot, reads held 0.67 s)` });
     check(errors.length === 0, `visualiser (eye at its cap): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -5498,7 +5498,7 @@ async function shot(page, name) {
     const eyeCover = (ms) => new Promise((done) => {
       const t0 = performance.now(), w = { share: 1, excess: 0, gap: 0, drawn: Infinity, slots: 0, missed: 0 };
       const tick = () => {
-        const f = window.SonicVisualizer.flashes(), e = f && f.eye;
+        const f = window.SonicVisualizer.flashes(), e = f && f.cover;
         if (e && e.drawn) {
           w.share = Math.min(w.share, e.fed / e.drawn); w.excess = Math.max(w.excess, e.gap - e.drawnGap);
           w.gap = Math.max(w.gap, e.gap); w.drawn = Math.min(w.drawn, e.drawn);
@@ -5980,8 +5980,12 @@ async function shot(page, name) {
     // read held 0.67 s (window.__vizEyeLag, as CI's software GPU signals its fences) and liquid
     // strobing 6.5 times a second. An eye that skipped a pair whenever its four slots were in
     // flight read it in bursts of 8 frames and counted 1.5-2 transitions a second, never the
-    // limit of six, so the strobe went on at full gain. Read whole, it reads above the cut and is
-    // governed: the meter's peak passes three flashes, and the canvas then stays under the limit.
+    // limit of six, so only a blind spell ever cut it. Read whole, the meter reaches the limit
+    // and the governor cuts the gain there, on a frame it is not blind. And the canvas after the
+    // cut stays under the limit: wary, the governor once took a dimmed strobe's quiet at 0.1 for
+    // its end, brought the gain back, and the 0.67 s the meter learned it late let 4/4 flashes a
+    // second through (0/0 since the wary return reads the 0.08 quiet and the gain the meter has
+    // seen, 2026-12-03).
     {
       const { context, page, errors } = await open(browser, 'about:blank', { width: 1024, height: 768 }, 'dark');
       await page.addInitScript(() => { window.__vizStrobe = 6.5; window.__vizEyeLag = 0.67; });
@@ -5989,20 +5993,32 @@ async function shot(page, name) {
       await page.evaluate(() => window.SonicVisualizer.open('liquid'));
       await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid'
         && window.SonicVisualizer.flashes().samples > 0, null, { timeout: 15000 }).catch(() => {});
-      await page.evaluate(() => window.SonicVisualizer.flashes(true));
-      // The reads' latency, the blind start it brings and the governor's cut.
-      await page.waitForTimeout(3000);
-      const peak = await page.evaluate(() => window.SonicVisualizer.flashes());
+      // Every frame for 3 s from the first read: the most transitions the meter counted in a
+      // second, and whether the gain was cut while it counted the limit and was not blind.
+      const run = await page.evaluate(() => new Promise((done) => {
+        const V = window.SonicVisualizer, t0 = performance.now(), w = { most: 0, cut: false, drawn: 0 };
+        const tick = () => {
+          const f = V.flashes(), g = V.map().gain;
+          w.most = Math.max(w.most, f.n); w.drawn = f.cover.drawn;
+          w.cut = w.cut || (f.n >= 6 && !f.blind && g <= 0.36);
+          if (performance.now() - t0 < 3000) requestAnimationFrame(tick); else done(w);
+        };
+        requestAnimationFrame(tick);
+      }));
       const seen = await page.evaluate(fieldFlashes, { sel: '[data-visualizer-stage] canvas', ms: 3000 });
       const gain = await page.evaluate(() => window.SonicVisualizer.map().gain);
       const cover = await page.evaluate(eyeCover, 1500);
-      const most = Math.max(peak.peakConcurrent, peak.peakField);
       await judgeAtRate(null, { fps: cover.drawn, minFps: 4, ok: cover.share >= 0.95 && cover.excess <= 0.05 && cover.missed === 0,
         said: `visualiser (flash meter): with reads 0.67 s late the eye still reads every frame (${covered(cover)})` });
-      await judgeAtRate(null, { fps: seen.frames / 3, ok: most >= 3 && seen.wcag.concurrent <= 2.5 && seen.wcag.field <= 2.5 && gain <= 0.4,
+      // Judged from 15 fps: a 6.5 Hz strobe changes every 77 ms, and a slower picture skips its
+      // halves (at 7 fps the frames alias it to a slow swing).
+      await judgeAtRate(null, { fps: run.drawn, minFps: 15, ok: run.most >= 6 && run.cut,
         said: `visualiser (flash governor): a 6.5 Hz strobe read through reads 0.67 s late reads above the cut and is `
-          + `governed (the meter's peak ${peak.peakConcurrent}/${peak.peakField}, at least 3; the canvas then `
-          + `${seen.wcag.concurrent}/${seen.wcag.field} flashes a second, at most 2.5; gain ${gain.toFixed(2)})` });
+          + `governed (the meter counted ${run.most} transitions in a second, the cut is 6; the gain cut there while not `
+          + `blind: ${run.cut})` });
+      await judgeAtRate(null, { fps: seen.frames / 3, ok: seen.wcag.concurrent <= 2.5 && seen.wcag.field <= 2.5 && gain <= 0.4,
+        said: `visualiser (flash governor): a 6.5 Hz strobe read 0.67 s late stays under the limit on screen after the cut `
+          + `(the canvas ${seen.wcag.concurrent}/${seen.wcag.field} flashes a second, at most 2.5; gain ${gain.toFixed(2)})` });
       check(errors.length === 0, `visualiser (strobe, late reads): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }
