@@ -54,6 +54,7 @@ def calls(text):
             continue
         i = m.end() - 1
         depth = 0
+        j = i
         for j in range(i, len(text)):
             if text[j] == "(":
                 depth += 1
