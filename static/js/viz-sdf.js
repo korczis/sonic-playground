@@ -80,6 +80,27 @@
   function ease(y, x, dt, tau) {
     return x + (y - x) * Math.exp(-Math.max(0, Math.min(0.3, dt)) / tau);
   }
+  /**
+   * A section's crossfade (the shape a mode takes in each section of the music, m.variant): from
+   * v0 to v1 as mix runs 0 to 1, by `amount` a frame (the caller's clock, never the frame count).
+   * A section that arrives while a fade runs waits for it to end, and the next fade starts from
+   * what is on screen: restarted from the nearer end (v0 = mix < 0.5 ? v0 : v1), a change
+   * mid-fade snapped the picture by up to half the blend (monolith turned up to 1.5 rad in one
+   * frame; the metaballs and their camera jumped). A section that returns before its turn is
+   * dropped.
+   */
+  function fader() {
+    var v0 = -1, v1 = -1, next = -1, mix = 1;
+    return {
+      step: function (variant, amount) {
+        if (v1 < 0) v0 = v1 = variant;
+        next = variant === v1 ? -1 : variant;
+        mix = Math.min(1, mix + Math.max(0, amount));
+        if (mix >= 1 && next >= 0) { v0 = v1; v1 = next; next = -1; mix = 0; }
+        return { v0: v0, v1: v1, mix: mix };
+      },
+    };
+  }
   /** The family's own clock step: the tempo's pace, as fast as the passage is loud and all but
    *  still in a silence (the shared clock keeps 0.3 of its pace there, and the metaballs moved
    *  0.043 a cell in silence against 0.057 with the music), as far as the mode reacts; at react 0
@@ -117,7 +138,7 @@
       var own = Object.assign({ uZ: { value: 0 }, uSpin: { value: 0 }, uT: { value: 0 },
         uV0: { value: 0 }, uV1: { value: 0 }, uVMix: { value: 1 } }, extra ? extra.uniforms : {});
       var pass = K.pass(ctx, frag, own);
-      var z = 0, spin = 0, t = 0, v0 = -1, v1 = -1, mix = 1, push = 0;
+      var z = 0, spin = 0, t = 0, push = 0, fade = fader();
       var mode = {
         frame: function (a, s) {
           var m = s.m, rr = Math.min(1, s.params.react), dt = Math.max(0, Math.min(0.3, a.dt));
@@ -130,12 +151,10 @@
           pass.u.uT.value = t;
           z += dt * (s.params.speed || 1) * go;
           spin += dt * go;
-          if (v1 < 0) v0 = v1 = m.variant;
-          if (m.variant !== v1) { v0 = mix < 0.5 ? v0 : v1; v1 = m.variant; mix = 0; }
-          mix = Math.min(1, mix + dt * go * 0.5);
-          pass.u.uV0.value = v0;
-          pass.u.uV1.value = v1;
-          pass.u.uVMix.value = mix;
+          var f = fade.step(m.variant, dt * go * 0.5);
+          pass.u.uV0.value = f.v0;
+          pass.u.uV1.value = f.v1;
+          pass.u.uVMix.value = f.mix;
           pass.u.uZ.value = z;
           pass.u.uSpin.value = spin;
           if (extra) extra.frame(a, s, pass);
@@ -232,7 +251,7 @@
         uBall: { value: balls }, uCount: { value: 0 }, uK: { value: 0.3 }, uBound: { value: 1 },
         uEye: { value: new THREE.Vector3(0, 0, 3) }, uT: { value: 0 },
       });
-      var merge = 0, clock = 0, v0 = -1, v1 = -1, vmix = 1;
+      var merge = 0, clock = 0, fade = fader();
       return {
         frame: function (a, s) {
           var U = ctx.U, m = s.m, mo = m.motion;
@@ -240,10 +259,8 @@
           clock += step;
           // A new section's orbits are flown into at the clock's pace: a silence that starts one
           // holds still (crossfaded by the shared morph, the blobs swung round in the silence).
-          if (v1 < 0) v0 = v1 = m.variant;
-          if (m.variant !== v1) { v0 = vmix < 0.5 ? v0 : v1; v1 = m.variant; vmix = 0; }
-          vmix = Math.min(1, vmix + step * 0.5);
-          var t = clock, v = v0 + (v1 - v0) * vmix * vmix * (3 - 2 * vmix);
+          var f = fade.step(m.variant, step * 0.5);
+          var t = clock, v = f.v0 + (f.v1 - f.v0) * f.mix * f.mix * (3 - 2 * f.mix);
           pass.u.uT.value = t;
           // The bar's and the kick's growth of the blobs is impulse light: scaled by the flash
           // gain. Photosensitivity (rule project.viz-flash-safe): grown on every beat, melted in
@@ -254,8 +271,11 @@
           var fl = 0.4 + 0.6 * m.flashGain;
           var n = Math.max(4, Math.min(MAX_BALLS, Math.round(3 + 3.5 * s.params.density)));
           // The kick melts them together: the union's radius grows and the orbits pull in, eased
-          // over the clock (a swell in, slower out).
-          var hit = Math.max(U.uPunch.value, 0.6 * Math.min(1, U.uKick.value));
+          // over the clock (a swell in, slower out). Beat-locked movement of bright metal is a
+          // swing of light, so it rides the flash governor's share (m.flashGain): where the meter
+          // reads the picture flashing, the blobs stop melting on the beat (an independent
+          // review, 2026-12-02; none under reduced motion, where the share is 0).
+          var hit = Math.max(U.uPunch.value, 0.6 * Math.min(1, U.uKick.value)) * m.flashGain;
           merge = hit > merge ? ease(merge, hit, a.dt, 0.12) : ease(merge, hit, a.dt, 0.45);
           var lv = Math.min(1.5, m.level) * Math.min(1, s.params.react);
           var orbit = (0.8 + 0.2 * m.spread + 0.12 * lv)
@@ -724,4 +744,6 @@
       })(ctx);
     },
   });
+  // The crossfade, for the smoke test's check that a section changed mid-fade never snaps.
+  /** @type {any} */ (window).SonicVizSdf = { fader: fader };
 })();

@@ -4633,7 +4633,9 @@ async function shot(page, name) {
   // SCREENSHOT_DIR keeps a loud, a new-key and a silent frame of each.
   if (part('viz club-sdf')) {
     const started = Date.now();
-    const family = ['metaballs', 'menger', 'lattice', 'monolith', 'gridrun'];
+    // The family and its withheld modes, read from the registry the page embeds (data/visualizer.json
+    // pack 'sdf', safety.withheld) when the first page loads: no list of its own to fall behind.
+    let family = [], withheld = [];
     const brightest = { glow: 2, density: 2, zoom: 2, detail: 2 };
     const hd = { width: 1920, height: 1080 };
     const sel = '[data-visualizer-stage] canvas';
@@ -4716,6 +4718,11 @@ async function shot(page, name) {
     });
     const listen = async (page) => {
       await page.goto(at(''), { waitUntil: 'load' });
+      ({ family, withheld } = await page.evaluate(() => {
+        const conf = JSON.parse(document.getElementById('viz-conf').textContent);
+        return { family: conf.modes.filter((m) => m.pack === 'sdf').map((m) => m.id),
+          withheld: Object.keys((conf.safety || {}).withheld || {}) };
+      }));
       await page.evaluate((m) => window.SonicVisualizer.open(m), family[0]);
       await page.waitForFunction(() => !!window.SonicVizGL, null, { timeout: 15000 }).catch(() => {});
       await showViz(page);
@@ -4729,7 +4736,6 @@ async function shot(page, name) {
     // A withheld mode (data/visualizer.json safety.withheld) is drawn here, so its code still runs
     // under the tests, but its look is reported, never judged (rule project.viz-flash-safe: no
     // smoke loop judges a withheld mode). reportHeld() says so and returns true for such a mode.
-    let withheld = [];
     const reportHeld = (mode, said) => withheld.includes(mode)
       && !console.log(`note ${said}: withheld (safety), reported, not judged`);
     const drewAt = {};
@@ -4739,7 +4745,6 @@ async function shot(page, name) {
       await listen(page);
       // The window's own reading of the projector (a function cannot be handed to the page).
       await page.evaluate(`window.__sdfLook = ${look.toString()}`);
-      withheld = await page.evaluate(() => Object.keys((JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {}));
       const gl = await page.evaluate(() => window.SonicVizGL.supported());
       for (const [i, mode] of family.entries()) {
         const before = errors.length;
@@ -4764,8 +4769,8 @@ async function shot(page, name) {
         await shot(page, `club-sdf-${mode}-2-new-key-brightest`);
         await page.evaluate((b) => { window.SonicVisualizer.param('react', 1); for (const k of Object.keys(b)) if (k in window.SonicVisualizer.params()) window.SonicVisualizer.param(k, 1); }, brightest);
         const to = await page.evaluate(look, sel);
-        check(!gl || (shown.shown === mode && shown.engine === 'gl' && !shown.fallback),
-          `visualiser (club, sdf): ${mode} draws on its own WebGL engine (${JSON.stringify(shown)})`);
+        const own = `visualiser (club, sdf): ${mode} draws on its own WebGL engine (${JSON.stringify(shown)})`;
+        if (!reportHeld(mode, own)) check(!gl || (shown.shown === mode && shown.engine === 'gl' && !shown.fallback), own);
         // The key is read from frame-sampled spectra: at 15 fps it was named within 10 s and every
         // mode turned 0.1 or more round the wheel; at 4 fps it was not named within 10 s and no
         // mode turned more than 0.01 (SMOKE_FPS=15 and 4, 2026-12-02): judged at 10 fps or more.
@@ -4779,6 +4784,34 @@ async function shot(page, name) {
         if (!reportHeld(mode, sharp)) await judgeAtRate(page, { minFps: 55, fps: drawn, ok: scale >= 0.85, said: sharp });
         check(errors.length === before, `visualiser (club, sdf): ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
       }
+      // A section that changes while the last one still fades in never snaps the picture: the
+      // crossfade (static/js/viz-sdf.js fader) is driven from a section 1 halfway to a section 2,
+      // then a section 3 arrives. Restarted from the nearer end, the shown blend jumped by half
+      // the fade (1.5 -> 2.0) in that frame (monolith turned 1.5 rad; an independent review,
+      // 2026-12-02). Each step is a twentieth of the fade, so a smooth fade moves at most 0.075.
+      const fade = await page.evaluate(() => {
+        const f = window.SonicVizSdf.fader();
+        const shown = (r) => r.v0 + (r.v1 - r.v0) * r.mix * r.mix * (3 - 2 * r.mix);
+        let r = f.step(1, 0);
+        for (let k = 0; k < 10; k++) r = f.step(2, 0.05);
+        const before = shown(r);
+        r = f.step(3, 0);
+        const jump = Math.abs(shown(r) - before);
+        let most = jump, last = shown(r);
+        for (let k = 0; k < 80; k++) {
+          r = f.step(3, 0.05);
+          most = Math.max(most, Math.abs(shown(r) - last));
+          last = shown(r);
+        }
+        // A section that returns before its turn is dropped: the fade ends where it was going.
+        const g = window.SonicVizSdf.fader();
+        g.step(1, 0); g.step(2, 0.5); g.step(1, 0.1);
+        let q = g.step(2, 0.1);
+        for (let k = 0; k < 10; k++) q = g.step(2, 0.1);
+        return { before, jump, most, end: last, back: shown(q) };
+      });
+      check(fade.jump < 0.01 && fade.most < 0.08 && fade.end === 3 && fade.back === 2,
+        `visualiser (club, sdf): a section changed mid-fade never snaps (the shown blend ${fade.before.toFixed(2)} moved ${fade.jump.toFixed(3)} when it came, at most ${fade.most.toFixed(3)} a step after, and ended at ${fade.end}; a section that returned before its turn left the fade at ${fade.back})`);
       await context.close();
     }
     {
@@ -4822,10 +4855,12 @@ async function shot(page, name) {
         const f = await frameNo(page);
         await page.waitForFunction((n) => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0) > n + 5, f, { timeout: 10000 }).catch(() => {});
       };
-      await page.evaluate((m) => window.SonicVisualizer.set(m), family[0]);
+      // The offered modes only: a withheld one opens its safe p5 mode for a reader.
+      const offered = family.filter((m) => !withheld.includes(m));
+      await page.evaluate((m) => window.SonicVisualizer.set(m), offered[0]);
       await settle();
       const held = [await page.evaluate(() => window.SonicVisualizer.memory())];
-      for (const m of family.slice(1).concat(family[0])) {
+      for (const m of offered.slice(1).concat(offered[0])) {
         await page.evaluate((x) => window.SonicVisualizer.set(x), m);
         await settle();
         await page.setViewportSize({ width: 1600, height: 900 });
@@ -4835,7 +4870,7 @@ async function shot(page, name) {
       }
       held.push(await page.evaluate(() => window.SonicVisualizer.memory()));
       check(!gl || held.every((h) => h.textures <= held[0].textures && h.geometries <= held[0].geometries),
-        `visualiser (club, sdf): switching through the family and back frees what it held (${gl ? held.map((h) => `${h.textures} textures, ${h.geometries} geometries`).join(' -> ') : 'no WebGL 2 here'})`);
+        `visualiser (club, sdf): switching through the offered modes (${offered.join(', ')}) and back frees what it held (${gl ? held.map((h) => `${h.textures} textures, ${h.geometries} geometries`).join(' -> ') : 'no WebGL 2 here'})`);
       check(errors.length === 0, `visualiser (club, sdf, motion): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }
@@ -4844,11 +4879,18 @@ async function shot(page, name) {
       const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
       await page.route('**/js/viz-sdf.js*', (r) => r.abort('aborted'));
       await page.goto(at(''), { waitUntil: 'load' });
-      const conf = await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).modes);
+      // Each mode's fallback as a reader gets it: a fallback that is withheld draws its safe mode
+      // where the safety is on (SMOKE_SAFETY_ON); a withheld mode itself is reported, not judged.
+      const fallbacks = await page.evaluate(() => {
+        const conf = JSON.parse(document.getElementById('viz-conf').textContent);
+        const live = window.__vizSafetyOff ? {} : (conf.safety || {}).withheld || {};
+        return Object.fromEntries(conf.modes.map((m) => [m.id, live[m.fallback] || m.fallback]));
+      });
       await page.evaluate((m) => window.SonicVisualizer.open(m), family[0]);
       const drawn = [];
       for (const mode of family) {
-        const fallback = conf.find((m) => m.id === mode).fallback;
+        if (reportHeld(mode, `visualiser (club, sdf): ${mode} is drawn by its fallback without its family file`)) continue;
+        const fallback = fallbacks[mode];
         await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
         await page.waitForFunction((f) => window.SonicVisualizer.shown() === f
           && document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-fallback'), fallback, { timeout: 10000 }).catch(() => {});
@@ -6042,23 +6084,25 @@ async function shot(page, name) {
     // SMOKE_FLASH_DENSITY=<d>: the extreme setting at that density (density_max is the reachable).
     if (process.env.SMOKE_FLASH_DENSITY) extreme.density = Number(process.env.SMOKE_FLASH_DENSITY);
     const gamma = !!process.env.SMOKE_FLASH_GAMMA;
-    // SMOKE_FLASH_PARAMS=<k=v,...>: every reading with those controls too (each mode's brightest or
-    // largest, glow=2,zoom=2: a control a reader can turn is a setting to measure, not only react
-    // and density).
-    const controls = (process.env.SMOKE_FLASH_PARAMS || '').split(',').filter(Boolean)
-      .map((kv) => kv.split('=')).map(([k, v]) => [k, Number(v)]);
     // The club and demoscene modes (data/visualizer.json groups 'club' and 'demo': the demo group's
     // metaballs went unread here while only 'club' was) at the most a reader can set: 175 bpm,
     // react and density at their caps (react_max, density_max). A measurement of wave 1 with
     // hotfix 2 (main 4bc2757e, 2026-12-01) read beams 6.5-8 and lasers 4-9.5 there, fixed at
     // their source (static/js/viz-stage.js); in linear light they read 0.5-1/1 and 0/0.
     const capped = { mic: { bpm: 175, chord: [2, 6, 9] }, react: 1, density: 1 };
+    // Every control of a mode at its top (speed 3, glow 2, zoom 2, detail 2 ...), react and density
+    // at their caps, 175 bpm: a glow or a zoom no other setting reads. The offered sdf modes
+    // (data/visualizer.json pack 'sdf', less the withheld) are read so in every run; under
+    // SMOKE_FLASH_ALL the modes measured (an independent review, 2026-12-02: glow 2 and zoom 2
+    // were set by no reading CI ran).
+    const controls = { mic: { bpm: 175, chord: [2, 6, 9], hats: 16 }, react: 1, density: 1, top: true };
     const plan = [
       // pocket, chrome and garden too: offered (or re-admitted later) and never in this plan
       // before, garden read 5 a second on the page's own meter (a review, 2026-12-01).
       ['normal', every || ['flux', 'tidal', 'choir', 'starlane', 'hyperloop', 'ripple', 'swarm', 'tower',
         'pocket', 'chrome', 'garden'], extreme],
       ['reduced', every || ['chrome', 'tidal', 'tower', 'pocket'], extreme],
+      ['controls', every || 'sdf', controls],
       ...(every ? [['ordinary', every, ordinary]] : [['club', 'club', capped]])];
     for (const [kind, listed, at_] of plan) {
       const screen = { width: 1024, height: 768 };
@@ -6068,9 +6112,11 @@ async function shot(page, name) {
       await page.addInitScript(musicMic, at_.mic);
       await page.goto(at(''), { waitUntil: 'load' });
       const conf = await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent));
-      if (kind === 'club') Object.assign(at_, { react: conf.safety.react_max, density: conf.safety.density_max });
+      if (kind === 'club' || kind === 'controls') Object.assign(at_, { react: conf.safety.react_max, density: conf.safety.density_max });
       const modes = listed === 'all' ? await page.evaluate(() => window.SonicVisualizer.modes())
-        : listed === 'club' ? conf.modes.filter((m) => m.group === 'club' || m.group === 'demo').map((m) => m.id) : listed;
+        : listed === 'club' ? conf.modes.filter((m) => ['club', 'demo'].includes(m.group)).map((m) => m.id)
+          : listed === 'sdf' ? conf.modes.filter((m) => m.pack === 'sdf' && !(conf.safety.withheld || {})[m.id]).map((m) => m.id)
+            : listed;
       const withheld = await page.evaluate(() => Object.keys((JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {}));
       await page.evaluate((m) => window.SonicVisualizer.open(m), modes[0]);
       await showViz(page);
@@ -6085,13 +6131,14 @@ async function shot(page, name) {
         await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
         await page.waitForFunction((m) => window.SonicVisualizer.shown() === m, mode,
           { timeout: 10000 }).catch(() => {});
-        // Only the controls the mode offers (data/visualizer.json params): a reader reaches no other.
-        const offered = (conf.modes.find((m) => m.id === mode) || { params: [] }).params;
-        await page.evaluate(([q, more]) => {
+        // At its controls' top: every other parameter the mode offers at its range's maximum.
+        const top = at_.top ? conf.modes.find((m) => m.id === mode).params
+          .filter((k) => !['react', 'density', 'hue'].includes(k)).map((k) => [k, conf.params[k].max]) : [];
+        await page.evaluate(([q, t]) => {
           window.SonicVisualizer.param('react', q.react);
           window.SonicVisualizer.param('density', q.density);
-          for (const [k, v] of more) window.SonicVisualizer.param(k, v);
-        }, [at_, controls.filter(([k]) => offered.includes(k))]);
+          t.forEach(([k, v]) => window.SonicVisualizer.param(k, v));
+        }, [at_, top]);
         await page.waitForTimeout(2000);
         const hook = () => (window.SonicVisualizer.flashes
           ? window.SonicVisualizer.flashes(true) : null);
@@ -6127,11 +6174,12 @@ async function shot(page, name) {
     // Each picture is judged on its own frame rate: judged on the slowest of its kind, one WebGL
     // mode at 2 fps on CI turned every picture's check into a note (a review, 2026-12-01).
     for (const [kind, minFps, reads] of [['normal', 30, 3], ['reduced', 18, 1], ['ordinary', 30, 0],
-      ['club', 30, 0]]) {
+      ['club', 30, 0], ['controls', 30, 0]]) {
       const of = rows.filter((r) => r.kind === kind);
       if (!of.length) continue;
       const setting = kind === 'ordinary' ? '124 bpm, react 1 and density 1'
         : kind === 'club' ? `175 bpm, react ${capped.react} and density ${capped.density} (the caps)`
+          : kind === 'controls' ? `175 bpm, react ${controls.react} and density ${controls.density} (the caps), every other control at its top`
           : `175 bpm, react ${extreme.react} and density ${extreme.density}`;
       const judged = [];
       for (const r of of) {
