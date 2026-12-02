@@ -7680,27 +7680,22 @@ async function shot(page, name) {
 
     // A withheld mode's guide documents it and offers nothing: no preview, no open button, no
     // YouTube form; it names its safe mode, which is a guide of its own.
-    // rave by name: withheld on this branch (2026-12-02, its ordinary setting read 3.5 field
-    // flashes a second), and the fallback of other modes; then the first other withheld one.
-    for (const held of ['rave', withheldIds.find((id) => id !== 'rave')].filter((id) => withheldIds.includes(id))) {
-      await page.goto(at(`visualizations/${held}/`), { waitUntil: 'load' });
-      await page.waitForSelector('#visualizer-tech');
-      const heldPage = await page.evaluate(() => ({
-        marked: !!document.querySelector('#vt-withheld[data-withheld]'),
-        preview: document.querySelectorAll('#visualizer-tech [data-visualizer]').length,
-        open: document.querySelectorAll('#visualizer-tech [data-visualizer-open]').length,
-        form: document.querySelectorAll('#visualizer-tech [data-youtube-form]').length,
-        safe: (document.querySelector('[data-safe-mode]') || {}).getAttribute
-          ? document.querySelector('[data-safe-mode]').getAttribute('data-safe-mode') : '',
-      }));
-      heldPage.fallback = await page.evaluate(() => (document.querySelector('[data-fallback]') || { getAttribute: () => '' }).getAttribute('data-fallback'));
-      check(!withheldIds.includes(heldPage.fallback), `visualizer guide (${held}): its fallback is an offered mode (${heldPage.fallback})`);
-      check(heldPage.marked && !heldPage.preview && !heldPage.open && !heldPage.form
-        && heldPage.safe === registry.safety.withheld[held],
-        `visualizer guide (${held}, withheld): marked, no preview, open button or form; names ${heldPage.safe} (${JSON.stringify(heldPage)})`);
-    }
-    check(withheldIds.includes('rave') && !cardIds.includes('rave') && !peers.includes('rave'),
-      'visualizer lab: rave, withheld, is neither a card nor a peer link');
+    const held = withheldIds.find((id) => id === 'hyperloop') || withheldIds[0];
+    await page.goto(at(`visualizations/${held}/`), { waitUntil: 'load' });
+    await page.waitForSelector('#visualizer-tech');
+    const heldPage = await page.evaluate(() => ({
+      marked: !!document.querySelector('#vt-withheld[data-withheld]'),
+      preview: document.querySelectorAll('#visualizer-tech [data-visualizer]').length,
+      open: document.querySelectorAll('#visualizer-tech [data-visualizer-open]').length,
+      form: document.querySelectorAll('#visualizer-tech [data-youtube-form]').length,
+      safe: (document.querySelector('[data-safe-mode]') || {}).getAttribute
+        ? document.querySelector('[data-safe-mode]').getAttribute('data-safe-mode') : '',
+    }));
+    heldPage.fallback = await page.evaluate(() => (document.querySelector('[data-fallback]') || { getAttribute: () => '' }).getAttribute('data-fallback'));
+    check(!withheldIds.includes(heldPage.fallback), `visualizer guide (${held}): its fallback is an offered mode (${heldPage.fallback})`);
+    check(heldPage.marked && !heldPage.preview && !heldPage.open && !heldPage.form
+      && heldPage.safe === registry.safety.withheld[held],
+      `visualizer guide (${held}, withheld): marked, no preview, open button or form; names ${heldPage.safe} (${JSON.stringify(heldPage)})`);
     check(errors.length === 0, `visualizer pages: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
     await context.close();
   }

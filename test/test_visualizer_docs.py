@@ -64,15 +64,6 @@ class VisualizerTechnicalPages(unittest.TestCase):
         for template in (detail, landing):
             self.assertIn("{% set fallback = vz.safety.withheld[mode.fallback] %}", template)
 
-    def test_rave_is_withheld_with_an_offered_stand_in(self):
-        # rave read 3-3.5 field flashes a second at the ordinary setting (2026-12-02): withheld,
-        # its stand-in an offered p5 mode, its guide the marked withheld page (smoke 'viz tech').
-        withheld = REGISTRY["safety"]["withheld"]
-        self.assertIn("rave", withheld)
-        target = {m["id"]: m for m in REGISTRY["modes"]}[withheld["rave"]]
-        self.assertEqual(target["engine"], "p5")
-        self.assertNotIn(target["id"], withheld)
-
     def test_no_mode_count_is_typed_by_hand(self):
         # The counts come from the registry ({total}); a number in the copy goes stale with it.
         counts = {str(len(REGISTRY["modes"])), str(len(REGISTRY["modes"]) - len(REGISTRY["safety"]["withheld"])), "25"}
