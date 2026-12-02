@@ -451,7 +451,13 @@
     var b = t.closest && /** @type {HTMLElement | null} */ (t.closest('[data-viz-video-input], [data-viz-video-blend], [data-viz-camera]'));
     if (!b) return;
     if (b.hasAttribute('data-viz-video-blend')) { setBlend(b.getAttribute('data-viz-video-blend')); return; }
-    if (b.hasAttribute('data-viz-camera')) { start('camera', b.getAttribute('data-viz-camera')).catch(function () {}); return; }
+    if (b.hasAttribute('data-viz-camera')) {
+      var id = b.getAttribute('data-viz-camera') || '';
+      // The camera already playing stays as it is (asked again, it would fade out and back in).
+      if (live.kind === 'camera' && live.device === id) return;
+      start('camera', id).catch(function () {});
+      return;
+    }
     var kind = b.getAttribute('data-viz-video-input');
     if (!kind) stop();
     else start(/** @type {'file' | 'camera' | 'capture'} */ (kind)).catch(function () {});

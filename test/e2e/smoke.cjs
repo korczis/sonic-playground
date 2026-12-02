@@ -3585,6 +3585,9 @@ async function shot(page, name) {
     return max;
   });
   const pickClips = async (page, files) => {
+    // The clips playing before: the pick is done when these have been replaced (a new source
+    // waits for the old one to fade out first), not when the count matches.
+    const before = await page.evaluate(() => window.SonicVizVideo.state().files.join());
     // The reader's way, clicked again where a click missed (at a capped 15 fps the first click on
     // the chip sometimes opened nothing, 2026-12-01: the next one, on a settled sheet, does).
     let fc = null;
@@ -3603,8 +3606,9 @@ async function shot(page, name) {
       console.log('note viz video: the picker did not open; the clips went to its input directly');
       await page.setInputFiles('[data-viz-video-files]', files);
     }
-    await page.waitForFunction((n) => window.SonicVizVideo.kind() === 'file' && !!window.SonicVizVideo.layer()
-      && window.SonicVizVideo.state().files.length === n, files.length, { timeout: 8000 }).catch(() => {});
+    await page.waitForFunction(([n, was]) => window.SonicVizVideo.kind() === 'file' && !!window.SonicVizVideo.layer()
+      && window.SonicVizVideo.state().files.length === n && window.SonicVizVideo.state().files.join() !== was,
+    [files.length, before], { timeout: 8000 }).catch(() => {});
     return !!fc;
   };
   if (part('viz video')) {
@@ -3773,6 +3777,12 @@ async function shot(page, name) {
     const camBlend = await blendOf(page);
     check(cam.kind === 'camera' && cam.device.length > 0 && cam.chips >= 1 && cam.status && camBlend.amount === 1,
       `viz video: a camera blends, chosen among the cameras (${JSON.stringify({ ...cam, blend: camBlend })})`);
+    // Its chip starts that camera from no video, and the chip of the camera playing changes nothing.
+    await page.evaluate(() => window.SonicVizVideo.stop());
+    await page.evaluate(() => document.querySelector('[data-viz-camera]').click());
+    await page.waitForFunction(() => window.SonicVizVideo.kind() === 'camera' && !!window.SonicVizVideo.layer(), null, { timeout: 8000 }).catch(() => {});
+    const chipped = await page.evaluate(() => window.SonicVizVideo.state().device);
+    check(chipped === cam.device, `viz video: a camera's chip starts that camera (${chipped === cam.device})`);
     // A shared screen: blended until the reader stops sharing, then faded out on its last frame.
     await page.evaluate(() => { navigator.mediaDevices.getDisplayMedia = (c) => navigator.mediaDevices.getUserMedia({ video: true }); });
     await showViz(page);
