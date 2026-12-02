@@ -6184,6 +6184,60 @@ async function shot(page, name) {
     check(errors.length === 0, `visualiser (flash governor): no console error${errs}`);
     await context.close();
   }
+  // How long the flash governor holds each offered mode under half its gain (rule
+  // project.viz-flash-safe): a mode it holds below 0.5 for more than half the time sits at the
+  // flash limit and is withheld, as pocket (share 0.98) and starlane (0.99) were (89f3a346,
+  // 5b265305); silk, held under 0.5 for 12-14% of 20 s at 44 fps and never at 60 or 30, stays
+  // (b104b60e). Each mode plays the ordinary setting's music (124 bpm, react 1, density 1) and its
+  // gain is read every 100 ms for 8 s of the clock, with the rate the stage drew at over that
+  // window. Judged at every rate: the governor is what is measured, at whatever rate it runs.
+  // Report-only on its first landing (GOVERNOR_SHARE_BLOCKING false, 2026-12-02: production had
+  // been red all day); SMOKE_GOVERNOR_BLOCKING=1 judges, SMOKE_GOVERNOR_MODES=<a,b> narrows.
+  const GOVERNOR_SHARE_BLOCKING = process.env.SMOKE_GOVERNOR_BLOCKING === '1';
+  const governorShares = async () => {
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
+    await context.grantPermissions(['microphone']);
+    await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
+    await page.goto(at(''), { waitUntil: 'load' });
+    await page.evaluate(() => window.SonicVisualizer.open('kaleido'));
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic'
+      && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 30000 }).catch(() => {});
+    // The offered modes, the withheld list beside them (a withheld mode is never judged here).
+    const { offered, withheld } = await page.evaluate(() => ({ offered: window.SonicVisualizer.modes(),
+      withheld: Object.keys((JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {}) }));
+    const only = process.env.SMOKE_GOVERNOR_MODES ? process.env.SMOKE_GOVERNOR_MODES.split(',') : null;
+    const modes = offered.filter((m) => !withheld.includes(m) && (!only || only.includes(m)));
+    const started = Date.now();
+    for (const mode of modes) {
+      await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); }, mode);
+      await page.waitForTimeout(1500);
+      const r = await page.evaluate((ms) => new Promise((done) => {
+        const st = document.querySelector('[data-visualizer-stage]');
+        const frame = () => Number(st.getAttribute('data-visualizer-frame') || 0);
+        const f0 = frame(), t0 = performance.now(), gains = [];
+        const id = setInterval(() => {
+          gains.push(window.SonicVisualizer.map().gain);
+          const t = performance.now() - t0;
+          if (t < ms) return;
+          clearInterval(id);
+          done({ gains, s: t / 1000, fps: (frame() - f0) / (t / 1000), shown: window.SonicVisualizer.shown() });
+        }, 100);
+      }), 8000);
+      const low = r.gains.filter((g) => g < 0.5).length / Math.max(1, r.gains.length);
+      const mean = r.gains.reduce((a, g) => a + g, 0) / Math.max(1, r.gains.length);
+      const said = `visualiser (governor): ${mode} is held under gain 0.5 for ${(low * 100).toFixed(0)}% `
+        + `of ${r.s.toFixed(1)} s, at most 50% (mean gain ${mean.toFixed(2)}, ${r.gains.length} reads, `
+        + `${r.fps.toFixed(0)} fps over the window${r.shown === mode ? '' : ', drawn by ' + r.shown})`;
+      if (GOVERNOR_SHARE_BLOCKING) check(low <= 0.5, said);
+      else console.log(`REPORT ${said}`);
+    }
+    console.log(`visualiser (governor): ${modes.length} offered modes read in ${((Date.now() - started) / 1000).toFixed(0)} s`);
+    check(errors.length === 0, `visualiser (governor): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  };
+  if (part('viz flashes')) await governorShares();
   // The WebGL scale steps back up once a slow spell ends (round 2 pass 2, high 2): a frame was
   // calm only below 0.7 of the budget, 15.75 ms, under a 60 Hz frame's 16.7 ms, so the scale only
   // ever stepped down. Here 2.5 s of 40 ms frames (a busy main thread) take it down, and within
