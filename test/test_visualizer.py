@@ -296,7 +296,10 @@ class Video(unittest.TestCase):
 
     def test_no_input_starts_by_itself(self):
         # getUserMedia and getDisplayMedia are reached only from start() (a click or a key) and
-        # from a projector's output following its controller.
-        self.assertEqual(JS_VIDEO.count("getUserMedia("), 1)
+        # from a projector's output following its controller: every camera ask is inside camera()
+        # (its own fallback to the camera of a name included).
+        cam = JS_VIDEO.split("function camera(")[1].split("function capture(")[0]
+        self.assertGreaterEqual(JS_VIDEO.count("getUserMedia("), 1)
+        self.assertEqual(cam.count("getUserMedia("), JS_VIDEO.count("getUserMedia("))
         self.assertEqual(JS_VIDEO.count("getDisplayMedia("), 1)
         self.assertIn('"viz-video"', BASE)
