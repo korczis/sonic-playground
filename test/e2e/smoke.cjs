@@ -3807,12 +3807,13 @@ async function shot(page, name) {
   // silence; keeps black black (the darkest tenth of the pixels at most 4/255) and is never washed
   // out (a mean luminance under 0.35 over four frames of the loud passage, at its brightest
   // setting). At 175 bpm and react 2, it is coloured by the harmony (C to F# major or back, judged
-  // after 10 s as 'viz gl-music' judges it), stays under the flash limit (at most 3 flashes in any
-  // second over those 10 s, counted as 'viz flashes' counts them) and never cuts: no frame changes
-  // more than a fifth of the picture's cells by 0.2 in linear luminance (both judged at 30 fps or
-  // more). The samplers smooth the canvas to 480x270 before they take 32x18, so fine points and
-  // lines are read, not the gaps between them. Switching through all five and back, across
-  // resizes and rebuilt lattices, leaves no GPU memory behind; a family that cannot load is drawn
+  // after 10 s as 'viz gl-music' judges it) and never cuts: no frame changes more than a fifth of
+  // the picture's cells by 0.2 in linear luminance, each pixel made linear before a cell is
+  // averaged (judged at 30 fps or more). Its flashes are read by 'viz flashes' (concurrent and
+  // field, in linear light), which reads every mode of the club and demo groups at the caps.
+  // The motion and colour samplers smooth the canvas to 480x270 before they take 32x18, so fine
+  // points and lines are read, not the gaps between them. Switching through all five and back,
+  // across resizes and rebuilt lattices, leaves no GPU memory behind; a family that cannot load is drawn
   // by each mode's p5 fallback, and so are fluid and particles without float targets. mapping's
   // chase steps on the kick; the particles keep drawing below 30 fps on a smaller lattice.
   if (part('viz club-sim')) {
@@ -3875,51 +3876,38 @@ async function shot(page, name) {
       for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= n * 0.1) { dark = v; break; } }
       return { dark, luma: luma / n, w: g.width, h: g.height };
     };
-    // In the page: every frame's mean linear luminance (WCAG's) of the smoothed 32x18 cells for
-    // ms; the most flashes within any one second (a transition is a swing of 0.1 or more within
-    // 50 ms, at least one frame; a flash a pair of opposing transitions, as 'viz flashes'), and the
-    // largest share of cells one frame changed by 0.2 or more (a cut the mean can hide).
-    const flashes = ({ s, ms }) => new Promise((resolve) => {
-      const m = document.createElement('canvas');
-      m.width = 480; m.height = 270;
-      const mx = m.getContext('2d');
+    // In the page: for ms, the largest share of 32x18 cells one frame changed by 0.2 or more in
+    // linear luminance (a cut the frame's mean can hide). Each cell is the mean of its pixels'
+    // light, every pixel made linear first (sampled every 4th pixel each way, never averaged as
+    // bytes: a shrink before linearising read sparse bright detail at a fifth of its light, the
+    // defect project.viz-flash-safe names). Flashes themselves are read by 'viz flashes'.
+    const cuts = ({ s, ms }) => new Promise((resolve) => {
       const g = document.createElement('canvas');
-      g.width = 32; g.height = 18;
       const x = g.getContext('2d', { willReadFrequently: true });
       const LUT = Array.from({ length: 256 }, (_, i) => { const v = i / 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
-      const rows = [];
-      let prev = null, cut = 0;
+      let prev = null, cut = 0, frames = 0;
       const t0 = performance.now();
       const tick = () => {
-        mx.drawImage(document.querySelector(s), 0, 0, 480, 270);
-        x.drawImage(m, 0, 0, 32, 18);
-        const d = x.getImageData(0, 0, 32, 18).data;
-        const cells = new Float32Array(576);
-        let sum = 0;
-        for (let i = 0, k = 0; i < d.length; i += 4, k++) {
-          cells[k] = 0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]];
-          sum += cells[k];
-        }
-        if (prev) cut = Math.max(cut, cells.reduce((a, y, k) => a + (Math.abs(y - prev[k]) >= 0.2 ? 1 : 0), 0) / 576);
-        prev = cells;
-        rows.push([performance.now() / 1000, sum / 576]);
-        if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
-        const ev = [];
-        let swing = 0;
-        for (let i = 0; i < rows.length - 1;) {
-          let k = 0, best = 0;
-          for (let j = 1; i + j < rows.length && (j === 1 || rows[i + j][0] - rows[i][0] <= 0.055); j++) {
-            const dv = rows[i + j][1] - rows[i][1];
-            if (Math.abs(dv) > Math.abs(best)) { best = dv; k = j; }
+        const src = document.querySelector(s), W = src.width, H = src.height;
+        if (g.width !== W || g.height !== H) { g.width = W; g.height = H; }
+        x.globalCompositeOperation = 'copy';
+        x.drawImage(src, 0, 0);
+        const d = x.getImageData(0, 0, W, H).data;
+        const cells = new Float32Array(576), n = new Float32Array(576);
+        for (let y = 0; y < H; y += 4) {
+          const row = Math.min(17, Math.floor(y * 18 / H)) * 32;
+          for (let xx = 0; xx < W; xx += 4) {
+            const i = (y * W + xx) * 4, k = row + Math.min(31, Math.floor(xx * 32 / W));
+            cells[k] += 0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]];
+            n[k] += 1;
           }
-          swing = Math.max(swing, Math.abs(best));
-          if (k && Math.abs(best) >= 0.1) { ev.push([rows[i + k][0], Math.sign(best)]); i += k; } else i += 1;
         }
-        const pairs = [];
-        for (let n = 1; n < ev.length; n++) if (ev[n][1] !== ev[n - 1][1]) { pairs.push(ev[n][0]); n++; }
-        let worst = 0;
-        for (const p of pairs) worst = Math.max(worst, pairs.filter((q) => q >= p && q < p + 1).length);
-        resolve({ worst, swing, cut, frames: rows.length });
+        for (let k = 0; k < 576; k++) cells[k] /= n[k] || 1;
+        if (prev) cut = Math.max(cut, cells.reduce((acc, v, k) => acc + (Math.abs(v - prev[k]) >= 0.2 ? 1 : 0), 0) / 576);
+        prev = cells;
+        frames += 1;
+        if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
+        resolve({ cut, frames });
       };
       requestAnimationFrame(tick);
     });
@@ -3965,9 +3953,12 @@ async function shot(page, name) {
       // played nearest to it. The kick reaches the analysis 60-100 ms after it is played (as the
       // beat-phase check states), more on a loaded machine: a step lags its kick by a steady
       // delay of 0-150 ms, each step within 70 ms of the median (the onset check's window). An
-      // absolute bound of 80 ms failed a run at a median lag of 92 ms (2026-12-01).
+      // absolute bound of 80 ms failed a run at a median lag of 92 ms (2026-12-01). It steps on
+      // every kick: as many steps as kicks played in the window, within one (a chase on every
+      // other kick also lies within 70 ms of its kicks).
       if (mode === 'mapping') await page.evaluate((s) => {
         window.__steps = [];
+        window.__stepsFrom = performance.now() / 1000;
         const c = document.querySelector(s);
         new MutationObserver(() => window.__steps.push(performance.now() / 1000)).observe(c, { attributeFilter: ['data-viz-step'] });
       }, sel);
@@ -3975,10 +3966,14 @@ async function shot(page, name) {
       const fps = Math.round(((await frameNo(page)) - f0) / ((Date.now() - t0) / 1000));
       if (mode === 'mapping') {
         const off = await page.evaluate(() => window.__steps.map((t) => window.__music.kicks.reduce((b, k) => (Math.abs(t - k) < Math.abs(b) ? t - k : b), 9)));
+        const kicked = await page.evaluate(() => {
+          const now = performance.now() / 1000;
+          return window.__music.kicks.filter((k) => k >= window.__stepsFrom && k < now).length;
+        });
         const med = off.length ? [...off].sort((x, y) => x - y)[Math.floor(off.length / 2)] : 9;
         const spread = Math.max(0, ...off.map((x) => Math.abs(x - med)));
-        await judgeAtRate(page, { fps, ok: off.length >= 2 && med >= -0.02 && med <= 0.15 && spread <= 0.07,
-          said: `club-sim: mapping's chase steps on the kick (${off.length} steps, a median lag of ${(med * 1000).toFixed(0)} ms `
+        await judgeAtRate(page, { fps, ok: off.length >= 2 && Math.abs(off.length - kicked) <= 1 && med >= -0.02 && med <= 0.15 && spread <= 0.07,
+          said: `club-sim: mapping's chase steps on the kick (${off.length} steps for ${kicked} kicks, within one; a median lag of ${(med * 1000).toFixed(0)} ms `
             + `behind the nearest kick, 0-150; each within ${(spread * 1000).toFixed(0)} ms of it, at most 70; ${fps} fps)` });
       }
       check(drawn.shown === mode && drawn.engine === 'gl' && !drawn.fallback && drawn.defined && lit > 0.02,
@@ -4033,7 +4028,7 @@ async function shot(page, name) {
         }
       })();
       const sec0 = await page.evaluate(() => window.SonicVisualizer.analysis().section);
-      const [fl] = await Promise.all([page.evaluate(flashes, { s: sel, ms: 10000 }), poll]);
+      const [fl] = await Promise.all([page.evaluate(cuts, { s: sel, ms: 10000 }), poll]);
       const sec1 = await page.evaluate(() => window.SonicVisualizer.analysis().section);
       const fps = Math.round(fl.frames / 10);
       const to = await page.evaluate(smooth, sel);
@@ -4041,13 +4036,9 @@ async function shot(page, name) {
       await page.evaluate(() => window.SonicVisualizer.param('react', 1));
       check(from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
         `club-sim: ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${turned < 0 ? 'more than 10' : turned} s)`);
-      const said = `club-sim: ${mode} under the flash limit at 175 bpm, react 2 (at most ${fl.worst} flashes in any second over ${fl.frames} frames; the largest swing ${fl.swing.toFixed(3)})`;
       // The window holds a section change or not (the new chord often starts one): said either way.
       const cutSaid = `club-sim: ${mode} never cuts (at most ${(fl.cut * 100).toFixed(1)}% of the cells changed by 0.2 in one frame, under 20%; `
         + `${sec1 !== sec0 ? `a section change in the window, ${sec0} -> ${sec1}` : `no section change in the window (section ${sec0})`})`;
-      // Fewer than three, as 'viz club-stage' judges its family: a reading of exactly 3 leaves no
-      // margin (rule project.viz-flash-safe).
-      await judgeAtRate(page, { fps, ok: fl.worst < 3, said });
       await judgeAtRate(page, { fps, ok: fl.cut < 0.2, said: cutSaid });
       check(errors.length === before, `club-sim: ${mode} (react 2): no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
     }
@@ -5309,22 +5300,29 @@ async function shot(page, name) {
     // SMOKE_FLASH_DENSITY=<d>: the extreme setting at that density (density_max is the reachable).
     if (process.env.SMOKE_FLASH_DENSITY) extreme.density = Number(process.env.SMOKE_FLASH_DENSITY);
     const gamma = !!process.env.SMOKE_FLASH_GAMMA;
-    // The club modes (data/visualizer.json group 'club') at the most a reader can set: 175 bpm,
+    // The club and demo modes (data/visualizer.json groups 'club' and 'demo': the stage and sim
+    // families, whatever group a mode is in) at the most a reader can set: 175 bpm,
     // react and density at their caps (react_max, density_max). A measurement of wave 1 with
     // hotfix 2 (main 4bc2757e, 2026-12-01) read beams 6.5-8 and lasers 4-9.5 there, fixed at
     // their source (static/js/viz-stage.js); in linear light they read 0.5-1/1 and 0/0.
     const capped = { mic: { bpm: 175, chord: [2, 6, 9] }, react: 1, density: 1 };
+    // Every control of a mode at its top (speed 3, trails 1, warp 2, detail 2 ...), react and
+    // density at their caps, 175 bpm: a speed or a trail no other setting reads. mapping's grid
+    // relit 4.4 times a second at speed 3 and 175 bpm, and particles turned with speed x tempo,
+    // uncapped (an independent review, 2026-12-02): their clocks are capped in time now.
+    const controls = { mic: { bpm: 175, chord: [2, 6, 9], hats: 16 }, react: 1, density: 1, top: true };
     const plan = [
       // pocket, chrome and garden too: offered (or re-admitted later) and never in this plan
       // before, garden read 5 a second on the page's own meter (a review, 2026-12-01).
       // fluid, the sim family's mode read closest to the limit (2.5 a second at the ordinary
-      // setting, 2026-12-01), is kept in the plan. vectorballs (4.5 before its redesign, 1.5
-      // after) is measured with SMOKE_FLASH_ALL until the meter agrees with this reading on it
-      // (the meter read 0 where this read 1.5, outside the agreement's one flash).
+      // setting with the gamma reader, 2026-12-01), is read at the extreme and the ordinary
+      // setting; every sim mode is read at the caps (the 'club' reading) and at its controls' top.
       ['normal', every || ['flux', 'tidal', 'choir', 'starlane', 'hyperloop', 'ripple', 'swarm', 'tower',
         'pocket', 'chrome', 'garden', 'fluid'], extreme],
       ['reduced', every || ['chrome', 'tidal', 'tower', 'pocket'], extreme],
-      ...(every ? [['ordinary', every, ordinary]] : [['club', 'club', capped]])];
+      ['ordinary', every || ['fluid'], ordinary],
+      ['controls', every || ['fluid', 'particles', 'inferno', 'vectorballs', 'mapping'], controls],
+      ...(every ? [] : [['club', 'club', capped]])];
     for (const [kind, listed, at_] of plan) {
       const screen = { width: 1024, height: 768 };
       const motion = kind === 'reduced' ? { reducedMotion: 'reduce' } : {};
@@ -5333,9 +5331,9 @@ async function shot(page, name) {
       await page.addInitScript(musicMic, at_.mic);
       await page.goto(at(''), { waitUntil: 'load' });
       const conf = await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent));
-      if (kind === 'club') Object.assign(at_, { react: conf.safety.react_max, density: conf.safety.density_max });
+      if (kind === 'club' || kind === 'controls') Object.assign(at_, { react: conf.safety.react_max, density: conf.safety.density_max });
       const modes = listed === 'all' ? await page.evaluate(() => window.SonicVisualizer.modes())
-        : listed === 'club' ? conf.modes.filter((m) => m.group === 'club').map((m) => m.id) : listed;
+        : listed === 'club' ? conf.modes.filter((m) => ['club', 'demo'].includes(m.group)).map((m) => m.id) : listed;
       const withheld = await page.evaluate(() => Object.keys((JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {}));
       await page.evaluate((m) => window.SonicVisualizer.open(m), modes[0]);
       await showViz(page);
@@ -5350,10 +5348,14 @@ async function shot(page, name) {
         await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
         await page.waitForFunction((m) => window.SonicVisualizer.shown() === m, mode,
           { timeout: 10000 }).catch(() => {});
-        await page.evaluate((q) => {
+        // At its controls' top: every other parameter of the mode at its range's maximum.
+        const top = at_.top ? conf.modes.find((m) => m.id === mode).params
+          .filter((k) => !['react', 'density', 'hue'].includes(k)).map((k) => [k, conf.params[k].max]) : [];
+        await page.evaluate(([q, t]) => {
           window.SonicVisualizer.param('react', q.react);
           window.SonicVisualizer.param('density', q.density);
-        }, at_);
+          t.forEach(([k, v]) => window.SonicVisualizer.param(k, v));
+        }, [at_, top]);
         await page.waitForTimeout(2000);
         const hook = () => (window.SonicVisualizer.flashes
           ? window.SonicVisualizer.flashes(true) : null);
@@ -5389,11 +5391,12 @@ async function shot(page, name) {
     // Each picture is judged on its own frame rate: judged on the slowest of its kind, one WebGL
     // mode at 2 fps on CI turned every picture's check into a note (a review, 2026-12-01).
     for (const [kind, minFps, reads] of [['normal', 30, 3], ['reduced', 18, 1], ['ordinary', 30, 0],
-      ['club', 30, 0]]) {
+      ['club', 30, 0], ['controls', 30, 0]]) {
       const of = rows.filter((r) => r.kind === kind);
       if (!of.length) continue;
       const setting = kind === 'ordinary' ? '124 bpm, react 1 and density 1'
         : kind === 'club' ? `175 bpm, react ${capped.react} and density ${capped.density} (the caps)`
+          : kind === 'controls' ? `175 bpm, react ${controls.react} and density ${controls.density} (the caps), every other control at its top`
           : `175 bpm, react ${extreme.react} and density ${extreme.density}`;
       const judged = [];
       for (const r of of) {
