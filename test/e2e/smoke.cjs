@@ -4649,17 +4649,19 @@ async function shot(page, name) {
       `visualiser (gl, music): the music is heard from the microphone, ${modes.length} WebGL modes to follow it`);
     const frameNo = () => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0));
     // How much the picture moves: the mean change of a cell between samples a quarter second apart,
-    // and the rate the stage drew at over those 1.5 s (its frames from the window's start to end).
+    // the rate the stage drew at over those 1.5 s (its frames from the window's start to end), and
+    // the flash governor's lowest gain at the samples.
     const moves = async () => {
-      let last = null, sum = 0;
+      let last = null, sum = 0, gain = 1;
       const f0 = await frameNo(), t0 = Date.now();
       for (let i = 0; i < 7; i++) {
         const s = await page.evaluate(pictureStats, sel);
+        gain = Math.min(gain, await page.evaluate(() => window.SonicVisualizer.map().gain));
         if (last) sum += s.cells.reduce((acc, y, k) => acc + Math.abs(y - last.cells[k]), 0) / s.cells.length;
         last = s;
         await page.waitForTimeout(250);
       }
-      return { cell: sum / 6, rate: ((await frameNo()) - f0) / ((Date.now() - t0) / 1000) };
+      return { cell: sum / 6, rate: ((await frameNo()) - f0) / ((Date.now() - t0) / 1000), gain };
     };
     const arc = (x, y) => Math.min(Math.abs(x - y), 1 - Math.abs(x - y));
     const C = [0, 4, 7], FIS = [6, 10, 1];
@@ -4724,7 +4726,14 @@ async function shot(page, name) {
       const movedFps = Math.min(loudWin.rate, quietWin.rate);
       // A withheld mode's motion is reported too: one that flashes at the limit (tidal 4-5 a
       // second) has its gain cut at once by the governor (2026-12-01), and its motion with it.
-      const moving = { minFps: mode === 'reef' ? 15 : 4, fps: movedFps, ok: (!gl || shown === mode) && loud > quiet * factor && loud > 0.012,
+      // Judged while the governor leaves the gain above 0.9, as the hues are: dimmed, the picture
+      // moves less with the music. Silk drew at full gain at 60 and 30 fps (3 runs each, never held),
+      // while at a capped 44 fps the governor held it under 0.9 for 57% of 20 s in 2 of 3 runs
+      // (mean gain 0.76-0.77, lowest 0.35; liquid at 1.00 at every rate), and CI's shard 3 read it
+      // moving 0.0132 against 0.0091 in silence at gain 0.41 (run 46949836676, 2026-12-02).
+      const dimmed = loudWin.gain < 0.9
+        ? `the flash governor dimmed it to gain ${loudWin.gain.toFixed(2)} while it moved, reported` : '';
+      const moving = { minFps: mode === 'reef' ? 15 : 4, fps: movedFps, unless: dimmed, ok: (!gl || shown === mode) && loud > quiet * factor && loud > 0.012,
         said: `visualiser (gl, music): ${mode} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, above ${factor}x, ${movedFps.toFixed(0)} fps${gl ? '' : ', drawn by ' + shown}${held ? '; governor ' + held : ''})` };
       if (withheld.includes(mode)) console.log(`note ${moving.said}: withheld (safety), reported, not judged`);
       else await judgeAtRate(page, moving);
