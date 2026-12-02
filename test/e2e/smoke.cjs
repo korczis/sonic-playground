@@ -3779,6 +3779,32 @@ async function shot(page, name) {
     await V(() => window.SonicVisualizer.overlays(window.SonicVisualizer.registry().conf.overlays.map((o) => o.id)));
     await page.waitForFunction(() => window.SonicVizOverlay.drawn().length === window.SonicVisualizer.registry().conf.overlays.length, null, { timeout: 4000 }).catch(() => {});
     check(await V(() => window.SonicVizOverlay.drawn().length === window.SonicVisualizer.registry().conf.overlays.length), 'viz hud: every overlay draws at once');
+    // The overlays obey the flash governor: with its gain held low, every mark that follows the
+    // music (the spectrum's bars, the scope's line, the key's dots) falls and dims, so the panels'
+    // light drops; the plates and numerals stay. Sampled over 1.5 s of music each way.
+    const panelLight = () => V(() => new Promise((done) => {
+      const c = document.querySelector('[data-viz-overlay-canvas]');
+      const g = c.getContext('2d');
+      const t0 = performance.now();
+      let sum = 0, n = 0;
+      const take = () => {
+        const d = g.getImageData(0, 0, c.width, c.height).data;
+        for (let i = 0; i < d.length; i += 64) sum += d[i + 3] * (d[i] + d[i + 1] + d[i + 2]);
+        n += 1;
+        if (performance.now() - t0 < 1500) setTimeout(take, 150); else done(sum / n);
+      };
+      take();
+    }));
+    await V(() => window.SonicVisualizer.overlays(['spectrum', 'scope', 'key']));
+    await page.waitForTimeout(500);
+    const free = await panelLight();
+    await V(() => { const S = window.SonicVisualizer; window.__map = S.map; S.map = () => Object.assign(window.__map() || {}, { flashGain: 0.05 }); });
+    await page.waitForTimeout(600);
+    const governed = await panelLight();
+    const amp = await V(() => window.SonicVizOverlay.amp());
+    await V(() => { window.SonicVisualizer.map = window.__map; });
+    check(governed < free * 0.8 && amp <= 0.05, `viz hud: the overlays follow the flash governor: its gain held at 0.05 dims the music's marks (${Math.round(governed)} against ${Math.round(free)}, amp ${amp})`);
+    await V(() => window.SonicVisualizer.overlays(window.SonicVisualizer.registry().conf.overlays.map((o) => o.id)));
     // A new section is a tick on the sections' timeline.
     await V(() => { window.SonicAudio.features.section += 1; });
     await page.waitForTimeout(300);
@@ -3867,6 +3893,42 @@ async function shot(page, name) {
     await page.waitForFunction(() => { const s = window.SonicVisualizer.show.state(); return s && s.index === 0 && !s.busy; }, null, { timeout: 15000 }).catch(() => {});
     const loop = await V(() => ({ show: window.SonicVisualizer.show.state(), mode: window.SonicVisualizer.mode() }));
     check(loop.show && loop.show.index === 0 && loop.mode === 'veil', `viz hud: the bar clock ends a cue of bars, the set loops (${JSON.stringify(loop)})`);
+    // A second blend while one runs replaces it: S, S and N inside a crossfade leave one picture,
+    // never the first blend's layer over everything.
+    await V(() => { const S = window.SonicVisualizer; S.show.stop(); S.registry().sets[0].cues[1].transition = { kind: 'crossfade', bars: 2 }; S.show.start('warmup'); });
+    await page.evaluate(() => document.getElementById('visualizer-full').focus());
+    await page.keyboard.press('n');
+    await page.waitForFunction(() => window.SonicVisualizer.blending(), null, { timeout: 6000 }).catch(() => {});
+    await page.keyboard.press('s');
+    await page.keyboard.press('s');
+    await page.keyboard.press('n');
+    await page.waitForFunction(() => { const s = window.SonicVisualizer.show.state(); return s && s.index === 1 && !s.busy && !window.SonicVisualizer.blending(); }, null, { timeout: 15000 }).catch(() => {});
+    const layers = await V(() => ({ pictures: document.querySelectorAll('#visualizer-full [data-visualizer-frame]').length, mode: window.SonicVisualizer.mode() }));
+    check(layers.pictures === 1 && layers.mode === 'silk', `viz hud: a blend started inside a blend leaves one picture (${JSON.stringify(layers)})`);
+    // A fade through black stops with the picture and with the set: no late cut to its mode, no
+    // transition left under way.
+    const fadeClosed = await V(() => new Promise((done) => {
+      const S = window.SonicVisualizer;
+      S.show.stop();
+      S.transition('fade', 'kaleido', {}, 2000);
+      setTimeout(() => {
+        S.close();
+        const closed = S.transitioning();
+        S.open('veil');
+        setTimeout(() => done({ closed, mode: S.mode(), busy: S.transitioning() }), 1300);
+      }, 300);
+    }));
+    check(!fadeClosed.closed && fadeClosed.mode === 'veil' && !fadeClosed.busy, `viz hud: a fade through black ends with the picture, never cuts to its mode after a reopen (${JSON.stringify(fadeClosed)})`);
+    const fadeStopped = await V(() => new Promise((done) => {
+      const S = window.SonicVisualizer;
+      const set = S.registry().sets[0];
+      set.cues[1].transition = { kind: 'fade', bars: 1 };
+      S.show.start(set.id);
+      S.show.next();
+      setTimeout(() => S.show.stop(), 200);
+      setTimeout(() => done({ mode: S.mode(), busy: S.transitioning() }), 2500);
+    }));
+    check(fadeStopped.mode === 'veil' && !fadeStopped.busy, `viz hud: a set stopped inside a fade stays on its cue, the veil lifted (${JSON.stringify(fadeStopped)})`);
     // A blend's source of another kind (a video, later) stays over the picture until it closes.
     const held = await V(() => new Promise((done) => {
       const V = window.SonicVisualizer;

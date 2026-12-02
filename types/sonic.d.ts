@@ -494,7 +494,7 @@ interface Window {
   /** The operator's HUD (static/js/viz-hud.js, loaded when first shown). */
   SonicVizHud?: { show(): void };
   /** The audience's overlays (static/js/viz-overlay.js, loaded when first shown). */
-  SonicVizOverlay?: { sync(): void; drawn(): string[] };
+  SonicVizOverlay?: { sync(): void; drawn(): string[]; amp(): number };
   /** The 2D modes (static/js/viz-2d.js): one draw per frame on a p5 instance in HSB mode. */
   SonicViz2D: Record<string, (p: any, a: SonicVizAnalysis, s: SonicVizScratch) => void>;
   /** The WebGL modes (static/js/viz-gl.js) on three.js. */

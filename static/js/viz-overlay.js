@@ -11,8 +11,11 @@
 // The look is one: a dark translucent plate (it only ever darkens the picture under it), thin
 // strokes in the key's hue (the palette every mode builds, static/js/viz-map.js), numerals in a
 // monospace face, no large bright area. On a projector a hairline vanishes, so no stroke is under
-// two CSS pixels. Whatever pulses with the beat is scaled by the flash governor's gain (WCAG
-// 2.3.1, viz-map.js flashGain), and reduced motion stills the pulses.
+// two CSS pixels. Everything that follows the music - the beat's ring and lamps, the key's dots,
+// the spectrum's bars, the onsets' meters, the sections' ticks, the scope's line - is scaled by
+// one governed amplitude, amp(): the flash governor's gain (WCAG 2.3.1, viz-map.js flashGain)
+// times the motion reduced motion allows. While the governor holds the picture dark, the panels
+// over it fall still and dim with it; only the plates, their titles and numerals stay.
 (function () {
   'use strict';
   /** An interface string whose key is composed from data (scripts/i18n.py derives the keys). */
@@ -31,6 +34,8 @@
   var raf = 0;
   var last = 0;
   var look = { hue: 0.58, gain: 1, motion: 1, at: 0 };
+  /** The governed amplitude every music-following mark is scaled by (0..1). */
+  function amp() { return Math.max(0, Math.min(1, look.gain * look.motion)); }
   /** The page times of the last sections' starts, and the section counter last seen. */
   var sections = /** @type {number[]} */ ([]);
   var seen = -1;
@@ -154,11 +159,11 @@
       ctx.lineWidth = line;
       ctx.strokeStyle = colour(0.3);
       ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = colour(0.9);
+      ctx.strokeStyle = colour(0.3 + 0.6 * amp());
       ctx.beginPath(); ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + A.phase * Math.PI * 2); ctx.stroke();
       var beat = Math.floor(A.bar * 4);
       for (var i = 0; i < 4; i++) {
-        var on = i === beat ? 0.35 + 0.5 * look.gain * look.motion : 0.25;
+        var on = i === beat ? 0.25 + 0.6 * amp() : 0.25;
         ctx.fillStyle = colour(on, 70);
         ctx.fillRect(cx + r + u * 2 + i * u * 3, cy + r * 0.55, u * 2, u * 1.2);
       }
@@ -177,8 +182,9 @@
       for (var pc = 0; pc < 12; pc++) {
         var at = ((pc * 7) % 12) / 12 * Math.PI * 2 - Math.PI / 2;
         var x = cx + Math.cos(at) * r, y = cy + Math.sin(at) * r;
-        ctx.fillStyle = colour(0.35 + 0.5 * (A.chroma[pc] || 0), 70);
-        ctx.beginPath(); ctx.arc(x, y, u * (0.5 + 1.4 * (A.chroma[pc] || 0)), 0, Math.PI * 2); ctx.fill();
+        var c = (A.chroma[pc] || 0) * amp();
+        ctx.fillStyle = colour(0.35 + 0.5 * c, 70);
+        ctx.beginPath(); ctx.arc(x, y, u * (0.5 + 1.4 * c), 0, Math.PI * 2); ctx.fill();
         if (pc === A.key && A.keyStrength) {
           ctx.lineWidth = line; ctx.strokeStyle = colour(0.9);
           ctx.beginPath(); ctx.arc(x, y, u * 2.4, 0, Math.PI * 2); ctx.stroke();
@@ -188,12 +194,12 @@
       var name = !A.keyStrength ? '-' : A.minor ? Sonic.t('viz.key_minor', note) : Sonic.t('viz.key_major', note);
       text(ctx, name, cx, cy, u * 2.2, 0.95, 'center');
     },
-    // The spectrum: the 48 bands as thin bars, the hats' end brighter only by the governor's leave.
+    // The spectrum: the 48 bands as thin bars, as tall and as bright as the governor allows.
     bands: function (ctx, b, line) {
-      var n = A.bands.length, w = b.w / n;
-      ctx.fillStyle = colour(0.6, 62);
+      var n = A.bands.length, w = b.w / n, k = amp();
+      ctx.fillStyle = colour(0.25 + 0.35 * k, 62);
       for (var i = 0; i < n; i++) {
-        var h = Math.max(line, b.h * Math.min(1, A.bands[i]));
+        var h = Math.max(line, b.h * Math.min(1, A.bands[i]) * k);
         ctx.fillRect(b.x + i * w + w * 0.2, b.y + b.h - h, Math.max(line * 0.75, w * 0.6), h);
       }
     },
@@ -202,7 +208,7 @@
       ['kick', 'snare', 'hat'].forEach(function (k, i) {
         var y = b.y + i * b.h / 3 + b.h / 6;
         text(ctx, composed('viz.onset.', k), b.x, y, u * 1.8, 0.8);
-        meter(ctx, b.x + u * 9, y - u * 0.8, b.w - u * 9, u * 1.6, Math.min(1, A[k] * look.gain), line);
+        meter(ctx, b.x + u * 9, y - u * 0.8, b.w - u * 9, u * 1.6, Math.min(1, A[k] * amp()), line);
       });
     },
     // The sections: the last two minutes as a line, each section's start a tick, the bar's place.
@@ -211,7 +217,7 @@
       ctx.strokeStyle = colour(0.5);
       ctx.lineWidth = line * 0.75;
       ctx.beginPath(); ctx.moveTo(b.x, y); ctx.lineTo(b.x + b.w, y); ctx.stroke();
-      ctx.strokeStyle = colour(0.9);
+      ctx.strokeStyle = colour(0.3 + 0.6 * amp());
       ctx.lineWidth = line;
       sections.forEach(function (t) {
         var x = b.x + b.w * (1 - (now - t) / span);
@@ -228,14 +234,14 @@
       text(ctx, (isFinite(s.lufs) ? s.lufs.toFixed(1) : '-') + ' ' + Sonic.t('viz.unit_lufs'), b.x, b.y + b.h * 0.6, u * 2.6, 0.95);
       text(ctx, (isFinite(s.dynamicsDb) ? s.dynamicsDb.toFixed(1) : '-') + ' ' + Sonic.t('viz.unit_db'), b.x, b.y + b.h * 0.9, u * 1.8, 0.75);
     },
-    // The scope: the waveform as one line.
+    // The scope: the waveform as one line, its swing and brightness governed.
     scope: function (ctx, b, line) {
-      var n = A.wave.length;
-      ctx.strokeStyle = colour(0.85);
+      var n = A.wave.length, k = amp();
+      ctx.strokeStyle = colour(0.3 + 0.55 * k);
       ctx.lineWidth = line;
       ctx.beginPath();
       for (var i = 0; i < n; i++) {
-        var x = b.x + b.w * i / (n - 1), y = b.y + b.h / 2 - A.wave[i] * b.h * 0.45;
+        var x = b.x + b.w * i / (n - 1), y = b.y + b.h / 2 - A.wave[i] * b.h * 0.45 * k;
         if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
       }
       ctx.stroke();
@@ -247,6 +253,8 @@
     sync: sync,
     /** The panels drawn on the last frame (a test reads them). */
     drawn: function () { return drawn.slice(); },
+    /** The governed amplitude the music-following marks are scaled by. */
+    amp: amp,
   };
   sync();
 })();

@@ -765,8 +765,10 @@
     if (!s || s.hidden) return;
     if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
     stopShow(true);
-    // A blend's incoming source goes with the picture.
-    if (incoming) { incoming.remove(); incoming = null; blending = null; }
+    // A transition under way goes with the picture: a fade's timers, a blend's incoming source.
+    stopFade();
+    dropIncoming();
+    transitioning = false;
     held.forEach(function (h) { h.remove(); });
     held = [];
     // A picture that fails to tear down still closes: the page is never left inert under it.
@@ -1468,6 +1470,7 @@
   /** The set stops where it is: the cue's mode stays, the reader's walk comes back. */
   function stopShow(quiet) {
     if (!show) return;
+    stopFade();
     cancelAnimationFrame(show.raf);
     show = null;
     showCue = null;
@@ -1504,6 +1507,14 @@
   };
   var blending = /** @type {{from: string, to: string, amount: number} | null} */ (null);
   var incoming = /** @type {VizBlendSource | null} */ (null);
+  /** The running blend's incoming source removed, its timers left to find it gone. */
+  function dropIncoming() {
+    if (!incoming) return;
+    var gone = incoming;
+    incoming = null;
+    blending = null;
+    gone.remove();
+  }
   /** @type {VizBlendSource[]} */
   var held = [];
   /**
@@ -1512,6 +1523,9 @@
    * @param {VizBlendSource} src @param {number} ms @param {() => void} done
    */
   function blendTo(src, ms, done) {
+    // One blend at a time: a new one removes a running one's incoming source (its sketch and
+    // context), which would otherwise stay over everything until a reload (a review, 2026-12-02).
+    dropIncoming();
     var stage = /** @type {HTMLElement} */ (shell().querySelector('[data-visualizer-stage]'));
     src.el.style.opacity = '0';
     stage.insertAdjacentElement('afterend', src.el);
@@ -1559,6 +1573,9 @@
   function transition(kind, mode, params, ms, done) {
     var end = function () { transitioning = false; setUrl(); syncControls(); if (done) done(); };
     if (!full) return;
+    // One transition at a time: a fade still under way stops where it is (a blend's own start
+    // removes a running blend).
+    stopFade();
     transitioning = true;
     var via = ((CONF.show || {}).transitions || {})[kind];
     via = via ? via.via : 'veil';
@@ -1566,19 +1583,30 @@
       blendTo(SOURCES.picture({ mode: mode, params: params }), ms, end);
     } else if (via === 'black' && ms > 0) {
       full.fade(1, ms / 2);
-      setTimeout(function () {
-        if (!full) return;
+      fadeTimers.push(window.setTimeout(function () {
         full.mode(mode, { params: params, still: true });
         setUrl();
         full.fade(0, ms / 2);
-        setTimeout(end, ms / 2);
-      }, ms / 2);
+        fadeTimers.push(window.setTimeout(function () { fadeTimers = []; end(); }, ms / 2));
+      }, ms / 2));
     } else {
       full.mode(mode, { params: params });
       end();
     }
   }
   var transitioning = false;
+  /** The timers of a fade through black under way: cleared when the set stops or the picture
+   *  closes, so a stopped fade never cuts to its mode later (a review, 2026-12-02). */
+  /** @type {number[]} */
+  var fadeTimers = [];
+  /** A fade through black stopped where it is: its timers cleared, the veil lifted again. */
+  function stopFade() {
+    if (!fadeTimers.length) return;
+    fadeTimers.forEach(function (t) { clearTimeout(t); });
+    fadeTimers = [];
+    transitioning = false;
+    if (full) full.fade(0, 300);
+  }
 
   // Any [data-visualizer-open] button opens the picture (the nav, the queue's tools, the hero).
   document.addEventListener('click', function (e) {
