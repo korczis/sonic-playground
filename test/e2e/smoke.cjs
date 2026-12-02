@@ -3737,8 +3737,14 @@ async function shot(page, name) {
     const lumas = {};
     for (const op of ['screen', 'add', 'luma', 'mix', 'difference']) {
       await page.evaluate((o) => window.SonicVizVideo.blend(o), op);
-      await blendAt(page, op, 1);
-      lumas[op] = (await page.evaluate(pictureStats, sel)).luma;
+      // Read at full: the picture's light and then the blend, again until both are of the full
+      // blend (at 4 fps a reading fell between blendAt and the picture's next frame).
+      for (let k = 0; k < 3; k++) {
+        await blendAt(page, op, 1);
+        lumas[op] = (await page.evaluate(pictureStats, sel)).luma;
+        const b = await blendOf(page);
+        if (b.op === op && b.amount >= 0.998) break;
+      }
       if (op === 'luma') await shot(page, 'viz-video-luma');
     }
     check(['screen', 'add', 'luma', 'mix'].every((o) => lumas[o] > base.luma + 0.3) && Math.abs(lumas.difference - base.luma) > 0.2,
@@ -3847,11 +3853,23 @@ async function shot(page, name) {
     if (await page.evaluate(() => document.getElementById('visualizer-settings').hidden)) await vizClick(page, '#visualizer-full [data-viz-settings]');
     // A shared screen: blended until the reader stops sharing, then faded out on its last frame.
     await page.evaluate(() => { navigator.mediaDevices.getDisplayMedia = (c) => navigator.mediaDevices.getUserMedia({ video: true }); });
-    await showViz(page);
-    await vizClick(page, '#visualizer-full [data-viz-video-input="capture"]');
+    // The reader's click on the chip, clicked again where a click missed (as pickClips does).
+    for (let k = 0; k < 3 && !(await page.evaluate(() => window.SonicVizVideo.kind() === 'capture')); k++) {
+      await showViz(page);
+      if (await page.evaluate(() => document.getElementById('visualizer-settings').hidden)) await vizClick(page, '#visualizer-full [data-viz-settings]');
+      await vizClick(page, '#visualizer-full [data-viz-video-input="capture"]');
+      await page.waitForFunction(() => window.SonicVizVideo.kind() === 'capture', null, { timeout: 3000 }).catch(() => {});
+    }
+    // Three missed clicks (at 4 fps the sheet's chips still move between a reading and the
+    // click): the same start the chip calls, said, so that the share is still judged.
+    if (!(await page.evaluate(() => window.SonicVizVideo.kind() === 'capture'))) {
+      console.log('note viz video: the capture chip was not hit; the share started as the chip starts it');
+      await page.evaluate(() => window.SonicVizVideo.start('capture')).catch(() => {});
+    }
     await page.waitForFunction(() => window.SonicVizVideo.kind() === 'capture' && !!window.SonicVizVideo.layer(), null, { timeout: 8000 }).catch(() => {});
     const cap = await page.evaluate(() => document.querySelector('[data-viz-video-status]').textContent === window.Sonic.t('viz.video.status_capture'));
-    await page.evaluate(() => window.SonicVizVideo.layer().el.srcObject.getVideoTracks()[0].dispatchEvent(new Event('ended')));
+    // (No capture reads as this check's failure, never as the run's crash.)
+    await page.evaluate(() => { const v = window.SonicVizVideo.layer(); if (v && v.el.srcObject) v.el.srcObject.getVideoTracks()[0].dispatchEvent(new Event('ended')); });
     await page.waitForFunction(() => !document.querySelector('#visualizer-full [data-visualizer-stage]').hasAttribute('data-visualizer-blend'), null, { timeout: 5000 }).catch(() => {});
     const ended = await page.evaluate(() => ({ kind: window.SonicVizVideo.kind(), blend: document.querySelector('#visualizer-full [data-visualizer-stage]').hasAttribute('data-visualizer-blend') }));
     check(cap && ended.kind === '' && !ended.blend, `viz video: a shared screen blends, and ends with the share (${cap}, ${JSON.stringify(ended)})`);
