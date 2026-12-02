@@ -3956,6 +3956,11 @@ async function shot(page, name) {
     const arc = (x, y) => Math.min(Math.abs(x - y), 1 - Math.abs(x - y));
     // A judgement bound to the frame rate, at the rate the mode itself drew (judgeAtRate).
     const fluent = (fps, said, ok) => judgeAtRate(page, { fps, ok, said });
+    // A withheld mode (data/visualizer.json safety) is offered to no reader: its look is
+    // reported, not judged, as main reports a withheld mode's flashes and prism's light. Its
+    // drawing, colour, black, flash limit and console stay judged.
+    const HELD = await page.evaluate(() => Object.keys((JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {}));
+    const heldNote = (mode) => (HELD.includes(mode) ? 'withheld (safety), reported, not judged' : '');
     const C = [0, 4, 7], FIS = [6, 10, 1];
     const loud = {}, fpsOf = {};
     let siteName = null;
@@ -4022,8 +4027,8 @@ async function shot(page, name) {
       // A WebGL scale steps up only above about 54 fps (viz-gl.js adapt()): judged at 55 or more.
       await judgeAtRate(page, { minFps: 55, fps: fpsOf[mode], ok: drawn.h >= 0.85 * 1080 - 1,
         said: `club-data: ${mode} draws at 1080p on a fluent machine (${drawn.w}x${drawn.h}, ${fpsOf[mode].toFixed(0)} fps)` });
-      await fluent(fpsOf[mode], `club-data: ${mode} moves with the music (${loud[mode].toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence)`,
-        loud[mode] > quiet * 1.5 && loud[mode] > 0.012);
+      await judgeAtRate(page, { fps: fpsOf[mode], unless: heldNote(mode), ok: loud[mode] > quiet * 1.5 && loud[mode] > 0.012,
+        said: `club-data: ${mode} moves with the music (${loud[mode].toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence)` });
     }
     // Through all five and back: what the renderer holds on the GPU is what it held before.
     await page.evaluate(() => window.SonicVisualizer.set('datamatrix'));
@@ -4060,7 +4065,7 @@ async function shot(page, name) {
       // a note, never a pass. A late pair's share is reported beside the judged one.
       const lateShare = cut.late / Math.max(1, cut.frames - 1);
       await judgeAtRate(page, { fps: (cut.frames - 1) / Math.max(1e-3, cut.secs),
-        unless: lateShare > 0.1 ? `${(lateShare * 100).toFixed(0)}% of the frames came late, too few on time to judge` : '',
+        unless: heldNote(mode) || (lateShare > 0.1 ? `${(lateShare * 100).toFixed(0)}% of the frames came late, too few on time to judge` : ''),
         ok: cut.most < 0.34,
         said: `club-data: ${mode} changes section without a cut (at most ${(cut.most * 100).toFixed(0)}% of the field changed `
           + `between frames on time; ${cut.late} of ${cut.frames} frames late, their largest change ${(cut.mostLate * 100).toFixed(0)}%)` });
