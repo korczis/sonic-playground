@@ -116,6 +116,25 @@ class VizDocs(unittest.TestCase):
         self.assertIn("| Hyperloop | `hyperloop` | Plugins | WebGL (three.js) | Withheld (it flashes): plays Starlane |", page)
         self.assertIn("0 - 3 / 0.05 (capped at 1 for the reader)", page)
 
+    def test_a_withheld_fallback_names_the_mode_that_plays(self):
+        # A fixture mode whose fallback is withheld: the page names the picture effective() draws
+        # (static/js/visualizer.js), never the withheld fallback; a chain is followed to its end
+        # and a loop stops.
+        conf = copy.deepcopy(CONF)
+        conf["modes"].append({"id": "fixture", "engine": "gl", "group": "preset", "fallback": "ripple",
+                              "params": ["speed"]})
+        words = dict(D.strings(), **{"viz.mode.fixture": "Fixture", "viz.hint.fixture": "A fixture"})
+
+        def fallback_of(withheld):
+            conf["safety"] = {"withheld": withheld}
+            row = next(r for r in D.render(conf, SETS, words).splitlines() if "| `fixture` |" in r)
+            return row.split(" | ")[4]
+        self.assertEqual(fallback_of({"ripple": "moire"}), words["viz.mode.moire"])
+        self.assertEqual(fallback_of({"ripple": "tidal", "tidal": "moire"}), words["viz.mode.moire"])
+        self.assertEqual(fallback_of({}), words["viz.mode.ripple"])
+        self.assertEqual(D.plays("ripple", {"ripple": "tidal", "tidal": "ripple"}), "tidal")
+        self.assertEqual(D.plays("hyperloop", {"hyperloop": "starlane", "starlane": "kaleido"}), "kaleido")
+
     def test_the_registry_names_every_bad_entry(self):
         def errs(mutate):
             c = copy.deepcopy(CONF)
