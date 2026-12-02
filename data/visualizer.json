@@ -10,7 +10,7 @@
       "hyperloop": "kaleido", "ripple": "moire", "tidal": "kaleido", "flux": "kaleido",
       "chrome": "veil", "prism": "kaleido", "fold": "kaleido",
       "whirlpool": "kaleido", "garden": "kaleido", "mercury": "veil",
-      "wormhole": "kaleido", "rotozoom": "kaleido", "rasters": "veil", "twister": "rave", "glenz": "kaleido"
+      "wormhole": "kaleido", "rotozoom": "kaleido", "rasters": "veil", "twister": "kaleido", "glenz": "kaleido"
     }
   },
   "calm": "veil",
@@ -65,7 +65,7 @@
     { "id": "wormhole",  "engine": "gl", "group": "demo", "pack": "demo", "fallback": "starlane", "params": ["speed", "warp", "react", "hue"] },
     { "id": "rotozoom",  "engine": "gl", "group": "demo", "pack": "demo", "fallback": "kaleido",  "params": ["zoom", "speed", "react", "hue"] },
     { "id": "rasters",   "engine": "gl", "group": "demo", "pack": "demo", "fallback": "tower",    "params": ["density", "speed", "react", "hue"] },
-    { "id": "twister",   "engine": "gl", "group": "demo", "pack": "demo", "fallback": "rave",     "params": ["detail", "speed", "react", "hue"] },
+    { "id": "twister",   "engine": "gl", "group": "demo", "pack": "demo", "fallback": "kaleido",  "params": ["detail", "speed", "react", "hue"] },
     { "id": "glenz",     "engine": "gl", "group": "demo", "pack": "demo", "fallback": "kaleido",  "params": ["detail", "speed", "react", "hue"] }
   ]
 }
