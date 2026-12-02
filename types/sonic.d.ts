@@ -272,6 +272,8 @@ interface SonicVizScratch {
 interface SonicVizGLModeSpec {
   /** [the offset of its hue on the wheel, in turns, [harmony a, harmony b]] */
   palette: [number, number[]];
+  /** Uniforms of its shaders mapped to parameters ({uSpin: 'speed'}); an own parameter's u<Name> is inferred. */
+  uniforms?: Record<string, string>;
   /** Starts at a lower resolution (a heavy fragment shader). */
   heavy?: boolean;
   build(ctx: SonicVizGLContext): SonicVizGLMode;
@@ -435,6 +437,8 @@ interface Window {
     analysis(): {
       level: number; bass: number; mid: number; high: number; kick: number; snare: number; hat: number;
       flux: number; centroid: number; bpm: number; source: string; bands: number[];
+      /** How sure the tempo is, 0..1. */
+      tempoConf: number;
       /** The last 64 onsets, with the page time (seconds) they were found at. */
       onsets: { name: string; t: number }[];
       balance: number; width: number; chroma: number[]; pitch: number; key: number; minor: number;
@@ -455,12 +459,42 @@ interface Window {
     /** Whether the open picture walks the modes by itself. */
     cycle(on: boolean): void;
     /** The picture's state: the mode, its live controls, the reader's walk and remembered input. */
-    state(): { mode: string; params: Record<string, number>; cycle: boolean; device: string };
+    state(): { mode: string; params: Record<string, number>; cycle: boolean; device: string;
+      overlays: string[]; cue: VizCue | null };
     /** Told whenever the picture's state changes. */
     onState(fn: () => void): void;
     say(text: string, toast: boolean): void;
     notify(): void;
+    /** The registry as the page reads it (own parameters joined, the overlays' keys derived). */
+    registry(): { conf: any; keys: VizKey[]; sets: VizSet[] };
+    keycap(binding: string): string;
+    action(name: string, fn: (arg?: any) => void): void;
+    act(name: string, arg?: any): void;
+    hud(on?: boolean): boolean;
+    overlays(list?: string[]): string[];
+    selected(name?: string): string;
+    resetParam(name: string): void;
+    randomise(): void;
+    show: {
+      start(id: string, from?: number): boolean;
+      stop(): void;
+      next(): void;
+      choose(id: string): void;
+      chosen(): string;
+      state(): { set: string; index: number; cues: number; busy: boolean; bars: number; length: VizCueLength } | null;
+      clock(a: VizCueFrame): VizCueClock;
+      advance(c: VizCueClock, len: VizCueLength, a: VizCueFrame): boolean;
+    };
+    transition(kind: string, mode: string, params: Record<string, number> | null, ms: number): void;
+    transitioning(): boolean;
+    blending(): { from: string; to: string; amount: number } | null;
+    blendSource(kind: string, make: (spec: any) => VizBlendSource): void;
+    blend(kind: string, spec: any, ms: number): boolean;
   };
+  /** The operator's HUD (static/js/viz-hud.js, loaded when first shown). */
+  SonicVizHud?: { show(): void };
+  /** The audience's overlays (static/js/viz-overlay.js, loaded when first shown). */
+  SonicVizOverlay?: { sync(): void; drawn(): string[]; amp(): number };
   /** The 2D modes (static/js/viz-2d.js): one draw per frame on a p5 instance in HSB mode. */
   SonicViz2D: Record<string, (p: any, a: SonicVizAnalysis, s: SonicVizScratch) => void>;
   /** The WebGL modes (static/js/viz-gl.js) on three.js. */
@@ -481,3 +515,24 @@ interface Window {
   onYouTubeIframeAPIReady: (() => void) | undefined;
   MediaMetadata: typeof MediaMetadata;
 }
+
+/** An entry of the visualiser's key table (data/visualizer.json "keys", the overlays' derived). */
+interface VizKey {
+  action: string; keys: string[]; when: string; output: boolean; arg?: string;
+  bindings: { shift: boolean; key?: string; code?: string }[];
+}
+/** How long a cue holds (data/visualizer-sets.schema.json). */
+interface VizCueLength { bars?: number; seconds?: number; until?: 'section' | 'drop' }
+/** A set of cues (data/visualizer-sets.json). */
+interface VizSet {
+  id: string; loop?: boolean;
+  cues: { mode: string; params?: Record<string, number>; length: VizCueLength; transition?: { kind: string; bars?: number } }[];
+}
+/** The cue a show is on, as a projector's output follows it. */
+interface VizCue { set: string; index: number; kind: string; ms: number; n: number }
+/** What a cue's clock reads of the analysis. */
+interface VizCueFrame { bar: number; section: number; loudness: number; t: number; dt: number }
+/** A cue's clock: bars counted, the last bar phase and section seen, its loudness, its start. */
+interface VizCueClock { bars: number; lastBar: number; section: number; loud: number; t0: number }
+/** One input of a blend: its layer, whether it draws yet, its removal; a picture's sketch handle. */
+interface VizBlendSource { el: HTMLElement; ready(): boolean; remove(): void; handle?: any; kind?: string }
