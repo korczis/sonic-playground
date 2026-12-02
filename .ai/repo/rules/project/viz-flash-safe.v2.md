@@ -1,0 +1,106 @@
+---
+id: project.viz-flash-safe
+version: 2
+kind: rule
+title: No visualiser mode a reader can reach flashes more than three times a second, read by a meter that fails closed
+description: Every mode the visualiser offers stays at or below WCAG 2.3.1's three flashes a second at every setting a reader can reach (ordinary, extreme, reduced motion); a mode over the limit is withheld in data/visualizer.json "safety" and returns only with a linear-light measurement of every setting at 60, 44 and 30 fps; the flash meter fails closed, every negative control of a safety reading is non-binary, every safety fix carries a revert proof, and no judging loop of the smoke test judges a withheld mode.
+statement: Keep a mode that reads more than three flashes a second at any reachable setting in data/visualizer.json safety.withheld with a safe p5 mode as its target; keep react_max and density_max at the settings the measurement covered; block first: a mode found over the limit is withheld at once in a data-only change, before any fix; re-admit it only after SMOKE_FLASH_ALL=1 SMOKE_FLASH_MODES=<mode> reads at most 3 concurrent and 3 field flashes in linear light at the ordinary, reachable-extreme and reduced-motion settings, each uncapped (60) and at SMOKE_FPS=44 and SMOKE_FPS=30, with the numbers in the commit; keep the meter fail-closed (a lost context, a failed compile, a hidden-tab gap or any unread frame reads as at the limit, never as dark); give every negative control of a safety reading a non-binary value and every safety fix a test that fails on the reverted code; judge only the offered modes in every smoke loop (test/test_smoke_judging.py); redesign a strobing look to be safe rather than keep a look check at its strobing value; keep the smoke parts 'viz safety' and 'viz flashes' green.
+status: active
+class: blocking
+depends_on: [project.wcag-aa@1, project.viz-checks-by-time@2, project.new-code-tested@1]
+tags: [accessibility, visualiser, photosensitivity, wcag, quality]
+x-majordomus:
+  tests: [test/test_visualizer.py, test/test_smoke_judging.py, test/e2e/smoke.cjs]
+---
+
+# Rationale
+
+On 2026-11-30 a measurement of production (main e6532cc9) found seven modes over WCAG 2.3.1's
+limit of three flashes a second at the default setting (hyperloop 8, flux 6.5, choir 5.5, ripple
+4.5, tower 4, pocket 3.5, chrome 3.5) and thirteen at the extreme one. Every check then passed:
+the look checks asked whether a picture moved with the music, never how often it flashed. Settings
+a reader can still reach under the caps later found more modes over the limit: prism and fold at
+react 1 and density 2, beams and lasers at react 1 and density 1. A redesign of tidal read 3 at
+60 fps and 4.5 at 44 at the extreme setting, so its flashing still followed the frame rate, and it
+stayed withheld (2026-12-01): a mode is judged at the rates the slower machines draw, not only at
+60. The owner chose to block first and fix at the source (owner-answers-2026-11-30),
+then to redesign the strobing modes to be safe (owner-answers-2026-11-30-safe-modes).
+
+Version 2 (session cfef4139, 2026-12-01/02). Three independent read-only review rounds of the
+meter and governor (static/js/viz-map.js) each found a path that failed open, and two of the
+tests written for earlier fixes passed with their fix reverted:
+- it averaged gamma-encoded bytes, so a cell a quarter covered by white read 0.051, not 0.25;
+- its negative control fed only 0 and 255, values an encoding maps to themselves, so a missing
+  EOTF passed it;
+- a lost WebGL context froze the meter at its last, low count;
+- a shader that failed to compile read as a black picture;
+- a lag allowance learned from the time a tab was hidden disabled blind detection for minutes;
+- the seeing path dimmed a strobe only after about 1.85 s.
+The fixes (0e25967c, 505df7c9, 6a405f13, f2fecc85, eb64d14c, 5d768039) made each of those read as
+at the limit. The block-first answer was applied four more times as data-only hotfixes (whirlpool
+and mercury, garden, starlane, tidal), and readings climbed as the frame rate fell (beams 1 at 60
+fps, 2.5 at 44), so a mode measured only at 60 is not measured. A withheld mode was still judged by
+four smoke loops that read the whole registry (field flashes, the GL loop, the p5 loop, prism's
+light), and CI failed once per loop: a filter patched per loop is a filter some loop lacks.
+
+# Required behaviour
+
+- `data/visualizer.json` `safety` holds `withheld` (mode -> safe p5 mode), `react_max` and
+  `density_max`. `static/js/visualizer.js` and `templates/partials/visualizer.html` apply it: a
+  withheld mode is in no menu, no random pick and no chip; a link or saved choice naming it opens
+  its safe mode; the sliders stop at the caps.
+- Block first. A mode measured over the limit at any reachable setting is withheld at once, in a
+  change that touches data/visualizer.json only and ships alone; the redesign follows on its own
+  branch.
+- A mode leaves `withheld` only with a measurement at every reachable setting, through the smoke
+  test's field-flash reading (`SMOKE_FLASH_ALL=1 SMOKE_FLASH_MODES=<mode>`, with
+  `SMOKE_FLASH_REACT=<react_max>` for the capped extreme), each reading at most 3 concurrent and
+  3 field flashes uncapped (60 fps), at `SMOKE_FPS=44` and at `SMOKE_FPS=30`, at the ordinary,
+  the reachable-extreme and the reduced-motion settings, and the numbers in the commit that
+  re-admits it.
+  A margin matters: a mode read at exactly 3 in one run is not re-admitted on that run alone.
+  The reading is in linear light: each pixel is linearised before cells are averaged (WCAG's
+  relative luminance). An average of gamma-encoded bytes reads a cell a quarter covered by white
+  as 0.051, not 0.25, and misses sparse flashing detail (independent review, 2026-12-01).
+- Every offered mode is judged at its own frame rate, never at the slowest of a group: one slow
+  WebGL picture must not turn the gate into a note for the rest.
+- Switching modes is not itself a flash source: a held key does not switch at key-repeat rate.
+- Raising `react_max` or `density_max` needs the same measurement of every offered mode at the
+  new cap.
+- A look check that collides with a safe design is re-derived from the safe design with its
+  measured numbers stated where it is set; the strobing value is never kept.
+- The visualiser's own flash meter and governor (`static/js/viz-map.js`) stay on for every
+  picture, p5 and WebGL, and fail closed: a frame the meter could not read (a lost context, a
+  pass that does not compile or link, a gap longer than its bounded lag, a hidden tab's return)
+  reads as at the limit and cuts the gain at once; no allowance is learned from time the picture
+  was not drawing.
+- A safety reading's negative control uses a non-binary value (a cell partly covered, a grey
+  between 0 and 255), so a missing or doubled transfer function fails it; 0 and 255 alone prove
+  nothing about linear light.
+- Every fix to the meter, the governor or a safety cap ships with a test that fails on the
+  reverted code, and the commit says that it was run so (a revert proof).
+- No smoke loop judges a withheld mode. A loop over modes judges the offered set
+  (`SonicVisualizer.modes()`), or reads the whole registry (`SonicVizGL.modes()`, viz-conf's
+  `modes`) beside the withheld list and reports a withheld mode as a note. A read of the whole
+  registry that judges nothing is named, with its reason, in `WHOLE_REGISTRY_EXEMPT`
+  (test/test_smoke_judging.py).
+
+# Failure behaviour
+
+`test/test_visualizer.py` fails when a cap is out of its parameter's range, a default exceeds
+its cap, a safe target is itself withheld or not a p5 mode, or calm or the background mode is
+withheld. The smoke part `viz safety` fails when a withheld mode is offered, a link to one opens
+it, or a slider passes its cap; the part `viz flashes` fails when a measured mode passes three
+flashes a second where the picture draws fast enough to judge (`project.viz-checks-by-time`).
+`test/test_smoke_judging.py` fails, naming the line, when smoke.cjs reads the whole mode registry
+with no withheld list beside it and no exemption, and when an exemption names a line that is
+gone.
+
+# Verification
+
+```sh
+python3 -m unittest discover -s test -p 'test_visualizer.py'
+python3 -m unittest discover -s test -p 'test_smoke_judging.py'
+SMOKE_SWEEP=0 SMOKE_ONLY='viz safety' node test/e2e/smoke.cjs --artifact <build> --as <url>
+SMOKE_FLASH_ALL=1 SMOKE_SWEEP=0 SMOKE_ONLY='viz flashes' node test/e2e/smoke.cjs --artifact <build> --as <url>
+```
