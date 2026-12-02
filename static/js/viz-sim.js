@@ -1016,11 +1016,13 @@
     '    float dd = fract(along - fract(uScan + vSeed) + 0.5) - 0.5;',
     '    lit = band(dd, max(0.06, fw * 3.0), fw * 2.0) + 0.35 * exp(-abs(dd) * 9.0);',
     '  } else {',
-    // A fill wiping in over a third of its beat of six and fading out by the next: a wipe, never
-    // a cut; its light under the flash gain. Its beats (uB) run at most 4 a second.
-    '    float mine = mod(floor(uB) - floor(vSeed * 6.0), 6.0);',
+    // A fill wiping in over a third of its beat of twelve and fading out by the next, at 0.6 of
+    // the pattern light: a wipe, never a cut; its light under the flash gain. Its beats (uB) run
+    // at most 4 a second. Faces filling on their beat of six, at full light, read 2.5
+    // concurrent flashes a second at 124 bpm and 44 fps in linear light (2026-12-02).
+    '    float mine = mod(floor(uB) - floor(vSeed * 12.0), 12.0);',
     '    float ph = fract(uB);',
-    '    lit = mine < 0.5 ? (1.0 - smoothstep(ph * 3.3 - 0.1, ph * 3.3, along)) * (1.0 - ph) * mix(0.4, 1.0, uFlash) : 0.0;',
+    '    lit = mine < 0.5 ? 0.6 * (1.0 - smoothstep(ph * 3.3 - 0.1, ph * 3.3, along)) * (1.0 - ph) * mix(0.4, 1.0, uFlash) : 0.0;',
     '  }',
     '  float t = fract(vCube * 0.37 + vFace * 0.11) * 2.0 - 1.0;',
     '  vec3 ink = even(tone(t));',
