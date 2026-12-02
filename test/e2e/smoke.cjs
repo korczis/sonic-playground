@@ -3374,8 +3374,10 @@ async function shot(page, name) {
         const config = JSON.parse(conf[2]);
         config.packs.push('coverage-fixture');
         config.modes.push({ id: 'coverage-fixture', engine: 'gl', group: 'preset', pack: 'coverage-fixture', fallback: 'flux', params: [] });
-        html = html.replace(conf[0], `${conf[1]}${JSON.stringify(config).replaceAll('<', '\\u003c')}${conf[3]}`);
-        html = html.replace(packs[0], `${packs[1]}{"coverage-fixture":"${at('js/viz-coverage-fixture.js')}"}${packs[3]}`);
+        // A function as the replacement: the registry's own text holds "$'" and "$keys", which a
+        // replacement string reads as patterns (the conf came out cut, no modes, no visualiser).
+        html = html.replace(conf[0], () => `${conf[1]}${JSON.stringify(config).replaceAll('<', '\\u003c')}${conf[3]}`);
+        html = html.replace(packs[0], () => `${packs[1]}{"coverage-fixture":"${at('js/viz-coverage-fixture.js')}"}${packs[3]}`);
         return route.fulfill({ status: 200, contentType: TYPES['.html'], body: html });
       }
       if (rel === 'js/viz-coverage-fixture.js') {
@@ -4864,9 +4866,12 @@ async function shot(page, name) {
       // motion that left it at 1.48x on CI at 12 fps; scaled by the ambient drive (0.3 in
       // silence) it settles. Read as the mean turn of the frames drawn in each 1.5 s window.
       if (mode === 'rave') {
-        // A ratio of mean turns a frame, so the rate does not move it (0.31-0.36 at 4-60 fps).
+        // Judged against the unscaled turn (0.005 rad a frame, what it turned in silence before:
+        // 0.0047 locally), not against the turn with music: the flash governor's cap lowers that
+        // one too (CI, 9 fps: 0.00111 in silence, 0.00183 with music, run 46964583716). A turn a
+        // frame, so the rate does not move it (0.0015-0.0016 locally at 4-60 fps).
         await judgeAtRate(page, { minFps: 2, fps: quiet.rate,
-          ok: turnMusic > 0 && turnQuiet < turnMusic * 0.6,
+          ok: turnMusic > 0 && turnQuiet < 0.005 * 0.6 && turnQuiet <= turnMusic,
           said: `visualiser (rave): its feedback's turn settles in silence (${turnQuiet.toFixed(5)} rad a frame `
             + `in silence, ${turnMusic.toFixed(5)} with music, ${quiet.rate.toFixed(0)} fps)` });
       }
