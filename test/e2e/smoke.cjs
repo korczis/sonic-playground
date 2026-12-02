@@ -3783,11 +3783,17 @@ async function shot(page, name) {
     // music (the spectrum's bars, the scope's line, the key's dots) falls and dims, so the panels'
     // light drops; the plates and numerals stay. Sampled over 1.5 s of music each way.
     const panelLight = () => V(() => new Promise((done) => {
+      // Read through a canvas of the test's own, made for repeated reads: reading the overlay's
+      // own context again and again makes the browser warn.
       const c = document.querySelector('[data-viz-overlay-canvas]');
-      const g = c.getContext('2d');
+      const copy = document.createElement('canvas');
+      const g = /** @type {CanvasRenderingContext2D} */ (copy.getContext('2d', { willReadFrequently: true }));
       const t0 = performance.now();
       let sum = 0, n = 0;
       const take = () => {
+        copy.width = c.width;
+        copy.height = c.height;
+        g.drawImage(c, 0, 0);
         const d = g.getImageData(0, 0, c.width, c.height).data;
         for (let i = 0; i < d.length; i += 64) sum += d[i + 3] * (d[i] + d[i + 1] + d[i + 2]);
         n += 1;
