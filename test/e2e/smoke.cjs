@@ -290,10 +290,15 @@ function lap() {
   if (timed && process.env.SMOKE_TIMES) console.log(`time ${timed[0]} ${((Date.now() - timed[1]) / 1000).toFixed(1)} s`);
   timed = null;
 }
-/** Whether the part with this label runs (in this shard, and under SMOKE_ONLY). */
-function part(label) {
+// SMOKE_VIZ_MODES=<a,b>: of the blocks labelled 'viz', only the one that judges whether each p5
+// mode moves with the music runs, on those modes (a measurement of one mode at several rates).
+const VIZ_MODES = process.env.SMOKE_VIZ_MODES ? process.env.SMOKE_VIZ_MODES.split(',') : null;
+/** Whether the part with this label runs (in this shard, and under SMOKE_ONLY); `block` names
+ *  one block of a label for SMOKE_VIZ_MODES. */
+function part(label, block = '') {
   lap();
   if (SHARD.n > 1 && label !== 'sweep' && (PART_SHARD[label] || 1) !== SHARD.k) return false;
+  if (VIZ_MODES && label === 'viz' && block !== 'moves') { skipped.push(label); return false; }
   if (!ONLY || ONLY.test(label)) { timed = [label, Date.now()]; return true; }
   skipped.push(label);
   return false;
@@ -3955,7 +3960,7 @@ async function shot(page, name) {
   // turns its colour (C major, then F# major, the far side of the circle of fifths), and nothing
   // logs an error. One page, the microphone stays connected; modes and chords change in place.
   // The background layer behind the pages then still draws its calm modes, at 30 frames a second.
-  if (part('viz')) {
+  if (part('viz', 'moves')) {
     const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
     await context.grantPermissions(['microphone']);
     await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
@@ -3992,16 +3997,54 @@ async function shot(page, name) {
     // every other mode clears 1.6x on CI with room and is judged at any rate.
     const MOVES_FPS = { veil: 30 };
     const arc = (h0, h1) => { const d = Math.abs(h1 - h0) % 1; return Math.min(d, 1 - d); };
-    const p5modes = await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).modes.filter((m) => m.engine === 'p5').map((m) => m.id));
+    const onlyModes = VIZ_MODES;
+    const p5modes = (await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).modes.filter((m) => m.engine === 'p5').map((m) => m.id)))
+      .filter((m) => !onlyModes || onlyModes.includes(m));
+    // The turn of a feedback (static/js/viz-2d.js feedback()): the angle of the transform each
+    // time the stage canvas draws a canvas onto itself, recorded per window of the watch.
+    const turns = {
+      start: () => page.evaluate(() => {
+        const w = /** @type {any} */ (window);
+        w.__turns = [];
+        if (w.__turnsOn) return;
+        w.__turnsOn = true;
+        const draw = CanvasRenderingContext2D.prototype.drawImage;
+        CanvasRenderingContext2D.prototype.drawImage = function (src, ...rest) {
+          if (src instanceof HTMLCanvasElement && this.canvas.closest('[data-visualizer-stage]')) {
+            const m = this.getTransform();
+            w.__turns.push(Math.abs(Math.atan2(m.b, m.a)));
+          }
+          return draw.call(this, src, ...rest);
+        };
+      }),
+      mean: () => page.evaluate(() => {
+        const t = /** @type {any} */ (window).__turns;
+        return t.length ? t.reduce((x, y) => x + y, 0) / t.length : 0;
+      }),
+    };
     let chord = 0;
     const chords = [[0, 4, 7], [6, 10, 1]];
     for (const mode of p5modes) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForTimeout(900);
+      await turns.start();
       const music = await watchPicture();
+      const turnMusic = await turns.mean();
       await page.evaluate(() => window.__music.gain(0));
       await page.waitForTimeout(1000);
+      await turns.start();
       const quiet = await watchPicture();
+      const turnQuiet = await turns.mean();
+      // Rave's feedback turned at one pace in silence and with music (0.005 rad a frame), the
+      // motion that left it at 1.48x on CI at 12 fps; scaled by the ambient drive (0.3 in
+      // silence) it settles. Read as the mean turn of the frames drawn in each 1.5 s window.
+      if (mode === 'rave') {
+        // A ratio of mean turns a frame, so the rate does not move it (0.31-0.36 at 4-60 fps).
+        await judgeAtRate(page, { minFps: 2, fps: quiet.rate,
+          ok: turnMusic > 0 && turnQuiet < turnMusic * 0.6,
+          said: `visualiser (rave): its feedback's turn settles in silence (${turnQuiet.toFixed(5)} rad a frame `
+            + `in silence, ${turnMusic.toFixed(5)} with music, ${quiet.rate.toFixed(0)} fps)` });
+      }
       await page.evaluate(() => window.__music.gain(1));
       chord = 1 - chord;
       await page.evaluate((c) => window.__music.chord(c), chords[chord]);
@@ -4012,7 +4055,7 @@ async function shot(page, name) {
         ok: music.moved > quiet.moved * 1.6 && music.moved > 0.004,
         said: `visualiser (${mode}): the picture moves with the music (cell change `
           + `${music.moved.toFixed(4)} with music, ${quiet.moved.toFixed(4)} in silence, `
-          + `${music.rate.toFixed(0)} fps)` });
+          + `${music.rate.toFixed(0)} fps; ${(music.moved / Math.max(quiet.moved, 1e-6)).toFixed(2)}x)` });
       check(arc(music.hue, turned.hue) > 0.05,
         `visualiser (${mode}): the harmony colours it (mean hue ${music.hue.toFixed(3)} in ${chord ? 'C' : 'F#'}, ${turned.hue.toFixed(3)} in ${chord ? 'F#' : 'C'}, ${arc(music.hue, turned.hue).toFixed(3)} apart)`);
     }

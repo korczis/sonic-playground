@@ -827,7 +827,9 @@
       // As flux: the light laid down follows the trail's clock-based fade, whatever the frame rate.
       var base = 0.55 + 0.38 * q.trails, keep = Math.pow(base, dt * 60), lay = Math.min(12, (1 - keep) / (1 - base));
       feedback(p, g, s, 1 + (0.008 * G.amb + (0.035 * Math.max(0, m.drive.bass) * G.pulse + 0.02 * G.punch) * G.mo) * G.cap,
-        s.dir * 0.005 * G.cap, keep, 0);
+        // The feedback's rotation used to keep turning at the same rate in silence. Scale it
+        // with the ambient drive too, so both independent motion paths settle when the music stops.
+        s.dir * 0.005 * G.cap * G.amb, keep, 0);
       g.translate(w / 2 + G.pan * w * 0.6, h / 2);
       g.globalCompositeOperation = 'lighter';
       g.lineJoin = 'round';
