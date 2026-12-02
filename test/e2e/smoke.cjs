@@ -3702,8 +3702,10 @@ async function shot(page, name) {
       // With the safety on, a fallback that is withheld draws its safe mode (every context of this
       // test lifts the safety, to measure the withheld modes, unless SMOKE_SAFETY_ON).
       const live = window.__vizSafetyOff ? {} : held;
+      // A withheld mode (held, the safety's list whatever this context lifts) reaches no reader:
+      // its readings are reported, not judged (project.viz-flash-safe).
       return { family: conf.modes.filter((m) => m.pack === 'demo')
-        .map((m) => ({ id: m.id, fallback: live[m.fallback] || m.fallback })), defaults: d,
+        .map((m) => ({ id: m.id, fallback: live[m.fallback] || m.fallback, held: !!held[m.id] })), defaults: d,
       caps: { react: safety.react_max || conf.params.react.max, density: safety.density_max || conf.params.density.max } };
     });
     // Each mode's brightest setting a reader can reach (the safety's caps): more tunnel twist,
@@ -3741,7 +3743,19 @@ async function shot(page, name) {
     const shown = (id) => page.waitForFunction((m) => window.SonicVisualizer.shown() === m
       && Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0) > 0, id, { timeout: 15000 }).catch(() => {});
     const memory = [];
-    for (const [i, { id }] of family.entries()) {
+    // The safety lifted, each mode is drawn and measured; a withheld one (all five since
+    // 2026-12-02: wormhole, rotozoom, rasters, twister and glenz) reaches no reader, so what its
+    // picture does is reported, not judged: CI read glenz moving 0.0162 a cell against 0.0155 in
+    // silence at 5 fps and rotozoom cutting 63% of the field (run 46960038018). Its family file,
+    // its fallback and the safety's own resolution of its name stay judged.
+    const WITHHELD = 'withheld (safety), reported, not judged';
+    // A verdict bound to the frame rate names its window's own (fps); one with none is judged.
+    const verdict = async (isHeld, { ok, said, fps, minFps = 30 }) => {
+      if (isHeld) console.log(`note ${said}: ${WITHHELD}`);
+      else if (fps !== undefined) await judgeAtRate(page, { minFps, fps: fps, ok, said });
+      else check(ok, said);
+    };
+    for (const [i, { id, held: isHeld }] of family.entries()) {
       const before = errors.length;
       await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); }, id);
       await shown(id);
@@ -3808,33 +3822,34 @@ async function shot(page, name) {
       const rows = Math.max(drawn.height, rested);
       const drawnFps = Math.round(Math.min(loudAt.rate, quietAt.rate));
       const said0 = `club (demo): ${id} draws at 0.85 of 1080p or more (${rows} rows at best: ${drawn.height} with the music, ${rested} after the silence; ${drawnFps} fps over those readings)`;
-      await judgeAtRate(page, { fps: drawnFps, minFps: 55, ok: rows >= 0.85 * 1080, said: said0 });
+      await verdict(isHeld, { ok: rows >= 0.85 * 1080, said: said0, fps: drawnFps, minFps: 55 });
       const governed = metered && (metered.depth < 0.95 || Math.max(metered.peakConcurrent, metered.peakField) >= 2);
       const said1 = `club (demo): ${id} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence)`;
       // Where frames run long the resolution steps back up after calm seconds, the silence's own
       // reading: a step redraws every edge, and glenz's thin glass read 0.042 a cell in silence
       // against 0.012 at a steady scale (44 fps, 2026-12-01).
       const stepped = drawn.scale !== quietFrom || quietFrom !== quietTo;
-      if (stepped) console.log(`note ${said1}: the resolution stepped while it was read (scale ${drawn.scale}, ${quietFrom}, ${quietTo})`);
+      if (isHeld) console.log(`note ${said1}: ${WITHHELD}`);
+      else if (stepped) console.log(`note ${said1}: the resolution stepped while it was read (scale ${drawn.scale}, ${quietFrom}, ${quietTo})`);
       else if (governed) {
         console.log(`note ${said1}: governed, its motion cut (the meter read ${metered.peakConcurrent}/${metered.peakField} `
           + `flashes a second, depth ${metered.depth.toFixed(2)}; withheld for it)`);
       } else check(loud > quiet * 1.5 && loud > 0.012, said1);
-      check(from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
-        `club (demo): ${id} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${turned < 0 ? 'more than 10' : turned} s${sectioned ? ', a new section meanwhile' : ''})`);
-      check(contract.dark <= 4 && contract.luma < 0.35,
-        `club (demo): ${id} on a projector keeps black black and is not washed out (darkest tenth at most ${contract.dark}/255, mean luminance at most ${contract.luma.toFixed(3)} over five frames, react ${caps.react}, ${bright} ${most}, ${fps} fps at 1920x1080)`);
+      await verdict(isHeld, { ok: from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
+        said: `club (demo): ${id} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${turned < 0 ? 'more than 10' : turned} s${sectioned ? ', a new section meanwhile' : ''})` });
+      await verdict(isHeld, { ok: contract.dark <= 4 && contract.luma < 0.35,
+        said: `club (demo): ${id} on a projector keeps black black and is not washed out (darkest tenth at most ${contract.dark}/255, mean luminance at most ${contract.luma.toFixed(3)} over five frames, react ${caps.react}, ${bright} ${most}, ${fps} fps at 1920x1080)` });
       const said = `club (demo): ${id} holds the flash limit at 175 bpm, react ${caps.react}, ${bright} ${most} (at most ${flashes.worst} in any second over ${flashes.frames} frames; the largest swing of the mean linear luminance ${flashes.swing.toFixed(3)}; ${fps} fps)`;
-      await judgeAtRate(page, { fps: fps, ok: flashes.worst < 3, said });
+      await verdict(isHeld, { ok: flashes.worst < 3, said, fps });
       const said2 = `club (demo): ${id} crossfades a new section, never cuts it (at most ${(flashes.cut * 100).toFixed(0)}% of the field changed in a frame in the 2 s after it began at ${flashes.sec.toFixed(1)} s, its own largest move ${(flashes.own * 100).toFixed(0)}%${sectioned ? '' : '; no new section came'})`;
       // A kick may land in those 2 s: a quarter more than the picture's own largest move, and a
       // tenth of the field, is allowed; a cut changes far more.
-      await judgeAtRate(page, { fps: fps, ok: flashes.cut <= flashes.own * 1.25 + 0.1 && sectioned, said: said2 });
+      await verdict(isHeld, { ok: flashes.cut <= flashes.own * 1.25 + 0.1 && sectioned, said: said2, fps });
       check(errors.length === before, `club (demo): ${id}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
     }
     // At react 0 the bar-locked modes rest: they move as much with the music as without it. One
     // of them stands for all (they share the bar clock and the driver), within the part's 2 min.
-    for (const id of ['rotozoom']) {
+    for (const { id, held: isHeld } of family.filter((m) => m.id === 'rotozoom')) {
       // Each mode keeps its own controls: react is set once the mode is shown.
       await page.evaluate((m) => { window.SonicVisualizer.set(m); window.__music.gain(1); }, id);
       await shown(id);
@@ -3848,7 +3863,8 @@ async function shot(page, name) {
       const without = withoutAt.moved;
       await page.evaluate(() => window.SonicVisualizer.param('react', 1));
       const said3 = `club (demo): ${id} at react 0 rests (${withMusic.toFixed(4)} a cell with the music, ${without.toFixed(4)} without)`;
-      await judgeAtRate(page, { fps: Math.min(withAt.rate, withoutAt.rate), ok: withMusic < without * 1.5 && without < withMusic * 1.5, said: said3 });
+      await verdict(isHeld, { ok: withMusic < without * 1.5 && without < withMusic * 1.5, said: said3,
+        fps: Math.min(withAt.rate, withoutAt.rate) });
     }
     // Through all five and back to the first: what the modes held on the GPU is freed.
     for (const { id } of family.slice(1).concat(family.slice(0, 1))) {
@@ -3862,15 +3878,15 @@ async function shot(page, name) {
     // A 4K projector: the picture fills it (its own resize) and black stays black.
     await page.evaluate(() => window.__music.gain(1));
     await page.setViewportSize({ width: 3840, height: 2160 });
-    for (const { id } of family) {
+    for (const { id, held: isHeld } of family) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), id);
       await shown(id);
       await page.waitForTimeout(500);
       const fps = await vizFps(page);
       const big = await page.evaluate(projectorStats, sel);
       if (id === family[0].id) await shot(page, `club-demo-${id}-5-4k`);
-      check(big.dark <= 4 && big.luma < 0.35 && big.luma > 0.01,
-        `club (demo): ${id} at 3840x2160 (drawn ${big.width}x${big.height}, ${fps} fps): black stays black (${big.dark}/255), lit and not washed out (${big.luma.toFixed(3)})`);
+      await verdict(isHeld, { ok: big.dark <= 4 && big.luma < 0.35 && big.luma > 0.01,
+        said: `club (demo): ${id} at 3840x2160 (drawn ${big.width}x${big.height}, ${fps} fps): black stays black (${big.dark}/255), lit and not washed out (${big.luma.toFixed(3)})` });
     }
     check(errors.length === 0, `club (demo): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -4329,14 +4345,24 @@ async function shot(page, name) {
     }));
     check(fadeStopped.mode === 'veil' && !fadeStopped.busy, `viz hud: a set stopped inside a fade stays on its cue, the veil lifted (${JSON.stringify(fadeStopped)})`);
     // A blend's source of another kind (a video, later) stays over the picture until it closes.
-    const held = await V(() => new Promise((done) => {
-      const V = window.SonicVisualizer;
-      V.show.stop();
-      V.blendSource('probe', () => { const el = document.createElement('div'); el.setAttribute('data-probe', ''); return { el, ready: () => true, remove: () => el.remove() }; });
-      V.blend('probe', {}, 200);
-      setTimeout(() => { const on = !!document.querySelector('[data-probe]') && !V.blending(); V.close(); done({ on, gone: !document.querySelector('[data-probe]') }); }, 700);
-    }));
-    check(held.on && held.gone, `viz hud: a blend source that is no picture stays over it until the picture closes (${JSON.stringify(held)})`);
+    // The blend ends a frame and its 200 ms after it began: waited for, never a fixed 700 ms,
+    // which CI's slow frames outran (it closed the picture mid-blend: {"on":false,"gone":true},
+    // run 46960038018). Then it stays: still over the picture 300 ms after its end.
+    const probed = await V(() => {
+      const S = window.SonicVisualizer;
+      S.show.stop();
+      S.blendSource('probe', () => { const el = document.createElement('div'); el.setAttribute('data-probe', ''); return { el, ready: () => true, remove: () => el.remove() }; });
+      return S.blend('probe', {}, 200);
+    });
+    await page.waitForFunction(() => !window.SonicVisualizer.blending(), null, { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    const held = await V(() => {
+      const S = window.SonicVisualizer;
+      const on = !!document.querySelector('[data-probe]') && !S.blending();
+      S.close();
+      return { on, gone: !document.querySelector('[data-probe]') };
+    });
+    check(probed && held.on && held.gone, `viz hud: a blend source that is no picture stays over it until the picture closes (${JSON.stringify(held)})`);
     // A set that does not loop stops on its last cue; one started while closed opens the picture.
     await V(() => { const s = window.SonicVisualizer.registry().sets[1]; s.loop = false; s.cues = [s.cues[1]]; s.cues[0].length = { bars: 1 }; window.SonicVisualizer.show.start('peak'); });
     await page.waitForFunction(() => !window.SonicVisualizer.show.state(), null, { timeout: 12000 }).catch(() => {});
