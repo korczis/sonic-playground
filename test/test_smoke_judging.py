@@ -65,15 +65,16 @@ def calls(text):
             continue
         i = m.end() - 1
         depth = 0
-        j = i
+        end = len(text) - 1
         for j in range(i, len(text)):
             if text[j] == "(":
                 depth += 1
             elif text[j] == ")":
                 depth -= 1
                 if depth == 0:
+                    end = j
                     break
-        out.append((text.count("\n", 0, m.start()) + 1, text[i:j + 1]))
+        out.append((text.count("\n", 0, m.start()) + 1, text[i:end + 1]))
     return out
 
 
