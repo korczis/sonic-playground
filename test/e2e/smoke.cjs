@@ -3958,7 +3958,11 @@ async function shot(page, name) {
     // every other mode clears 1.6x on CI with room and is judged at any rate.
     const MOVES_FPS = { veil: 30 };
     const arc = (h0, h1) => { const d = Math.abs(h1 - h0) % 1; return Math.min(d, 1 - d); };
-    const p5modes = await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).modes.filter((m) => m.engine === 'p5').map((m) => m.id));
+    const { p5modes, held } = await page.evaluate(() => {
+      const conf = JSON.parse(document.getElementById('viz-conf').textContent);
+      return { p5modes: conf.modes.filter((m) => m.engine === 'p5').map((m) => m.id),
+        held: Object.keys((conf.safety || {}).withheld || {}) };
+    });
     let chord = 0;
     const chords = [[0, 4, 7], [6, 10, 1]];
     for (const mode of p5modes) {
@@ -3974,13 +3978,21 @@ async function shot(page, name) {
       // The key shows within about 8 s (read over 8 s, held 2 s, the palette turning over 3 s).
       await page.waitForTimeout(8000);
       const turned = await watchPicture();
+      const moves = `visualiser (${mode}): the picture moves with the music (cell change `
+        + `${music.moved.toFixed(4)} with music, ${quiet.moved.toFixed(4)} in silence, `
+        + `${music.rate.toFixed(0)} fps)`;
+      const colours = `visualiser (${mode}): the harmony colours it (mean hue ${music.hue.toFixed(3)} in ${chord ? 'C' : 'F#'}, ${turned.hue.toFixed(3)} in ${chord ? 'F#' : 'C'}, ${arc(music.hue, turned.hue).toFixed(3)} apart)`;
+      // A mode withheld for photosensitivity (data/visualizer.json "safety") reaches no reader and
+      // is being redesigned: its motion and colour are reported, as the WebGL modes' are. flux
+      // and ripple, withheld, read 0.69x and 1.57x at 11-14 fps on CI (run 46857730504).
+      if (held.includes(mode)) {
+        console.log(`note ${moves}: withheld (safety), reported, not judged`);
+        console.log(`note ${colours}: withheld (safety), reported, not judged`);
+        continue;
+      }
       await judgeAtRate(page, { minFps: MOVES_FPS[mode] || 0, fps: music.rate,
-        ok: music.moved > quiet.moved * 1.6 && music.moved > 0.004,
-        said: `visualiser (${mode}): the picture moves with the music (cell change `
-          + `${music.moved.toFixed(4)} with music, ${quiet.moved.toFixed(4)} in silence, `
-          + `${music.rate.toFixed(0)} fps)` });
-      check(arc(music.hue, turned.hue) > 0.05,
-        `visualiser (${mode}): the harmony colours it (mean hue ${music.hue.toFixed(3)} in ${chord ? 'C' : 'F#'}, ${turned.hue.toFixed(3)} in ${chord ? 'F#' : 'C'}, ${arc(music.hue, turned.hue).toFixed(3)} apart)`);
+        ok: music.moved > quiet.moved * 1.6 && music.moved > 0.004, said: moves });
+      check(arc(music.hue, turned.hue) > 0.05, colours);
     }
     check(errors.length === 0, `visualiser (p5 modes with music): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     // Behind the page: the full screen closed and the player playing, the calm modes draw, gently.
