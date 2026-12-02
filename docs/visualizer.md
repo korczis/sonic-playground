@@ -22,7 +22,7 @@ Each an original picture in homage to one visualisation of the Winamp era. A Web
 | Signal Tower | `tower` | Plugins | 2D canvas (p5.js) |  | `react`, `detail`, `glow` | After Winamp's own spectrum analyser and oscilloscope (1997) |
 | Hyperloop | `hyperloop` | Plugins | WebGL (three.js) | Withheld (it flashes): plays Kaleido | `speed`, `warp`, `react`, `hue` | After Tripex (Ben Marsh) |
 | Chrome Heart | `chrome` | Plugins | WebGL (three.js) | Withheld (it flashes): plays Northern Veil | `warp`, `speed`, `react`, `glow` | After Morphyre (Gordon Williams) |
-| Pocket Scope | `pocket` | Plugins | 2D canvas (p5.js) |  | `react`, `detail`, `hue` | After Nullsoft Tiny Fullscreen |
+| Pocket Scope | `pocket` | Plugins | 2D canvas (p5.js) | Withheld (it flashes): plays Kaleido | `react`, `detail`, `hue` | After Nullsoft Tiny Fullscreen |
 | Whirlpool | `whirlpool` | Plugins | WebGL (three.js) | Withheld (it flashes): plays Kaleido | `warp`, `trails`, `react`, `hue` | After Goom (Jean-Christophe Hoelt) |
 | Point Choir | `choir` | Presets | WebGL (three.js) | Starlane | `density`, `speed`, `react`, `hue` | After UnConeD's Whacko AVS presets |
 | Equation Garden | `garden` | Presets | WebGL (three.js) | Withheld (it flashes): plays Kaleido | `detail`, `speed`, `react`, `hue` | After Jheriko's scripted AVS presets |
@@ -30,7 +30,7 @@ Each an original picture in homage to one visualisation of the Winamp era. A Web
 | Starlane | `starlane` | Presets | 2D canvas (p5.js) |  | `speed`, `density`, `react`, `hue` | After the AVS presets Winamp 5 shipped with |
 | Silk Current | `silk` | Presets | WebGL (three.js) | Northern Veil | `warp`, `trails`, `react`, `hue` | After Krash's MilkDrop presets |
 | Fractal Cathedral | `cathedral` | Presets | WebGL (three.js) | Kaleido | `symmetry`, `zoom`, `react`, `hue`, `rays` | After Rovastar's fractal MilkDrop presets |
-| Polygon Rave | `rave` | Presets | 2D canvas (p5.js) |  | `symmetry`, `trails`, `react`, `hue` | After Unchained's geometric MilkDrop presets |
+| Polygon Rave | `rave` | Presets | 2D canvas (p5.js) | Withheld (it flashes): plays Kaleido | `symmetry`, `trails`, `react`, `hue` | After Unchained's geometric MilkDrop presets |
 | Ripple Pulse | `ripple` | Presets | 2D canvas (p5.js) | Withheld (it flashes): plays Moiré Engine | `speed`, `detail`, `react`, `hue` | After Zylot's rhythmic MilkDrop presets |
 | Northern Veil | `veil` | Presets | 2D canvas (p5.js) |  | `speed`, `glow`, `react`, `hue` | After Aderrasi's atmospheric MilkDrop presets |
 | Turing Reef | `reef` | Presets | WebGL (three.js) | Ripple Pulse | `speed`, `detail`, `react`, `hue` | After Ryan Geiss's reaction-diffusion presets for MilkDrop 2 |
