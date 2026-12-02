@@ -3932,8 +3932,11 @@ async function shot(page, name) {
         const to = await page.evaluate(look, sel);
         check(!gl || (shown.shown === mode && shown.engine === 'gl' && !shown.fallback),
           `visualiser (club, sdf): ${mode} draws on its own WebGL engine (${JSON.stringify(shown)})`);
-        check(from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
-          `visualiser (club, sdf): ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${w.turned < 0 ? 'more than 10' : w.turned.toFixed(1)} s)`);
+        // The key is read from frame-sampled spectra: at 15 fps it was named within 10 s and every
+        // mode turned 0.1 or more round the wheel; at 4 fps it was not named within 10 s and no
+        // mode turned more than 0.01 (SMOKE_FPS=15 and 4, 2026-12-02): judged at 10 fps or more.
+        await judgeAtRate(page, { minFps: 10, fps, ok: from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
+          said: `visualiser (club, sdf): ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${w.turned < 0 ? 'more than 10' : w.turned.toFixed(1)} s, ${fps.toFixed(0)} fps)` });
         check(w.dark <= 4 && w.luma < 0.35,
           `visualiser (club, sdf): ${mode} on a projector at react 2 and its brightest controls: black stays black (the darkest tenth at most ${w.dark}/255) and it is never washed out (the most mean luminance of five frames ${w.luma.toFixed(3)})`);
         const said = `visualiser (club, sdf): ${mode} holds the flash limit at react 2 and its brightest controls (at most ${w.worst} flashes in any second over 10 s at 175 bpm, the largest swing ${w.swing.toFixed(3)}; one frame changed at most ${(w.cut * 100).toFixed(0)}% of the field)`;
@@ -4013,7 +4016,10 @@ async function shot(page, name) {
         await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
         await page.waitForFunction((f) => window.SonicVisualizer.shown() === f
           && document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-fallback'), fallback, { timeout: 10000 }).catch(() => {});
-        await page.waitForTimeout(200);
+        // At least two of its frames drawn before it is read: at 4 fps 200 ms held none (lit 0).
+        const f0 = await frameNo(page);
+        await page.waitForFunction((n) => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0) >= n + 2,
+          f0, { timeout: 10000 }).catch(() => {});
         const r = await page.evaluate(() => ({ mode: window.SonicVisualizer.mode(), shown: window.SonicVisualizer.shown(),
           engine: window.SonicVisualizer.engine(), fallback: document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-fallback') }));
         const lit = await page.evaluate(litShare, sel);
