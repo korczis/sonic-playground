@@ -4392,7 +4392,8 @@ async function shot(page, name) {
   // mode's p5 fallback. Judgements bound to the frame rate are reported, not judged, below 30
   // fps; the contract and the steady 1080p (drawn at 85% of its height or more) are judged at
   // 55 fps or more, reported on CI's software GPU. The part must stay under 2 minutes at 60 fps
-  // (CI's smoke deadline); it prints its runtime.
+  // (CI's smoke deadline); it prints its runtime. A withheld mode of the family (data/visualizer.json
+  // "safety": beams since 2026-12-02) reaches no reader: its readings are reported, not judged.
   if (part('viz club-stage')) {
     const started = Date.now();
     const FAMILY = ['lasers', 'beams', 'ledwall', 'chroma', 'holo'];
@@ -4502,7 +4503,7 @@ async function shot(page, name) {
     });
     // The contract of samples: judged at 55 fps or more, where the picture must also be drawn at
     // 85% of 1080p or more (viz-gl.js adapt() keeps it there on a GPU that holds 60 fps).
-    const holds = (what, list, fps) => {
+    const holds = (what, list, fps, withheld = false) => {
       const dark = Math.max(...list.map((p) => p.dark)), luma = Math.max(...list.map((p) => p.luma));
       // The drawn size at its best: a heavy mode starts at 70% and climbs after calm seconds,
       // and the test's own readbacks slow some frames.
@@ -4511,7 +4512,8 @@ async function shot(page, name) {
         + `mean luminance at most ${luma.toFixed(3)} over ${list.length} frames, drawn at up to ${h} rows, ${fps.toFixed(0)} fps)`;
       // The drawn size is reported: whether the resolution can rise again is the projector part's
       // check, and under a loaded machine the test's own readbacks hold it down here.
-      if (fps >= 55) check(dark <= 4 && luma < 0.35, said);
+      if (withheld) console.log(`note ${said}: withheld (safety), reported, not judged`);
+      else if (fps >= 55) check(dark <= 4 && luma < 0.35, said);
       if (h < 0.85 * projector.height) console.log(`note club (stage): ${what} drawn at ${h} rows (below 85% of 1080p)`);
       else console.log(`note ${said} not judged below 55 fps (${fps.toFixed(0)} fps)`);
     };
@@ -4529,6 +4531,7 @@ async function shot(page, name) {
       await page.evaluate((m) => window.SonicVisualizer.open(m), FAMILY[0]);
       await page.waitForFunction((ids) => window.SonicVizGL && ids.every((m) => window.SonicVizGL.modes().includes(m)), FAMILY, { timeout: 15000 }).catch(() => {});
       await play(page);
+      const held = await page.evaluate(() => Object.keys((JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {}));
       check(await page.evaluate(() => window.SonicVisualizer.source()) === 'mic', 'club (stage): the music is heard from the microphone');
       // The mean change of a cell between seven samples 250 ms apart, and the picture's frames a
       // second over those samples (its stage's frame count): the rate a motion check is judged
@@ -4551,12 +4554,16 @@ async function shot(page, name) {
       const C = [0, 4, 7], FIS = [6, 10, 1];
       for (const [i, mode] of FAMILY.entries()) {
         const before = errors.length;
+        // A withheld mode's verdicts are notes (rule project.viz-flash-safe).
+        const report = (said) => console.log(`note ${said}: withheld (safety), reported, not judged`);
+        const verdict = held.includes(mode) ? (ok, said) => report(said) : check;
+        const judged = held.includes(mode) ? (ok, said) => report(said) : judge;
         await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); window.SonicVisualizer.param('react', 1); }, mode);
         await page.waitForTimeout(1200);
         const own = await page.evaluate(() => ({ shown: window.SonicVisualizer.shown(), engine: window.SonicVisualizer.engine(),
           fallback: document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-fallback') }));
         const lit = await page.evaluate(litShare, sel);
-        check(own.shown === mode && own.engine === 'gl' && !own.fallback && lit > 0,
+        verdict(own.shown === mode && own.engine === 'gl' && !own.fallback && lit > 0,
           `club (stage): ${mode} draws on its own WebGL engine (${JSON.stringify(own)}, lit ${lit.toFixed(2)})`);
         // Each hue is read once the flash governor gives the gain back (above 0.9, up to 6 s), as
         // in 'viz gl-music': a probe of ledwall read gain 0.35 10 s after a key change at 60 fps.
@@ -4576,16 +4583,16 @@ async function shot(page, name) {
         await page.waitForTimeout(3000);
         const quiet = await moves();
         const movedFps = Math.min(loud.fps, quiet.fps);
-        judge(loud.moved > quiet.moved * 1.5 && loud.moved > 0.012,
+        judged(loud.moved > quiet.moved * 1.5 && loud.moved > 0.012,
           `club (stage): ${mode} moves with the music at react 1 (${loud.moved.toFixed(4)} a cell with it, ${quiet.moved.toFixed(4)} in silence, `
           + `drawn at ${loud.fps.toFixed(0)} and ${quiet.fps.toFixed(0)} fps, sampled at ${to.w}x${to.h})`, movedFps);
-        judge(f.worst < 3, `club (stage): ${mode} holds the flash limit at 175 bpm, react 2 (at most ${f.worst} flashes in any second over `
+        judged(f.worst < 3, `club (stage): ${mode} holds the flash limit at 175 bpm, react 2 (at most ${f.worst} flashes in any second over `
           + `${f.frames} frames; the largest swing of the mean luminance ${f.swing.toFixed(3)})`, fps);
         // A wipe changes a few percent of the cells a frame; a cut, most of them. Judged for
         // chroma, whose fields recompose; the others sweep light across many cells at once, and
         // the LED wall's spectrum columns follow the music frame by frame: reported.
         const saidCut = `club (stage): ${mode} recomposes by wipes, never a cut (at most ${(f.cut * 100).toFixed(0)}% of the cells changed colour in one frame)`;
-        if (mode === 'chroma') judge(f.cut < 0.35, saidCut, fps);
+        if (mode === 'chroma') judged(f.cut < 0.35, saidCut, fps);
         else console.log(`note ${saidCut}: reported, not judged (light sweeps or a spectrum)`);
         // The LED wall's palette is split-complementary, like silk's (static/js/viz-stage.js), and
         // in some sections its mean hue turns slowly: in 1 of 4 key changes of a probe it had
@@ -4595,8 +4602,8 @@ async function shot(page, name) {
         const tinted = `club (stage): ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${tint.hue.toFixed(2)}, ${arc(from.hue, tint.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, after 10 s)`;
         if (!(freeFrom && freeTo)) console.log(`note ${tinted}: the flash governor held its gain under 0.9 for 6 s at a hue read, reported`);
         else if (mode === 'ledwall') console.log(`note ${tinted}: in some sections its mean hue turns slower than 10 s, reported`);
-        else check(from.hue >= 0 && tint.hue >= 0 && arc(from.hue, tint.hue) > 0.1, tinted);
-        holds(mode, [from, ...f.samples], fps);
+        else verdict(from.hue >= 0 && tint.hue >= 0 && arc(from.hue, tint.hue) > 0.1, tinted);
+        holds(mode, [from, ...f.samples], fps, held.includes(mode));
         check(errors.length === before, `club (stage): ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
       }
       // Holo at its largest and brightest controls still keeps the contract.
@@ -4655,6 +4662,7 @@ async function shot(page, name) {
       await page.route(/\/js\/viz-stage\.js/, (r) => { refused += 1; return r.abort('aborted'); });
       await page.goto(at(`?viz=${FAMILY[0]}`), { waitUntil: 'load' });
       const conf = await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).modes);
+      const held = await page.evaluate(() => Object.keys((JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {}));
       for (const mode of FAMILY) {
         await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
         const want = conf.find((m) => m.id === mode).fallback;
@@ -4663,8 +4671,9 @@ async function shot(page, name) {
         const fb = await page.evaluate(() => ({ mode: window.SonicVisualizer.mode(), shown: window.SonicVisualizer.shown(), engine: window.SonicVisualizer.engine(),
           fallback: document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-fallback') }));
         const lit = await page.evaluate(litShare, sel);
-        check(fb.mode === mode && fb.shown === want && fb.engine === 'p5' && fb.fallback && lit > 0,
-          `club (stage, no family file): ${mode} is drawn by its fallback ${want} (${JSON.stringify(fb)}, lit ${lit.toFixed(2)})`);
+        const saidFb = `club (stage, no family file): ${mode} is drawn by its fallback ${want} (${JSON.stringify(fb)}, lit ${lit.toFixed(2)})`;
+        if (held.includes(mode)) console.log(`note ${saidFb}: withheld (safety), reported, not judged`);
+        else check(fb.mode === mode && fb.shown === want && fb.engine === 'p5' && fb.fallback && lit > 0, saidFb);
       }
       check(refused >= 1 && errors.length === 0, `club (stage, no family file): the refused file (${refused} request) is all that failed${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
