@@ -316,11 +316,14 @@
           var wrap = (an.phase || 0) < st.phase - 0.5;
           st.phase = an.phase || 0;
           var beat = 60 / clamp(an.bpm || 120, 60, 200);
-          // One throw a beat at most, by either path: guarded on the beat's wrap alone, a kick
-          // heard 0-0.4 of a beat after the wrap threw dye a second time in that beat.
+          // One throw in two beats at most, by either path (guarded on the beat's wrap alone, a
+          // kick heard 0-0.4 of a beat after the wrap threw dye a second time in that beat). A
+          // throw on every beat read 2.5 concurrent flashes a second at 175 bpm with the trails
+          // and the warp at their top (linear light, 2026-12-02): each throw lights a region the
+          // flow then carries away.
           var heardKick = rise(st, m, p.react, an.t);
           var onBeat = wrap && p.react > 0 && hd > 0.35;
-          if ((heardKick || onBeat) && an.t - st.at > 0.6 * beat) {
+          if ((heardKick || onBeat) && an.t - st.at > 1.6 * beat) {
             st.at = an.t;
             st.kicks += 1;
             var cx = 0.5 + clamp(m.pan * 1.6, -0.35, 0.35);
