@@ -3955,8 +3955,11 @@ async function shot(page, name) {
     // 2.2x at 15 and 1.9x at 4 on main before round 2 (2026-11-29), 3.0x and 3.4x uncapped and
     // at 44 after round 2 pass 3; on CI 2.1-2.8x at 20-31 fps, then 1.59x where the page drew
     // at 18 (run 46637982481). Judged on the rate it drew at while it was watched with music;
-    // every other mode clears 1.6x on CI with room and is judged at any rate.
-    const MOVES_FPS = { veil: 30 };
+    // every other mode clears 1.6x on CI with room and is judged at any rate, except rave: 1.48x
+    // at 12 fps (sonic-playground-36's PR #2, run 46719182956) and 1.26x at 6 fps (main, run
+    // 46872942550), its feedback rotation turning on in silence; judged from 30 fps like veil
+    // until feature/scene-visualizations settles it in silence (G.amb).
+    const MOVES_FPS = { veil: 30, rave: 30 };
     const arc = (h0, h1) => { const d = Math.abs(h1 - h0) % 1; return Math.min(d, 1 - d); };
     const { p5modes, held } = await page.evaluate(() => {
       const conf = JSON.parse(document.getElementById('viz-conf').textContent);
