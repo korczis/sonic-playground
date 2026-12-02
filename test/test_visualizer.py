@@ -85,16 +85,25 @@ class Visualizer(unittest.TestCase):
             self.assertIn(BY[mode].get("fallback"), engine("p5"), mode)
 
     def test_live_controls_come_from_one_vocabulary(self):
-        params = CONF["params"]
+        # A mode's own parameter ({name, min, max, step, default}) joins the vocabulary under a
+        # name no other parameter has.
+        params = dict(CONF["params"])
+        for m in CONF["modes"]:
+            for p in m["params"]:
+                if isinstance(p, dict):
+                    self.assertNotIn(p["name"], params, f"{m['id']}: own parameter {p['name']} is taken")
+                    self.assertEqual(set(p), {"name", "min", "max", "step", "default"}, m["id"])
+                    params[p["name"]] = p
         for p in params.values():
             self.assertLessEqual(p["min"], p["default"])
             self.assertLessEqual(p["default"], p["max"])
             self.assertGreater(p["step"], 0)
         for m in CONF["modes"]:
             self.assertTrue(m["params"], m["id"])
-            self.assertTrue(set(m["params"]) <= set(params), m["id"])
+            names = [p["name"] if isinstance(p, dict) else p for p in m["params"]]
+            self.assertTrue(set(names) <= set(params), m["id"])
             for name, value in m.get("defaults", {}).items():
-                self.assertIn(name, m["params"], m["id"])
+                self.assertIn(name, names, m["id"])
                 self.assertTrue(params[name]["min"] <= value <= params[name]["max"], m["id"])
 
     def test_the_calm_background_and_old_modes_resolve(self):
@@ -154,6 +163,15 @@ class Visualizer(unittest.TestCase):
         for script in ("viz-2d", "viz-gl"):
             self.assertIn(f"data-{script}=", BASE)
             self.assertNotIn(f'"{script}"', scripts.group(1), f"{script} is not a page-load script")
+
+    def test_the_wormhole_hashes_a_wrapped_row(self):
+        # The fly (uTravel) grows without bound: an unwrapped depth row hashed after an hour of
+        # play collapsed the hash's fract, and the glints lit whole spokes at once.
+        demo = PACKS.get("demo", "")
+        if "WORMHOLE" in demo:
+            body = demo[demo.index("var WORMHOLE"):demo.index("function wormhole(")]
+            self.assertIn("id.y = mod(id.y, 64.0);", body)
+            self.assertLess(body.index("id.y = mod(id.y, 64.0);"), body.index("hash(id + 0.5)"))
 
     def test_three_is_referenced_only_by_name(self):
         # scripts/vendor.mjs builds three.js from the THREE.<Name> it finds; any other access
@@ -277,7 +295,11 @@ class Video(unittest.TestCase):
                 self.assertIn(key, strings, f"{locale}: {key}")
 
     def test_keys_do_not_take_the_visualisers_or_the_players(self):
-        taken = {"arrowleft", "arrowright", "c", "f", "p", "k", "q", " ", "h", "n", "o", "r", "s"}
+        # The visualiser's key table (data/visualizer.json "keys", the HUD's) and the player's own.
+        taken = {"k", "q", " "}
+        for action in CONF["keys"].values():
+            for key in action["keys"]:
+                taken.add(key.split("+")[-1].lower())
         for k in VIDEO["keys"]:
             self.assertNotIn(k["key"], taken, k["action"])
         self.assertEqual(len({k["key"] for k in VIDEO["keys"]}), len(VIDEO["keys"]))

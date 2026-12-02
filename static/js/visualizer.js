@@ -34,10 +34,22 @@
 // (static/js/player.js). "Copy link" copies exactly that.
 (function () {
   'use strict';
+  /** An interface string whose key is composed from data (scripts/i18n.py derives the keys). */
+  function composed(prefix, id) { var key = prefix + id; return window.Sonic.t(key); }
   var Sonic = window.Sonic;
   var body = document.body;
   var html = document.documentElement;
   var CONF = readConf();
+  // A mode's own parameters ({name, min, max, step, default} among its "params", data/visualizer.json)
+  // join the vocabulary under their name: the defaults, ranges, sliders, URL keys, saved values and
+  // a WebGL mode's uniforms then treat them exactly as the vocabulary's.
+  CONF.modes.forEach(function (m) {
+    m.params = (m.params || []).map(function (p) {
+      if (typeof p === 'string') return p;
+      CONF.params[p.name] = { min: p.min, max: p.max, step: p.step, default: p.default, own: m.id };
+      return p.name;
+    });
+  });
   // Photosensitivity (data/visualizer.json "safety"): the modes over WCAG 2.3.1's three flashes a
   // second are withheld - offered nowhere, and a link or saved choice naming one opens its safe
   // mode - and react is capped. The smoke test lifts both (window.__vizSafetyOff, set before the
@@ -50,9 +62,11 @@
   var BY = {};
   CONF.modes.forEach(function (m) { if (!WITHHELD[m.id]) BY[m.id] = m; });
   var PARAMS = CONF.params;
-  ['react', 'density'].forEach(function (k) {
-    var cap = SAFETY[k + '_max'];
-    if (cap != null && PARAMS[k]) PARAMS[k].max = Math.min(PARAMS[k].max, cap);
+  // Every <name>_max of "safety" caps that parameter (react, density, a mode's own) for every way
+  // in: sliders, the HUD's keys and randomise, sets and URL keys all clamp to PARAMS's range.
+  Object.keys(SAFETY).forEach(function (key) {
+    var k = key.slice(0, -4);
+    if (key.slice(-4) === '_max' && PARAMS[k] && SAFETY[key] != null) PARAMS[k].max = Math.min(PARAMS[k].max, SAFETY[key]);
   });
   var CALM = CONF.calm;
   var STORE = 'sonic.visualizer';
@@ -66,28 +80,39 @@
     try {
       return JSON.parse(node ? node.textContent || '' : '');
     } catch (e) {
-      return { modes: [], params: {}, aliases: {}, calm: '', background: [] }; // untested: every built page embeds a valid #viz-conf (test_visualizer.py)
+      return { modes: [], params: {}, aliases: {}, calm: '', background: [], keys: {}, overlays: [] }; // untested: every built page embeds a valid #viz-conf (test_visualizer.py)
     }
   }
-  /** A mode's id, an old id (?viz=tunnel) mapped to its successor, or null. */
+  /** A mode's id, an old id (?viz=tunnel) mapped to its successor, or null. A withheld mode, or
+   *  an old id whose successor is withheld (?viz=warp, starlane), opens its safe mode. */
   function resolve(id) {
     if (!id) return null;
-    var m = CONF.aliases[id] || WITHHELD[id] || id;
+    var a = CONF.aliases[id] || id;
+    var m = WITHHELD[a] || a;
     return BY[m] ? m : null;
   }
 
   // `device` is the audio input the reader chose last (SonicAudio's 'device'), '' for none: a
   // loopback device among them starts again by itself on a later visit (SonicAudio.resume).
-  /** @returns {{mode: string, cycle: boolean, bg: boolean, cinema: boolean, device: string, params: Record<string, Record<string, number>>}} */
+  // `hud` is whether the operator's HUD shows (`hudOut` the same in a projector's output window,
+  // which shares this origin's storage but never the operator's HUD); `overlays` the audience's
+  // panels shown, `stash` the ones the overlays key hid.
+  /** @returns {{mode: string, cycle: boolean, bg: boolean, cinema: boolean, device: string, params: Record<string, Record<string, number>>, hud: boolean, hudOut: boolean, overlays: string[], stash: string[]}} */
   function prefs() {
     try {
       var p = JSON.parse(localStorage.getItem(STORE) || '{}');
       return { mode: resolve(p.mode) || MODES[0], cycle: p.cycle !== false, bg: p.bg !== false,
         cinema: p.cinema === true, device: typeof p.device === 'string' ? p.device : '',
-        params: p.params && typeof p.params === 'object' ? p.params : {} };
+        params: p.params && typeof p.params === 'object' ? p.params : {},
+        hud: p.hud === true, hudOut: p.hudOut === true, overlays: overlayList(p.overlays), stash: overlayList(p.stash) };
     } catch (e) {
-      return { mode: MODES[0], cycle: true, bg: true, cinema: false, device: '', params: {} };
+      return { mode: MODES[0], cycle: true, bg: true, cinema: false, device: '', params: {}, hud: false, hudOut: false, overlays: [], stash: [] };
     }
+  }
+  /** The overlays of a list (an array or 'a,b'), known ids only, in the registry's order. */
+  function overlayList(v) {
+    var asked = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : [];
+    return (CONF.overlays || []).map(function (o) { return o.id; }).filter(function (id) { return asked.indexOf(id) >= 0; });
   }
   function savePrefs(p) {
     try { localStorage.setItem(STORE, JSON.stringify(p)); } catch (e) { /* private window */ }
@@ -504,21 +529,31 @@
     }
 
     var handle = {
-      /** @param {string} m */
-      mode: function (m) {
+      /**
+       * Show a mode: with the reader's parameters, or `opt.params` (a cue's, a shared link's);
+       * `opt.still` changes it without the veil's flash (a transition that has darkened already).
+       * @param {string} m @param {{params?: Record<string, number>, still?: boolean}=} opt
+       */
+      mode: function (m, opt) {
         var id = resolve(m);
         if (!id) return;
         st.mode = id;
         st.started = performance.now();
-        st.params = paramsFor(id);
+        st.params = opt && opt.params ? Object.assign({}, opt.params) : paramsFor(id);
         scratch = { t: 0, params: st.params, m: mapper.map };
         // The new picture is metered afresh (the switch is no flash of the music's), and the
         // governor holds it only for its own flashes.
         mapper.restart();
         el.setAttribute('data-visualizer-mode', id);
-        flash();
+        if (!(opt && opt.still)) flash();
         mount();
       },
+      /** The veil to an opacity over ms milliseconds (a transition through black). */
+      fade: function (to, ms) {
+        veil.style.transition = 'opacity ' + Math.max(0, ms) + 'ms linear';
+        veil.style.opacity = String(to);
+      },
+      el: el,
       get: function () { return st.mode; },
       shown: function () { return effective(st.mode); },
       cycle: function (on) { st.cycle = on; st.started = performance.now(); },
@@ -614,6 +649,8 @@
         if (Math.abs(p[k] - d[k]) > 1e-9) u.searchParams.set('viz.' + k, String(+p[k].toFixed(3)));
       });
       if (cinema) u.searchParams.set('viz.video', 'cinema');
+      if (overlays.length) u.searchParams.set('viz.overlay', overlays.join(','));
+      if (show) u.searchParams.set('viz.set', show.set.id);
     }
     var next = u.pathname + u.search + u.hash;
     if (next !== location.pathname + location.search + location.hash) {
@@ -723,6 +760,8 @@
       });
     }
     applyCinema();
+    if (hudOn) setHud(true);
+    if (overlays.length) setOverlays(overlays, true);
     syncControls();
     setUrl();
     s.focus();
@@ -736,6 +775,13 @@
     var s = shell();
     if (!s || s.hidden) return;
     if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+    stopShow(true);
+    // A transition under way goes with the picture: a fade's timers, a blend's incoming source.
+    stopFade();
+    dropIncoming();
+    transitioning = false;
+    held.forEach(function (h) { h.remove(); });
+    held = [];
     // A picture that fails to tear down still closes: the page is never left inert under it.
     var gone = full;
     full = null;
@@ -1016,6 +1062,29 @@
     var s = shell();
     if (!s || s.getAttribute('data-wired')) return;
     s.setAttribute('data-wired', '1');
+    // A mode's own parameter gets a slider as the vocabulary's do (the first row is the pattern).
+    var box = s.querySelector('[data-viz-params]');
+    var proto = box && box.querySelector('[data-viz-param-row]');
+    Object.keys(PARAMS).forEach(function (k) {
+      if (!box || !proto || box.querySelector('[data-viz-param-row="' + k + '"]')) return;
+      var d = PARAMS[k];
+      var row = /** @type {HTMLElement} */ (proto.cloneNode(true));
+      row.setAttribute('data-viz-param-row', k);
+      var lab = /** @type {HTMLElement} */ (row.querySelector('label'));
+      lab.setAttribute('for', 'viz-param-' + k);
+      lab.setAttribute('data-i18n', 'viz.param.' + k);
+      lab.textContent = composed('viz.param.', k);
+      var out = /** @type {HTMLElement} */ (row.querySelector('output'));
+      out.id = 'viz-param-' + k + '-value';
+      out.setAttribute('for', 'viz-param-' + k);
+      out.setAttribute('data-viz-param-value', k);
+      var input = /** @type {HTMLInputElement} */ (row.querySelector('input'));
+      input.id = 'viz-param-' + k;
+      input.setAttribute('aria-describedby', out.id);
+      input.setAttribute('data-viz-param', k);
+      input.min = String(d.min); input.max = String(d.max); input.step = String(d.step); input.value = String(d.default);
+      box.appendChild(row);
+    });
     s.addEventListener('pointermove', showControls);
     s.addEventListener('focusin', showControls);
     s.addEventListener('click', function (e) {
@@ -1071,25 +1140,92 @@
     });
   }
 
-  // While it is open, one handler on the document, ahead of the player's: Escape closes the
-  // topmost layer only (the queue, then the settings, then the picture), and the arrows, C and F
-  // work wherever focus is, except in a field or on a slider. A key typed there is never taken.
+  // ---- The keyboard: one table (data/visualizer.json "keys", the overlays' keys derived). --------
+  // Every key the picture takes is declared there with its action; this is its only dispatch. A
+  // binding is the key's value as the browser names it ('h', 'ArrowRight'), or '#<code>' for a
+  // physical key whatever the layout ('#Digit1': a Czech keyboard types ě there); 'Shift+' asks
+  // for Shift and its absence forbids it. Other components act through SonicVisualizer.action().
+
+  /** @typedef {{action: string, keys: string[], when: string, output: boolean, arg?: string, bindings: {shift: boolean, key?: string, code?: string}[]}} VizKey */
+  /** @type {VizKey[]} */
+  var KEYS = keyTable();
+  function keyTable() {
+    /** @type {{action: string, keys: string[], when?: string, output?: boolean, arg?: string}[]} */
+    var list = Object.keys(CONF.keys || {}).map(function (action) { return Object.assign({ action: action }, CONF.keys[action]); });
+    (CONF.overlays || []).forEach(function (o) { list.push({ action: 'overlay.' + o.id, keys: [o.key] }); });
+    return list.map(function (k) {
+      return { action: k.action, keys: k.keys, when: k.when || 'open', output: !!k.output, arg: k.arg,
+        bindings: k.keys.map(function (b) {
+          var shift = b.indexOf('Shift+') === 0;
+          var rest = shift ? b.slice(6) : b;
+          return rest.charAt(0) === '#' ? { shift: shift, code: rest.slice(1) } : { shift: shift, key: rest.toLowerCase() };
+        }) };
+    });
+  }
+  /** The table's entry a key event names, with the binding's place, or null. @param {KeyboardEvent} e */
+  function matchKey(e) {
+    var key = (e.key || '').toLowerCase();
+    for (var i = 0; i < KEYS.length; i++) {
+      var bs = KEYS[i].bindings;
+      for (var j = 0; j < bs.length; j++) {
+        if (bs[j].shift !== e.shiftKey) continue;
+        if (bs[j].code ? bs[j].code === e.code : bs[j].key === key) return { entry: KEYS[i], at: j };
+      }
+    }
+    return null;
+  }
+  /** A binding as its keycap reads ('Shift+#Digit1' -> '⇧ 1'), from data/visualizer.json "keycaps". */
+  function keycap(b) {
+    var caps = CONF.keycaps || {};
+    return b.split('+').map(function (part) {
+      if (caps[part]) return caps[part];
+      if (/^#Digit\d$/.test(part)) return part.slice(6);
+      if (/^#Key[A-Z]$/.test(part)) return part.slice(4);
+      return part.length === 1 ? part.toUpperCase() : part;
+    }).join(' ');
+  }
+  /** @type {Record<string, (arg?: number) => void>} */
+  var ACTIONS = {};
+  /**
+   * The table's entry for a key event, done if its action applies here and now: true when taken.
+   * @param {{entry: VizKey, at: number}} hit
+   */
+  function dispatch(hit) {
+    var en = hit.entry;
+    if (html.hasAttribute('data-viz-output') && !en.output) return false;
+    if (en.when === 'hud' && !hudOn) return false;
+    if (en.when === 'set' && !show) return false;
+    var name = en.action.indexOf('overlay.') === 0 ? 'overlay' : en.action;
+    var fn = ACTIONS[name];
+    if (!fn) return false;
+    fn(name === 'overlay' ? /** @type {any} */ (en.action.slice(8)) : en.arg === 'position' ? hit.at : undefined);
+    return true;
+  }
+
+  // While it is open, one handler on the document, ahead of the player's: Escape (the table's
+  // close) shuts the topmost layer only (the queue, then the settings, then the HUD when focus is
+  // in it, then the picture), and every other key of the table works wherever focus is, except
+  // in a field or on a slider. A key typed there is never taken.
   document.addEventListener('keydown', function (e) {
     if (!isOpen()) return;
     var t = /** @type {HTMLElement} */ (e.target);
     var field = t && t.closest && t.closest('input:not([type=checkbox]), textarea, select, [contenteditable="true"]');
     var queue = document.getElementById('player-queue');
-    if (e.key === 'Escape') {
+    var hit = e.metaKey || e.ctrlKey || e.altKey ? null : matchKey(e);
+    if (hit && hit.entry.action === 'close') {
       if (queue && !queue.hidden) return;
       // A projector's output window has nothing to close: Escape leaves its fullscreen only.
       if (html.hasAttribute('data-viz-output')) return;
       e.preventDefault();
       e.stopPropagation();
       var panel = settings();
-      if (panel && !panel.hidden) toggleSettings(false); else close();
+      var hudPanel = document.getElementById('visualizer-hud');
+      if (panel && !panel.hidden) toggleSettings(false);
+      else if (hudOn && hudPanel && hudPanel.contains(t)) { setHud(false); shell().focus(); }
+      else close();
       return;
     }
-    if (field || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (field || !hit) return;
     if (t && t.closest && t.closest('#player, #player-queue')) return;
     // On a radio the arrows move within its own group and check what they reach (the ARIA radio
     // pattern); they never change the picture from the Sound group.
@@ -1108,16 +1244,380 @@
       showControls();
       return;
     }
-    // A held arrow steps once: the key's repeat (about ten a second) switched the mode, and
-    // snapped the black veil over it, at that rate, a flash of its own (a review, 2026-12-01).
-    if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && e.repeat) { e.preventDefault(); return; }
-    if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
-    else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); toggleFullscreen(); }
-    else if (e.key === 'c' || e.key === 'C') { e.preventDefault(); setCinema(!cinema, false); }
-    else return;
-    showControls();
+    // A held key acts once (rule project.viz-flash-safe): its repeat (about ten a second) switched
+    // the mode and snapped the black veil over it at that rate, a flash of its own (a review,
+    // 2026-12-01); a held R would throw the palette, a held overlay key blink its panel. Only the
+    // parameters' selection and nudges repeat: one step each, a gradual change.
+    if (e.repeat && !/^param_(up|down|next|prev)$/.test(hit.entry.action)) { e.preventDefault(); return; }
+    if (!dispatch(hit)) return;
+    e.preventDefault();
+    // The secret keys (the HUD, the audience's overlays) never bring the cluster up.
+    var quiet = /^(hud|overlays|overlay\.)/.test(hit.entry.action) || hit.entry.when === 'hud';
+    if (!quiet) showControls();
   }, true);
+
+  // ---- Navigation: the actions of the table. ---------------------------------------------------
+
+  /** The modes of a group, in the registry's order. */
+  function groupModes(g) { return MODES.filter(function (m) { return BY[m].group === g; }); }
+  function groupStep(by) {
+    if (!full) return;
+    var gs = CONF.groups.filter(function (g) { return groupModes(g).length; });
+    var at = gs.indexOf(BY[full.get()].group);
+    choose(groupModes(gs[(at + by + gs.length) % gs.length])[0]);
+  }
+  ACTIONS.mode_next = function () { step(1); };
+  ACTIONS.mode_prev = function () { step(-1); };
+  ACTIONS.mode_nth = function (n) {
+    var list = full ? groupModes(BY[full.get()].group) : [];
+    if (list[n || 0]) choose(list[n || 0]);
+  };
+  ACTIONS.group_next = function () { groupStep(1); };
+  ACTIONS.group_prev = function () { groupStep(-1); };
+  ACTIONS.cinema = function () { setCinema(!cinema, false); };
+  ACTIONS.fullscreen = toggleFullscreen;
+
+  // ---- Parameters: select, nudge, reset, randomise (the HUD shows them). -----------------------
+
+  var selected = '';
+  /** The selected parameter of the mode shown (its first when none or another mode's). */
+  function selectedParam() {
+    var list = full ? BY[full.get()].params : [];
+    return list.indexOf(selected) >= 0 ? selected : list[0] || '';
+  }
+  /** A parameter to a value: clamped, shown, saved for the mode, in the URL. */
+  function putParam(k, v) {
+    var s = shell();
+    var input = /** @type {HTMLInputElement | null} */ (s && s.querySelector('[data-viz-param="' + k + '"]'));
+    if (!full || !input) return;
+    input.value = String(v);
+    setParam(input);
+    setUrl();
+  }
+  function snap(k, v) {
+    var d = PARAMS[k];
+    var x = Math.round((v - d.min) / d.step) * d.step + d.min;
+    return +Math.min(d.max, Math.max(d.min, x)).toFixed(6);
+  }
+  function nudge(by) {
+    var k = selectedParam();
+    if (!k || !full) return;
+    var d = PARAMS[k];
+    // A twentieth of the range, at least one step: a slider of 0.01 steps takes 20 presses, not 100.
+    var size = Math.max(d.step, Math.round((d.max - d.min) / 20 / d.step) * d.step);
+    putParam(k, snap(k, full.params()[k] + by * size));
+  }
+  function selectParam(by) {
+    var list = full ? BY[full.get()].params : [];
+    if (!list.length) return;
+    selected = list[(list.indexOf(selectedParam()) + by + list.length) % list.length];
+    stateListeners.forEach(function (fn) { fn(); });
+  }
+  /** One parameter back to the mode's default. */
+  function resetParam(k) {
+    if (!full || !k) return;
+    putParam(k, defaults(full.get())[k]);
+  }
+  /** Every parameter of the mode shown within its range, the reaction to the music kept. */
+  function randomise() {
+    if (!full) return;
+    BY[full.get()].params.forEach(function (k) {
+      if (k === 'react') return;
+      var d = PARAMS[k];
+      putParam(k, snap(k, d.min + Math.random() * (d.max - d.min)));
+    });
+  }
+  ACTIONS.param_next = function () { selectParam(1); };
+  ACTIONS.param_prev = function () { selectParam(-1); };
+  ACTIONS.param_up = function () { nudge(1); };
+  ACTIONS.param_down = function () { nudge(-1); };
+  ACTIONS.param_reset = function () { resetParam(selectedParam()); };
+  ACTIONS.params_reset = function () { resetParams(); };
+  ACTIONS.randomise = randomise;
+
+  // ---- The HUD: the operator's hidden controls (static/js/viz-hud.js, loaded when first shown). --
+  // Hidden by default everywhere; the table's key (H), ?viz.hud=1 or the remembered choice shows
+  // it. A projector's output window remembers its own (hudOut): it never shows the operator's.
+
+  var hudOn = false;
+  function setHud(on) {
+    hudOn = !!on;
+    var p = prefs();
+    if (OUTPUT) p.hudOut = hudOn; else p.hud = hudOn;
+    savePrefs(p);
+    html.toggleAttribute('data-viz-hud-state', hudOn);
+    var panel = document.getElementById('visualizer-hud');
+    if (!hudOn) {
+      if (panel) panel.hidden = true;
+      return;
+    }
+    load('data-viz-hud-js').then(function () {
+      if (hudOn && window.SonicVizHud && panel) { panel.hidden = false; window.SonicVizHud.show(); }
+    }, function () { /* untested: the HUD's file failed to load; the picture goes on without it */ });
+  }
+  ACTIONS.hud = function () { setHud(!hudOn); say(hudOn ? Sonic.t('viz.hud_on') : Sonic.t('viz.hud_off'), false); };
+
+  // ---- The audience's overlays (static/js/viz-overlay.js, loaded when first shown). -----------
+
+  /** @type {string[]} */
+  var overlays = [];
+  function setOverlays(list, quiet) {
+    overlays = overlayList(list);
+    var p = prefs();
+    p.overlays = overlays;
+    savePrefs(p);
+    if (overlays.length) {
+      load('data-viz-overlay-js').then(function () {
+        if (window.SonicVizOverlay) window.SonicVizOverlay.sync();
+      }, function () { /* untested: the overlays' file failed to load; the picture goes on without them */ });
+    } else if (window.SonicVizOverlay) window.SonicVizOverlay.sync();
+    if (!quiet) setUrl();
+  }
+  ACTIONS.overlay = function (id) {
+    var on = overlays.indexOf(/** @type {any} */ (id)) < 0;
+    setOverlays(on ? overlays.concat([/** @type {any} */ (id)]) : overlays.filter(function (o) { return o !== /** @type {any} */ (id); }));
+  };
+  // The overlays key hides every panel shown and brings the same back.
+  ACTIONS.overlays = function () {
+    var p = prefs();
+    if (overlays.length) { p.stash = overlays; savePrefs(p); setOverlays([]); }
+    else setOverlays(p.stash.length ? p.stash : [(CONF.overlays || [])[0].id]);
+  };
+
+  // ---- The show: sets of cues chained on the music (data/visualizer-sets.json). ----------------
+  // A cue holds its mode and parameters for its length: bars counted on the analysis' bar clock,
+  // seconds, or until a new section (or a drop: a new section clearly louder than the cue so
+  // far), at most `bars` bars when given; then the next cue comes in through its transition. A set
+  // never runs under reduced motion (the picture never changes by itself there).
+
+  var SETS = readSets();
+  function readSets() {
+    var node = document.getElementById('viz-sets');
+    try {
+      return /** @type {VizSet[]} */ (JSON.parse(node ? node.textContent || '' : '').sets);
+    } catch (e) {
+      return []; // untested: every built page embeds a valid #viz-sets (test_viz_docs.py)
+    }
+  }
+  /** @type {{set: VizSet, index: number, clock: VizCueClock | null, raf: number, busy: boolean} | null} */
+  var show = null;
+  /** A bar's length in seconds: four beats of the tempo heard, 120 bpm without one. */
+  function barSeconds() { return A.bpm ? 240 / A.bpm : 2; }
+  /** A cue's clock, started on this frame of the analysis. @param {VizCueFrame} a @returns {VizCueClock} */
+  function cueClock(a) { return { bars: 0, lastBar: a.bar, section: a.section, loud: a.loudness, t0: a.t }; }
+  /**
+   * One frame of a cue's clock: true once the cue's length is over. Pure, so a test can drive it.
+   * @param {VizCueClock} c @param {VizCueLength} len @param {VizCueFrame} a
+   */
+  function advanceCue(c, len, a) {
+    if (a.bar < c.lastBar - 0.5) c.bars += 1;
+    c.lastBar = a.bar;
+    var fresh = a.section !== c.section;
+    var louder = a.loudness > c.loud + 0.06;
+    c.section = a.section;
+    // The cue's own loudness over its last seconds: a drop is a new section clearly above it.
+    c.loud += (a.loudness - c.loud) * Math.min(1, Math.max(0, a.dt) / 8);
+    if (len.bars && c.bars >= len.bars) return true;
+    if (len.seconds && a.t - c.t0 >= len.seconds) return true;
+    if (len.until === 'section' && fresh) return true;
+    return len.until === 'drop' && fresh && louder;
+  }
+  function showLoop() {
+    if (!show) return;
+    show.raf = requestAnimationFrame(showLoop);
+    if (show.busy || !show.clock || !full) return;
+    if (advanceCue(show.clock, show.set.cues[show.index].length, A)) nextCue();
+  }
+  function nextCue() {
+    if (!show) return;
+    var n = show.index + 1;
+    if (n >= show.set.cues.length) {
+      // A set that does not loop ends on its last cue, which stays.
+      if (!show.set.loop) { stopShow(); return; }
+      n = 0;
+    }
+    enterCue(n, false);
+  }
+  function enterCue(i, first) {
+    var cue = show.set.cues[i];
+    // A cue naming a withheld mode (data/visualizer.json "safety") plays its safe mode; its
+    // parameters are clamped to the reader's caps like every other way in (paramsFor).
+    var mode = resolve(cue.mode) || CALM;
+    var tr = cue.transition || { kind: 'fade', bars: 1 };
+    var kind = first ? 'cut-free' : tr.kind;
+    var ms = first ? 0 : (tr.bars || 1) * barSeconds() * 1000;
+    show.index = i;
+    show.clock = null;
+    show.busy = true;
+    var token = show;
+    showCue = { set: show.set.id, index: i, kind: kind, ms: Math.round(ms), n: ++cueCount };
+    stateListeners.forEach(function (fn) { fn(); });
+    transition(kind, mode, paramsFor(mode, cue.params || {}, true), ms, function () {
+      if (show !== token) return;
+      show.busy = false;
+      show.clock = cueClock(A);
+      say(Sonic.t('viz.status_cue', { name: label(mode), at: String(i + 1), total: String(show.set.cues.length) }), false);
+      setUrl();
+      syncControls();
+    });
+  }
+  /** The cue the show is on, for a projector's output: its set, place, transition and number. */
+  var showCue = /** @type {{set: string, index: number, kind: string, ms: number, n: number} | null} */ (null);
+  var cueCount = 0;
+  /** Play a set from its first cue (or cue `from`); false where it cannot (unknown, reduced motion). */
+  function startShow(id, from) {
+    var set = SETS.filter(function (x) { return x.id === id; })[0];
+    if (!set) return false;
+    if (reduced) { say(Sonic.t('viz.set_reduced'), true); return false; }
+    stopShow(true);
+    if (!isOpen()) open(set.cues[0].mode);
+    if (!full) return false; // untested: the shell is part of every page (templates/partials/visualizer.html)
+    full.cycle(false);
+    show = { set: set, index: -1, clock: null, raf: 0, busy: false };
+    enterCue(Math.max(0, Math.min(set.cues.length - 1, from || 0)), true);
+    show.raf = requestAnimationFrame(showLoop);
+    return true;
+  }
+  /** The set stops where it is: the cue's mode stays, the reader's walk comes back. */
+  function stopShow(quiet) {
+    if (!show) return;
+    stopFade();
+    cancelAnimationFrame(show.raf);
+    show = null;
+    showCue = null;
+    if (full) full.cycle(prefs().cycle && !reduced);
+    if (!quiet) { say(Sonic.t('viz.set_stopped'), false); setUrl(); syncControls(); }
+  }
+  var chosenSet = '';
+  ACTIONS.set_toggle = function () {
+    if (show) stopShow(false);
+    else startShow(chosenSet || (SETS[0] && SETS[0].id) || '');
+  };
+  ACTIONS.cue_next = function () { if (show && !show.busy) nextCue(); };
+
+  // ---- Transitions and blending. -------------------------------------------------------------
+  // How one picture gives way to the next (data/visualizer.json "show.transitions"): via black (the
+  // veil darkens over half the time, the mode changes unseen, the veil lifts), via the veil (the
+  // short fade from black every mode change has), or via a blend: two sources drawn at once,
+  // composited by the browser (each on its own layer, the incoming one's opacity rising; the "mix"
+  // op). A blend source is {el, ready(), remove()}: a picture is one (pictureSource); another kind
+  // (a video, feature/viz-video) registers its factory with SonicVisualizer.blendSource(kind, make).
+  // Every change is gradual or darkening: nothing a transition does brightens in a step (WCAG 2.3.1).
+
+  /** @type {Record<string, (spec: any) => VizBlendSource>} */
+  var SOURCES = {};
+  SOURCES.picture = function (spec) {
+    var layer = document.createElement('div');
+    layer.className = 'absolute inset-0';
+    layer.setAttribute('aria-hidden', 'true');
+    var h = sketch(layer, { mode: spec.mode, cycle: false, fps: reduced ? 24 : 60, slow: reduced ? 0.3 : 1,
+      density: Math.min(1.5, window.devicePixelRatio || 1), params: spec.params,
+      onMode: function (next) { setUrl(); syncControls(); announceMode(next); } });
+    return { el: layer, handle: h, ready: function () { return Number(layer.getAttribute('data-visualizer-frame') || 0) > 1; },
+      remove: function () { h.remove(); layer.remove(); } };
+  };
+  var blending = /** @type {{from: string, to: string, amount: number} | null} */ (null);
+  var incoming = /** @type {VizBlendSource | null} */ (null);
+  /** The running blend's incoming source removed, its timers left to find it gone. */
+  function dropIncoming() {
+    if (!incoming) return;
+    var gone = incoming;
+    incoming = null;
+    blending = null;
+    gone.remove();
+  }
+  /** @type {VizBlendSource[]} */
+  var held = [];
+  /**
+   * Blend from the picture shown to a source over ms: the source's layer lies over the stage, its
+   * opacity rising once it draws; then it becomes the stage. done() after.
+   * @param {VizBlendSource} src @param {number} ms @param {() => void} done
+   */
+  function blendTo(src, ms, done) {
+    // One blend at a time: a new one removes a running one's incoming source (its sketch and
+    // context), which would otherwise stay over everything until a reload (a review, 2026-12-02).
+    dropIncoming();
+    var stage = /** @type {HTMLElement} */ (shell().querySelector('[data-visualizer-stage]'));
+    src.el.style.opacity = '0';
+    stage.insertAdjacentElement('afterend', src.el);
+    blending = { from: full.get(), to: src.handle ? src.handle.get() : src.kind || '', amount: 0 };
+    incoming = src;
+    var began = performance.now();
+    var wait = function () {
+      // The incoming picture fades in once it draws (an engine still loading shows nothing yet),
+      // or after a second and a half whatever it does.
+      if (incoming !== src) return;
+      if (!src.ready() && performance.now() - began < 1500) { requestAnimationFrame(wait); return; }
+      src.el.style.transition = 'opacity ' + ms + 'ms linear';
+      src.el.style.opacity = '1';
+      var t0 = performance.now();
+      var track = function () {
+        if (!blending) return;
+        blending.amount = Math.min(1, (performance.now() - t0) / Math.max(1, ms));
+        if (blending.amount < 1) requestAnimationFrame(track);
+      };
+      requestAnimationFrame(track);
+      setTimeout(function () {
+        if (incoming !== src) return;
+        blending = null;
+        incoming = null;
+        // A source that is no picture (a video) stays over the picture at the blend's amount
+        // until it is removed or the picture closes.
+        if (!src.handle) { held.push(src); done(); return; }
+        var old = full;
+        full = src.handle;
+        stage.removeAttribute('data-visualizer-stage');
+        src.el.setAttribute('data-visualizer-stage', '');
+        src.el.style.transition = '';
+        src.el.style.opacity = '';
+        if (old) old.remove();
+        stage.remove();
+        done();
+      }, ms + 30);
+    };
+    requestAnimationFrame(wait);
+  }
+  /**
+   * The next picture in by a transition kind over ms (data/visualizer.json "show.transitions").
+   * @param {string} kind @param {string} mode @param {Record<string, number>} params @param {number} ms @param {() => void=} done
+   */
+  function transition(kind, mode, params, ms, done) {
+    var end = function () { transitioning = false; setUrl(); syncControls(); if (done) done(); };
+    if (!full) return;
+    // One transition at a time: a fade still under way stops where it is (a blend's own start
+    // removes a running blend).
+    stopFade();
+    transitioning = true;
+    var via = ((CONF.show || {}).transitions || {})[kind];
+    via = via ? via.via : 'veil';
+    if (via === 'blend' && ms > 0) {
+      blendTo(SOURCES.picture({ mode: mode, params: params }), ms, end);
+    } else if (via === 'black' && ms > 0) {
+      full.fade(1, ms / 2);
+      fadeTimers.push(window.setTimeout(function () {
+        full.mode(mode, { params: params, still: true });
+        setUrl();
+        full.fade(0, ms / 2);
+        fadeTimers.push(window.setTimeout(function () { fadeTimers = []; end(); }, ms / 2));
+      }, ms / 2));
+    } else {
+      full.mode(mode, { params: params });
+      end();
+    }
+  }
+  var transitioning = false;
+  /** The timers of a fade through black under way: cleared when the set stops or the picture
+   *  closes, so a stopped fade never cuts to its mode later (a review, 2026-12-02). */
+  /** @type {number[]} */
+  var fadeTimers = [];
+  /** A fade through black stopped where it is: its timers cleared, the veil lifted again. */
+  function stopFade() {
+    if (!fadeTimers.length) return;
+    fadeTimers.forEach(function (t) { clearTimeout(t); });
+    fadeTimers = [];
+    transitioning = false;
+    if (full) full.fade(0, 300);
+  }
 
   // Any [data-visualizer-open] button opens the picture (the nav, the queue's tools, the hero).
   document.addEventListener('click', function (e) {
@@ -1213,9 +1713,22 @@
   if (!OUTPUT) SA.resume(prefs().device);
   wire();
   syncBackground();
-  // A shared link: ?viz=<mode>, its live controls and cinema.
+  // The HUD and the overlays as remembered, or as the URL asks (viz.hud=1|0, viz.overlay=a,b); both
+  // show with the picture.
   (function () {
     var q = new URL(location.href).searchParams;
+    var p = prefs();
+    hudOn = q.has('viz.hud') ? q.get('viz.hud') === '1' : OUTPUT ? p.hudOut : p.hud;
+    overlays = q.has('viz.overlay') ? overlayList(q.get('viz.overlay')) : p.overlays;
+  })();
+  // A shared link: ?viz=<mode>, its live controls and cinema; ?viz.set=<id> plays a set.
+  (function () {
+    var q = new URL(location.href).searchParams;
+    var set = q.get('viz.set');
+    if (set && !OUTPUT && SETS.some(function (x) { return x.id === set; })) {
+      chosenSet = set;
+      if (startShow(set)) return;
+    }
     var asked = resolve(q.get('viz'));
     if (!asked) return;
     /** @type {Record<string, number>} */
@@ -1272,7 +1785,59 @@
       var p = prefs();
       var mode = full ? full.get() : p.mode;
       return { mode: mode, params: Object.assign({}, full ? full.params() : paramsFor(mode)),
-        cycle: p.cycle && !reduced, device: p.device };
+        cycle: p.cycle && !reduced, device: p.device, overlays: overlays.slice(),
+        cue: showCue ? Object.assign({}, showCue) : null };
+    },
+    /** The registry as this page reads it: own parameters joined to the vocabulary, the key
+     *  table with the overlays' keys, the sets. */
+    registry: function () { return { conf: CONF, keys: KEYS, sets: SETS }; },
+    /** A binding as its keycap reads (data/visualizer.json "keycaps"). */
+    keycap: keycap,
+    /** Register what an action of the key table does (another component's: the projector's P).
+     *  @param {string} name @param {(arg?: number) => void} fn */
+    action: function (name, fn) { ACTIONS[name] = fn; },
+    /** Do an action of the key table, as its key would (HUD buttons, tests). */
+    act: function (name, arg) { if (ACTIONS[name]) ACTIONS[name](arg); },
+    /** The HUD: shown or not; set with a boolean. */
+    hud: function (on) { if (typeof on === 'boolean') setHud(on); return hudOn; },
+    /** The audience's overlays shown; set with a list. */
+    overlays: function (list) { if (list) setOverlays(list); return overlays.slice(); },
+    /** The parameter the keys nudge, and its choice. */
+    selected: function (k) { if (k && full && BY[full.get()].params.indexOf(k) >= 0) { selected = k; stateListeners.forEach(function (fn) { fn(); }); } return selectedParam(); },
+    resetParam: resetParam,
+    randomise: randomise,
+    /** The show: play a set, stop it, the next cue now, where it is; advance() is a cue's clock. */
+    show: {
+      start: function (id, from) { chosenSet = id; return startShow(id, from); },
+      stop: function () { stopShow(false); },
+      next: function () { ACTIONS.cue_next(); },
+      choose: function (id) { chosenSet = id; },
+      chosen: function () { return chosenSet || (SETS[0] ? SETS[0].id : ''); },
+      state: function () {
+        return show ? { set: show.set.id, index: show.index, cues: show.set.cues.length, busy: show.busy,
+          bars: show.clock ? show.clock.bars : 0, length: show.set.cues[show.index].length } : null;
+      },
+      clock: cueClock,
+      advance: advanceCue,
+    },
+    /** A transition to a mode, as a cue's (a projector's output plays its controller's). */
+    transition: function (kind, mode, params, ms) {
+      var m = resolve(mode) || CALM;
+      transition(kind, m, paramsFor(m, params || {}, true), ms);
+    },
+    /** Whether a transition is under way, and a blend's amount. */
+    transitioning: function () { return transitioning; },
+    blending: function () { return blending ? Object.assign({}, blending) : null; },
+    /** A kind of blend source: make(spec) returns {el, ready(), remove()} (a picture is one; a
+     *  video joins as another kind). Blend to one over ms. */
+    blendSource: function (kind, make) { SOURCES[kind] = make; },
+    blend: function (kind, spec, ms) {
+      if (!full || !SOURCES[kind]) return false;
+      transitioning = true;
+      var src = SOURCES[kind](spec);
+      src.kind = kind;
+      blendTo(src, ms, function () { transitioning = false; setUrl(); syncControls(); });
+      return true;
     },
     /** @param {() => void} fn told whenever the state changes */
     onState: function (fn) { stateListeners.push(fn); },
