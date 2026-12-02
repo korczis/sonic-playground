@@ -4342,7 +4342,10 @@ async function shot(page, name) {
       } else {
         const kick = await onKick();
         const said = `visualiser (${mode}): with loud music the bars move no less and jump on the kick (cell change ${loud.moved.toFixed(4)} at gain 1.6, ${usual.moved.toFixed(4)} at gain 1; ${kick.toFixed(2)}x just after a kick)`;
-        await judgeAtRate(page, { fps, ok: loud.moved >= usual.moved * (loudFloor[mode] || 0.85) && kick > jump, said });
+        // A withheld mode (safety) reaches no reader and draws its safe mode: reported, not judged.
+        const withheld = Object.keys((await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).safety) || {}).withheld || {});
+        if (withheld.includes(mode)) console.log(`note ${said}: withheld (safety), reported, not judged`);
+        else await judgeAtRate(page, { fps, ok: loud.moved >= usual.moved * (loudFloor[mode] || 0.85) && kick > jump, said });
         // The negative control: the same reading of a frozen copy of the picture finds no jump,
         // so a threshold above 1 fails a picture that does not move.
         await page.evaluate((sel) => {
@@ -4464,8 +4467,9 @@ async function shot(page, name) {
     await page.evaluate(() => { window.__music.gain(0.3); window.SonicVisualizer.set('pocket'); });
     await page.waitForTimeout(3500);
     const quietPocket = await lumaOf();
-    check(quietPocket < lit.pocket * 0.75,
-      `visualiser (pocket): a quiet passage lights fewer LEDs (median luminance ${quietPocket.toFixed(3)} at gain 0.3, ${lit.pocket.toFixed(3)} at gain 1)`);
+    const saidQuiet = `visualiser (pocket): a quiet passage lights fewer LEDs (median luminance ${quietPocket.toFixed(3)} at gain 0.3, ${lit.pocket.toFixed(3)} at gain 1)`;
+    if (held.includes('pocket')) console.log(`note ${saidQuiet}: withheld (safety), reported, not judged`);
+    else check(quietPocket < lit.pocket * 0.75, saidQuiet);
     await page.evaluate(() => window.__music.gain(1));
     for (const mode of ['patchbay', 'silk']) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
