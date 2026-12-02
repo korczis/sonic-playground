@@ -4176,6 +4176,24 @@ async function shot(page, name) {
         + `at most ${(across.most * 100).toFixed(0)}% of the field changed in a frame, light ${across.lit.map((v) => v.toFixed(4)).join(' -> ')})`;
       if (!opened.float || !across.stepped) console.log(`note ${saidStep}: not judged (${opened.float ? 'the scale did not step' : 'no float targets'})`);
       else check(across.most < 0.34 && across.lit[1] >= 0.5 * across.lit[0] && across.lit[0] > 0, saidStep);
+      // A new aspect makes the grid again at another size: the crystal is carried into it.
+      const light = () => deep.page.evaluate((s) => {
+        const g = document.createElement('canvas');
+        g.width = 96; g.height = 54;
+        const x = g.getContext('2d', { willReadFrequently: true });
+        x.drawImage(document.querySelector(s), 0, 0, 96, 54);
+        const d = x.getImageData(0, 0, 96, 54).data;
+        let sum = 0;
+        for (let i = 0; i < d.length; i += 4) sum += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+        return sum / (d.length / 4);
+      }, '[data-visualizer-stage] canvas');
+      const wide = await light();
+      await deep.page.setViewportSize({ width: 1500, height: 1000 });
+      await deep.page.waitForTimeout(700);
+      const tall = await light();
+      const saidAspect = `club-data: emergence keeps its crystal when the picture's aspect changes (light ${wide.toFixed(4)} -> ${tall.toFixed(4)})`;
+      if (!opened.float) console.log(`note ${saidAspect}: not judged (no float targets)`);
+      else check(wide > 0 && tall >= 0.5 * wide, saidAspect);
       check(deep.errors.length === 0, `club-data (deep link): no console error${deep.errors.length ? ': ' + deep.errors.join(' | ') : ''}`);
       await deep.context.close();
     }
