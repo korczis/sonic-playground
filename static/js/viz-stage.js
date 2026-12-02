@@ -107,8 +107,15 @@
   // is a crisp core of at least 2.5 output pixels and a scatter that widens with the distance in
   // the haze. Four looks, one per section: a fan from the floor, two fans crossing from the
   // wings, a tunnel of beams (a cone seen from inside, its mouth a ring), and a scanned figure
-  // between two fans from the roof. The fans sweep with the bar and open on the kick; a chase
-  // runs across them (a pulse there and back, or every other beam swapping) on the beat.
+  // between two fans from the roof. The fans sweep with the bar; a chase runs across them (a
+  // pulse there and back, or every other beam cross-fading) on the beat.
+  // Within WCAG 2.3.1 (2026-12-01: 4-9.5 flashes a second at 175 bpm, react 1, density 1, by the
+  // concurrent reading, in every look; at most 2 after, at every setting): what lit many beams at
+  // once on an impulse is gone (the hats' glints, the kick's accent colour on the middle beams,
+  // the tunnel's step and its ring's flare and growth on the kick, the figure's pulse); the
+  // chase's alternate beams cross-fade over the beat instead of swapping on it; and, as a fan's
+  // sixteen beams sweeping together crossed the haze many times a second, the fans sweep a sixth
+  // as far, drift half as far, no longer open on the kick and scatter half as much light.
   var LASERS = [
     'uniform float uN;',
     'float gHaze, gV;',
@@ -117,7 +124,6 @@
     'vec3 gT0, gT1, gT2, gAc;',
     'vec3 inkOf(float t) {',
     '  vec3 c = t < 0.5 ? mix(gT0, gT1, t * 2.0) : mix(gT1, gT2, t * 2.0 - 1.0);',
-    '  c = mix(c, gAc * 0.75, 0.6 * uPunch * uFlash * (1.0 - smoothstep(0.1, 0.3, abs(t - 0.5))));',
     '  return vivid(c, 1.6);',
     '}',
     'vec3 beam(float perp, float along, vec3 ink) {',
@@ -125,17 +131,16 @@
     '  float core = stroke(perp, 2.5);',
     '  float halo = pow(max(0.0, 1.0 - abs(perp) / (4.0 * (0.0056 + along * 0.014))), 3.0);',
     '  float hot = stroke(perp, 1.0);',
-    '  return exp(-along * 0.45) * (mix(ink, vec3(1.0), 0.55 * hot) * core * (0.6 + 0.4 * gHaze) + ink * halo * 0.5 * gHaze);',
+    '  return exp(-along * 0.45) * (mix(ink, vec3(1.0), 0.55 * hot) * core * (0.6 + 0.4 * gHaze) + ink * halo * 0.25 * gHaze);',
     '}',
-    // Beam k of n, lit by the chase while music is heard; the hats glint on a scattered few.
+    // Beam k of n, lit by the chase while music is heard.
     'float lit(float k, float n, float side) {',
     '  float t = n > 1.0 ? k / (n - 1.0) : 0.5;',
     '  float x = (t - tri(uChase * 0.25 + side * 0.5)) * 3.5;',
     '  float run = exp(-x * x);',
-    '  float alt = mod(k + floor(uChase) + side, 2.0);',
+    '  float alt = 0.5 + 0.5 * cos(PI * (k + uChase + side));',
     '  float pat = mix(run, alt, step(0.5, varyOf(gV, 7.0)));',
-    '  float glint = step(0.86, hash(vec2(k + side * 31.0, mod(floor(uTime * 12.0), 997.0))));',
-    '  return mix(1.0, 0.3 + pat, uLive) * (1.0 + 1.4 * uShimmer * glint * uFlash);',
+    '  return mix(1.0, 0.3 + pat, uLive);',
     '}',
     'vec3 fan(vec2 p, vec2 o, float th, float sp, float n, float side) {',
     '  vec2 d = p - o; float r = length(d);',
@@ -153,19 +158,19 @@
     '  }',
     '  return c + inkOf(0.5) * exp(-r / pxw(7.0)) * 0.7;',
     '}',
-    // A tunnel of beams: a hollow cone of rays from the projector, seen from inside, turning and
-    // stepping on a big event; where it meets the haze, its mouth, a ring that opens on the kick.
+    // A tunnel of beams: a hollow cone of rays from the projector, seen from inside, turning by
+    // the clock; where it meets the haze, its mouth, a ring that breathes with the loudness.
     'vec3 tunnel(vec2 p) {',
     '  vec2 d = p - panC() * 0.4; float r = length(d);',
     '  float n = floor(10.0 + uN); float s = TAU / n;',
-    '  float a = atan(d.y, d.x) + uTime * 0.2 + uTurn * s * 0.5 * uMotion;',
+    '  float a = atan(d.y, d.x) + uTime * 0.2;',
     '  float k = floor(a / s + 0.5); float da = a - k * s;',
     '  float ki = mod(k, n);',
-    '  float R = 0.25 + 0.05 * sin(uTime * 0.5) + 0.08 * loud() + (0.09 * uPunch + 0.04 * uSnap) * uMotion;',
+    '  float R = 0.25 + 0.05 * sin(uTime * 0.5) + 0.08 * loud();',
     '  vec3 c = beam(r * sin(da), r * cos(da), inkOf(tri(ki / n * 2.0))) * lit(ki, n, 0.0)',
     '    * (0.35 + 0.75 * smoothstep(0.0, R, r));',
     '  float ring = stroke(r - R, 3.0) + 0.45 * pow(max(0.0, 1.0 - abs(r - R) / pxw(60.0)), 3.0) * gHaze;',
-    '  return c + vivid(mix(inkOf(0.5), gAc, 0.4), 1.4) * ring * (0.5 + 0.3 * uLive + 0.5 * uPunch * uFlash);',
+    '  return c + vivid(mix(inkOf(0.5), gAc, 0.4), 1.4) * ring * (0.5 + 0.3 * uLive);',
     '}',
     // A figure scanned by the galvos: x = sin(A t + delta), y = sin(B t), its ratio this
     // section's, its phase drifting so it turns. The method is algoglyph's Lissajous plate
@@ -198,16 +203,16 @@
     '    if (fp > 0.0) tb -= clamp(f / fp, -0.05, 0.05);',
     '  }',
     '  float d = min(dm, length(liss(tb, A, B, del) - q)) * S;',
-    '  return inkOf(0.5 + 0.5 * sin(uTime * 0.2)) * (stroke(d, 3.0) * (0.85 + 0.4 * uPulse * uFlash)',
+    '  return inkOf(0.5 + 0.5 * sin(uTime * 0.2)) * (stroke(d, 3.0) * 0.85',
     '    + 0.35 * pow(max(0.0, 1.0 - d / pxw(44.0)), 3.0) * gHaze);',
     '}',
     'vec3 show(float kind, float v, vec2 p) {',
     '  gV = v;',
     '  float hw = halfW();',
     // The sweep, locked to the bar while music is heard; a drift by the clock at rest.
-    '  float sw = sin(TAU * uBar) * uLive * uMotion;',
-    '  float dr = sin(uTime * 0.31) * (1.0 - 0.6 * uLive);',
-    '  float sp = (0.3 + 0.25 * vary(2.0) + 0.1 * loud()) * (1.0 + (0.28 * uPunch + 0.14 * uSnap) * uMotion);',
+    '  float sw = 0.15 * sin(TAU * uBar) * uLive * uMotion;',
+    '  float dr = 0.5 * sin(uTime * 0.31) * (1.0 - 0.6 * uLive);',
+    '  float sp = 0.3 + 0.25 * vary(2.0) + 0.1 * loud();',
     '  float x0 = panC().x * 0.5;',
     '  if (kind < 0.5) return fan(p, vec2(x0, -0.58), PI * 0.5 + 0.45 * (dr + sw), sp, uN, 0.0);',
     '  if (kind < 1.5) {',
@@ -220,7 +225,7 @@
     '    + fan(p, vec2(hw * 0.7, 0.58), -PI * 0.5 - 0.3 * (dr + sw), sp * 0.6, m, 1.0));',
     '}',
     'void main() {',
-    '  vec2 p = centred(vUv) * (1.0 - 0.04 * uPunch * uMotion);',
+    '  vec2 p = centred(vUv);',
     '  gHaze = smoke(p);',
     '  gT0 = tone(-1.0); gT1 = tone(0.0); gT2 = tone(1.0); gAc = accentC();',
     '  float kn = kindNow(4.0, 5.0), kp = kindPrev(4.0, 5.0);',
@@ -240,6 +245,11 @@
   // opens and closes, a cross, a wave along the truss, a scissor of alternate heads), the
   // pattern this section's, and the heads swing over to a new section's pattern rather than
   // jump; a chase lights them on the beat; a kick snaps the beams narrower and a little brighter.
+  // Within WCAG 2.3.1 (2026-12-01: 6.5-8 flashes a second at 175 bpm, react 1, density 1, by the
+  // concurrent reading; 1-1.5 after): the pans swing half as far, the gobo's breakup is fixed
+  // in the stage, not in the beam (a beam sweeping at the bar's pace carried its spokes over the
+  // haze at about 13 a second), and the alternate heads of the chase cross-fade over the beat
+  // instead of swapping on it.
   var BEAMS = [
     'uniform float uN;',
     'float gHaze;',
@@ -256,7 +266,7 @@
     'float lit(float i, float u) {',
     '  float x = (u - tri(uChase * 0.25)) * 4.0;',
     '  float run = 0.3 + 0.7 * exp(-x * x);',
-    '  float alt = 0.25 + 0.75 * mod(i + floor(uChase), 2.0);',
+    '  float alt = 0.25 + 0.75 * (0.5 + 0.5 * cos(PI * (i + uChase)));',
     '  float pat = mix(mix(run, alt, step(0.5, varyOf(uPrevVariant, 6.0))),',
     '    mix(run, alt, step(0.5, varyOf(uVariant, 6.0))), morphS());',
     '  return mix(1.0, pat, uLive) * (1.0 + 0.45 * uPunch * uFlash);',
@@ -265,7 +275,7 @@
     '  float u = (i + 0.5) / n;',
     '  vec2 o = vec2(mix(-halfW() * 0.9, halfW() * 0.9, u), 0.47);',
     '  float pan = mix(0.4 * sin(uTime * 0.35 + u * 4.0),',
-    '    mix(panOf(kp, u, i), panOf(kn, u, i), morphS()), uLive * uMotion);',
+    '    mix(panOf(kp, u, i), panOf(kn, u, i), morphS()), 0.5 * uLive * uMotion);',
     '  vec2 d = p - o; float r = length(d);',
     '  float a = wrapA(atan(d.y, d.x) + PI * 0.5 - pan);',
     '  vec3 ink = vivid(tone(u * 2.0 - 1.0), 1.8);',
@@ -278,7 +288,7 @@
     '  float core = exp(-abs(a) / w * 2.2);',
     '  float hot = exp(-abs(a) * r / pxw(3.0)) * 0.5;',
     '  float gk = mix(2.0 + floor(varyOf(uPrevVariant, 4.0) * 3.0), 2.0 + floor(varyOf(uVariant, 4.0) * 3.0), morphS());',
-    '  float g = 0.5 + 0.5 * cos(a / w * PI * gk + uTime * 1.6 * (mod(i, 2.0) * 2.0 - 1.0));',
+    '  float g = 0.5 + 0.5 * cos((a + pan) / w * PI * gk + uTime * 1.6 * (mod(i, 2.0) * 2.0 - 1.0));',
     '  float gobo = mix(1.0, smoothstep(0.3, 0.7, g), smoothstep(0.06, 0.3, r) * (0.4 + 0.5 * secP(5.0)));',
     '  return mix(ink, vec3(1.0), hot) * cone * (0.3 + 0.9 * core) * gobo * exp(-r * 0.5) * (0.3 + 0.7 * gHaze) * on * 1.25 + lens;',
     '}',

@@ -725,6 +725,12 @@
     // with the balance and drifts on a path each section draws anew; the width widens the
     // field. Low stars are large and warm, high ones small and pale; the hats make them twinkle.
     // Density sets the number of stars.
+    // Within WCAG 2.3.1 (2026-12-01, read in linear light: 2.5-4.5 flashes a second by the
+    // concurrent reading at 124 bpm and 3-4 at 175 bpm, react 1, density 1; 0.5-1.5 after): each
+    // of the beat's and the big events' shares of light was halved or dropped, as no single one
+    // was enough (each alone left 2.5-3.5): the beat's surge of speed and the big events' rush
+    // are half as strong, the governed share of a streak's length half as long, the strokes no
+    // longer widen on the beat, and the glow no longer flares on the kick.
     starlane: mode(function (p, g, a, s, q) {
       var G = look(s, q, a, 170), m = G.m, w = p.width, h = p.height, k = G.k, M = Math.min(w, h);
       var count = Math.round(clamp(w * h / 900 * q.density, 120, 2400));
@@ -750,7 +756,7 @@
       var dt = G.dt;
       var steady = 1
         + (0.3 * Math.max(0, m.drive.energy) + 0.45 * Math.max(0, m.drive.level)) * G.mo;
-      var surge = steady + (0.9 * G.pulse - 0.25 * G.pre) * G.mo;
+      var surge = steady + (0.45 * G.pulse - 0.125 * G.pre) * G.mo;
       // The cruise at the tempo's pace (surging on the beat), and the rush of a big event and
       // (about half) of a snare. A streak is light: whatever length the beat and the impulses add
       // obeys the flash gain, and only the steady cruise's length does not. Ungoverned, the big
@@ -758,14 +764,14 @@
       // density 2 (round 2 pass 1 and its fixes).
       var calm = 0.16 * q.speed * m.rate * steady * dt * G.cap;
       var cruise = 0.16 * q.speed * m.rate * surge * dt * G.cap;
-      var rush = (1.1 * G.punch + 0.6 * G.snap) * G.mo * dt * G.cap;
+      var rush = 0.5 * (1.1 * G.punch + 0.6 * G.snap) * G.mo * dt * G.cap;
       var spd = cruise + rush;
-      var streak = calm * (1.5 + 3 * G.ek) + ((cruise - calm + rush) * (1.5 + 3 * G.ek)
+      var streak = calm * (1.5 + 3 * G.ek) + 0.5 * ((cruise - calm + rush) * (1.5 + 3 * G.ek)
         + spd * (5 * G.punch + 3 * G.snap) * G.mo) * G.flash;
       // A glow at the vanishing point, the leading note's colour, as wide and bright as the passage
       // is exposed (the field stayed near black in 63-68 % of the frames, analysis pass 3).
       var glow = g.createRadialGradient(cx, cy, 0, cx, cy, f * (0.4 + 0.35 * G.ek));
-      glow.addColorStop(0, hsle(G.A, G.S, G.L, (0.06 + 0.1 * G.ek + 0.2 * G.punch * G.flash) * G.ex));
+      glow.addColorStop(0, hsle(G.A, G.S, G.L, (0.06 + 0.1 * G.ek) * G.ex));
       glow.addColorStop(1, 'rgba(0,0,0,0)');
       g.fillStyle = glow;
       g.fillRect(0, 0, w, h);
@@ -802,7 +808,7 @@
         g.strokeStyle = hsle(G.H - 25 + tint * 20, G.S * (1 - ff * 0.45), G.L + 8 + ff * 16,
           (0.55 + depth * 0.25 + twinkle) * G.ex);
         g.lineWidth = (0.7 + depth * 0.9) * (1.6 - ff * 0.8) * (1 + 1.2 * Math.pow(band, 1.5) * k)
-          * (1 + 2 * G.ek) * (1 + (0.5 * G.pulse * G.mo + 0.4 * G.snap) * G.flash);
+          * (1 + 2 * G.ek);
         g.stroke();
       }
     }),
