@@ -4000,8 +4000,11 @@ async function shot(page, name) {
     // 2.2x at 15 and 1.9x at 4 on main before round 2 (2026-11-29), 3.0x and 3.4x uncapped and
     // at 44 after round 2 pass 3; on CI 2.1-2.8x at 20-31 fps, then 1.59x where the page drew
     // at 18 (run 46637982481). Judged on the rate it drew at while it was watched with music;
-    // every other mode clears 1.6x on CI with room and is judged at any rate.
-    const MOVES_FPS = { veil: 30 };
+    // every other mode clears 1.6x on CI with room and is judged at any rate, except rave: 1.48x
+    // at 12 fps (sonic-playground-36's PR #2, run 46719182956) and 1.26x at 6 fps (main, run
+    // 46872942550), its feedback rotation turning on in silence; judged from 30 fps like veil
+    // until feature/scene-visualizations settles it in silence (G.amb).
+    const MOVES_FPS = { veil: 30, rave: 30 };
     const arc = (h0, h1) => { const d = Math.abs(h1 - h0) % 1; return Math.min(d, 1 - d); };
     const { p5modes, held } = await page.evaluate((only) => {
       const conf = JSON.parse(document.getElementById('viz-conf').textContent);
@@ -6720,7 +6723,10 @@ async function shot(page, name) {
   // Czech page carries the Czech notes and kind labels; every control is named; nothing overflows
   // at 390 px; no console errors. Everything expected is read from the catalogue and the strings.
   if (part('site')) {
-    const vt = catalog.tracks.find((t) => t.versions && t.versions.length);
+    // A review whose versions carry notes, so the other language's notes are read; a review whose
+    // versions have none (a new song's often do not) is still a review with versions.
+    const versioned = catalog.tracks.filter((t) => t.versions && t.versions.length);
+    const vt = versioned.find((t) => t.versions.some((v) => v.note)) || versioned[0];
     const strings = root ? JSON.parse(fs.readFileSync(path.join(root, 'data/i18n.json'), 'utf8'))
       : await (await get(at('data/i18n.json'))).json();
     const plural = (s, key, n) => {

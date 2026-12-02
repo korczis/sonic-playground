@@ -145,6 +145,10 @@ jobs:
           SMOKE_SWEEP: only
           SMOKE_SHARD: ${{ matrix.shard }}/4
           SMOKE_COVERAGE: ${{ runner.temp }}/coverage/browser.json
+          # The watchdog ends a stuck sweep with its last check and the pages in flight; its
+          # default 35 minutes came after this job's 30, which cancels without that line. A shard
+          # sweeps in 10-12 minutes (18-20 of 30 free, 2026-12-01; test/test_ci_budget.py).
+          SMOKE_TIMEOUT_MS: '1500000'
         run: |
           base_url="$(python3 -c 'import tomllib; print(tomllib.load(open("config.toml", "rb"))["base_url"])')"
           node test/e2e/smoke.cjs --artifact public --as "$base_url"
