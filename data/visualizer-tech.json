@@ -943,7 +943,8 @@
         "symmetry",
         "zoom",
         "react",
-        "hue"
+        "hue",
+        "rays"
       ],
       "concept": "Repeated arches form a radial structure; symmetry and zoom are user controls, bass affects depth and sections blend architectural variants.",
       "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
@@ -1730,6 +1731,291 @@
         "Mapuj ovládání režimu a variantu části skladby na vzor tohoto pódia.",
         "Každý úder vynásob regulátorem záblesků (uFlash) a jas drž na pomalé hlasitosti.",
         "Novou variantu části prolni nebo setři a vykresli snímek pódiové rodiny (bez WebGL záložní režim)."
+      ]
+    },
+    {
+      "id": "wormhole",
+      "title": "Texture-mapped wormhole tunnel",
+      "engine": "gl",
+      "fallback": "starlane",
+      "controls": [
+        "speed",
+        "warp",
+        "react",
+        "hue"
+      ],
+      "concept": "A polar mapping of a neon texture (hexagons or checks) forms a tunnel; rings race out on the beat and the far end sways with the bar, after the tunnels of Amiga and PC intros.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Run every motion on elapsed time and ease the music's drive, so a slow frame rate keeps the same pace.",
+        "Map the mode's controls and the section variant to the demo effect's geometry.",
+        "Scale the light every impulse adds by the flash gain (uFlash) and keep the picture saturated on black.",
+        "Finish in club() for a projector (black stays black, dithered gradients) and render the frame."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Polární mapování neonové textury (šestiúhelníky nebo šachovnice) tvoří tunel; prstence vybíhají na dobu a vzdálený konec se kolébá s taktem, podle tunelů z intr pro Amigu a PC.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Červí díra – vizualizace",
+      "pseudocode": "uv ← (angle(p), depth / radius(p))\ndepth ← depth + speed × warp × deltaTime\nrings ← pulseOnBeat(kick, flashGain)\nsway ← barPhase × motion\ndraw(neonTexture(uv + sway) + rings, keyTriad(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes on elapsed time",
+        "events": "Beat and kick impulses scaled by the flash gain",
+        "structure": "Bar phase and section variants",
+        "render": "Demo pack gl mode; fallback starlane"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Každý pohyb veď uplynulým časem a hudební tah vyhlaď, aby pomalá snímková frekvence držela stejné tempo.",
+        "Mapuj ovládání režimu a variantu části skladby na geometrii demo efektu.",
+        "Světlo každého úderu násob ziskem záblesků (uFlash) a obraz drž sytý na černé.",
+        "Zakonči funkcí club() pro projektor (černá zůstane černá, rozptýlené přechody) a vykresli snímek."
+      ]
+    },
+    {
+      "id": "rotozoom",
+      "title": "Rotozoomed tile texture",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "zoom",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "A tile texture is turned and zoomed, both phase-locked to the bar; in some sections a kaleidoscope folds it, after the rotozoomers of the demoscene.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Run every motion on elapsed time and ease the music's drive, so a slow frame rate keeps the same pace.",
+        "Map the mode's controls and the section variant to the demo effect's geometry.",
+        "Scale the light every impulse adds by the flash gain (uFlash) and keep the picture saturated on black.",
+        "Finish in club() for a projector (black stays black, dithered gradients) and render the frame."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Dlaždicová textura se otáčí a přibližuje, obojí svázané s fází taktu; v některých částech ji skládá kaleidoskop, podle rotozoomerů demoscény.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Rotozoom – vizualizace",
+      "pseudocode": "angle ← barPhase × turn × speed\nscale ← 1 + zoom × ease(barPhase)\nuv ← rotate(p, angle) / scale\nif section folds: uv ← kaleidoFold(uv)\ndraw(tiles(uv), keySplit(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes on elapsed time",
+        "events": "Beat and kick impulses scaled by the flash gain",
+        "structure": "Bar phase and section variants",
+        "render": "Demo pack gl mode; fallback kaleido"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Každý pohyb veď uplynulým časem a hudební tah vyhlaď, aby pomalá snímková frekvence držela stejné tempo.",
+        "Mapuj ovládání režimu a variantu části skladby na geometrii demo efektu.",
+        "Světlo každého úderu násob ziskem záblesků (uFlash) a obraz drž sytý na černé.",
+        "Zakonči funkcí club() pro projektor (černá zůstane černá, rozptýlené přechody) a vykresli snímek."
+      ]
+    },
+    {
+      "id": "rasters",
+      "title": "Copper raster bands",
+      "engine": "gl",
+      "fallback": "tower",
+      "controls": [
+        "density",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "Copper bars become broad, softly edged scan bands circling in depth with a sine band woven through them, with no fine bars that alias or flicker on a projector.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Run every motion on elapsed time and ease the music's drive, so a slow frame rate keeps the same pace.",
+        "Map the mode's controls and the section variant to the demo effect's geometry.",
+        "Scale the light every impulse adds by the flash gain (uFlash) and keep the picture saturated on black.",
+        "Finish in club() for a projector (black stays black, dithered gradients) and render the frame."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Měděné pruhy se mění v široké, měkce ohraničené pásy kroužící v hloubce, jimiž se proplétá sinusový pás; žádné tenké pruhy, které by na projektoru zrnily nebo blikaly.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Rastry – vizualizace",
+      "pseudocode": "for band in density bands:\n  y ← sin(phase(band) + time × speed) × depthScale\n  light ← softBand(y, width) × smooth(level)\nwoven ← sineBand(time, mid)\ndraw(sum(light) + woven, keyAnalog(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes on elapsed time",
+        "events": "Beat and kick impulses scaled by the flash gain",
+        "structure": "Bar phase and section variants",
+        "render": "Demo pack gl mode; fallback tower"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Každý pohyb veď uplynulým časem a hudební tah vyhlaď, aby pomalá snímková frekvence držela stejné tempo.",
+        "Mapuj ovládání režimu a variantu části skladby na geometrii demo efektu.",
+        "Světlo každého úderu násob ziskem záblesků (uFlash) a obraz drž sytý na černé.",
+        "Zakonči funkcí club() pro projektor (černá zůstane černá, rozptýlené přechody) a vykresli snímek."
+      ]
+    },
+    {
+      "id": "twister",
+      "title": "Twisted column",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "A column of square cross-section twists along its height, its faces shaded by how far they turn towards the viewer; three columns appear on a drop.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Run every motion on elapsed time and ease the music's drive, so a slow frame rate keeps the same pace.",
+        "Map the mode's controls and the section variant to the demo effect's geometry.",
+        "Scale the light every impulse adds by the flash gain (uFlash) and keep the picture saturated on black.",
+        "Finish in club() for a projector (black stays black, dithered gradients) and render the frame."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Sloup se čtvercovým průřezem se kroutí po své výšce a jeho stěny jsou stínované podle toho, jak moc se natáčejí k divákovi; při dropu se objeví tři sloupy.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Twister – vizualizace",
+      "pseudocode": "for y in rows:\n  twist ← y × detail + time × speed + drive(mid)\n  faces ← squareSection(twist)\n  shade ← facing(faces)\ncolumns ← drop ? 3 : 1\ndraw(columns × shaded faces, keyComplement(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes on elapsed time",
+        "events": "Beat and kick impulses scaled by the flash gain",
+        "structure": "Bar phase and section variants",
+        "render": "Demo pack gl mode; fallback kaleido"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Každý pohyb veď uplynulým časem a hudební tah vyhlaď, aby pomalá snímková frekvence držela stejné tempo.",
+        "Mapuj ovládání režimu a variantu části skladby na geometrii demo efektu.",
+        "Světlo každého úderu násob ziskem záblesků (uFlash) a obraz drž sytý na černé.",
+        "Zakonči funkcí club() pro projektor (černá zůstane černá, rozptýlené přechody) a vykresli snímek."
+      ]
+    },
+    {
+      "id": "glenz",
+      "title": "Glenz vector polyhedra",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "Translucent polyhedra are drawn with both faces as additive glass, nested and morphing between the cube, octahedron, dodecahedron and icosahedron, after the glenz vectors of the demoscene.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Run every motion on elapsed time and ease the music's drive, so a slow frame rate keeps the same pace.",
+        "Map the mode's controls and the section variant to the demo effect's geometry.",
+        "Scale the light every impulse adds by the flash gain (uFlash) and keep the picture saturated on black.",
+        "Finish in club() for a projector (black stays black, dithered gradients) and render the frame."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Průsvitné mnohostěny se kreslí oběma stranami jako aditivní sklo, vnořené do sebe a přelévající se mezi krychlí, osmistěnem, dvanáctistěnem a dvacetistěnem, podle glenz vektorů demoscény.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Glenz – vizualizace",
+      "pseudocode": "shape ← morph(cube, octahedron, dodecahedron, icosahedron, section)\nfor shell in nested(detail):\n  faces ← project(rotate(shape, time × speed))\n  glass ← additive(front + back faces)\ndraw(glass × flashGain, keyTriad(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes on elapsed time",
+        "events": "Beat and kick impulses scaled by the flash gain",
+        "structure": "Bar phase and section variants",
+        "render": "Demo pack gl mode; fallback kaleido"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Každý pohyb veď uplynulým časem a hudební tah vyhlaď, aby pomalá snímková frekvence držela stejné tempo.",
+        "Mapuj ovládání režimu a variantu části skladby na geometrii demo efektu.",
+        "Světlo každého úderu násob ziskem záblesků (uFlash) a obraz drž sytý na černé.",
+        "Zakonči funkcí club() pro projektor (černá zůstane černá, rozptýlené přechody) a vykresli snímek."
       ]
     }
   ],
@@ -2653,7 +2939,8 @@
         "symmetry",
         "zoom",
         "react",
-        "hue"
+        "hue",
+        "rays"
       ],
       "concept": "Repeated arches form a radial structure; symmetry and zoom are user controls, bass affects depth and sections blend architectural variants.",
       "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
@@ -3440,6 +3727,291 @@
         "Mapuj ovládání režimu a variantu části skladby na vzor tohoto pódia.",
         "Každý úder vynásob regulátorem záblesků (uFlash) a jas drž na pomalé hlasitosti.",
         "Novou variantu části prolni nebo setři a vykresli snímek pódiové rodiny (bez WebGL záložní režim)."
+      ]
+    },
+    "wormhole": {
+      "id": "wormhole",
+      "title": "Texture-mapped wormhole tunnel",
+      "engine": "gl",
+      "fallback": "starlane",
+      "controls": [
+        "speed",
+        "warp",
+        "react",
+        "hue"
+      ],
+      "concept": "A polar mapping of a neon texture (hexagons or checks) forms a tunnel; rings race out on the beat and the far end sways with the bar, after the tunnels of Amiga and PC intros.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Run every motion on elapsed time and ease the music's drive, so a slow frame rate keeps the same pace.",
+        "Map the mode's controls and the section variant to the demo effect's geometry.",
+        "Scale the light every impulse adds by the flash gain (uFlash) and keep the picture saturated on black.",
+        "Finish in club() for a projector (black stays black, dithered gradients) and render the frame."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Polární mapování neonové textury (šestiúhelníky nebo šachovnice) tvoří tunel; prstence vybíhají na dobu a vzdálený konec se kolébá s taktem, podle tunelů z intr pro Amigu a PC.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Červí díra – vizualizace",
+      "pseudocode": "uv ← (angle(p), depth / radius(p))\ndepth ← depth + speed × warp × deltaTime\nrings ← pulseOnBeat(kick, flashGain)\nsway ← barPhase × motion\ndraw(neonTexture(uv + sway) + rings, keyTriad(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes on elapsed time",
+        "events": "Beat and kick impulses scaled by the flash gain",
+        "structure": "Bar phase and section variants",
+        "render": "Demo pack gl mode; fallback starlane"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Každý pohyb veď uplynulým časem a hudební tah vyhlaď, aby pomalá snímková frekvence držela stejné tempo.",
+        "Mapuj ovládání režimu a variantu části skladby na geometrii demo efektu.",
+        "Světlo každého úderu násob ziskem záblesků (uFlash) a obraz drž sytý na černé.",
+        "Zakonči funkcí club() pro projektor (černá zůstane černá, rozptýlené přechody) a vykresli snímek."
+      ]
+    },
+    "rotozoom": {
+      "id": "rotozoom",
+      "title": "Rotozoomed tile texture",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "zoom",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "A tile texture is turned and zoomed, both phase-locked to the bar; in some sections a kaleidoscope folds it, after the rotozoomers of the demoscene.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Run every motion on elapsed time and ease the music's drive, so a slow frame rate keeps the same pace.",
+        "Map the mode's controls and the section variant to the demo effect's geometry.",
+        "Scale the light every impulse adds by the flash gain (uFlash) and keep the picture saturated on black.",
+        "Finish in club() for a projector (black stays black, dithered gradients) and render the frame."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Dlaždicová textura se otáčí a přibližuje, obojí svázané s fází taktu; v některých částech ji skládá kaleidoskop, podle rotozoomerů demoscény.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Rotozoom – vizualizace",
+      "pseudocode": "angle ← barPhase × turn × speed\nscale ← 1 + zoom × ease(barPhase)\nuv ← rotate(p, angle) / scale\nif section folds: uv ← kaleidoFold(uv)\ndraw(tiles(uv), keySplit(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes on elapsed time",
+        "events": "Beat and kick impulses scaled by the flash gain",
+        "structure": "Bar phase and section variants",
+        "render": "Demo pack gl mode; fallback kaleido"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Každý pohyb veď uplynulým časem a hudební tah vyhlaď, aby pomalá snímková frekvence držela stejné tempo.",
+        "Mapuj ovládání režimu a variantu části skladby na geometrii demo efektu.",
+        "Světlo každého úderu násob ziskem záblesků (uFlash) a obraz drž sytý na černé.",
+        "Zakonči funkcí club() pro projektor (černá zůstane černá, rozptýlené přechody) a vykresli snímek."
+      ]
+    },
+    "rasters": {
+      "id": "rasters",
+      "title": "Copper raster bands",
+      "engine": "gl",
+      "fallback": "tower",
+      "controls": [
+        "density",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "Copper bars become broad, softly edged scan bands circling in depth with a sine band woven through them, with no fine bars that alias or flicker on a projector.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Run every motion on elapsed time and ease the music's drive, so a slow frame rate keeps the same pace.",
+        "Map the mode's controls and the section variant to the demo effect's geometry.",
+        "Scale the light every impulse adds by the flash gain (uFlash) and keep the picture saturated on black.",
+        "Finish in club() for a projector (black stays black, dithered gradients) and render the frame."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Měděné pruhy se mění v široké, měkce ohraničené pásy kroužící v hloubce, jimiž se proplétá sinusový pás; žádné tenké pruhy, které by na projektoru zrnily nebo blikaly.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Rastry – vizualizace",
+      "pseudocode": "for band in density bands:\n  y ← sin(phase(band) + time × speed) × depthScale\n  light ← softBand(y, width) × smooth(level)\nwoven ← sineBand(time, mid)\ndraw(sum(light) + woven, keyAnalog(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes on elapsed time",
+        "events": "Beat and kick impulses scaled by the flash gain",
+        "structure": "Bar phase and section variants",
+        "render": "Demo pack gl mode; fallback tower"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Každý pohyb veď uplynulým časem a hudební tah vyhlaď, aby pomalá snímková frekvence držela stejné tempo.",
+        "Mapuj ovládání režimu a variantu části skladby na geometrii demo efektu.",
+        "Světlo každého úderu násob ziskem záblesků (uFlash) a obraz drž sytý na černé.",
+        "Zakonči funkcí club() pro projektor (černá zůstane černá, rozptýlené přechody) a vykresli snímek."
+      ]
+    },
+    "twister": {
+      "id": "twister",
+      "title": "Twisted column",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "A column of square cross-section twists along its height, its faces shaded by how far they turn towards the viewer; three columns appear on a drop.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Run every motion on elapsed time and ease the music's drive, so a slow frame rate keeps the same pace.",
+        "Map the mode's controls and the section variant to the demo effect's geometry.",
+        "Scale the light every impulse adds by the flash gain (uFlash) and keep the picture saturated on black.",
+        "Finish in club() for a projector (black stays black, dithered gradients) and render the frame."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Sloup se čtvercovým průřezem se kroutí po své výšce a jeho stěny jsou stínované podle toho, jak moc se natáčejí k divákovi; při dropu se objeví tři sloupy.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Twister – vizualizace",
+      "pseudocode": "for y in rows:\n  twist ← y × detail + time × speed + drive(mid)\n  faces ← squareSection(twist)\n  shade ← facing(faces)\ncolumns ← drop ? 3 : 1\ndraw(columns × shaded faces, keyComplement(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes on elapsed time",
+        "events": "Beat and kick impulses scaled by the flash gain",
+        "structure": "Bar phase and section variants",
+        "render": "Demo pack gl mode; fallback kaleido"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Každý pohyb veď uplynulým časem a hudební tah vyhlaď, aby pomalá snímková frekvence držela stejné tempo.",
+        "Mapuj ovládání režimu a variantu části skladby na geometrii demo efektu.",
+        "Světlo každého úderu násob ziskem záblesků (uFlash) a obraz drž sytý na černé.",
+        "Zakonči funkcí club() pro projektor (černá zůstane černá, rozptýlené přechody) a vykresli snímek."
+      ]
+    },
+    "glenz": {
+      "id": "glenz",
+      "title": "Glenz vector polyhedra",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "Translucent polyhedra are drawn with both faces as additive glass, nested and morphing between the cube, octahedron, dodecahedron and icosahedron, after the glenz vectors of the demoscene.",
+      "features": "bass, mid, high, kick/snare, flux, beat phase, key confidence and section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame.",
+        "Run every motion on elapsed time and ease the music's drive, so a slow frame rate keeps the same pace.",
+        "Map the mode's controls and the section variant to the demo effect's geometry.",
+        "Scale the light every impulse adds by the flash gain (uFlash) and keep the picture saturated on black.",
+        "Finish in club() for a projector (black stays black, dithered gradients) and render the frame."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Průsvitné mnohostěny se kreslí oběma stranami jako aditivní sklo, vnořené do sebe a přelévající se mezi krychlí, osmistěnem, dvanáctistěnem a dvacetistěnem, podle glenz vektorů demoscény.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Glenz – vizualizace",
+      "pseudocode": "shape ← morph(cube, octahedron, dodecahedron, icosahedron, section)\nfor shell in nested(detail):\n  faces ← project(rotate(shape, time × speed))\n  glass ← additive(front + back faces)\ndraw(glass × flashGain, keyTriad(key))",
+      "mapping": {
+        "continuous": "Smoothed band envelopes on elapsed time",
+        "events": "Beat and kick impulses scaled by the flash gain",
+        "structure": "Bar phase and section variants",
+        "render": "Demo pack gl mode; fallback kaleido"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok.",
+        "Každý pohyb veď uplynulým časem a hudební tah vyhlaď, aby pomalá snímková frekvence držela stejné tempo.",
+        "Mapuj ovládání režimu a variantu části skladby na geometrii demo efektu.",
+        "Světlo každého úderu násob ziskem záblesků (uFlash) a obraz drž sytý na černé.",
+        "Zakonči funkcí club() pro projektor (černá zůstane černá, rozptýlené přechody) a vykresli snímek."
       ]
     }
   }

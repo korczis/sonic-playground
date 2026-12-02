@@ -8,6 +8,10 @@
 {#- The family files of the modes that have one (data/visualizer.json "packs", a mode's "pack"):
     static/js/viz-<pack>.js, each loaded only when one of its modes is shown (static/js/visualizer.js
     loadMode). -#}
+{#- The sets of the show model (data/visualizer-sets.json): cues chained on the music, played by
+    ?viz.set=<id>, the HUD or S (static/js/visualizer.js). -#}
+{%- set vsets = load_data(path="data/visualizer-sets.json") %}
+<script type="application/json" id="viz-sets">{{ vsets | json_encode | replace(from="<", to="\\u003c") | safe }}</script>
 <script type="application/json" id="viz-packs">{ {%- for k in vz.packs %}"{{ k }}": "{{ get_url(path="js/viz-" ~ k ~ ".js", cachebust=true) }}"{% if not loop.last %}, {% endif %}{% endfor -%} }</script>
 {#- The fullscreen visualiser (static/js/visualizer.js), outside #main-content like the player so
     the router never swaps it. It lies over the page and under the player (z 35: the queue and the
@@ -62,6 +66,11 @@
       <div>
         <p id="viz-modes-label" class="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-400" data-i18n="viz.modes">{{ l["viz.modes"] }}</p>
         {%- for group in vz.groups %}
+        {#- A group whose every mode is withheld (data/visualizer.json "safety") is not shown: an
+            empty heading over an empty radiogroup. -#}
+        {%- set_global offered = false %}
+        {%- for m in vz.modes %}{% if m.group == group and m.id not in vz.safety.withheld %}{% set_global offered = true %}{% endif %}{% endfor %}
+        {%- if offered %}
         <p id="viz-group-{{ group }}" class="mb-1.5 mt-3 text-[11px] font-medium uppercase tracking-wider text-gray-400" data-i18n="viz.group.{{ group }}">{{ l["viz.group." ~ group] }}</p>
         <div role="radiogroup" aria-labelledby="viz-modes-label viz-group-{{ group }}" class="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
           {#- A mode withheld for photosensitivity (data/visualizer.json "safety") is not offered. -#}
@@ -72,6 +81,7 @@
           </button>
           {%- endif %}{% endfor %}
         </div>
+        {%- endif %}
         {%- endfor %}
       </div>
       <div>
@@ -130,6 +140,57 @@
         <p data-viz-status data-i18n="viz.status_clock" class="mt-2 text-xs text-gray-300">{{ l["viz.status_clock"] }}</p>
         <p data-viz-fallback hidden class="mt-2 text-xs text-amber-300" data-i18n="viz.fallback">{{ l["viz.fallback"] }}</p>
       </div>
+      {#- Everything the picture can do, documented from the same data (templates/visualizer-docs.html). -#}
+      <a href="{{ get_url(path="@/pages/visualizer.md", lang=lang) }}" data-viz-docs data-follows-page="viz-docs-settings" class="inline-flex min-h-10 items-center text-sm font-medium text-primary-300 underline-offset-2 hover:underline focus:outline-none focus:ring-2 focus:ring-primary-400" data-i18n="viz.docs_link">{{ l["viz.docs_link"] }}</a>
     </div>
   </div>
+  {#- The operator's HUD (static/js/viz-hud.js renders it from data/visualizer.json): hidden, out of
+      the tab order and the accessibility tree, until the key table's "hud" (H), ?viz.hud=1 or the
+      remembered choice shows it. Beside the cluster, never over the playing video (the video panel
+      lies above the whole picture, z 40). Its readouts change many times a second, so nothing in it
+      is a live region; the key's action is said once in [data-viz-live]. -#}
+  <section id="visualizer-hud" hidden aria-labelledby="viz-hud-title" class="absolute right-0 top-0 m-3 max-h-[calc(100dvh-7.5rem)] w-[min(22rem,calc(100vw-1.5rem))] space-y-3 overflow-y-auto overscroll-contain rounded-2xl bg-gray-900/85 p-3 text-xs text-gray-200 shadow-2xl shadow-black/50 ring-1 ring-white/15 backdrop-blur-md sm:m-4">
+    <div class="flex items-center justify-between gap-2">
+      <h2 id="viz-hud-title" class="text-xs font-semibold uppercase tracking-wider text-gray-400" data-i18n="viz.hud">{{ l["viz.hud"] }}</h2>
+      <a href="{{ get_url(path="@/pages/visualizer.md", lang=lang) }}" data-follows-page="viz-docs-hud" class="inline-flex min-h-10 items-center rounded-lg px-2 text-xs font-medium text-primary-300 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-primary-400" data-i18n="viz.hud_docs">{{ l["viz.hud_docs"] }}</a>
+    </div>
+    <dl data-viz-hud-mode class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1"></dl>
+    <div>
+      <p id="viz-hud-params-label" class="mb-1 text-[11px] font-medium uppercase tracking-wider text-gray-400" data-i18n="viz.params">{{ l["viz.params"] }}</p>
+      <div data-viz-hud-params role="group" aria-labelledby="viz-hud-params-label" class="space-y-1"></div>
+      <div class="mt-2 flex flex-wrap gap-1.5">
+        <button type="button" data-viz-hud-act="param_reset" class="min-h-10 rounded-lg px-2.5 py-1.5 text-xs font-medium text-gray-200 ring-1 ring-inset ring-white/15 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-primary-400" data-i18n="viz.key.param_reset">{{ l["viz.key.param_reset"] }}</button>
+        <button type="button" data-viz-hud-act="randomise" class="min-h-10 rounded-lg px-2.5 py-1.5 text-xs font-medium text-gray-200 ring-1 ring-inset ring-white/15 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-primary-400" data-i18n="viz.key.randomise">{{ l["viz.key.randomise"] }}</button>
+      </div>
+    </div>
+    <div>
+      <p class="mb-1 text-[11px] font-medium uppercase tracking-wider text-gray-400" data-i18n="viz.hud_analysis">{{ l["viz.hud_analysis"] }}</p>
+      <dl data-viz-hud-readouts class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 font-mono tabular-nums"></dl>
+    </div>
+    <div>
+      <label for="viz-hud-set" class="mb-1 block text-[11px] font-medium uppercase tracking-wider text-gray-400" data-i18n="viz.hud_set">{{ l["viz.hud_set"] }}</label>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <select id="viz-hud-set" data-viz-hud-set class="block min-h-10 rounded-lg border border-white/15 bg-gray-800 px-2 py-1.5 text-xs text-white focus:border-primary-500 focus:ring-primary-500">
+          {%- for x in vsets.sets %}
+          <option value="{{ x.id }}" data-i18n="viz.set.{{ x.id }}">{{ l["viz.set." ~ x.id] }}</option>
+          {%- endfor %}
+        </select>
+        <button type="button" data-viz-hud-act="set_toggle" class="min-h-10 rounded-lg bg-primary-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-300" data-i18n="viz.key.set_toggle">{{ l["viz.key.set_toggle"] }}</button>
+        <button type="button" data-viz-hud-act="cue_next" class="min-h-10 rounded-lg px-2.5 py-1.5 text-xs font-medium text-gray-200 ring-1 ring-inset ring-white/15 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-primary-400" data-i18n="viz.key.cue_next">{{ l["viz.key.cue_next"] }}</button>
+      </div>
+      <p data-viz-hud-cue class="mt-1 font-mono tabular-nums text-gray-300"></p>
+    </div>
+    <div>
+      <p class="mb-1 text-[11px] font-medium uppercase tracking-wider text-gray-400" data-i18n="viz.hud_overlays">{{ l["viz.hud_overlays"] }}</p>
+      <div data-viz-hud-overlays role="group" aria-label="{{ l["viz.hud_overlays"] }}" data-i18n-aria-label="viz.hud_overlays" class="flex flex-wrap gap-1.5">
+        {%- for o in vz.overlays %}
+        <button type="button" data-viz-hud-overlay="{{ o.id }}" aria-pressed="false" class="min-h-10 rounded-lg px-2.5 py-1.5 text-xs font-medium text-gray-200 ring-1 ring-inset ring-white/15 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-primary-400 aria-pressed:bg-white aria-pressed:text-gray-900" data-i18n="viz.overlay.{{ o.id }}">{{ l["viz.overlay." ~ o.id] }}</button>
+        {%- endfor %}
+      </div>
+    </div>
+    <div>
+      <p class="mb-1 text-[11px] font-medium uppercase tracking-wider text-gray-400" data-i18n="viz.hud_keys">{{ l["viz.hud_keys"] }}</p>
+      <dl data-viz-hud-keys class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1"></dl>
+    </div>
+  </section>
 </div>

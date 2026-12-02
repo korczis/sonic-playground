@@ -55,6 +55,9 @@ EXTRA = CONTRACT["properties"]["extra"]["properties"]
 CONCEPT_CATEGORIES = json.loads((ROOT / "data" / "concept.schema.json").read_text(encoding="utf-8"))[
     "properties"]["category"]["enum"]
 VIZ = json.loads((ROOT / "data" / "visualizer.json").read_text(encoding="utf-8"))
+VIZ_SETS = json.loads((ROOT / "data" / "visualizer-sets.json").read_text(encoding="utf-8"))
+# Every parameter: the vocabulary's and each mode's own ({name, ...} among its params).
+VIZ_PARAMS = list(VIZ["params"]) + [p["name"] for m in VIZ["modes"] for p in m["params"] if isinstance(p, dict)]
 # The Connections card (ADR 0008): its groups, relation types and provenance classes are the
 # enums of the graph's contract (data/graph.schema.json), so a new one needs its strings.
 GRAPH_DEFS = json.loads((ROOT / "data" / "graph.schema.json").read_text(encoding="utf-8"))["$defs"]
@@ -89,8 +92,24 @@ DYNAMIC = {
     # The visualiser's modes and live controls, one list (data/visualizer.json): names and hints
     # in the settings, the parameters' labels beside their sliders.
     "viz.mode.": [m["id"] for m in VIZ["modes"]], "viz.hint.": [m["id"] for m in VIZ["modes"]],
-    "viz.param.": list(VIZ["params"]),
+    "viz.param.": VIZ_PARAMS, "viz.param_doc.": VIZ_PARAMS,
     "viz.group.": list(VIZ["groups"]),
+    # The hidden controls, overlays and show model (data/visualizer.json, data/visualizer-sets.json):
+    # each action's, overlay's, set's, transition's and URL key's words, rendered from the data by
+    # static/js/viz-hud.js, static/js/viz-overlay.js, templates/visualizer-docs.html and
+    # scripts/viz-docs.py.
+    "viz.key.": list(VIZ["keys"]) + ["overlay"],
+    "viz.overlay.": [o["id"] for o in VIZ["overlays"]], "viz.overlay_doc.": [o["id"] for o in VIZ["overlays"]],
+    "viz.set.": [x["id"] for x in VIZ_SETS["sets"]],
+    "viz.transition.": list(VIZ["show"]["transitions"]), "viz.transition_doc.": list(VIZ["show"]["transitions"]),
+    "viz.length.": VIZ["show"]["lengths"], "viz.until.": VIZ["show"]["until"],
+    "viz.url.": list(VIZ["url"].values()),
+    "viz.engine.": ["gl", "p5"], "viz.note.": [str(n) for n in range(12)],
+    "viz.onset.": ["kick", "snare", "hat"],
+    "viz.hud_source_": ["tab", "system", "device", "mic", "clock", "remote"],
+    "vdocs.when.": ["open", "hud", "set"], "vdocs.hack_": ["mode", "param", "overlay", "set", "key"],
+    "vdocs.via.": sorted({t["via"] for t in VIZ["show"]["transitions"].values()}),
+    "vdocs.at.": ["top-left", "top", "top-right", "left", "right", "bottom-left", "bottom", "bottom-right"],
     "yearbook.page_": ["title", "description"],  # scripts/catalog.py, the derived yearbook pages
     # The facet list pages (templates/components.html facet_views, static/js/facets.js): their
     # views, sorts and table columns, and the group names of every facet that has groups

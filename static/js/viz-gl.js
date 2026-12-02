@@ -561,6 +561,7 @@
     // by the fold that came closest and glowing with its band, rays through the glass, leading
     // that glints on the beat.
     cathedral: [
+      'uniform float uRays;',
       'void main() {',
       '  vec2 cp = centred(vUv) - panC() * 0.3;',
       '  vec2 p = cp * 1.5 / uZoom * (1.0 - 0.06 * uPunch * uMotion);',
@@ -587,7 +588,8 @@
       // was even: the outer panes dimmed to a third took the window from a mean luminance of .138
       // to .087 on rock (round 2 pass 2), so the middle carries the light they gave up; it is
       // still four times the edge.
-      '  glass *= 0.18 + (1.2 + 1.0 * sin(ca * n * 2.0 + uTime * 0.3)) * exp(-length(cp) * 2.4);',
+      // The rays per mirrored part: the mode's own parameter "rays" (data/visualizer.json).
+      '  glass *= 0.18 + (1.2 + 1.0 * sin(ca * n * uRays + uTime * 0.3)) * exp(-length(cp) * 2.4);',
       '  float ld = 1.0 - smoothstep(0.0, 0.007, lead);',
       '  vec3 col = glass * (1.0 - ld * 0.9) + mix(vec3(1.0, 0.92, 0.75), accentC(), 0.4) * ld * (0.006 + (0.3 * uPunch + 0.1 * uPulse) * uFlash);',
       '  col += accentC() * 0.14 * (0.3 + 0.6 * uExpo + 0.3 * max(uBass, 0.0) * uFlash) * exp(-dot(cp, cp) * 8.0);',
@@ -1412,6 +1414,8 @@
 
     var id = '';
     var mode = null;
+    /** The mode's parameters beyond the shared uniforms: uniform name -> parameter (bindings()). */
+    var bound = /** @type {Record<string, string>} */ ({});
     var level = 0;          // index into SCALES
     var slow = 0;           // an average of the frame's length, in ms
     var calmSince = performance.now();
@@ -1656,6 +1660,10 @@
         // targets again inside a mode nothing will dispose (a review, 2026-11-23).
         mode = null;
         size();
+        // The mode's own parameters as uniforms, made before it builds: every material it makes
+        // shares them (material() copies ctx.U's uniform objects).
+        bound = bindings(next);
+        Object.keys(bound).forEach(function (u) { if (!ctx.U[u]) ctx.U[u] = { value: 0 }; });
         // A mode that cannot be built draws nothing and says why, once, in the console.
         try { mode = MODES[next](ctx); } catch (e) { mode = null; console.error('viz-gl: ' + next, e); }
         renderer.setRenderTarget(null);
@@ -1666,6 +1674,10 @@
         adapt(a.dt);
         updateSpectrum(a);
         updateUniforms(a, s);
+        Object.keys(bound).forEach(function (u) {
+          var v = s.params[bound[u]];
+          if (typeof v === 'number') ctx.U[u].value = v;
+        });
         mode.frame(a, s);
         dim(s.m.gain);
       },
@@ -1691,13 +1703,35 @@
   }
 
   /**
+   * The parameters a mode reads as uniforms beyond the shared ones: its own parameters (a mode's
+   * {name, ...} in data/visualizer.json "params") as u<Name>, inferred, and whatever its family
+   * maps with define(id, {uniforms: {uName: 'param'}}), which wins. The vocabulary's parameters
+   * reach every mode through the shared uniforms (uWarp, uTrails, ...; updateUniforms).
+   * @param {string} id @returns {Record<string, string>}
+   */
+  function bindings(id) {
+    var out = /** @type {Record<string, string>} */ ({});
+    var V = window.SonicVisualizer;
+    var conf = V && V.registry ? V.registry().conf : null;
+    var m = conf && conf.modes.filter(function (x) { return x.id === id; })[0];
+    (m ? m.params : []).forEach(function (k) {
+      if (conf.params[k] && conf.params[k].own) out['u' + k.charAt(0).toUpperCase() + k.slice(1)] = k;
+    });
+    return Object.assign(out, UNIFORMS[id] || {});
+  }
+  /** A family's declared uniform -> parameter maps (define's spec.uniforms). */
+  var UNIFORMS = /** @type {Record<string, Record<string, string>>} */ ({});
+
+  /**
    * A mode from a family file (static/js/viz-<pack>.js, the mode's "pack" in data/visualizer.json),
    * loaded after this one, only when one of its modes is shown. spec.palette is the mode's place
    * on the wheel as PALETTE holds it ([offset in turns, [harmony a, harmony b]]); spec.heavy starts
    * it at a lower resolution; spec.build(ctx) returns {frame(a, s), resize(W, H), dispose()}, as
    * every mode here does. A family file builds with SonicVizGL.kit, never its own copy of it.
+   * spec.uniforms maps a uniform of its shaders to a parameter ({uSpin: 'speed'}); a mode's own
+   * parameter needs none when its uniform is u<Name> (bindings()). Each is set every frame.
    * @param {string} id
-   * @param {{palette: [number, number[]], heavy?: boolean, build: (ctx: any) => {frame: Function, resize: Function, dispose: Function}}} spec
+   * @param {{palette: [number, number[]], heavy?: boolean, uniforms?: Record<string, string>, build: (ctx: any) => {frame: Function, resize: Function, dispose: Function}}} spec
    */
   function define(id, spec) {
     if (MODES[id]) throw new Error('viz-gl: ' + id + ' is defined twice');
@@ -1706,6 +1740,7 @@
     }
     MODES[id] = spec.build;
     PALETTE[id] = spec.palette;
+    if (spec.uniforms) UNIFORMS[id] = spec.uniforms;
     if (spec.heavy) HEAVY[id] = 1;
     IDS.push(id);
   }

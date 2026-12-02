@@ -132,6 +132,13 @@ def page(lang: str, title: str, links: tuple[str, ...] | list[str] = (), raw: st
             f'<body><main id="main">{anchors}{raw}</main></body></html>')
 
 
+# What every built page embeds for the visualiser (templates/partials/visualizer.html).
+VIZ_EMBEDS = "".join(
+    f'<script type="application/json" id="{id_}">'
+    + (ROOT / "data" / name).read_text(encoding="utf-8").replace("<", "\\u003c") + "</script>"
+    for id_, name in (("viz-conf", "visualizer.json"), ("viz-sets", "visualizer-sets.json")))
+
+
 def site(dir_: Path, extra: dict[str, str] | None = None) -> Path:
     """A built site of one page of every kind: path -> its HTML (and the data og.cjs reads)."""
     for name in ("catalog.json", "i18n.json", "images.json"):
@@ -158,6 +165,8 @@ def site(dir_: Path, extra: dict[str, str] | None = None) -> Path:
         "cs/author/": page("cs", "Autor"),
         "visualizations/": page("en", "Music driven visualizers"),
         "cs/visualizations/liquid/": page("cs", "Tekutina – vizualizace"),
+        # The visualiser's docs page: its card reads the registry and the sets the page embeds.
+        "cs/visualizer/": page("cs", "Vizualizace", raw=VIZ_EMBEDS),
         **(extra or {}),
     }
     for rel, text in pages.items():
@@ -240,8 +249,9 @@ class Plan(unittest.TestCase):
         self.assertEqual((year["kind"], year["year"]), ("yearbook", YEAR["year"]))
         self.assertEqual(year["tracks"], [YEAR_TRACK] if BY_SOURCE[YEAR_TRACK].get("youtube") else [])
         for key, kind in [("cs-yearbook", "yearbooks"), ("archive", "archive"), ("cs-insights", "insights"),
-                          ("welcome", "welcome"), ("cs-author", "author"), ("404", "404"),
-                          ("visualizations", "visualizer"), ("cs-visualizations-liquid", "visualizer")]:
+                          ("welcome", "welcome"), ("cs-author", "author"), ("cs-visualizer", "visualizer"),
+                          ("404", "404"), ("visualizations", "visualizations"),
+                          ("cs-visualizations-liquid", "visualizations")]:
             self.assertEqual(cards[key]["kind"], kind, key)
         self.assertGreaterEqual(len(cards["welcome"]["tracks"]), 6)
         guide = cards["cs-visualizations-liquid"]

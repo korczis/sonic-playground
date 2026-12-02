@@ -18,7 +18,9 @@ class VisualizerTechnicalPages(unittest.TestCase):
         for mode in REGISTRY["modes"]:
             record = TECH["by_id"][mode["id"]]
             self.assertEqual(record["engine"], mode["engine"], mode["id"])
-            self.assertEqual(record["controls"], mode["params"], mode["id"])
+            # A control is a shared parameter's name or a mode's own parameter ({"name": ...}).
+            names = [p if isinstance(p, str) else p["name"] for p in mode["params"]]
+            self.assertEqual(record["controls"], names, mode["id"])
             for field in ("concept", "concept_cs", "pseudocode", "algorithm", "algorithm_cs", "flow", "flow_cs"):
                 self.assertTrue(record[field], f"{mode['id']}: missing {field}")
             for suffix in (".md", ".cs.md"):

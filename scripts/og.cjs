@@ -476,6 +476,32 @@ function insightsCard(c, html) {
   return { body, data: { title, tracks: [], genres: top.map((x) => x.term) } };
 }
 
+// The visualiser's documentation (/visualizer/): its own numbers, read from the registry and the
+// sets the page embeds (#viz-conf, #viz-sets): the modes a reader is offered, the keys, the
+// overlays and the sets.
+function embedded(html, id) {
+  const m = html.match(new RegExp(`<script type="application/json" id="${id}">([\\s\\S]*?)</script>`));
+  return m ? JSON.parse(m[1]) : null;
+}
+function visualizerCard(c, html) {
+  const { lang } = c;
+  const conf = embedded(html, 'viz-conf');
+  const sets = embedded(html, 'viz-sets');
+  const withheld = (conf.safety || {}).withheld || {};
+  const chips = [[conf.modes.filter((m) => !withheld[m.id]).length, 'vdocs.modes'],
+    [Object.keys(conf.keys).length + conf.overlays.length, 'vdocs.keys'], [conf.overlays.length, 'vdocs.overlays'],
+    [sets.sets.length, 'vdocs.sets']].map(([n, k]) => countChip(lang, n, t(lang, k)));
+  const title = meta(html, 'og:title');
+  const body = `<div class="coll" style="${accent('page')}"><div class="bg"></div>${eq()}
+  <div class="wrap"><div class="text" style="width:600px">
+    <div class="kicker"><span class="pill">${esc(site)}</span></div>
+    <h1 data-fit="2" data-min="44">${esc(title)}</h1>
+    <p data-fit="3" data-min="20">${esc(meta(html, 'og:description'))}</p>
+    <div class="chips">${chipsHtml(chips)}</div>
+  </div></div>${footer(lang)}</div>`;
+  return { body, data: { title, tracks: [], modes: conf.modes.length } };
+}
+
 function notFoundCard(c, html) {
   const { lang } = c;
   const title = meta(html, 'og:title') || t(lang, '404.title');
@@ -492,9 +518,10 @@ function notFoundCard(c, html) {
   return { body, data: { title, tracks: [] } };
 }
 
-/** The visualiser's directory and each mode's technical guide (templates/visualizer-*.html): no
- *  songs (a guide is about a picture, not a track), its own title and lead over the beat bars. */
-function visualizerCard(c, html) {
+/** The visualiser's directory and each mode's technical guide (/visualizations/, templates/
+ *  visualizer-tech.html and visualizer-directory.html): no songs (a guide is about a picture, not
+ *  a track), its own title and lead over the beat bars. */
+function guideCard(c, html) {
   const { lang } = c;
   const title = meta(html, 'og:title');
   const body = `<div class="coll" style="${accent('page')}"><div class="bg"></div>${eq()}
@@ -510,10 +537,12 @@ function visualizerCard(c, html) {
 // A track (in any language), a facet list, a term, a concept and a yearbook are known from the
 // catalogue; a section page by its path. A page none of them claims is an error: give its class
 // a card here (a generic card would show songs that have nothing to do with it).
-const SECTIONS = { archive: archiveCard, insights: insightsCard, welcome: welcomeCard, author: authorCard, yearbook: yearbooksCard };
+const SECTIONS = { archive: archiveCard, insights: insightsCard, welcome: welcomeCard, author: authorCard, yearbook: yearbooksCard,
+  visualizer: visualizerCard };
 const CARDS = { track: (c) => trackCard(c.track, c.lang), home: (c) => homeCard(c.lang), taxonomy: taxonomyCard,
   term: termCard, concept: conceptCard, yearbook: yearbookCard, yearbooks: yearbooksCard, archive: archiveCard,
-  insights: insightsCard, welcome: welcomeCard, author: authorCard, visualizer: visualizerCard, 404: notFoundCard };
+  insights: insightsCard, welcome: welcomeCard, author: authorCard, visualizer: visualizerCard,
+  visualizations: guideCard, 404: notFoundCard };
 
 function classify(rel) {
   return Object.assign(kindOf(rel) || { kind: null }, { url: base + (rel === '404' ? '404.html' : rel + (rel ? '/' : '')) });
@@ -540,7 +569,7 @@ function kindOf(rel) {
     return { kind: 'term', lang, facet: head, entry: termsOf[head].get(slug), page, listing };
   }
   if (head === 'yearbook' && yearAt.has(slug)) return { kind: 'yearbook', lang, year: yearAt.get(slug) };
-  if (head === 'visualizations') return { kind: 'visualizer', lang, mode: slug || '' };
+  if (head === 'visualizations') return { kind: 'visualizations', lang, mode: slug || '' };
   if (slug === undefined && head in SECTIONS) return { kind: head === 'yearbook' ? 'yearbooks' : head, lang };
   return null;
 }

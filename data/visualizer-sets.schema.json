@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "visualizer-sets.schema.json",
+  "title": "The visualiser's sets",
+  "description": "data/visualizer-sets.json: shows of cues. A mode is an id of data/visualizer.json 'modes', a parameter one of that mode's and within its range, a transition kind one of 'show.transitions': scripts/viz-docs.py checks those cross-references, which a schema cannot.",
+  "type": "object",
+  "required": ["sets"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "$comment": { "type": "string" },
+    "sets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "cues"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "description": "The set's id: ?viz.set=<id>, its name viz.set.<id>." },
+          "loop": { "type": "boolean", "description": "After the last cue the first comes again; otherwise the set stops there and the last cue stays." },
+          "cues": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["mode", "length"],
+              "additionalProperties": false,
+              "properties": {
+                "mode": { "type": "string", "description": "A mode's id (an alias is refused: a set names what it shows)." },
+                "params": { "type": "object", "additionalProperties": { "type": "number" }, "description": "Parameters away from the mode's defaults, each within its range." },
+                "length": {
+                  "type": "object",
+                  "description": "How long the cue holds: bars of the bar clock, seconds, or until a new section or a drop (at most 'bars' bars, when given).",
+                  "additionalProperties": false,
+                  "properties": {
+                    "bars": { "type": "integer", "minimum": 1, "maximum": 256 },
+                    "seconds": { "type": "number", "minimum": 1, "maximum": 3600 },
+                    "until": { "type": "string", "enum": ["section", "drop"] }
+                  },
+                  "oneOf": [
+                    { "required": ["bars"], "not": { "anyOf": [{ "required": ["seconds"] }, { "required": ["until"] }] } },
+                    { "required": ["seconds"], "not": { "anyOf": [{ "required": ["bars"] }, { "required": ["until"] }] } },
+                    { "required": ["until"], "not": { "required": ["seconds"] } }
+                  ]
+                },
+                "transition": {
+                  "type": "object",
+                  "description": "How this cue comes in; a fade of one bar when absent.",
+                  "required": ["kind"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": { "type": "string", "enum": ["fade", "crossfade", "cut-free"] },
+                    "bars": { "type": "number", "minimum": 0.25, "maximum": 16 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
