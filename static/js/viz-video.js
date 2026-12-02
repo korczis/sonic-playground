@@ -78,7 +78,7 @@
   // ---- The input: one muted video element, never in the page. ---------------------------------
 
   var live = { kind: '', files: /** @type {{name: string, url: string, own: boolean}[]} */ ([]), index: 0,
-    stream: /** @type {MediaStream | null} */ (null), device: '', label: '', waiting: false };
+    stream: /** @type {MediaStream | null} */ (null), device: '', label: '', waiting: false, shown: false };
   /** @type {HTMLVideoElement | null} */
   var video = null;
   function element() {
@@ -89,6 +89,9 @@
     video.setAttribute('aria-hidden', 'true');
     // The next clip when one ends (a lone clip loops instead).
     video.addEventListener('ended', function () { if (live.kind === 'file') next(); });
+    // The source's first frame: from now on a moment without one (a loop rewinding) is no reason
+    // to fade (layer).
+    video.addEventListener('loadeddata', function () { live.shown = true; });
     return video;
   }
   function play() {
@@ -101,6 +104,7 @@
     live.files = [];
     live.index = 0;
     live.waiting = false;
+    live.shown = false;
     if (video) {
       video.pause();
       video.srcObject = null;
@@ -111,6 +115,7 @@
   function playFile(i) {
     var el = element();
     live.index = (i + live.files.length) % live.files.length;
+    live.shown = false;
     el.srcObject = null;
     el.loop = live.files.length === 1;
     el.src = live.files[live.index].url;
@@ -262,12 +267,21 @@
     sync();
   }
 
-  /** The frame's video for the blend pass, or null (nothing chosen, or no frame yet). */
-  function layer() {
-    if (!live.kind || !video || video.readyState < 2) return null;
+  /**
+   * The frame's video for the blend pass, or null (nothing chosen, or no frame yet). held: also
+   * while a source loads, at amount 0 (the blend pass keeps its target and its last frame, rather
+   * than handing the picture back to the screen between two clips).
+   * @param {boolean=} held
+   */
+  function layer(held) {
+    if (!live.kind || !video) return null;
+    var loading = video.readyState < 2;
+    if (loading && !held) return null;
     var b = BLENDS[cfg.blend];
     // A source waiting to come in fades this one out first.
-    return { el: video, op: b.op, amount: swap.fn ? 0 : cfg.amount, music: cfg.music, slew: CONF.slew,
+    // A new source holds at 0 until its first frame; a playing one keeps its amount through a
+    // moment without a frame (the blend pass keeps its last frame meanwhile).
+    return { el: video, op: b.op, amount: swap.fn || (loading && !live.shown) ? 0 : cfg.amount, music: cfg.music, slew: CONF.slew,
       calm: CONF.calm, floor: CONF.floor, key: b.key || [0.3, 0.65], drawn: drawn };
   }
 

@@ -696,7 +696,7 @@
         params: shared && shared.params ? paramsFor(m, shared.params, true) : undefined,
         onMode: function (next) { setUrl(); syncControls(); announceMode(next); },
         // The reader's own video, blended into the full screen's picture only.
-        video: function () { return window.SonicVizVideo ? window.SonicVizVideo.layer() : null; },
+        video: function () { return window.SonicVizVideo ? window.SonicVizVideo.layer(true) : null; },
       });
     }
     applyCinema();

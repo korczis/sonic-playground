@@ -1445,12 +1445,38 @@
     // `vid.target` instead; the blend pass then draws to the screen. Built on the first frame with a
     // video, released when the video has gone.
     var setTarget = renderer.setRenderTarget.bind(renderer);
-    var vid = { target: null, pass: null, tex: null, el: null, src: null, op: '', now: 0, last: null, aspect: 16 / 9 };
+    var vid = { target: null, pass: null, tex: null, el: null, src: null, op: '', now: 0, last: null, aspect: 16 / 9,
+      fresh: false, call: 0 };
+    // The video's frames, uploaded only while the element has one: three's VideoTexture marks a
+    // frame for upload when the video presents it and uploads at the next render, and where that
+    // render comes later (a capped or slow frame rate) the element may have lost its data by then
+    // (a source changed, a loop rewound): the upload failed ("texImage2D: no video") and left the
+    // texture black, a black frame at full amount. Here a frame presented is uploaded at the next
+    // render that finds the element still holding one; until then the last frame stays.
+    /** @param {HTMLVideoElement} video */
+    function videoTexture(video) {
+      var t = new THREE.VideoTexture(video);
+      t.minFilter = THREE.LinearFilter;
+      t.magFilter = THREE.LinearFilter;
+      // Its own chain (three 0.187, static/vendor) marks each frame at once: replaced by this one.
+      // (A plain Texture would not do: three sizes it by the element's width attribute, 0.)
+      if (t._requestVideoFrameCallbackId) video.cancelVideoFrameCallback(t._requestVideoFrameCallbackId);
+      t._requestVideoFrameCallbackId = 0;
+      vid.fresh = true;
+      var tick = function () { vid.fresh = true; vid.call = video.requestVideoFrameCallback(tick); };
+      vid.call = video.requestVideoFrameCallback(tick);
+      return t;
+    }
+    function videoFree() {
+      if (vid.tex && vid.el && vid.call) vid.el.cancelVideoFrameCallback(vid.call);
+      if (vid.tex) vid.tex.dispose();
+      vid.call = 0;
+    }
     renderer.setRenderTarget = function (t, face, level) { return setTarget(t || vid.target || null, face, level); };
     function blendFree() {
       if (vid.target) vid.target.dispose();
       if (vid.pass) vid.pass.dispose();
-      if (vid.tex) vid.tex.dispose();
+      videoFree();
       vid.target = vid.pass = vid.tex = vid.el = vid.src = vid.last = null;
       vid.op = '';
       vid.now = 0;
@@ -1468,7 +1494,9 @@
       var music = m.reduced ? 0 : v.music;
       var drive = Math.min(1, 0.35 + 0.65 * Math.max(m.punch * m.flashGain, 1 - m.morph));
       var want = v.op === vid.op ? v.amount * (1 - music + music * drive) : 0;
-      var rate = (m.reduced ? v.calm : v.slew) * Math.min(0.1, Math.max(0, dt));
+      // In time at every frame rate down to CI's slowest, 4 fps (a step cut at 0.1 s ran the slew
+      // at 40% of real time there); a longer stall (a tab come back) steps a quarter second.
+      var rate = (m.reduced ? v.calm : v.slew) * Math.min(0.25, Math.max(0, dt));
       vid.now += Math.max(-rate, Math.min(rate, want - vid.now));
       if (vid.now <= 1e-3 && v.op !== vid.op) vid.op = v.op;
       return vid.now;
@@ -1489,12 +1517,14 @@
       // on screen. (A video that has gone keeps its texture: it fades out on its last frame.)
       var src = v ? v.el.srcObject || v.el.currentSrc || v.el.src : vid.src;
       if (vid.el !== layer.el || vid.src !== src || !vid.tex) {
-        if (vid.tex) vid.tex.dispose();
+        videoFree();
         vid.el = layer.el;
         vid.src = src;
-        vid.tex = new THREE.VideoTexture(layer.el);
-        vid.tex.minFilter = THREE.LinearFilter;
-        vid.tex.magFilter = THREE.LinearFilter;
+        vid.tex = videoTexture(layer.el);
+      }
+      if (vid.fresh && layer.el.readyState >= 2) {
+        vid.fresh = false;
+        vid.tex.needsUpdate = true;
       }
       if (!vid.target || vid.target.width !== ctx.w || vid.target.height !== ctx.h) {
         if (vid.target) vid.target.dispose();

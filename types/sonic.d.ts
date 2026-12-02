@@ -407,8 +407,8 @@ interface Window {
   /** The reader's own video in the picture, and the opt-in overlay over the player
    *  (static/js/viz-video.js). */
   SonicVizVideo?: {
-    /** The frame's video for the blend pass, or null. */
-    layer(): SonicVizVideoLayer | null;
+    /** The frame's video for the blend pass, or null; held: also while a source loads (amount 0). */
+    layer(held?: boolean): SonicVizVideoLayer | null;
     /** The input playing ('' for none). */
     kind(): string;
     /** Start an input: files (the picker), a camera (a device id, or the default), a capture. */
