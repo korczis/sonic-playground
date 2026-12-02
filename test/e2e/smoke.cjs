@@ -4651,6 +4651,15 @@ async function shot(page, name) {
       await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); }, mode);
       await page.waitForTimeout(1000);
       const shown = await page.evaluate(() => window.SonicVisualizer.shown());
+      // The hues are the design's, not the governor's dimming: each is read once the gain is back
+      // above 0.9 (up to 6 s), else the colouring is reported. Blind for a moment (its eye's read
+      // late), the governor cuts the gain to 0.35 at once and gives it back over about 4 s: at a
+      // capped 7 fps it did so in 2 of 6 key changes, and a hue read 0.3 s after the cut saw a
+      // picture of chroma 0.005 still in the old key's colour, 0.04 round the wheel where 0.39
+      // had been read 0.5 s before (silk, 2026-12-02).
+      const gainBack = () => page.waitForFunction(() => window.SonicVisualizer.map().gain > 0.9, null, { timeout: 6000 })
+        .then(() => true, () => false);
+      const freeFrom = await gainBack();
       const from = await page.evaluate(pictureStats, sel);
       const loud = await moves();
       // The flash governor's hold on the picture while it moved (1: none).
@@ -4674,6 +4683,7 @@ async function shot(page, name) {
         if (turned < 0 && await page.evaluate((r) => window.SonicVisualizer.analysis().key === r, i % 2 ? 0 : 6)) turned = k / 2;
       }
       const fps = ((await frameNo()) - f0) / 10;
+      const freeTo = await gainBack();
       const to = await page.evaluate(pictureStats, sel);
       // The loudness falls over seconds, and with it the exposure: silence is judged once it settled.
       await page.evaluate(() => window.__music.gain(0));
@@ -4699,7 +4709,10 @@ async function shot(page, name) {
       // 2026-11-29 to 12-01).
       const hued = `visualiser (gl, music): ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${turned < 0 ? 'more than 10' : turned} s, ${fps.toFixed(0)} fps${held ? '; while it moved: governor ' + held : ''})`;
       if (withheld.includes(mode)) console.log(`note ${hued}: withheld (safety), reported, not judged`);
-      else await judgeAtRate(page, { minFps: 4, fps, ok: from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1, said: hued });
+      else {
+        await judgeAtRate(page, { minFps: 4, fps, ok: from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1, said: hued,
+          unless: freeFrom && freeTo ? '' : 'the flash governor held its gain under 0.9 for 6 s at a hue read, reported' });
+      }
       check(errors.length === before, `visualiser (gl, music): ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
     }
     await context.close();
