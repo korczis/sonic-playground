@@ -3662,7 +3662,10 @@ async function shot(page, name) {
       }, { k: bright, v: defaults[bright] });
       // The exposure falls over seconds, and its fading reads as motion: judged once it settled.
       await page.waitForTimeout(3000);
+      const scaleOf = () => page.evaluate(() => (window.SonicVisualizer.memory() || { scale: 1 }).scale);
+      const quietFrom = await scaleOf();
       const quiet = await moves();
+      const quietTo = await scaleOf();
       const rested = await page.evaluate((q) => document.querySelector(q).height, sel);
       await shot(page, `club-demo-${id}-4-silence`);
       check(own.shown === id && own.engine === 'gl' && !own.fallback,
@@ -3674,7 +3677,12 @@ async function shot(page, name) {
       await judgeAtRate(page, { fps, minFps: 55, ok: rows >= 0.85 * 1080, said: said0 });
       const governed = metered && (metered.depth < 0.95 || Math.max(metered.peakConcurrent, metered.peakField) >= 2);
       const said1 = `club (demo): ${id} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence)`;
-      if (governed) {
+      // Where frames run long the resolution steps back up after calm seconds, the silence's own
+      // reading: a step redraws every edge, and glenz's thin glass read 0.042 a cell in silence
+      // against 0.012 at a steady scale (44 fps, 2026-12-01).
+      const stepped = drawn.scale !== quietFrom || quietFrom !== quietTo;
+      if (stepped) console.log(`note ${said1}: the resolution stepped while it was read (scale ${drawn.scale}, ${quietFrom}, ${quietTo})`);
+      else if (governed) {
         console.log(`note ${said1}: governed, its motion cut (the meter read ${metered.peakConcurrent}/${metered.peakField} `
           + `flashes a second, depth ${metered.depth.toFixed(2)}; withheld for it)`);
       } else check(loud > quiet * 1.5 && loud > 0.012, said1);
