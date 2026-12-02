@@ -4,13 +4,13 @@ version: 2
 kind: rule
 title: No visualiser mode a reader can reach flashes more than three times a second, read by a meter that fails closed
 description: Every mode the visualiser offers stays at or below WCAG 2.3.1's three flashes a second at every setting a reader can reach (ordinary, extreme, reduced motion); a mode over the limit is withheld in data/visualizer.json "safety" and returns only with a linear-light measurement of every setting at 60, 44 and 30 fps; the flash meter fails closed, every negative control of a safety reading is non-binary, every safety fix carries a revert proof, and no judging loop of the smoke test judges a withheld mode.
-statement: Keep a mode that reads more than three flashes a second at any reachable setting in data/visualizer.json safety.withheld with a safe p5 mode as its target; keep react_max and density_max at the settings the measurement covered; block first: a mode found over the limit is withheld at once in a data-only change, before any fix; re-admit it only after SMOKE_FLASH_ALL=1 SMOKE_FLASH_MODES=<mode> reads at most 3 concurrent and 3 field flashes in linear light at the ordinary, reachable-extreme and reduced-motion settings, each uncapped (60) and at SMOKE_FPS=44 and SMOKE_FPS=30, with the numbers in the commit; keep the meter fail-closed (a lost context, a failed compile, a hidden-tab gap or any unread frame reads as at the limit, never as dark); give every negative control of a safety reading a non-binary value and every safety fix a test that fails on the reverted code; judge only the offered modes in every smoke loop (test/test_smoke_judging.py); redesign a strobing look to be safe rather than keep a look check at its strobing value; keep the smoke parts 'viz safety' and 'viz flashes' green.
+statement: Keep a mode that reads more than three flashes a second at any reachable setting in data/visualizer.json safety.withheld with a safe p5 mode as its target; keep react_max and density_max at the settings the measurement covered; block first: a mode found over the limit is withheld at once in a data-only change, before any fix; re-admit it only after SMOKE_FLASH_ALL=1 SMOKE_FLASH_MODES=<mode> reads at most 3 concurrent and 3 field flashes in linear light at the ordinary, reachable-extreme and reduced-motion settings, each uncapped (60) and at SMOKE_FPS=44 and SMOKE_FPS=30, with the numbers in the commit; keep the meter fail-closed (a lost context, a failed compile, a hidden-tab gap or any unread frame reads as at the limit, never as dark); give every negative control of a safety reading a non-binary value and every safety fix a test that fails on the reverted code; judge only the offered modes in every smoke loop (test/test_smoke_judging.py); redesign a strobing look to be safe rather than keep a look check at its strobing value; withhold a mode the flash governor holds below gain 0.5 for more than half the time at 60, 44 or 30 fps, and report (never judge) a look check the governor's dimming bends above that line; keep the smoke parts 'viz safety' and 'viz flashes' green.
 status: active
 class: blocking
 depends_on: [project.wcag-aa@1, project.viz-checks-by-time@2, project.new-code-tested@1]
 tags: [accessibility, visualiser, photosensitivity, wcag, quality]
 x-majordomus:
-  tests: [test/test_visualizer.py, test/test_smoke_judging.py, test/e2e/smoke.cjs]
+  tests: [test/test_visualizer.py, test/test_smoke_judging.py, test/test_smoke_governor.py, test/e2e/smoke.cjs]
 ---
 
 # Rationale
@@ -42,6 +42,16 @@ and mercury, garden, starlane, tidal), and readings climbed as the frame rate fe
 fps, 2.5 at 44), so a mode measured only at 60 is not measured. A withheld mode was still judged by
 four smoke loops that read the whole registry (field flashes, the GL loop, the p5 loop, prism's
 light), and CI failed once per loop: a filter patched per loop is a filter some loop lacks.
+
+The governor's share (2026-12-02, a decision agreed by sonic-playground-36 and -44). Pocket and
+starlane passed the flash count, because the governor kept them under it, and failed look checks
+instead: with music the governor held pocket at gain 0.46 (share 0.98, CI at 31 fps; 89f3a346)
+and starlane at 0.38-0.48 (share 0.99, 60 fps; 5b265305), so they read dark. A mode the governor
+must hold that low most of the time sits at the limit, and the governor, not the design, is what a
+reader sees. Silk is the counter-case: with gl-music's music (124 bpm, C then F#), its gain read
+every 100 ms for 20 s, 3 runs a rate, it stayed at gain 1.00 at 60 and 30 fps and was held under
+0.5 for 12-14% of the time at 44 fps in 2 of 3 runs (under 0.9 for 57%; b104b60e). It stays
+offered, and the look check the dimming bent (moves with the music) reports instead of judging.
 
 # Required behaviour
 
@@ -79,6 +89,15 @@ light), and CI failed once per loop: a filter patched per loop is a filter some 
   nothing about linear light.
 - Every fix to the meter, the governor or a safety cap ships with a test that fails on the
   reverted code, and the commit says that it was run so (a revert proof).
+- A mode the flash governor holds below gain 0.5 for more than half the time, at any of 60, 44
+  and 30 fps, is withheld (block first). The share is measured by the 'viz flashes' function
+  `governorShares` in test/e2e/smoke.cjs: every offered mode plays the ordinary setting's music
+  (124 bpm, react 1, density 1), its gain (`SonicVisualizer.map().gain`) is read every 100 ms
+  for 8 s of the clock, and the verdict names the share and the rate the stage drew at over
+  that window. It is judged at every rate (the governor is what is measured), report-only while
+  `GOVERNOR_SHARE_BLOCKING` is false; a mode it reads over the line is a withhold candidate,
+  never a check to quiet. Above the line, a look check the governor's dimming bends reads the
+  gain over its own window and reports, not judges, where the gain fell under 0.9.
 - No smoke loop judges a withheld mode. A loop over modes judges the offered set
   (`SonicVisualizer.modes()`), or reads the whole registry (`SonicVizGL.modes()`, viz-conf's
   `modes`) beside the withheld list and reports a withheld mode as a note. A read of the whole
@@ -92,7 +111,9 @@ its cap, a safe target is itself withheld or not a p5 mode, or calm or the backg
 withheld. The smoke part `viz safety` fails when a withheld mode is offered, a link to one opens
 it, or a slider passes its cap; the part `viz flashes` fails when a measured mode passes three
 flashes a second where the picture draws fast enough to judge (`project.viz-checks-by-time`).
-`test/test_smoke_judging.py` fails, naming the line, when smoke.cjs reads the whole mode registry
+`test/test_smoke_governor.py` fails when smoke.cjs loses the governor share measurement, its call
+in 'viz flashes', its withheld filter, its 0.5 lines or its window by the clock; its own cases
+prove it refuses each of those. `test/test_smoke_judging.py` fails, naming the line, when smoke.cjs reads the whole mode registry
 with no withheld list beside it and no exemption, and when an exemption names a line that is
 gone.
 
@@ -101,6 +122,7 @@ gone.
 ```sh
 python3 -m unittest discover -s test -p 'test_visualizer.py'
 python3 -m unittest discover -s test -p 'test_smoke_judging.py'
+python3 -m unittest discover -s test -p 'test_smoke_governor.py'
 SMOKE_SWEEP=0 SMOKE_ONLY='viz safety' node test/e2e/smoke.cjs --artifact <build> --as <url>
 SMOKE_FLASH_ALL=1 SMOKE_SWEEP=0 SMOKE_ONLY='viz flashes' node test/e2e/smoke.cjs --artifact <build> --as <url>
 ```
