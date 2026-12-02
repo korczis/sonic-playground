@@ -3758,13 +3758,24 @@ async function shot(page, name) {
     await page.evaluate(() => { window.SonicVizVideo.blend('screen'); window.SonicVizVideo.amount(1); window.SonicVizVideo.music(1); });
     await page.waitForTimeout(2000);
     await page.evaluate(() => window.SonicVisualizer.flashes(true));
+    // The page's animation frames a second over the reading's own window (the meter reads one
+    // frame each), not a rate read after it.
+    await page.evaluate(() => {
+      const w = window.__win = { frames: 0, t0: performance.now(), on: true };
+      const tick = () => { w.frames += 1; if (w.on) requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    });
     let blended = 0;
     for (let i = 0; i < 8; i++) {
       await page.evaluate(() => window.SonicVizVideo.next());
       await page.waitForTimeout(1000);
       if ((await blendOf(page)).amount > 0) blended += 1;
     }
-    const rate = await vizFps(page);
+    const rate = await page.evaluate(() => {
+      const w = window.__win;
+      w.on = false;
+      return w.frames / ((performance.now() - w.t0) / 1000);
+    });
     const read = await page.evaluate(() => window.SonicVisualizer.flashes());
     const heard = await page.evaluate(() => window.SonicVisualizer.source() === 'mic');
     check(heard && blended >= 4 && read.samples > 0, `viz video (flashes): the meter reads the blended picture with the music heard (${blended} of 8 seconds blended, ${read.samples} samples)`);
