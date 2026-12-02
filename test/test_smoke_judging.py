@@ -39,6 +39,9 @@ WHOLE_REGISTRY_EXEMPT = {
     "const conf = await page.evaluate(() => "
     "JSON.parse(document.getElementById('viz-conf').textContent).modes);":
         "looks up each stage mode's p5 fallback when its script is refused; judges the fallback",
+    "check(await packPage.evaluate(() => window.__vizPackLoaded === 1 && "
+    "window.SonicVizGL.modes().includes('coverage-fixture')),":
+        "asks whether the smoke's own fixture pack registered its one mode; judges no real mode",
 }
 WHOLE = re.compile(
     r"SonicVizGL\.modes\(\)|getElementById\('viz-conf'\)\.textContent\)\.modes|\bconf\.modes\b")
