@@ -307,40 +307,55 @@
       return mapper.picture(a);
     }
 
-    // The flash meter's eye on a p5 picture (static/js/viz-map.js): at the start of the next
-    // frame (its last frame still on the canvas) the canvas is drawn on the GPU at 4 px a cell
-    // into one half of a small atlas, and every second frame both halves are read at once and
-    // box-filtered by the meter. Any read of a canvas waits for the GPU to finish what it draws:
-    // read straight after drawing, flux's cost 2.5 ms a frame on Metal, a frame later and half
-    // as often far less (measured 2026-11-25). Shrunk straight to the grid, the canvas aliased
-    // fine light into swings of whole cells: tower read 3 flashes a second, its box filter 1.
-    var atlas = document.createElement('canvas');
-    var ag = /** @type {CanvasRenderingContext2D} */ (atlas.getContext('2d'));
-    var small = document.createElement('canvas');
-    var sg = /** @type {CanvasRenderingContext2D} */ (
-      small.getContext('2d', { willReadFrequently: true }));
-    var half = 0, halves = [0, 0];
+    // The flash meter's eye on a p5 picture (static/js/viz-map.js eye()): at the start of the
+    // next frame (its last frame still on the canvas) the canvas is uploaded whole into a WebGL 2
+    // context of the eye's own, which shrinks it to the meter's grid in linear light and reads it
+    // back without stalling. The context is made on the first p5 frame (a GPU mode never needs
+    // it) and given back with the stage: a page holds few WebGL contexts. Where there is no
+    // WebGL 2 (a GPU mode's p5 fallback stands in, a blocklisted GPU), the eye's pass cannot be
+    // built, or the eye cannot see (its context lost, a canvas past its texture limits), the
+    // canvas is read whole on the CPU instead, at its own pixels, each made linear before a cell
+    // is averaged (meter.feedImage): shrunk 4-8x by a 2D drawImage first, it was averaged in
+    // encoded bytes and undercounted sparse light (a review, 2026-12-01).
+    var glEye = /** @type {{gl: WebGL2RenderingContext, eye: any} | null | undefined} */ (undefined);
+    function eyeOf() {
+      if (glEye !== undefined) return glEye;
+      var c = document.createElement('canvas');
+      var gl = /** @type {WebGL2RenderingContext | null} */ (
+        c.getContext('webgl2', { alpha: false, antialias: false, depth: false }));
+      var e = gl && window.SonicVizMap.eye(gl);
+      glEye = gl && e ? { gl: gl, eye: e } : null;
+      // A lost context takes the eye's objects with it: the CPU reads from then on.
+      c.addEventListener('webglcontextlost', function () { glEye = null; });
+      return glEye;
+    }
+    var whole = document.createElement('canvas'), cpuAt = 0;
+    var wg = /** @type {CanvasRenderingContext2D} */ (
+      whole.getContext('2d', { willReadFrequently: true }));
     /** @param {HTMLCanvasElement} src */
     function look2d(src) {
       var t0 = performance.now();
-      var g = mapper.meter.layout(dims[0], dims[1]);
-      var w = g[0] * 4, h = g[1] * 4;
-      if (small.width !== w * 2 || small.height !== h) {
-        atlas.width = small.width = w * 2;
-        atlas.height = small.height = h;
-        half = 0;
-      }
-      ag.imageSmoothingQuality = 'high';
-      ag.drawImage(src, half * w, 0, w, h);
-      halves[half] = t0 / 1000;
-      half ^= 1;
-      if (half === 0) {
-        sg.globalCompositeOperation = 'copy';
-        sg.drawImage(atlas, 0, 0);
-        var px = sg.getImageData(0, 0, w * 2, h).data;
-        mapper.meter.feed(px, halves[0], 0, w * 2, 4);
-        mapper.meter.feed(px, halves[1], w, w * 2, 4);
-      }
+      mapper.meter.layout(dims[0], dims[1]);
+      var ge = eyeOf();
+      if (ge && ge.eye.look(mapper.meter, function (/** @type {WebGL2RenderingContext} */ gg,
+        /** @type {WebGLTexture} */ tex) {
+        gg.bindTexture(gg.TEXTURE_2D, tex);
+        gg.texSubImage2D(gg.TEXTURE_2D, 0, 0, 0, gg.RGBA, gg.UNSIGNED_BYTE, src);
+      }, src.width, src.height)) return;
+      if (ge) { ge.eye.drop(); glEye = null; }
+      var W = src.width, H = src.height;
+      if (whole.width !== W || whole.height !== H) { whole.width = W; whole.height = H; }
+      wg.globalCompositeOperation = 'copy';
+      wg.drawImage(src, 0, 0);
+      // A canvas that cannot be read (tainted, too large) feeds nothing: the meter goes blind
+      // and the governor cuts the picture, rather than the frame loop stopping on a throw.
+      var px;
+      try { px = wg.getImageData(0, 0, W, H).data; } catch (e) { return; }
+      // The read comes after the governor has run on this frame: the frame's own length is its
+      // lateness, so a slow frame is not read as blind.
+      if (cpuAt) mapper.meter.late(t0 / 1000, cpuAt);
+      cpuAt = t0 / 1000;
+      mapper.meter.feedImage(px, cpuAt, W, H);
       mapper.meter.cost(performance.now() - t0);
     }
 
@@ -507,12 +522,14 @@
       map: function () { return mapper.map; },
       /** The flash meter's reading and the governor's depth; reset forgets the peaks. */
       flashes: function (/** @type {boolean | undefined} */ reset) {
-        var r = Object.assign({ depth: mapper.depth() }, mapper.meter.reading);
+        var r = Object.assign({ depth: mapper.depth(), blind: mapper.blind() }, mapper.meter.reading);
         if (reset) mapper.meter.reset();
         return r;
       },
       /** The flash meter itself (a test feeds it a flashing picture). */
       meter: function () { return mapper.meter; },
+      /** The canvas of a p5 picture's own eye (WebGL 2), null where it reads on the CPU. */
+      eye: function () { return glEye ? /** @type {HTMLCanvasElement} */ (glEye.gl.canvas) : null; },
       /** The WebGL renderer's GPU holdings, or null for a p5 picture. */
       memory: function () { return runner && runner.memory ? runner.memory() : null; },
       /** @param {string} k @param {number} v */
@@ -524,6 +541,12 @@
         if (sized) sized.disconnect();
         if (runner) runner.remove();
         runner = null;
+        if (glEye) {
+          glEye.eye.drop();
+          var lose = glEye.gl.getExtension('WEBGL_lose_context');
+          if (lose) lose.loseContext();
+          glEye = null;
+        }
         veil.remove();
       },
     };
@@ -1216,6 +1239,8 @@
     },
     /** The full screen's flash meter (null while closed): a test feeds it to hold the picture. */
     meter: function () { return full ? full.meter() : null; },
+    /** The full screen's p5 eye canvas (null for a WebGL picture or a CPU read). */
+    eye: function () { return full ? full.eye() : null; },
     memory: function () { return full ? full.memory() : null; },
     param: function (k, v) {
       var s = shell();
