@@ -155,6 +155,15 @@ class Visualizer(unittest.TestCase):
             self.assertIn(f"data-{script}=", BASE)
             self.assertNotIn(f'"{script}"', scripts.group(1), f"{script} is not a page-load script")
 
+    def test_the_wormhole_hashes_a_wrapped_row(self):
+        # The fly (uTravel) grows without bound: an unwrapped depth row hashed after an hour of
+        # play collapsed the hash's fract, and the glints lit whole spokes at once.
+        demo = PACKS.get("demo", "")
+        if "WORMHOLE" in demo:
+            body = demo[demo.index("var WORMHOLE"):demo.index("function wormhole(")]
+            self.assertIn("id.y = mod(id.y, 64.0);", body)
+            self.assertLess(body.index("id.y = mod(id.y, 64.0);"), body.index("hash(id + 0.5)"))
+
     def test_three_is_referenced_only_by_name(self):
         # scripts/vendor.mjs builds three.js from the THREE.<Name> it finds; any other access
         # would reach a name the bundle does not carry.

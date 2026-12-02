@@ -159,6 +159,9 @@
     '    vec2 f = abs(fract(g) - 0.5); e = 0.5 - max(f.x, f.y);',
     '    cellPx = min(TAU * r / n, r * r / k) * min(uRes.x, uRes.y);',
     '  }',
+    // The depth row wrapped as rotozoom wraps its tiles: the fly grows without bound, and an
+    // hour in, the hash's fract of a huge row collapsed and the glints lit whole spokes at once.
+    '  id.y = mod(id.y, 64.0);',
     '  float hs = hash(id + 0.5);',
     '  float b = spec(fract(hs * 0.83 + 0.05));',
     // Cells under 14 output pixels fade out, under 6 they are gone: no moire at the far end.

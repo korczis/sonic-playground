@@ -3850,6 +3850,13 @@ async function shot(page, name) {
         return { mode: window.SonicVisualizer.mode(), want: held[ids[0]] || ids[0], heading: !!document.getElementById('viz-group-demo'),
           held: ids.filter((id) => held[id]), wrong: ids.filter((id) => !!held[id] === (offered.includes(id) || !!document.querySelector(`[data-viz-mode="${id}"]`))) };
       }, family.map((m) => m.id));
+      // Every withheld name resolves to its safe mode, as a link or a saved choice does.
+      const resolved = await p3.evaluate((ids) => {
+        const held = (JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {};
+        return ids.filter((id) => held[id]).map((id) => { window.SonicVisualizer.set(id); return [id, window.SonicVisualizer.mode(), held[id]]; });
+      }, family.map((m) => m.id));
+      check(resolved.every(([, got, want]) => got === want),
+        `club (demo, safety on): each withheld name opens its safe mode (${resolved.map(([id, got]) => `${id} -> ${got}`).join(', ') || 'none withheld'})`);
       check(safe.mode === safe.want && !safe.wrong.length && safe.heading === (safe.held.length < family.length),
         `club (demo, safety on): withheld ${safe.held.join(', ') || 'none'} offered nowhere, the rest offered under the group's heading, a link opens ${safe.want} (${JSON.stringify(safe)})`);
       check(errs3.length === 0, `club (demo, safety on): no console error${errs3.length ? ': ' + errs3.join(' | ') : ''}`);
