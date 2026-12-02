@@ -1,9 +1,9 @@
 {
  "contract": "data/graph.schema.json",
  "counts": {
-  "connection": 2737,
+  "connection": 2739,
   "mention": 25,
-  "related": 5324
+  "related": 5328
  },
  "edges": [
   {
@@ -29040,6 +29040,34 @@
     "class": "explicit"
    },
    "to": "the-limp-twins-sunday-driver",
+   "type": "connection"
+  },
+  {
+   "attrs": {
+    "position": 2,
+    "reciprocal": false
+   },
+   "from": "nika-nacht-smoke-sub",
+   "id": "connection~nika-nacht-smoke-sub~gravagerz-chihiro",
+   "prov": {
+    "at": "content/nika-nacht-smoke-sub.md#extra.connections[1]",
+    "class": "explicit"
+   },
+   "to": "gravagerz-chihiro",
+   "type": "connection"
+  },
+  {
+   "attrs": {
+    "position": 1,
+    "reciprocal": false
+   },
+   "from": "nika-nacht-smoke-sub",
+   "id": "connection~nika-nacht-smoke-sub~jan-blomqvist-dark-noise",
+   "prov": {
+    "at": "content/nika-nacht-smoke-sub.md#extra.connections[0]",
+    "class": "explicit"
+   },
+   "to": "jan-blomqvist-dark-noise",
    "type": "connection"
   },
   {
@@ -125722,6 +125750,86 @@
     "rule": "related_to"
    },
    "to": "the-limp-twins-sunday-driver",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 3,
+    "score": 0.2195,
+    "shared": [
+     "genre:deep house",
+     "genre:melodic house",
+     "instrument:vocals"
+    ]
+   },
+   "from": "nika-nacht-smoke-sub",
+   "id": "related~nika-nacht-smoke-sub~bakermat-goldfish-marie-plassard-games-continued-feat-marie-plassard-radio-edit",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "bakermat-goldfish-marie-plassard-games-continued-feat-marie-plassard-radio-edit",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 2,
+    "score": 0.2564,
+    "shared": [
+     "genre:deep house",
+     "instrument:synthesizer",
+     "instrument:vocals",
+     "sentiment:dark",
+     "sentiment:hypnotic"
+    ]
+   },
+   "from": "nika-nacht-smoke-sub",
+   "id": "related~nika-nacht-smoke-sub~jan-blomqvist-dark-noise",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "jan-blomqvist-dark-noise",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 4,
+    "score": 0.2143,
+    "shared": [
+     "concept:concept album",
+     "genre:deep house",
+     "instrument:synthesizer",
+     "instrument:vocals"
+    ]
+   },
+   "from": "nika-nacht-smoke-sub",
+   "id": "related~nika-nacht-smoke-sub~pilocka-krach-dogs-are-in-this-house",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "pilocka-krach-dogs-are-in-this-house",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 1,
+    "score": 0.2619,
+    "shared": [
+     "genre:deep house",
+     "genre:melodic house",
+     "instrument:synthesizer",
+     "sentiment:hypnotic"
+    ]
+   },
+   "from": "nika-nacht-smoke-sub",
+   "id": "related~nika-nacht-smoke-sub~tinush-sandburg",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "tinush-sandburg",
    "type": "related"
   },
   {
@@ -284362,6 +284470,14 @@
      "to": "gravagerz-chihiro",
      "type": "connection"
     },
+    "connection~nika-nacht-smoke-sub~gravagerz-chihiro": {
+     "class": "explicit",
+     "from": "nika-nacht-smoke-sub",
+     "position": 2,
+     "reciprocal": false,
+     "to": "gravagerz-chihiro",
+     "type": "connection"
+    },
     "related~gravagerz-chihiro~blue-monday-stahsi-dance-cult-feat-stahsi": {
      "class": "derived",
      "from": "gravagerz-chihiro",
@@ -284425,7 +284541,7 @@
    },
    "focus": "gravagerz-chihiro",
    "groups": {
-    "in": 1,
+    "in": 2,
     "mention": 0,
     "mutual": 0,
     "out": 2,
@@ -284474,6 +284590,12 @@
      "source": "mirwais-miss-you-thin-white-duke-remix.md",
      "track": "Miss You (Thin White Duke Remix)"
     },
+    "nika-nacht-smoke-sub": {
+     "artist": "Nika Nacht",
+     "playable": true,
+     "source": "nika-nacht-smoke-sub.md",
+     "track": "Smoke & Sub"
+    },
     "november-kid-prayer-in-c": {
      "artist": "NOVEMBER KID",
      "playable": true,
@@ -284502,6 +284624,13 @@
      ],
      "group": "in",
      "peer": "les-trouble-shanghai"
+    },
+    {
+     "edges": [
+      "connection~nika-nacht-smoke-sub~gravagerz-chihiro"
+     ],
+     "group": "in",
+     "peer": "nika-nacht-smoke-sub"
     },
     {
      "edges": [
@@ -304761,6 +304890,14 @@
      "to": "jan-blomqvist-time-again",
      "type": "connection"
     },
+    "connection~nika-nacht-smoke-sub~jan-blomqvist-dark-noise": {
+     "class": "explicit",
+     "from": "nika-nacht-smoke-sub",
+     "position": 1,
+     "reciprocal": false,
+     "to": "jan-blomqvist-dark-noise",
+     "type": "connection"
+    },
     "connection~tube-berger-ghost-loft-set-free-original-mix~jan-blomqvist-dark-noise": {
      "class": "explicit",
      "from": "tube-berger-ghost-loft-set-free-original-mix",
@@ -304839,7 +304976,7 @@
    },
    "focus": "jan-blomqvist-dark-noise",
    "groups": {
-    "in": 1,
+    "in": 2,
     "mention": 0,
     "mutual": 0,
     "out": 2,
@@ -304863,6 +305000,12 @@
      "playable": true,
      "source": "jan-blomqvist-time-again.md",
      "track": "Time Again"
+    },
+    "nika-nacht-smoke-sub": {
+     "artist": "Nika Nacht",
+     "playable": true,
+     "source": "nika-nacht-smoke-sub.md",
+     "track": "Smoke & Sub"
     },
     "noir-haze-solomun-around-solomun-vox": {
      "artist": "Noir & Haze",
@@ -304903,6 +305046,13 @@
      ],
      "group": "out",
      "peer": "jan-blomqvist-big-jet-plane"
+    },
+    {
+     "edges": [
+      "connection~nika-nacht-smoke-sub~jan-blomqvist-dark-noise"
+     ],
+     "group": "in",
+     "peer": "nika-nacht-smoke-sub"
     },
     {
      "edges": [
@@ -372348,6 +372498,172 @@
      ],
      "group": "related",
      "peer": "hugo-kant-sure-the-sun-will-rise"
+    }
+   ]
+  },
+  "nika-nacht-smoke-sub": {
+   "edges": {
+    "connection~nika-nacht-smoke-sub~gravagerz-chihiro": {
+     "class": "explicit",
+     "from": "nika-nacht-smoke-sub",
+     "position": 2,
+     "reciprocal": false,
+     "to": "gravagerz-chihiro",
+     "type": "connection"
+    },
+    "connection~nika-nacht-smoke-sub~jan-blomqvist-dark-noise": {
+     "class": "explicit",
+     "from": "nika-nacht-smoke-sub",
+     "position": 1,
+     "reciprocal": false,
+     "to": "jan-blomqvist-dark-noise",
+     "type": "connection"
+    },
+    "related~nika-nacht-smoke-sub~bakermat-goldfish-marie-plassard-games-continued-feat-marie-plassard-radio-edit": {
+     "class": "derived",
+     "from": "nika-nacht-smoke-sub",
+     "rank": 3,
+     "score": 0.2195,
+     "shared": [
+      "genre:deep house",
+      "genre:melodic house",
+      "instrument:vocals"
+     ],
+     "to": "bakermat-goldfish-marie-plassard-games-continued-feat-marie-plassard-radio-edit",
+     "type": "related"
+    },
+    "related~nika-nacht-smoke-sub~jan-blomqvist-dark-noise": {
+     "class": "derived",
+     "from": "nika-nacht-smoke-sub",
+     "rank": 2,
+     "score": 0.2564,
+     "shared": [
+      "genre:deep house",
+      "instrument:synthesizer",
+      "instrument:vocals",
+      "sentiment:dark",
+      "sentiment:hypnotic"
+     ],
+     "to": "jan-blomqvist-dark-noise",
+     "type": "related"
+    },
+    "related~nika-nacht-smoke-sub~pilocka-krach-dogs-are-in-this-house": {
+     "class": "derived",
+     "from": "nika-nacht-smoke-sub",
+     "rank": 4,
+     "score": 0.2143,
+     "shared": [
+      "concept:concept album",
+      "genre:deep house",
+      "instrument:synthesizer",
+      "instrument:vocals"
+     ],
+     "to": "pilocka-krach-dogs-are-in-this-house",
+     "type": "related"
+    },
+    "related~nika-nacht-smoke-sub~tinush-sandburg": {
+     "class": "derived",
+     "from": "nika-nacht-smoke-sub",
+     "rank": 1,
+     "score": 0.2619,
+     "shared": [
+      "genre:deep house",
+      "genre:melodic house",
+      "instrument:synthesizer",
+      "sentiment:hypnotic"
+     ],
+     "to": "tinush-sandburg",
+     "type": "related"
+    }
+   },
+   "focus": "nika-nacht-smoke-sub",
+   "groups": {
+    "in": 0,
+    "mention": 0,
+    "mutual": 0,
+    "out": 2,
+    "related": 4
+   },
+   "nodes": {
+    "bakermat-goldfish-marie-plassard-games-continued-feat-marie-plassard-radio-edit": {
+     "artist": "Bakermat, GoldFish, Marie Plassard",
+     "playable": true,
+     "source": "bakermat-goldfish-marie-plassard-games-continued-feat-marie-plassard-radio-edit.md",
+     "track": "Games Continued (feat. Marie Plassard) - Radio Edit"
+    },
+    "gravagerz-chihiro": {
+     "artist": "Gravagerz",
+     "playable": true,
+     "source": "gravagerz-chihiro.md",
+     "track": "Chihiro"
+    },
+    "jan-blomqvist-dark-noise": {
+     "artist": "Jan Blomqvist",
+     "playable": true,
+     "source": "jan-blomqvist-dark-noise.md",
+     "track": "Dark Noise"
+    },
+    "nika-nacht-smoke-sub": {
+     "artist": "Nika Nacht",
+     "playable": true,
+     "source": "nika-nacht-smoke-sub.md",
+     "track": "Smoke & Sub"
+    },
+    "pilocka-krach-dogs-are-in-this-house": {
+     "artist": "Pilocka Krach",
+     "playable": true,
+     "source": "pilocka-krach-dogs-are-in-this-house.md",
+     "track": "Dogs Are In This House"
+    },
+    "tinush-sandburg": {
+     "artist": "Tinush",
+     "playable": true,
+     "source": "tinush-sandburg.md",
+     "track": "Sandburg"
+    }
+   },
+   "rows": [
+    {
+     "edges": [
+      "connection~nika-nacht-smoke-sub~jan-blomqvist-dark-noise"
+     ],
+     "group": "out",
+     "peer": "jan-blomqvist-dark-noise"
+    },
+    {
+     "edges": [
+      "connection~nika-nacht-smoke-sub~gravagerz-chihiro"
+     ],
+     "group": "out",
+     "peer": "gravagerz-chihiro"
+    },
+    {
+     "edges": [
+      "related~nika-nacht-smoke-sub~tinush-sandburg"
+     ],
+     "group": "related",
+     "peer": "tinush-sandburg"
+    },
+    {
+     "edges": [
+      "related~nika-nacht-smoke-sub~jan-blomqvist-dark-noise"
+     ],
+     "group": "related",
+     "peer": "jan-blomqvist-dark-noise"
+    },
+    {
+     "edges": [
+      "related~nika-nacht-smoke-sub~bakermat-goldfish-marie-plassard-games-continued-feat-marie-plassard-radio-edit"
+     ],
+     "group": "related",
+     "peer": "bakermat-goldfish-marie-plassard-games-continued-feat-marie-plassard-radio-edit"
+    },
+    {
+     "edges": [
+      "related~nika-nacht-smoke-sub~pilocka-krach-dogs-are-in-this-house"
+     ],
+     "group": "related",
+     "peer": "pilocka-krach-dogs-are-in-this-house"
     }
    ]
   },
@@ -446458,6 +446774,11 @@
    "type": "recording"
   },
   {
+   "id": "nika-nacht-smoke-sub",
+   "ref": "nika-nacht-smoke-sub.md",
+   "type": "recording"
+  },
+  {
    "id": "niklas-ibach-hungry-remix",
    "ref": "niklas-ibach-hungry-remix.md",
    "type": "recording"
@@ -450154,6 +450475,8 @@
    "connection~nightmares-on-wax-nights-introlude~nightmares-on-wax-you-wish": "Nightmares On Wax o jedenáct let později, na albu In a Space Outta Sound: tentýž nespěchající, na samplech postavený nadhled v kratší, vykračující podobě.",
    "connection~nightmares-on-wax-you-wish~nightmares-on-wax-les-nuits": "George Evelyn o sedm let dříve, z alba Carboot Soul, té bohaté desky, se kterou PopMatters In a Space Outta Sound poměřoval.",
    "connection~nightmares-on-wax-you-wish~the-limp-twins-sunday-driver": "Další nespěchavý britský downtempo kus z let 2000–2009, vedený kytarou, který stojí spíš na funku než na beatech.",
+   "connection~nika-nacht-smoke-sub~gravagerz-chihiro": "Další krátká house skladba vydaná pod vlastním jménem tvůrce přes digitální distribuci a šířená krátkými videi na sociálních sítích.",
+   "connection~nika-nacht-smoke-sub~jan-blomqvist-dark-noise": "Další temný deep house z debutového alba, tentokrát od berlínského zpěváka a vedoucího živé elektronické kapely, napsaný společně s jeho textařem Ryanem Mathiesenem.",
    "connection~niklas-ibach-hungry-remix~lilly-wood-and-the-prick-robin-schulz-prayer-in-c-robin-schulz-radio-edit": "Remix německého producenta, který z folk-popové písně udělal mnohem větší house hit; tento remix šel stejnou cestou v menším měřítku.",
    "connection~niklas-ibach-hungry-remix~the-avener-ane-brun-to-let-myself-go": "Další deep house přepracování z poloviny 2010s, které posadilo křehký hlas folkové zpěvačky na měkký, stálý klubový beat.",
    "connection~niko-schwind-heartbeat-perfect-fit~hvob-azrael": "Další interpret labelu Stil vor Talent v nejstřídmější podobě, kde skladbu nese zdrženlivost a hlas.",
@@ -452893,6 +453216,8 @@
    "connection~nightmares-on-wax-nights-introlude~nightmares-on-wax-you-wish": "Nightmares On Wax eleven years later, on In a Space Outta Sound: the same unhurried sample-built swagger, in a shorter, strutting form.",
    "connection~nightmares-on-wax-you-wish~nightmares-on-wax-les-nuits": "George Evelyn seven years earlier, from Carboot Soul, the lush album PopMatters measured In a Space Outta Sound against.",
    "connection~nightmares-on-wax-you-wish~the-limp-twins-sunday-driver": "Another unhurried, guitar-led piece of 2000s British downtempo that leans on funk rather than on beats.",
+   "connection~nika-nacht-smoke-sub~gravagerz-chihiro": "Another short house track released under the maker's own name through digital distribution and spread through short social videos.",
+   "connection~nika-nacht-smoke-sub~jan-blomqvist-dark-noise": "Another dark deep house track from a debut album, this one by a Berlin singer and live electronic bandleader, co-written with his lyricist Ryan Mathiesen.",
    "connection~niklas-ibach-hungry-remix~lilly-wood-and-the-prick-robin-schulz-prayer-in-c-robin-schulz-radio-edit": "A German producer's remix that turned a folk-pop song into a much bigger house hit, the path this remix followed on a smaller scale.",
    "connection~niklas-ibach-hungry-remix~the-avener-ane-brun-to-let-myself-go": "Another mid-2010s deep house rework that set a folk singer's fragile voice on a soft, steady club beat.",
    "connection~niko-schwind-heartbeat-perfect-fit~hvob-azrael": "Another Stil vor Talent act heard at its most reduced, where restraint and a voice carry the track.",
