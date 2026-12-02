@@ -3806,8 +3806,9 @@ async function shot(page, name) {
   // harmony (C to F# major, judged after 10 s) and, at react 2 and its brightest controls (glow,
   // density, zoom and detail at their maximum) over 10 s: keeps black black (the darkest tenth of
   // its pixels at most 4/255), is never washed out (a mean luminance under 0.35 in five frames
-  // over more than two bars), holds the flash limit (fewer than three flashes a second, measured
-  // as 'viz flashes' does) and never changes most of the field in one frame (a hidden cut). On a
+  // over more than two bars) and never changes most of the field in one frame (a hidden cut; its
+  // flashes are judged by 'viz flashes' in linear light, concurrent and field, with the club
+  // family's at the reader's caps). On a
   // second page at 124 bpm and react 1 (as 'viz gl-music') each moves clearly more with the music
   // than in silence, where black stays black too; switching through all five and back leaves no
   // GPU memory behind. Every sample is taken through a smoothed 480x270 step (a 32x18 sample read
@@ -3864,11 +3865,11 @@ async function shot(page, name) {
       }
       return { dark: v[Math.floor(v.length * 0.1)], luma: luma / v.length, cells, hue: w ? (Math.atan2(hy, hx) / (Math.PI * 2) + 1) % 1 : -1 };
     };
-    // Over ms, every frame: the flashes as 'viz flashes' counts them (the mean linear luminance of
-    // the smoothed 32x18 sample, a transition a swing of 0.1 within 50 ms, a flash a pair of
-    // opposite ones, the most within any second); the largest share of cells one frame changed by
-    // more than 0.2 (a cut); the projector's readings of five frames spread over the window; and
-    // when the analysis named the key with this root.
+    // Over ms, every frame: the largest share of cells one frame changed by more than 0.2 (a cut;
+    // a smoothed 32x18 sample, which is no flash reading: rule project.viz-flash-safe counts
+    // flashes only on pixels linearised before they are averaged, and 'viz flashes' reads every
+    // club and demo mode so, concurrent and field); the projector's readings of five frames
+    // spread over the window; and when the analysis named the key with this root.
     const watchWindow = ([selector, ms, root]) => new Promise((done) => {
       const lookAt = window.__sdfLook;
       const mid = document.createElement('canvas');
@@ -3879,7 +3880,7 @@ async function shot(page, name) {
       const x = g.getContext('2d', { willReadFrequently: true });
       const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
       const LUT = Array.from({ length: 256 }, (_, i) => lin(i / 255));
-      const rows = [], seen = [];
+      const seen = [];
       const t0 = performance.now();
       let turned = -1, prev = null, cut = 0;
       const tick = () => {
@@ -3887,34 +3888,16 @@ async function shot(page, name) {
         x.drawImage(mid, 0, 0, 32, 18);
         const d = x.getImageData(0, 0, 32, 18).data;
         const cells = new Float32Array(576);
-        let sum = 0;
         for (let i = 0, k = 0; i < d.length; i += 4, k++) {
           cells[k] = 0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]];
-          sum += cells[k];
         }
         if (prev) cut = Math.max(cut, cells.reduce((n, y, k) => n + (Math.abs(y - prev[k]) > 0.2 ? 1 : 0), 0) / 576);
         prev = cells;
         const now = performance.now();
-        rows.push([now / 1000, sum / 576]);
         if (seen.length < 5 && now - t0 >= seen.length * ms / 5 + 300) seen.push(lookAt(selector));
         if (turned < 0 && window.SonicVisualizer.analysis().key === root) turned = (now - t0) / 1000;
         if (now - t0 < ms) { requestAnimationFrame(tick); return; }
-        const ev = [];
-        let swing = 0;
-        for (let i = 0; i < rows.length - 1;) {
-          let k = 0, best = 0;
-          for (let j = 1; i + j < rows.length && (j === 1 || rows[i + j][0] - rows[i][0] <= 0.055); j++) {
-            const dv = rows[i + j][1] - rows[i][1];
-            if (Math.abs(dv) > Math.abs(best)) { best = dv; k = j; }
-          }
-          swing = Math.max(swing, Math.abs(best));
-          if (k && Math.abs(best) >= 0.1) { ev.push([rows[i + k][0], Math.sign(best)]); i += k; } else i += 1;
-        }
-        const pairs = [];
-        for (let n = 1; n < ev.length; n++) if (ev[n][1] !== ev[n - 1][1]) { pairs.push(ev[n][0]); n++; }
-        let worst = 0;
-        for (const p of pairs) worst = Math.max(worst, pairs.filter((q) => q >= p && q < p + 1).length);
-        done({ worst, swing, turned, cut, dark: Math.max(...seen.map((s) => s.dark)), luma: Math.max(...seen.map((s) => s.luma)) });
+        done({ turned, cut, dark: Math.max(...seen.map((s) => s.dark)), luma: Math.max(...seen.map((s) => s.luma)) });
       };
       requestAnimationFrame(tick);
     });
@@ -3969,8 +3952,8 @@ async function shot(page, name) {
           said: `visualiser (club, sdf): ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${w.turned < 0 ? 'more than 10' : w.turned.toFixed(1)} s, ${fps.toFixed(0)} fps)` });
         check(w.dark <= 4 && w.luma < 0.35,
           `visualiser (club, sdf): ${mode} on a projector at react 2 and its brightest controls: black stays black (the darkest tenth at most ${w.dark}/255) and it is never washed out (the most mean luminance of five frames ${w.luma.toFixed(3)})`);
-        const said = `visualiser (club, sdf): ${mode} holds the flash limit at react 2 and its brightest controls (at most ${w.worst} flashes in any second over 10 s at 175 bpm, the largest swing ${w.swing.toFixed(3)}; one frame changed at most ${(w.cut * 100).toFixed(0)}% of the field)`;
-        await judgeAtRate(page, { fps, ok: w.worst < 3 && w.cut < 0.35, said });
+        const said = `visualiser (club, sdf): ${mode} never cuts at react 2 and its brightest controls (one frame changed at most ${(w.cut * 100).toFixed(0)}% of the field over 10 s at 175 bpm)`;
+        await judgeAtRate(page, { fps, ok: w.cut < 0.35, said });
         await judgeAtRate(page, { minFps: 55, fps, ok: scale >= 0.85,
           said: `visualiser (club, sdf): ${mode} is drawn at 1080p (scale ${scale} at ${fps.toFixed(0)} fps, at least 0.85)` });
         check(errors.length === before, `visualiser (club, sdf): ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
@@ -5207,7 +5190,13 @@ async function shot(page, name) {
     // SMOKE_FLASH_DENSITY=<d>: the extreme setting at that density (density_max is the reachable).
     if (process.env.SMOKE_FLASH_DENSITY) extreme.density = Number(process.env.SMOKE_FLASH_DENSITY);
     const gamma = !!process.env.SMOKE_FLASH_GAMMA;
-    // The club modes (data/visualizer.json group 'club') at the most a reader can set: 175 bpm,
+    // SMOKE_FLASH_PARAMS=<k=v,...>: every reading with those controls too (each mode's brightest or
+    // largest, glow=2,zoom=2: a control a reader can turn is a setting to measure, not only react
+    // and density).
+    const controls = (process.env.SMOKE_FLASH_PARAMS || '').split(',').filter(Boolean)
+      .map((kv) => kv.split('=')).map(([k, v]) => [k, Number(v)]);
+    // The club and demoscene modes (data/visualizer.json groups 'club' and 'demo': the demo group's
+    // metaballs went unread here while only 'club' was) at the most a reader can set: 175 bpm,
     // react and density at their caps (react_max, density_max). A measurement of wave 1 with
     // hotfix 2 (main 4bc2757e, 2026-12-01) read beams 6.5-8 and lasers 4-9.5 there, fixed at
     // their source (static/js/viz-stage.js); in linear light they read 0.5-1/1 and 0/0.
@@ -5229,7 +5218,7 @@ async function shot(page, name) {
       const conf = await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent));
       if (kind === 'club') Object.assign(at_, { react: conf.safety.react_max, density: conf.safety.density_max });
       const modes = listed === 'all' ? await page.evaluate(() => window.SonicVisualizer.modes())
-        : listed === 'club' ? conf.modes.filter((m) => m.group === 'club').map((m) => m.id) : listed;
+        : listed === 'club' ? conf.modes.filter((m) => m.group === 'club' || m.group === 'demo').map((m) => m.id) : listed;
       const withheld = await page.evaluate(() => Object.keys((JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {}));
       await page.evaluate((m) => window.SonicVisualizer.open(m), modes[0]);
       await showViz(page);
@@ -5244,10 +5233,13 @@ async function shot(page, name) {
         await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
         await page.waitForFunction((m) => window.SonicVisualizer.shown() === m, mode,
           { timeout: 10000 }).catch(() => {});
-        await page.evaluate((q) => {
+        // Only the controls the mode offers (data/visualizer.json params): a reader reaches no other.
+        const offered = (conf.modes.find((m) => m.id === mode) || { params: [] }).params;
+        await page.evaluate(([q, more]) => {
           window.SonicVisualizer.param('react', q.react);
           window.SonicVisualizer.param('density', q.density);
-        }, at_);
+          for (const [k, v] of more) window.SonicVisualizer.param(k, v);
+        }, [at_, controls.filter(([k]) => offered.includes(k))]);
         await page.waitForTimeout(2000);
         const hook = () => (window.SonicVisualizer.flashes
           ? window.SonicVisualizer.flashes(true) : null);
