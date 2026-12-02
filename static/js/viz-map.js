@@ -79,6 +79,8 @@
     LIN[li] = cv <= 0.04045 ? cv / 12.92 : Math.pow((cv + 0.055) / 1.055, 2.4);
   }
   var SWING = 0.1, DARK = 0.8, SPAN = 0.05, KEEP = 16;
+  // The quiet reading the governor's wary return asks of a dimmed picture (create() frame()).
+  var LOW = 0.08;
 
   /** The transitions of many signals at one swing (th): per signal its direction (0 before the
    *  first swing, 1 rising with ext the peak, -1 falling with ext the trough). */
@@ -123,8 +125,8 @@
     var S, lum;
     var R = {
       field: 0, concurrent: 0, n: 0, peakField: 0, peakConcurrent: 0, samples: 0, ms: 0, at: 0,
-      lag: 0, since: -Infinity, grid: [0, 0], window: [0, 0], need: 0, missed: 0, missAt: 0,
-      eye: { drawn: 0, fed: 0, gap: 0, drawnGap: 0, slots: 0 },
+      lag: 0, since: -Infinity, grid: [0, 0], window: [0, 0], need: 0, missed: 0, missAt: 0, low: 0,
+      cover: { drawn: 0, fed: 0, gap: 0, drawnGap: 0, slots: 0 },
     };
     // The eye's coverage: the times of the frames drawn and of the frames read, newest last, so
     // the second of clock time up to the last read says how many frames it drew, how many reached
@@ -151,7 +153,7 @@
     function drew(t, slots) {
       if (dN && dT[(dN - 1) % DR] >= t) return;
       dT[dN % DR] = t; dN++;
-      if (slots) R.eye.slots = slots;
+      if (slots) R.cover.slots = slots;
     }
     /** The grid for a canvas of cssW x cssH CSS pixels: 64 cells along its longer side. */
     function layout(cssW, cssH) {
@@ -167,7 +169,7 @@
       nx = gw - fw + 1; ny = gh - fh + 1;
       var N = gw * gh, nw = nx * ny, ns = (gw + 1) * (gh + 1);
       S = new Float64Array(ns); lum = new Float32Array(N);
-      reads = [SWING].map(function (th) {
+      reads = [SWING, LOW].map(function (th) {
         return {
           cells: signals(N, th), up: new Float64Array(N).fill(-9), dn: new Float64Array(N).fill(-9),
           SU: new Float64Array(ns), SD: new Float64Array(ns), fields: signals(nw, th),
@@ -285,12 +287,14 @@
       count(reads[0], t);
       R.field = reads[0].field / 2; R.concurrent = reads[0].concurrent / 2;
       R.n = Math.max(reads[0].field, reads[0].concurrent);
+      count(reads[1], t);
+      R.low = Math.max(reads[1].field, reads[1].concurrent);
       R.peakField = Math.max(R.peakField, R.field);
       R.peakConcurrent = Math.max(R.peakConcurrent, R.concurrent);
       R.samples += 1; R.at = t;
       drew(t, 0);
       fT[fN % DR] = t; fN++;
-      var E = R.eye;
+      var E = R.cover;
       E.fed = span(fT, fN, t); E.gap = spanGap;
       E.drawn = span(dT, dN, t); E.drawnGap = spanGap;
     }
@@ -324,6 +328,8 @@
     };
   }
 
+  // The governor's gains of the last frames, 1 s and more at 240 fps.
+  var GAINS = 512;
   function create() {
     var st = {
       fast: /** @type {Record<string, number>} */ ({}), long: /** @type {Record<string, number>} */ ({}),
@@ -333,9 +339,18 @@
       glints: /** @type {number[]} */ ([]), shimGain: 1, rate: 1, lastPunch: 0,
       heard: 0, silent: 0, peak: 0, depth: 1, shown: 0.4, easing: false, gain: 1, cutFor: 0, low: 0, share: 1,
       watch: -1, drawnAt: -1, blind: false, wary: 0, missSeen: 0,
+      gains: new Float32Array(GAINS), gainT: new Float64Array(GAINS), gainN: 0,
       bands: /** @type {Float32Array | null} */ (null),
     };
     var gauge = meter();
+    /** The gain the frame drawn at t was dimmed by (the newest drawn at or before it). */
+    function gainAt(/** @type {number} */ t) {
+      for (var k = 1; k <= Math.min(st.gainN, GAINS); k++) {
+        var j = (st.gainN - k) % GAINS;
+        if (st.gainT[j] <= t) return st.gains[j];
+      }
+      return st.gainN ? st.gains[(st.gainN - Math.min(st.gainN, GAINS)) % GAINS] : st.gain;
+    }
     REL.forEach(function (r) { st.fast[r[0]] = 0; st.long[r[0]] = 0; });
     /** @type {SonicVizMap} */
     var M = {
@@ -389,7 +404,7 @@
       // drawn but fed nothing for 0.25 s past its eye's own lag (a lost WebGL context, an eye
       // that could not be built) reads the limit, so the depth falls and the gain dims as for a
       // picture at the limit, until reads come again.
-      var G = gauge.reading, n = G.n;
+      var G = gauge.reading, n = G.n, missed = false;
       if (G.grid[0] && typeof a.t === 'number') {
         // A picture that was not drawing for a second (off screen, a hidden tab) is watched afresh.
         if (st.watch < 0 || a.t - st.drawnAt > 1) { st.watch = a.t; gauge.watch(a.t); }
@@ -402,7 +417,7 @@
         // dimming while its gain comes back: accepted, as the price of failing closed.
         // A frame the eye drew and could not read (its readback ring full at its cap) is a
         // frame unseen: it reads as at the limit and cuts as blind does (rule viz-flash-safe).
-        var missed = G.missAt > st.missSeen;
+        missed = G.missAt > st.missSeen;
         st.missSeen = G.missAt;
         if (st.blind || missed) { n = 6; st.depth = 0; st.gain = 0.35; }
       }
@@ -438,11 +453,23 @@
       // again. Coming back as soon as four or fewer remained, a strobing picture dimmed to 0.35
       // climbed straight back over WCAG's swing and the canvas read 4 flashes a second at a gain
       // of 0.35-0.4 (liquid with a 5 Hz strobe, 2026-12-01). A change of mode keeps it.
-      if (still) st.wary = 10;
+      // Wary, the gain returns through a late meter (CI's software GPU reads a frame 0.67 s after
+      // it was drawn) only as far as the meter has seen: a strobe dimmed under WCAG's swing reads
+      // nothing at 0.1, so a second later the gain came back, crossed the swing, and flashed 4
+      // times in the second the meter took to learn it (a 6.5 Hz strobe, 2026-12-03). So, wary:
+      // the picture is still held while its dimmed frames swing 0.08 or more six times a second
+      // (the swing it would have 10% brighter, 0.08 x 1.1^2.2 = 0.098), the gain returns only
+      // after a second with no such swing, and to at most 1.1 times the gain of the newest frame
+      // the meter has read. With a meter a frame behind that bound is never reached.
+      var low = st.blind || missed ? 6 : G.low;
+      if (still || (st.wary > 0 && low >= 6)) st.wary = 10;
       else st.wary = Math.max(0, st.wary - dt);
       var again = st.wary > 0 && st.gain < 1 && n >= 2;
       if (still || again) st.gain = Math.max(0.35, st.gain - 0.6 * dt);
-      else if (n <= (st.wary > 0 ? 0 : 4)) st.gain = Math.min(1, st.gain + 0.15 * dt);
+      else if (st.wary > 0 ? low <= 0 : n <= 4) {
+        st.gain = Math.max(st.gain, Math.min(1, st.gain + 0.15 * dt, st.wary > 0 ? 1.1 * gainAt(G.at) : 1));
+      }
+      st.gains[st.gainN % GAINS] = st.gain; st.gainT[st.gainN % GAINS] = a.t || 0; st.gainN++;
       M.gain = st.gain;
       var D = st.depth;
       REL.forEach(function (r) {

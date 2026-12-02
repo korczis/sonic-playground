@@ -209,9 +209,11 @@ interface SonicFlashReading {
   /** Frames an eye drew and could not read (its readback ring full at its cap), and the time
    *  of the last (s): each reads as at the limit. */
   missed: number; missAt: number;
+  /** The most transitions of swings of 0.08 in the last second (the wary governor's quiet). */
+  low: number;
   /** The eye's coverage over the second up to the last read: frames drawn and fed to swing(),
    *  the longest time between two reads and between two frames drawn (s), the ring's slots. */
-  eye: { drawn: number; fed: number; gap: number; drawnGap: number; slots: number };
+  cover: { drawn: number; fed: number; gap: number; drawnGap: number; slots: number };
 }
 
 interface SonicFlashMeter {
