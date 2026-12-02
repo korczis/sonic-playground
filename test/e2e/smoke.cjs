@@ -3821,9 +3821,11 @@ async function shot(page, name) {
     const hd = { width: 1920, height: 1080 };
     // 124 bpm, react 1: the engine, the resolution, the motion, the projector's contract.
     const a = await open(browser, at('404.html'), hd, 'dark');
-    // The family and each mode's p5 fallback, as data/visualizer.json declares them.
-    const family = (await a.page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).modes))
-      .filter((m) => m.pack === 'sim');
+    // The family as a reader is offered it (data/visualizer.json, less safety.withheld) and each
+    // mode's p5 fallback: a withheld mode is judged by no check here.
+    const vizConf = await a.page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent));
+    const heldModes = (vizConf.safety || {}).withheld || {};
+    const family = vizConf.modes.filter((m) => m.pack === 'sim' && !(m.id in heldModes));
     const SIM = Object.fromEntries(family.map((m) => [m.id, m.fallback]));
     const FLOAT = family.filter((m) => (m.needs || []).includes('float')).map((m) => m.id);
     // Each mode at its brightest for the luminance contract, then back to its defaults.
@@ -3972,7 +3974,7 @@ async function shot(page, name) {
         });
         const med = off.length ? [...off].sort((x, y) => x - y)[Math.floor(off.length / 2)] : 9;
         const spread = Math.max(0, ...off.map((x) => Math.abs(x - med)));
-        await judgeAtRate(page, { fps, ok: off.length >= 2 && Math.abs(off.length - kicked) <= 1 && med >= -0.02 && med <= 0.15 && spread <= 0.07,
+        await judgeAtRate(page, { fps: fps, ok: off.length >= 2 && Math.abs(off.length - kicked) <= 1 && med >= -0.02 && med <= 0.15 && spread <= 0.07,
           said: `club-sim: mapping's chase steps on the kick (${off.length} steps for ${kicked} kicks, within one; a median lag of ${(med * 1000).toFixed(0)} ms `
             + `behind the nearest kick, 0-150; each within ${(spread * 1000).toFixed(0)} ms of it, at most 70; ${fps} fps)` });
       }
@@ -3997,7 +3999,7 @@ async function shot(page, name) {
       // the larger of the rows at its start and at its end.
       const rows = Math.max(drawn.h, await page.evaluate((s) => document.querySelector(s).height, sel));
       // viz-gl.js adapt() holds 0.85 of 1080p only where the GPU draws near 60 fps.
-      await judgeAtRate(page, { minFps: 55, fps, ok: rows >= 0.85 * 1080,
+      await judgeAtRate(page, { minFps: 55, fps: fps, ok: rows >= 0.85 * 1080,
         said: `club-sim: ${mode} draws at 0.85 of 1080p or more (${rows} rows at ${fps} fps)` });
       check(loud > quiet * 1.5 && loud > 0.012,
         `club-sim: ${mode} moves with the music at react 1, 124 bpm (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, ${fps} fps)`);
@@ -4039,7 +4041,7 @@ async function shot(page, name) {
       // The window holds a section change or not (the new chord often starts one): said either way.
       const cutSaid = `club-sim: ${mode} never cuts (at most ${(fl.cut * 100).toFixed(1)}% of the cells changed by 0.2 in one frame, under 20%; `
         + `${sec1 !== sec0 ? `a section change in the window, ${sec0} -> ${sec1}` : `no section change in the window (section ${sec0})`})`;
-      await judgeAtRate(page, { fps, ok: fl.cut < 0.2, said: cutSaid });
+      await judgeAtRate(page, { fps: fps, ok: fl.cut < 0.2, said: cutSaid });
       check(errors.length === before, `club-sim: ${mode} (react 2): no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
     }
     // Through all five and back, twice; the second time each is resized to another aspect and its
