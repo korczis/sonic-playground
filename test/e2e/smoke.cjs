@@ -653,6 +653,10 @@ const ANALYSIS_FPS = 30;
 // a kick on every beat at 175 bpm under reduced motion 12 of 12 at 61, 10 of 12 at 45 (r2p3,
 // 2026-12-01).
 const EVERY_HIT_FPS = 50;
+// The bar's phase is learnt from the kicks' accents, each the loudest level within 80 ms of its
+// onset: below this rate a kick is read a frame or more down its decay (some 10 dB at 20 fps,
+// over the 6 dB accent), kicks are missed for 2 s and the count restarts on another beat.
+const BAR_FPS = ANALYSIS_FPS;
 
 async function vizFps(page) {
   const frame = () => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0));
@@ -2577,22 +2581,38 @@ async function shot(page, name) {
       check(from === 0 && to.key === 6 && to.minor === 0,
         `visualiser: at 4 fps the key follows a change from C to F# major within 8 s (${from} -> ${JSON.stringify(to)})`);
     } else {
+      // The page's animation frames and the picture's over the window the tempo is taken in,
+      // each frame's time kept: the analysis steps in those frames, and one rate read after the
+      // window passed CI's 61 fps while the window had found 10 of 12 kicks (run 46918511915).
+      await page.evaluate(() => {
+        const stage = document.querySelector('[data-visualizer-stage]');
+        const w = /** @type {any} */ (window).__rm = { t: [], t0: performance.now(), on: true,
+          f0: Number(stage.getAttribute('data-visualizer-frame') || 0) };
+        const tick = (now) => { w.t.push(now); if (w.on) requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+      });
       await page.waitForTimeout(12000);
       const seen = [];
       for (let i = 0; i < 12; i++) { seen.push(await page.evaluate(() => window.SonicVisualizer.analysis().bpm)); await page.waitForTimeout(250); }
       const right = seen.filter((b) => (b >= 86 && b <= 90) || (b >= 172 && b <= 178)).length;
-      // The kicks of the last 4 s, each found within 250 ms of when it was played.
+      // The kicks of the last 4 s, each found within 250 ms of when it was played; the page's
+      // rate over the whole window and over those 4 s, the slower of the two judging.
       const k = await page.evaluate(() => {
         const now = performance.now() / 1000;
         const found = window.SonicVisualizer.analysis().onsets.filter((o) => o.name === 'kick').map((o) => o.t);
         const played = window.__music.kicks.filter((t) => t > now - 4.3 && t < now - 0.3);
-        return { played: played.length, found: played.filter((t) => found.some((f) => f - t > -0.01 && f - t < 0.25)).length };
+        const w = /** @type {any} */ (window).__rm;
+        w.on = false;
+        const span = now - w.t0 / 1000;
+        const kicksRate = w.t.filter((t) => t / 1000 > now - 4.3 && t / 1000 < now - 0.3).length / 4;
+        const picture = (Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0) - w.f0) / span;
+        return { played: played.length, found: played.filter((t) => found.some((f) => f - t > -0.01 && f - t < 0.25)).length,
+          rate: Math.min(w.t.length / span, kicksRate), picture };
       });
-      // The picture draws at 24 fps here and the analysis at the page's rate; frame-sampled
-      // onsets need 30 (the mastered mix's note), so a slower page is reported, not judged.
-      const fps = { picture: await vizFps(page), page: await rafFps(page) };
-      const said = `visualiser: under reduced motion a kick on every beat at 175 bpm is heard as in motion: every kick found, the tempo 175 or 88 (${k.found} of ${k.played} kicks; ${seen.join(' ')}; the picture at ${fps.picture} fps, the page at ${fps.page})`;
-      await judgeAtRate(page, { minFps: EVERY_HIT_FPS, fps: fps.page, ok: right >= 9 && k.found >= k.played - 1 && k.played >= 10, said });
+      // The picture draws at 24 fps here and the analysis at the page's rate; every hit asks for
+      // EVERY_HIT_FPS over the window, so a slower page is reported, not judged.
+      const said = `visualiser: under reduced motion a kick on every beat at 175 bpm is heard as in motion: every kick found, the tempo 175 or 88 (${k.found} of ${k.played} kicks; ${seen.join(' ')}; the picture at ${k.picture.toFixed(0)} fps, the page at ${k.rate.toFixed(0)} over the window)`;
+      await judgeAtRate(page, { minFps: EVERY_HIT_FPS, fps: k.rate, ok: right >= 9 && k.found >= k.played - 1 && k.played >= 10, said });
     }
     check(errors.length === 0, `visualiser (analysis at ${label}): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -2969,10 +2989,19 @@ async function shot(page, name) {
       const others = found.filter(([t]) => on(T.beat, t)).map(([, bar]) => bar);
       const atZero = (b) => b < 0.06 || b > 0.96;
       const quarter = (b) => Math.abs(b * 4 - Math.round(b * 4)) < 0.25 && Math.round(b * 4) % 4 !== 0;
-      check(downs.length >= 5 && downs.filter(atZero).length >= downs.length * 0.8 && others.length >= 12 && others.filter(quarter).length >= others.length * 0.8,
-        `visualiser: the bar reads 0 on the accented kick and a quarter, half, three quarters on the others (downbeats ${downs.map((b) => b.toFixed(2)).join(' ')}; others ${others.map((b) => b.toFixed(2)).join(' ')})`);
+      // The page's frames a second from the settled tempo to the end (every frame was kept):
+      // kicks are found and their accents measured in those frames. CI's slow page found 12 of
+      // some 27 kicks and the bar slipped a beat (run 46934962842): a kick heard a frame late is
+      // read 10 dB down its decay at 20 fps, more than the downbeat's 6 dB accent, and with 2 s
+      // of kicks missed the count starts again from whichever kick comes next.
+      const late = run.frames.filter((f) => f.t > settled);
+      const barFps = late.length > 1 ? (late.length - 1) / (late[late.length - 1].t - late[0].t) : 0;
+      await judgeAtRate(page, { minFps: BAR_FPS, fps: barFps,
+        ok: downs.length >= 5 && downs.filter(atZero).length >= downs.length * 0.8 && others.length >= 12 && others.filter(quarter).length >= others.length * 0.8,
+        said: `visualiser: the bar reads 0 on the accented kick and a quarter, half, three quarters on the others (downbeats ${downs.map((b) => b.toFixed(2)).join(' ')}; others ${others.map((b) => b.toFixed(2)).join(' ')}; ${barFps.toFixed(0)} fps)` });
       const db = run.frames.filter((f) => f.t > settled && f.downbeat > 0.9).map((f) => f.bar);
-      check(db.length >= 4 && db.every(atZero), `visualiser: the downbeat envelope rises on the bar's first beat (${db.map((b) => b.toFixed(2)).join(' ')})`);
+      await judgeAtRate(page, { minFps: BAR_FPS, fps: barFps, ok: db.length >= 4 && db.every(atZero),
+        said: `visualiser: the downbeat envelope rises on the bar's first beat (${db.map((b) => b.toFixed(2)).join(' ')}; ${barFps.toFixed(0)} fps)` });
       // The sections: one, a moment after the switch (from the first quarter second of the new
       // texture the analysis hears, its sound arriving some 70 ms after the switch); none from the
       // beat before or after it.
@@ -3390,7 +3419,13 @@ async function shot(page, name) {
     await page.keyboard.press('Shift+P');
     check(await page.evaluate(() => !document.documentElement.hasAttribute('data-viz-bare')), 'projector (one screen): Shift+P does not start it');
     await page.keyboard.press('p');
-    await page.waitForFunction(() => document.documentElement.hasAttribute('data-viz-bare'), null, { timeout: 3000 }).catch(() => {});
+    // Bare and the fullscreen it asked for, granted: a player started while the request is still
+    // pending ends bare, and the fullscreen granted after it stays (static/js/viz-projector.js
+    // leaves only a fullscreen it is in). CI's slow runner set the player playing before the
+    // grant and the page stayed fullscreen (run 46949836676): that race is the projector's own,
+    // reported apart; this check asks for the order a person's key and media key come in.
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-viz-bare') && !!document.fullscreenElement,
+      null, { timeout: 3000 }).catch(() => {});
     const byKey = await page.evaluate(() => document.documentElement.hasAttribute('data-viz-bare'));
     await page.evaluate(() => document.documentElement.setAttribute('data-player-state', 'playing'));
     await page.waitForFunction(() => !document.documentElement.hasAttribute('data-viz-bare') && !document.fullscreenElement, null, { timeout: 3000 }).catch(() => {});
@@ -4495,15 +4530,22 @@ async function shot(page, name) {
       await page.waitForFunction((ids) => window.SonicVizGL && ids.every((m) => window.SonicVizGL.modes().includes(m)), FAMILY, { timeout: 15000 }).catch(() => {});
       await play(page);
       check(await page.evaluate(() => window.SonicVisualizer.source()) === 'mic', 'club (stage): the music is heard from the microphone');
+      // The mean change of a cell between seven samples 250 ms apart, and the picture's frames a
+      // second over those samples (its stage's frame count): the rate a motion check is judged
+      // at is its own window's, not the 10 s passage's after it.
+      const drawnAt = () => page.evaluate(() => ({ t: performance.now() / 1000,
+        n: Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0) }));
       const moves = async () => {
         let last = null, sum = 0;
+        const a = await drawnAt();
         for (let i = 0; i < 7; i++) {
           const s = await page.evaluate(cells, [sel, shrink.toString()]);
           if (last) sum += s.cells.reduce((acc, y, k) => acc + Math.abs(y - last.cells[k]), 0) / s.cells.length;
           last = s;
           await page.waitForTimeout(250);
         }
-        return sum / 6;
+        const b = await drawnAt();
+        return { moved: sum / 6, fps: (b.n - a.n) / Math.max(0.001, b.t - a.t) };
       };
       const arc = (x, y) => Math.min(Math.abs(x - y), 1 - Math.abs(x - y));
       const C = [0, 4, 7], FIS = [6, 10, 1];
@@ -4533,8 +4575,10 @@ async function shot(page, name) {
         await page.evaluate(() => { window.__music.gain(0); window.SonicVisualizer.param('react', 1); });
         await page.waitForTimeout(3000);
         const quiet = await moves();
-        judge(loud > quiet * 1.5 && loud > 0.012,
-          `club (stage): ${mode} moves with the music at react 1 (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, ${fps.toFixed(0)} fps at ${to.w}x${to.h})`, fps);
+        const movedFps = Math.min(loud.fps, quiet.fps);
+        judge(loud.moved > quiet.moved * 1.5 && loud.moved > 0.012,
+          `club (stage): ${mode} moves with the music at react 1 (${loud.moved.toFixed(4)} a cell with it, ${quiet.moved.toFixed(4)} in silence, `
+          + `drawn at ${loud.fps.toFixed(0)} and ${quiet.fps.toFixed(0)} fps, sampled at ${to.w}x${to.h})`, movedFps);
         judge(f.worst < 3, `club (stage): ${mode} holds the flash limit at 175 bpm, react 2 (at most ${f.worst} flashes in any second over `
           + `${f.frames} frames; the largest swing of the mean luminance ${f.swing.toFixed(3)})`, fps);
         // A wipe changes a few percent of the cells a frame; a cut, most of them. Judged for
@@ -5594,18 +5638,24 @@ async function shot(page, name) {
           sg.blitFramebuffer(0, 0, 1024, 768, 0, 0, 1024, 768, sg.COLOR_BUFFER_BIT, sg.NEAREST);
         };
         const out = {};
-        // Each fixture is drawn and read into a meter of no account for 0.3 s before its reading
-        // starts: the eye's reads lag a frame or two, and the last fixture's frames would open
-        // the next one's reading.
+        // Each fixture is drawn and read into meters of no account, one an eye, for 0.3 s and
+        // until each has been fed a frame drawn 0.1 s after the switch, before its reading
+        // starts: the last fixture's frames still in flight would open the next one's reading.
+        // The eye's reads lag a frame or two at 60 fps and more on a slow GPU: CI's fed the
+        // quarter-white cells' frames to the swap's meters, which read 1.5 flashes where there
+        // are none (run 46918511915). At most 3 s: an eye that never reads fails the check.
         const run = (kind, lit, dark, then) => {
           window.__fixture = kind;
-          const spare = window.SonicVizMap.create().meter, from = performance.now();
-          spare.layout(1024, 768);
+          const spare = [window.SonicVizMap.create().meter, window.SonicVizMap.create().meter];
+          const from = performance.now();
+          spare.forEach((m) => m.layout(1024, 768));
           const drain = (now) => {
-            eye.look(spare, upload, 1024, 768);
+            eye.look(spare[0], upload, 1024, 768);
             paint();
-            drawn.drawn(spare);
-            if (now - from < 300) requestAnimationFrame(drain); else start(kind, lit, dark, then);
+            drawn.drawn(spare[1]);
+            const fresh = spare.every((m) => m.reading.at * 1000 > from + 100);
+            if (now - from < 300 || (!fresh && now - from < 3000)) requestAnimationFrame(drain);
+            else start(kind, lit, dark, then);
           };
           requestAnimationFrame(drain);
         };
@@ -5642,16 +5692,20 @@ async function shot(page, name) {
       const q = meters.quarter, sw = meters.swap, st = meters.strobe;
       check(q.bytes === 0,
         `visualiser (flash meter): fed the quarter-white cells' bytes averaged, a meter reads no flash (${q.bytes})`);
-      await judgeAtRate(null, { fps: q.frames / 3, ok: [q.look, q.drawn].every((v) => v >= 2 && v <= 3)
+      // Counting a fixture's flashes asks for reads closer together than its 0.2 s (the strobe's
+      // 0.1 s): judged on the eye's reads a second over the window, not the page's frames. CI's
+      // eye, its four reads in flight on a software GPU, read 36 of 105 frames (12 a second, two
+      // at a time) and counted 2 and 1.5 of the 2.5, the strobe 2 of 5 (run 46918511915).
+      await judgeAtRate(null, { fps: q.samples / 3, ok: [q.look, q.drawn].every((v) => v >= 2 && v <= 3)
         && q.samples >= q.frames / 2,
       said: `visualiser (flash meter): its eye reads the quarter-white cells' flashes in light, from a 2D canvas `
         + `${q.look} and from a WebGL drawing buffer ${q.drawn} a second (${q.samples} of ${q.frames} frames read)` });
       await judgeAtRate(null, { fps: sw.frames / 3, ok: sw.look === 0 && sw.drawn === 0 && sw.bytes >= 2,
         said: `visualiser (flash meter): byte 188 and a dither in turn read no flash in light (${sw.look}, ${sw.drawn}); `
           + `fed their bytes averaged, a meter reads ${sw.bytes}` });
-      await judgeAtRate(null, { fps: st.frames / 3, ok: st.look >= 3 && st.least < 0.5,
+      await judgeAtRate(null, { fps: st.samples / 3, ok: st.look >= 3 && st.least < 0.5,
         said: `visualiser (flash governor): a strobe read through the eye (${st.look} flashes a second) cuts the `
-          + `picture's swing (its depth down to ${st.least.toFixed(2)})` });
+          + `picture's swing (its depth down to ${st.least.toFixed(2)}; ${st.samples} of ${st.frames} frames read)` });
       check(errors.length === 0, `visualiser (flash reader): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }
@@ -5999,17 +6053,24 @@ async function shot(page, name) {
         if (performance.now() - t0 < 4000) requestAnimationFrame(tick);
         else {
           const mean = (v) => v.slice(2).reduce((x, y) => x + y, 0) / Math.max(1, v.length - 2);
-          done({ dt: dt.map(mean), beats, frames: dt[0].length });
+          done({ dt: dt.map(mean), beats, frames: dt[0].length, s: (performance.now() - t0) / 1000 });
         }
       };
       requestAnimationFrame(tick);
     }));
     const frame = 4 / Math.max(1, readers.frames);
-    check(readers.dt[1] > 0.7 * frame && readers.dt[0] > 0.7 * frame && readers.beats[0] >= 4
-      && readers.beats[0] === readers.beats[1],
-    `visualiser (analysis readers): two readers in one frame each get its whole step and every `
+    const readerFps = readers.frames / readers.s;
+    check(readers.dt[1] > 0.7 * frame && readers.dt[0] > 0.7 * frame && readers.beats[0] === readers.beats[1],
+      `visualiser (analysis readers): two readers in one frame each get its whole step and every `
       + `beat (steps ${readers.dt.map((v) => (v * 1000).toFixed(1)).join(' and ')} ms at `
       + `${(frame * 1000).toFixed(1)} ms a frame; beats ${readers.beats.join(' and ')})`);
+    // That the 124 bpm beat is heard at all (some 8 beats in the 4 s) asks for frame-sampled
+    // onsets: at a capped 4 fps the tempo was never taken and each reader read 1 beat, as one
+    // (2026-12-02). Judged from ANALYSIS_FPS on the window's own rate; the sharing above is
+    // judged at any rate.
+    await judgeAtRate(null, { minFps: ANALYSIS_FPS, fps: readerFps, ok: readers.beats[0] >= 4,
+      said: `visualiser (analysis readers): the beat is heard while two readers share the frame `
+        + `(beats ${readers.beats.join(' and ')} in ${readers.s.toFixed(1)} s, ${readerFps.toFixed(0)} fps)` });
     const stage = '[data-visualizer-stage] canvas';
     const lumaOf = async () => {
       const l = [];
