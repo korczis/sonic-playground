@@ -52,7 +52,7 @@ Each an original picture in homage to one visualisation of the Winamp era. A Web
 | Menger Flight | `menger` | Demoscene | WebGL (three.js) (`viz-sdf.js`) | Withheld (it flashes): plays Kaleido | `detail`, `speed`, `react`, `hue` | A flight down a Menger sponge's neon-edged corridors, after the fractal fly-throughs of 4k intros |
 | Neon Struts | `lattice` | Demoscene | WebGL (three.js) (`viz-sdf.js`) | Withheld (it flashes): plays Kaleido | `density`, `speed`, `react`, `glow` | An endless lattice of glowing struts flown through, pulsing with the beat, after the neon lattices of 4k intros |
 | Monolith | `monolith` | Club | WebGL (three.js) (`viz-sdf.js`) | Northern Veil | `zoom`, `glow`, `react`, `hue` | One vast twisted, faceted form turning in a black void, rim-lit in the key's colours, after the giant CGI sculptures of arena electronic shows |
-| Grid Run | `gridrun` | Club | WebGL (three.js) (`viz-sdf.js`) | Signal Tower | `glow`, `react`, `hue` | A neon grid racing to a banded sun and mountains of the spectrum's history, after synthwave and the grids of 80s computer films |
+| Grid Run | `gridrun` | Club | WebGL (three.js) (`viz-sdf.js`) | Withheld (it flashes): plays Kaleido | `glow`, `react`, `hue` | A neon grid racing to a banded sun and mountains of the spectrum's history, after synthwave and the grids of 80s computer films |
 
 ## Parameters
 
