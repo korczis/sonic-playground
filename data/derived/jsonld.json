@@ -125699,6 +125699,117 @@
     }
    ]
   },
+  "nika-nacht-smoke-sub.md": {
+   "@context": "https://schema.org",
+   "@graph": [
+    {
+     "@id": "https://korczis.github.io/sonic-playground/nika-nacht-smoke-sub/#recording",
+     "@type": "MusicRecording",
+     "byArtist": {
+      "@type": "MusicGroup",
+      "name": "Nika Nacht"
+     },
+     "datePublished": "2026",
+     "genre": [
+      "deep house",
+      "melodic house"
+     ],
+     "inAlbum": {
+      "@type": "MusicAlbum",
+      "name": "Mothfire"
+     },
+     "name": "Smoke & Sub",
+     "sameAs": [
+      "https://www.youtube.com/watch?v=fob1lrgpAs0"
+     ]
+    },
+    {
+     "@id": "https://korczis.github.io/sonic-playground/cs/nika-nacht-smoke-sub/#review",
+     "@type": [
+      "Article",
+      "LearningResource"
+     ],
+     "about": {
+      "@id": "https://korczis.github.io/sonic-playground/nika-nacht-smoke-sub/#recording"
+     },
+     "author": {
+      "@id": "https://korczis.github.io/sonic-playground/author/#person",
+      "@type": "Person",
+      "name": "korczis"
+     },
+     "citation": [
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "Smoke & Sub",
+       "publisher": "Nika Nacht - Topic",
+       "url": "https://www.youtube.com/watch?v=fob1lrgpAs0"
+      },
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "Smoke & Sub - Lyrics",
+       "publisher": "Nika Nacht",
+       "url": "https://nikanacht.com/songs/smoke-and-sub"
+      },
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "Nika Nacht - Mothfire",
+       "publisher": "Nika Nacht",
+       "url": "https://nikanacht.com/"
+      },
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "Press kit",
+       "publisher": "Nika Nacht",
+       "url": "https://nikanacht.com/press"
+      }
+     ],
+     "datePublished": "2026-12-02",
+     "description": "Úvodní skladba debutového alba Mothfire (2026) od Niky Nacht: tři minuty temného, hypnotického deep house o kouři, modrém světle a basu cítěném v hrudi, vydané přes DistroKid s generativní umělou inteligencí uvedenou jako skladatel.",
+     "educationalLevel": "introductory",
+     "headline": "Nika Nacht - Smoke & Sub",
+     "image": "https://korczis.github.io/sonic-playground/og/cs-nika-nacht-smoke-sub.jpg?v=2",
+     "inLanguage": "cs",
+     "isPartOf": {
+      "@id": "https://korczis.github.io/sonic-playground/#website",
+      "@type": "WebSite",
+      "name": "Sonic Playground",
+      "url": "https://korczis.github.io/sonic-playground/"
+     },
+     "learningResourceType": "listening guide",
+     "publisher": {
+      "@id": "https://korczis.github.io/sonic-playground/author/#person",
+      "@type": "Person",
+      "name": "korczis"
+     },
+     "teaches": [
+      {
+       "@type": "DefinedTerm",
+       "name": "ai-generated music",
+       "url": "https://korczis.github.io/sonic-playground/cs/concept/ai-generated-music/"
+      },
+      {
+       "@type": "DefinedTerm",
+       "name": "concept album",
+       "url": "https://korczis.github.io/sonic-playground/cs/concept/concept-album/"
+      },
+      {
+       "@type": "DefinedTerm",
+       "name": "stage persona",
+       "url": "https://korczis.github.io/sonic-playground/cs/concept/stage-persona/"
+      }
+     ],
+     "translationOfWork": {
+      "@id": "https://korczis.github.io/sonic-playground/nika-nacht-smoke-sub/#review"
+     },
+     "url": "https://korczis.github.io/sonic-playground/cs/nika-nacht-smoke-sub/",
+     "wordCount": 773
+    }
+   ]
+  },
   "niklas-ibach-hungry-remix.md": {
    "@context": "https://schema.org",
    "@graph": [
@@ -289061,6 +289172,114 @@
      ],
      "url": "https://korczis.github.io/sonic-playground/nightmares-on-wax-you-wish/",
      "wordCount": 520
+    }
+   ]
+  },
+  "nika-nacht-smoke-sub.md": {
+   "@context": "https://schema.org",
+   "@graph": [
+    {
+     "@id": "https://korczis.github.io/sonic-playground/nika-nacht-smoke-sub/#recording",
+     "@type": "MusicRecording",
+     "byArtist": {
+      "@type": "MusicGroup",
+      "name": "Nika Nacht"
+     },
+     "datePublished": "2026",
+     "genre": [
+      "deep house",
+      "melodic house"
+     ],
+     "inAlbum": {
+      "@type": "MusicAlbum",
+      "name": "Mothfire"
+     },
+     "name": "Smoke & Sub",
+     "sameAs": [
+      "https://www.youtube.com/watch?v=fob1lrgpAs0"
+     ]
+    },
+    {
+     "@id": "https://korczis.github.io/sonic-playground/nika-nacht-smoke-sub/#review",
+     "@type": [
+      "Article",
+      "LearningResource"
+     ],
+     "about": {
+      "@id": "https://korczis.github.io/sonic-playground/nika-nacht-smoke-sub/#recording"
+     },
+     "author": {
+      "@id": "https://korczis.github.io/sonic-playground/author/#person",
+      "@type": "Person",
+      "name": "korczis"
+     },
+     "citation": [
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "Smoke & Sub",
+       "publisher": "Nika Nacht - Topic",
+       "url": "https://www.youtube.com/watch?v=fob1lrgpAs0"
+      },
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "Smoke & Sub - Lyrics",
+       "publisher": "Nika Nacht",
+       "url": "https://nikanacht.com/songs/smoke-and-sub"
+      },
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "Nika Nacht - Mothfire",
+       "publisher": "Nika Nacht",
+       "url": "https://nikanacht.com/"
+      },
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "Press kit",
+       "publisher": "Nika Nacht",
+       "url": "https://nikanacht.com/press"
+      }
+     ],
+     "datePublished": "2026-12-02",
+     "description": "The opener of Nika Nacht's debut album Mothfire (2026): three minutes of dark, hypnotic deep house about smoke, blue light and bass felt in the chest, released through DistroKid with its composer credited as generative AI.",
+     "educationalLevel": "introductory",
+     "headline": "Nika Nacht - Smoke & Sub",
+     "image": "https://korczis.github.io/sonic-playground/og/nika-nacht-smoke-sub.jpg?v=2",
+     "inLanguage": "en",
+     "isPartOf": {
+      "@id": "https://korczis.github.io/sonic-playground/#website",
+      "@type": "WebSite",
+      "name": "Sonic Playground",
+      "url": "https://korczis.github.io/sonic-playground/"
+     },
+     "learningResourceType": "listening guide",
+     "publisher": {
+      "@id": "https://korczis.github.io/sonic-playground/author/#person",
+      "@type": "Person",
+      "name": "korczis"
+     },
+     "teaches": [
+      {
+       "@type": "DefinedTerm",
+       "name": "ai-generated music",
+       "url": "https://korczis.github.io/sonic-playground/concept/ai-generated-music/"
+      },
+      {
+       "@type": "DefinedTerm",
+       "name": "concept album",
+       "url": "https://korczis.github.io/sonic-playground/concept/concept-album/"
+      },
+      {
+       "@type": "DefinedTerm",
+       "name": "stage persona",
+       "url": "https://korczis.github.io/sonic-playground/concept/stage-persona/"
+      }
+     ],
+     "url": "https://korczis.github.io/sonic-playground/nika-nacht-smoke-sub/",
+     "wordCount": 907
     }
    ]
   },

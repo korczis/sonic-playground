@@ -532,15 +532,29 @@ html[data-viz-bare] [data-viz-cluster] { display: none !important; }
 html[data-viz-output],
 html[data-viz-output] body { background: #000; overflow: hidden; }
 
+/* The landing hero on a phone of ordinary height (375x667): the first listen must still be on the
+   first screen in a wider font than a Mac's (CI's Linux runner draws the stack's fallbacks), so
+   the headline is a size smaller and the spacing above the card tightens. The rules for a short
+   screen below come later and win where both apply. */
+@media (max-height: 45rem) {
+  .hero-eyebrow {
+    margin-bottom: 0.75rem;
+  }
+  .hero-body {
+    padding-top: 1.5rem;
+  }
+  .hero-title {
+    margin-bottom: 1rem;
+    font-size: 2.25rem;
+  }
+}
+
 /* The landing hero on a short screen (a landscape phone, a small phone): the first listen must
    be on the first screen, so the eyebrow goes, the headline runs on one line at a smaller size
    and the spacing tightens. The card itself is unchanged. */
 @media (max-height: 40rem) {
   .hero-eyebrow {
     display: none;
-  }
-  .hero-body {
-    padding-top: 1rem;
   }
   .hero-title {
     margin-bottom: 0.75rem;
@@ -551,8 +565,19 @@ html[data-viz-output] body { background: #000; overflow: hidden; }
     display: inline;
     padding-bottom: 0;
   }
+  .hero-body {
+    padding-top: 0.5rem;
+  }
   .hero-first {
     margin-bottom: 1.25rem;
+  }
+  /* The description at most three lines (the review has the rest), closer to its Play. */
+  .hero-first [data-first-listen-text] {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    margin-bottom: 0.5rem;
   }
   /* A wide, short card (a landscape phone) gives its text more of the width: a smaller still. */
   @container (min-width: 28rem) {

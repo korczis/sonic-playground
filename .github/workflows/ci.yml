@@ -76,8 +76,8 @@ jobs:
     runs-on: ubuntu-latest
     # The smoke test sweeps every sitemap page (3,700+ and growing with each content wave): one
     # job outgrew 20 minutes at 717 reviews (run 44569679140), so the sweep is split in SHARDS
-    # (test/e2e/smoke.cjs SMOKE_SHARD): this job runs the feature checks and the first shard, the
-    # job sweep the others on the very artefact this job uploads. Its feature checks alone took
+    # (test/e2e/smoke.cjs SMOKE_SHARD): this job runs the feature checks and no sweep, the shard
+    # jobs share the sweep on the very artefact this job uploads. Its feature checks alone took
     # 29 minutes in run 46169709672 (the versions section, the visualiser's 10 s harmony window),
     # 22 before: 40 minutes cancelled the job before its shard of the sweep.
     timeout-minutes: 55
@@ -132,6 +132,10 @@ jobs:
         env:
           SMOKE_SWEEP: only
           SMOKE_SHARD: ${{ matrix.shard }}/4
+          # The watchdog ends a stuck sweep with its last check and the pages in flight; its
+          # default 35 minutes came after this job's 30, which cancels without that line. A shard
+          # sweeps in 10-12 minutes (18-20 of 30 free, 2026-12-01; test/test_ci_budget.py).
+          SMOKE_TIMEOUT_MS: '1500000'
         run: |
           base_url="$(python3 -c 'import tomllib; print(tomllib.load(open("config.toml", "rb"))["base_url"])')"
           node test/e2e/smoke.cjs --artifact public --as "$base_url"
