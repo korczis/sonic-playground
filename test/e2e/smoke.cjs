@@ -3660,11 +3660,14 @@ async function shot(page, name) {
     // 0.375, a quarter second apart), so it is judged at 30 fps or more.
     await judgeAtRate(page, { fps: cutFps, ok: into > 0 && cut[into].a <= atChange && cut[into - 1].a <= atChange,
       said: `viz video: the playing clip fades out before the next comes in (${cutSeen}, ${Math.round(cutFps)} fps)` });
-    const near = cut.slice(1).map((r, i) => ({ t: r.t, a: r.a, dy: Math.abs(r.y - cut[i].y) }))
+    // A step of light is allowed what the slew moves in the time between two samples (a long
+    // frame on a loaded machine is a longer step) and 0.05 of the picture's own motion; a cut of
+    // the white clip at an amount of 0.2 or more is not.
+    const near = cut.slice(1).map((r, i) => ({ t: r.t, a: r.a, dy: Math.abs(r.y - cut[i].y), dt: Math.round(r.t - cut[i].t), x: Math.abs(r.y - cut[i].y) - 1.5 * (r.t - cut[i].t) / 1000 }))
       .filter((q) => into > 0 && Math.abs(q.t - cut[into].t) <= 150);
-    const cutStep = near.reduce((m, q) => (q.dy > m.dy ? q : m), { t: 0, a: 0, dy: 0 });
-    await judgeAtRate(page, { fps: cutFps, ok: near.length > 0 && cutStep.dy < 0.1,
-      said: `viz video: no sample around a change of clip jumps in light (${cutStep.dy.toFixed(3)} at ${Math.round(cutStep.t - (into > 0 ? cut[into].t : 0))} ms from the change, amount ${cutStep.a}, over ${near.length} samples, ${Math.round(cutFps)} fps)` });
+    const cutStep = near.reduce((m, q) => (q.x > m.x ? q : m), { t: 0, a: 0, dy: 0, x: -1 });
+    await judgeAtRate(page, { fps: cutFps, ok: near.length > 0 && cutStep.x < 0.05,
+      said: `viz video: no sample around a change of clip jumps in light (${cutStep.dy.toFixed(3)}, ${cutStep.x.toFixed(3)} over the slew in ${cutStep.dt} ms, at ${Math.round(cutStep.t - (into > 0 ? cut[into].t : 0))} ms from the change, amount ${cutStep.a}, over ${near.length} samples, ${Math.round(cutFps)} fps)` });
     // B: the next blend.
     await page.keyboard.press('b');
     check(await page.evaluate(() => window.SonicVizVideo.state().blend) === 'add', 'viz video: B plays the next blend');
@@ -3775,7 +3778,8 @@ async function shot(page, name) {
       chips: document.querySelectorAll('[data-viz-camera]').length, status: document.querySelector('[data-viz-video-status]').textContent === window.Sonic.t('viz.video.status_camera') }));
     await blendAt(page, 'screen', 1);
     const camBlend = await blendOf(page);
-    check(cam.kind === 'camera' && cam.device.length > 0 && cam.chips >= 1 && cam.status && camBlend.amount === 1,
+    // (At full within blendAt's own 0.002: at 15 fps its last step can still be on its way.)
+    check(cam.kind === 'camera' && cam.device.length > 0 && cam.chips >= 1 && cam.status && camBlend.amount >= 0.998,
       `viz video: a camera blends, chosen among the cameras (${JSON.stringify({ ...cam, blend: camBlend })})`);
     // Its chip starts that camera from no video, and the chip of the camera playing changes nothing.
     await page.evaluate(() => window.SonicVizVideo.stop());
