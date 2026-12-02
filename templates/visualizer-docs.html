@@ -1,0 +1,220 @@
+{#- The visualiser's documentation, rendered from the data it runs on (data/visualizer.json,
+    data/visualizer-sets.json) and the interface strings: nothing here is written by hand, so a new
+    mode, parameter, key, overlay, set or registry section appears by itself. docs/visualizer.md is
+    the same in Markdown (scripts/viz-docs.py; a stale page is refused). -#}
+{% extends "base.html" %}
+{%- block content %}
+{%- set vz = load_data(path="data/visualizer.json") %}
+{%- set vsets = load_data(path="data/visualizer-sets.json") %}
+{#- The reader's photosensitivity limits (data/visualizer.json "safety"): withheld modes, caps. -#}
+{%- set safety = vz.safety | default(value={}) %}
+{%- set withheld = safety.withheld | default(value={}) %}
+{%- set card = "rounded-lg border border-gray-200 bg-white p-4 shadow-sm sm:p-6 dark:border-gray-700 dark:bg-gray-800" %}
+{%- set tbl = "w-full text-left text-sm text-gray-500 dark:text-gray-400" %}
+{%- set thead = "bg-gray-50 text-xs uppercase text-gray-700 dark:bg-gray-700 dark:text-gray-300" %}
+{%- set th = "px-4 py-3" %}
+{%- set td = "px-4 py-3 align-top" %}
+{%- set tr_ = "border-b border-gray-200 dark:border-gray-700" %}
+{%- set code = "rounded bg-gray-100 px-1.5 py-0.5 font-mono text-xs text-gray-800 dark:bg-gray-700 dark:text-gray-200" %}
+{{ <page_header title={l["vdocs.title"]} crumbs={[[l["site.home"], get_url(path="@/_index.md", lang=lang), "site.home"], [l["menu.visualizer"], "", "menu.visualizer"]]} lead_key="vdocs.lead" l={l} /> }}
+<div class="{{ <layout part="body" /> }} space-y-4" data-viz-docs-page>
+  <p><button type="button" data-visualizer-open class="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-800 focus:outline-none focus:ring-4 focus:ring-primary-300 dark:bg-primary-600 dark:hover:bg-primary-700 dark:focus:ring-primary-800">{{ <icon name="waves" cls="h-4 w-4" /> }}<span data-i18n="vdocs.open">{{ l["vdocs.open"] }}</span></button></p>
+
+  <section aria-labelledby="modes" class="{{ card }}">
+    {{ <doc_head id="modes" tkey="vdocs.modes" lkey="vdocs.modes_caption" l={l} /> }}
+    <div class="relative overflow-x-auto"><table class="{{ tbl }}">
+      <thead class="{{ thead }}"><tr>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.mode">{{ l["vdocs.col.mode"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.group">{{ l["vdocs.col.group"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.engine">{{ l["vdocs.col.engine"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.fallback">{{ l["vdocs.col.fallback"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.params">{{ l["vdocs.col.params"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.homage">{{ l["vdocs.col.homage"] }}</th>
+      </tr></thead>
+      <tbody>
+      {%- for m in vz.modes %}
+        <tr class="{{ tr_ }}" id="mode-{{ m.id }}">
+          {%- set safe = withheld | get(key=m.id, default="") %}
+          <th scope="row" class="{{ td }} font-medium text-gray-900 dark:text-white">{% if safe %}<span data-i18n="viz.mode.{{ m.id }}">{{ l["viz.mode." ~ m.id] }}</span>{% else %}<button type="button" data-visualizer-open="{{ m.id }}" class="text-left text-primary-700 underline dark:text-primary-400"><span data-i18n="viz.mode.{{ m.id }}">{{ l["viz.mode." ~ m.id] }}</span></button>{% endif %} <code class="{{ code }}">{{ m.id }}</code></th>
+          <td class="{{ td }}" data-i18n="viz.group.{{ m.group }}">{{ l["viz.group." ~ m.group] }}</td>
+          <td class="{{ td }}"><span data-i18n="viz.engine.{{ m.engine }}">{{ l["viz.engine." ~ m.engine] }}</span>{% if m.pack %} <code class="{{ code }}">viz-{{ m.pack }}.js</code>{% endif %}</td>
+          <td class="{{ td }}">{% if safe %}<a href="#mode-{{ safe }}" class="text-amber-700 underline dark:text-amber-400">{{ <tx key="vdocs.withheld" l={l} vars={ {"mode": l["viz.mode." ~ safe]} } /> }}</a>{% elif m.fallback %}<a href="#mode-{{ m.fallback }}" class="text-primary-700 underline dark:text-primary-400" data-i18n="viz.mode.{{ m.fallback }}">{{ l["viz.mode." ~ m.fallback] }}</a>{% endif %}</td>
+          <td class="{{ td }}">{%- for p in m.params %}{% if p is string %}<a href="#param-{{ p }}" class="{{ code }} mr-1 inline-block underline">{{ p }}</a>{% else %}<a href="#param-{{ p.name }}" class="{{ code }} mr-1 inline-block underline">{{ p.name }}</a>{% endif %}{% endfor %}</td>
+          <td class="{{ td }}" data-i18n="viz.hint.{{ m.id }}">{{ l["viz.hint." ~ m.id] }}</td>
+        </tr>
+      {%- endfor %}
+      </tbody>
+    </table></div>
+  </section>
+
+  <section aria-labelledby="params" class="{{ card }}">
+    {{ <doc_head id="params" tkey="vdocs.params" lkey="vdocs.params_caption" l={l} /> }}
+    <div class="relative overflow-x-auto"><table class="{{ tbl }}">
+      <thead class="{{ thead }}"><tr>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.params">{{ l["vdocs.col.params"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.range">{{ l["vdocs.col.range"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.default">{{ l["vdocs.col.default"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.about">{{ l["vdocs.col.about"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.used_by">{{ l["vdocs.col.used_by"] }}</th>
+      </tr></thead>
+      <tbody>
+      {%- for name, p in vz.params %}
+        <tr class="{{ tr_ }}" id="param-{{ name }}">
+          <th scope="row" class="{{ td }} font-medium text-gray-900 dark:text-white"><span data-i18n="viz.param.{{ name }}">{{ l["viz.param." ~ name] }}</span> <code class="{{ code }}">viz.{{ name }}</code></th>
+          {%- set cap = safety | get(key=name ~ "_max", default="") %}
+          <td class="{{ td }} font-mono">{{ p.min }} - {{ p.max }} / {{ p.step }}{% if cap is number %} <span class="font-sans text-amber-700 dark:text-amber-400">({{ <tx key="vdocs.capped" l={l} vars={ {"max": cap} } /> }})</span>{% endif %}</td>
+          <td class="{{ td }} font-mono">{{ p.default }}</td>
+          <td class="{{ td }}" data-i18n="viz.param_doc.{{ name }}">{{ l["viz.param_doc." ~ name] }}</td>
+          <td class="{{ td }}">{%- for m in vz.modes %}{% if name in m.params %}<a href="#mode-{{ m.id }}" class="mr-1 inline-block text-primary-700 underline dark:text-primary-400">{{ m.id }}</a>{% endif %}{% endfor %}</td>
+        </tr>
+      {%- endfor %}
+      {%- for m in vz.modes %}{% for p in m.params %}{% if p is not string %}
+        <tr class="{{ tr_ }}" id="param-{{ p.name }}">
+          <th scope="row" class="{{ td }} font-medium text-gray-900 dark:text-white"><span data-i18n="viz.param.{{ p.name }}">{{ l["viz.param." ~ p.name] }}</span> <code class="{{ code }}">viz.{{ p.name }}</code></th>
+          <td class="{{ td }} font-mono">{{ p.min }} - {{ p.max }} / {{ p.step }}</td>
+          <td class="{{ td }} font-mono">{{ p.default }}</td>
+          <td class="{{ td }}" data-i18n="viz.param_doc.{{ p.name }}">{{ l["viz.param_doc." ~ p.name] }}</td>
+          <td class="{{ td }}"><a href="#mode-{{ m.id }}" class="text-primary-700 underline dark:text-primary-400">{{ m.id }}</a></td>
+        </tr>
+      {%- endif %}{% endfor %}{% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+
+  <section aria-labelledby="keys" class="{{ card }}">
+    {{ <doc_head id="keys" tkey="vdocs.keys" lkey="vdocs.keys_caption" l={l} /> }}
+    <div class="relative overflow-x-auto"><table class="{{ tbl }}">
+      <thead class="{{ thead }}"><tr>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.keys">{{ l["vdocs.col.keys"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.action">{{ l["vdocs.col.action"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.when">{{ l["vdocs.col.when"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.output">{{ l["vdocs.col.output"] }}</th>
+      </tr></thead>
+      <tbody>
+      {%- for action, k in vz.keys %}
+        <tr class="{{ tr_ }}" id="key-{{ action }}">
+          <td class="{{ td }} whitespace-nowrap">{%- for b in k.keys %}{{ <keycap b={b} caps={vz.keycaps} /> }}{% endfor %}</td>
+          <td class="{{ td }}"><span data-i18n="viz.key.{{ action }}">{{ l["viz.key." ~ action] }}</span> <code class="{{ code }}">{{ action }}</code></td>
+          {%- set when = k.when | default(value="open") %}
+          <td class="{{ td }}" data-i18n="vdocs.when.{{ when }}">{{ l["vdocs.when." ~ when] }}</td>
+          {%- if k.output %}<td class="{{ td }}" data-i18n="vdocs.yes">{{ l["vdocs.yes"] }}</td>{% else %}<td class="{{ td }}" data-i18n="vdocs.no">{{ l["vdocs.no"] }}</td>{% endif %}
+        </tr>
+      {%- endfor %}
+      {%- for o in vz.overlays %}
+        <tr class="{{ tr_ }}" id="key-overlay-{{ o.id }}">
+          <td class="{{ td }} whitespace-nowrap">{{ <keycap b={o.key} caps={vz.keycaps} /> }}</td>
+          <td class="{{ td }}"><a href="#overlay-{{ o.id }}" class="text-primary-700 underline dark:text-primary-400" data-i18n="viz.overlay.{{ o.id }}">{{ l["viz.overlay." ~ o.id] }}</a> <code class="{{ code }}">overlay.{{ o.id }}</code></td>
+          <td class="{{ td }}" data-i18n="vdocs.when.open">{{ l["vdocs.when.open"] }}</td>
+          <td class="{{ td }}" data-i18n="vdocs.no">{{ l["vdocs.no"] }}</td>
+        </tr>
+      {%- endfor %}
+      </tbody>
+    </table></div>
+  </section>
+
+  <section aria-labelledby="overlays" class="{{ card }}">
+    {{ <doc_head id="overlays" tkey="vdocs.overlays" lkey="vdocs.overlays_caption" l={l} /> }}
+    <div class="relative overflow-x-auto"><table class="{{ tbl }}">
+      <thead class="{{ thead }}"><tr>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.overlays">{{ l["vdocs.overlays"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.keys">{{ l["vdocs.col.keys"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.place">{{ l["vdocs.col.place"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.about">{{ l["vdocs.col.about"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.reads">{{ l["vdocs.col.reads"] }}</th>
+      </tr></thead>
+      <tbody>
+      {%- for o in vz.overlays %}
+        <tr class="{{ tr_ }}" id="overlay-{{ o.id }}">
+          <th scope="row" class="{{ td }} font-medium text-gray-900 dark:text-white"><span data-i18n="viz.overlay.{{ o.id }}">{{ l["viz.overlay." ~ o.id] }}</span> <code class="{{ code }}">{{ o.id }}</code></th>
+          <td class="{{ td }} whitespace-nowrap">{{ <keycap b={o.key} caps={vz.keycaps} /> }}</td>
+          <td class="{{ td }}" data-i18n="vdocs.at.{{ o.at }}">{{ l["vdocs.at." ~ o.at] }}</td>
+          <td class="{{ td }}" data-i18n="viz.overlay_doc.{{ o.id }}">{{ l["viz.overlay_doc." ~ o.id] }}</td>
+          <td class="{{ td }}">{%- for f in o.shows %}<code class="{{ code }} mr-1 inline-block">{{ f }}</code>{% endfor %}</td>
+        </tr>
+      {%- endfor %}
+      </tbody>
+    </table></div>
+  </section>
+
+  <section aria-labelledby="url" class="{{ card }}">
+    {{ <doc_head id="url" tkey="vdocs.url" lkey="vdocs.url_caption" l={l} /> }}
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
+      {%- for key, id in vz.url %}
+      <dt><code class="{{ code }}">{{ key }}</code></dt>
+      <dd class="text-gray-500 dark:text-gray-400" data-i18n="viz.url.{{ id }}">{{ l["viz.url." ~ id] }}</dd>
+      {%- endfor %}
+    </dl>
+  </section>
+
+  <section aria-labelledby="sets" class="{{ card }}">
+    {{ <doc_head id="sets" tkey="vdocs.sets" lkey="vdocs.sets_caption" l={l} /> }}
+    {%- for x in vsets.sets %}
+    <h3 id="set-{{ x.id }}" class="mb-1 mt-4 text-base font-semibold text-gray-900 dark:text-white"><span data-i18n="viz.set.{{ x.id }}">{{ l["viz.set." ~ x.id] }}</span> <code class="{{ code }}">?viz.set={{ x.id }}</code></h3>
+    {%- if x.loop %}<p class="mb-2 text-sm text-gray-500 dark:text-gray-400" data-i18n="vdocs.set_loop">{{ l["vdocs.set_loop"] }}</p>{% else %}<p class="mb-2 text-sm text-gray-500 dark:text-gray-400" data-i18n="vdocs.set_once">{{ l["vdocs.set_once"] }}</p>{% endif %}
+    <div class="relative overflow-x-auto"><table class="{{ tbl }}">
+      <thead class="{{ thead }}"><tr>
+        <th scope="col" class="{{ th }}">#</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.mode">{{ l["vdocs.col.mode"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.params">{{ l["vdocs.col.params"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.length">{{ l["vdocs.col.length"] }}</th>
+        <th scope="col" class="{{ th }}" data-i18n="vdocs.col.transition">{{ l["vdocs.col.transition"] }}</th>
+      </tr></thead>
+      <tbody>
+      {%- for c in x.cues %}
+        <tr class="{{ tr_ }}">
+          <td class="{{ td }} font-mono">{{ loop.index }}</td>
+          <td class="{{ td }}"><a href="#mode-{{ c.mode }}" class="text-primary-700 underline dark:text-primary-400" data-i18n="viz.mode.{{ c.mode }}">{{ l["viz.mode." ~ c.mode] }}</a></td>
+          <td class="{{ td }} font-mono">{%- if c.params %}{% for k, v in c.params %}{{ k }}={{ v }} {% endfor %}{% endif %}</td>
+          <td class="{{ td }}">{%- if c.length.until %}<span data-i18n="viz.length.until">{{ l["viz.length.until"] }}</span>: <span data-i18n="viz.until.{{ c.length.until }}">{{ l["viz.until." ~ c.length.until] }}</span>{% if c.length.bars %} (&le; {{ c.length.bars }} <span data-i18n="viz.length.bars">{{ l["viz.length.bars"] }}</span>){% endif %}{% elif c.length.bars %}{{ c.length.bars }} <span data-i18n="viz.length.bars">{{ l["viz.length.bars"] }}</span>{% else %}{{ c.length.seconds }} <span data-i18n="viz.length.seconds">{{ l["viz.length.seconds"] }}</span>{% endif %}</td>
+          {%- set tk = "fade" %}{% if c.transition %}{% set tk = c.transition.kind %}{% endif %}
+          <td class="{{ td }}"><a href="#transition-{{ tk }}" class="text-primary-700 underline dark:text-primary-400" data-i18n="viz.transition.{{ tk }}">{{ l["viz.transition." ~ tk] }}</a>{% if c.transition and c.transition.bars %} ({{ c.transition.bars }} <span data-i18n="viz.length.bars">{{ l["viz.length.bars"] }}</span>){% endif %}</td>
+        </tr>
+      {%- endfor %}
+      </tbody>
+    </table></div>
+    {%- endfor %}
+  </section>
+
+  <section aria-labelledby="transitions" class="{{ card }}">
+    {{ <doc_head id="transitions" tkey="vdocs.transitions" lkey="vdocs.transitions_caption" l={l} /> }}
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
+      {%- for kind, t in vz.show.transitions %}
+      <dt id="transition-{{ kind }}" class="font-medium text-gray-900 dark:text-white"><span data-i18n="viz.transition.{{ kind }}">{{ l["viz.transition." ~ kind] }}</span> <code class="{{ code }}">{{ kind }}</code></dt>
+      <dd class="text-gray-500 dark:text-gray-400"><span data-i18n="viz.transition_doc.{{ kind }}">{{ l["viz.transition_doc." ~ kind] }}</span> (<span data-i18n="vdocs.col.via">{{ l["vdocs.col.via"] }}</span>: <span data-i18n="vdocs.via.{{ t.via }}">{{ l["vdocs.via." ~ t.via] }}</span>)</dd>
+      {%- endfor %}
+    </dl>
+  </section>
+
+  <section aria-labelledby="projector" class="{{ card }}">
+    <h2 id="projector" class="mb-2 scroll-mt-20 text-lg font-semibold text-gray-900 dark:text-white" data-i18n="vdocs.projector">{{ l["vdocs.projector"] }}</h2>
+    <p class="text-sm text-gray-500 dark:text-gray-400" data-i18n="vdocs.projector_text">{{ l["vdocs.projector_text"] }}</p>
+    <h2 id="blending" class="mb-2 mt-6 scroll-mt-20 text-lg font-semibold text-gray-900 dark:text-white" data-i18n="vdocs.blending">{{ l["vdocs.blending"] }}</h2>
+    <p class="text-sm text-gray-500 dark:text-gray-400" data-i18n="vdocs.blending_text">{{ l["vdocs.blending_text"] }}</p>
+    <p class="mt-2 text-sm">{%- for kind in vz.show.blend.inputs %}<code class="{{ code }} mr-1">{{ kind }}</code>{% endfor %}{%- for op in vz.show.blend.ops %}<code class="{{ code }} mr-1">{{ op }}</code>{% endfor %}</p>
+  </section>
+
+  <section aria-labelledby="hack" class="{{ card }}">
+    {{ <doc_head id="hack" tkey="vdocs.hack" lkey="vdocs.hack_caption" l={l} /> }}
+    <ul class="list-disc space-y-2 ps-5 text-sm text-gray-500 dark:text-gray-400">
+      {%- for k in ["mode", "param", "overlay", "set", "key"] %}
+      <li data-i18n="vdocs.hack_{{ k }}">{{ l["vdocs.hack_" ~ k] }}</li>
+      {%- endfor %}
+    </ul>
+  </section>
+
+  {#- Any section of the registry this page has no table for yet (another branch's, such as a
+      video section) is shown as its data, so the page documents it the day it lands. -#}
+  {%- set known = ["$comment", "groups", "packs", "safety", "calm", "background", "aliases", "params", "modes", "keys", "keycaps", "overlays", "show", "url"] %}
+  {%- set_global more = "" %}
+  {%- for k, v in vz %}{% if k not in known and not k is starting_with(pat="$") %}{% set_global more = more ~ k ~ " " %}{% endif %}{% endfor %}
+  {%- if more %}
+  <section aria-labelledby="more" class="{{ card }}">
+    {{ <doc_head id="more" tkey="vdocs.more" lkey="vdocs.more_caption" l={l} /> }}
+    {%- for k, v in vz %}{% if k not in known and not k is starting_with(pat="$") %}
+    <h3 id="more-{{ k }}" class="mb-1 mt-4 font-mono text-sm font-semibold text-gray-900 dark:text-white">{{ k }}</h3>
+    <pre tabindex="0" class="overflow-x-auto rounded-lg bg-gray-50 p-3 text-xs text-gray-800 dark:bg-gray-900 dark:text-gray-200">{{ v | json_encode(pretty=true) }}</pre>
+    {%- endif %}{% endfor %}
+  </section>
+  {%- endif %}
+</div>
+{%- endblock content %}

@@ -53,7 +53,7 @@ CARD_MIN_BYTES = CARD["card_min_kb"] * 1024
 CARD_QUERY = f"?v={CARD['version']}"
 # The kinds scripts/og.cjs designs a card for; anything else (a generic card) is refused.
 CARD_KINDS = frozenset({"home", "track", "taxonomy", "term", "concept", "yearbook", "yearbooks", "archive",
-                        "insights", "welcome", "author", "404"})
+                        "insights", "welcome", "author", "visualizer", "404"})
 # The cards that show the stills of the tracks their page lists, never another page's.
 LISTING_KINDS = frozenset({"term", "concept", "yearbook"})
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
@@ -237,6 +237,8 @@ META_CLASSES: dict[str, dict] = {
     "page welcome": {"ld": ["AboutPage"]},
     "page archive": {"ld": ["CollectionPage"]},
     "page insights": {},
+    # The visualiser's documentation (templates/visualizer-docs.html), rendered from its registry.
+    "page visualizer": {},
     "page yearbook": {"meta": {"og:type": "=music.playlist", "music:creator": "url", "music:song": "url",
                                "music:song:track": "#", "twitter:label1": "", "twitter:data1": "#"},
                       "ld": ["CollectionPage", "MusicPlaylist"]},

@@ -249,8 +249,9 @@ weekly.
 ## Repository layout
 
 ```
-content/            reviews (front matter = the database) and pages/ (welcome, author, archive, insights)
+content/            reviews (front matter = the database) and pages/ (welcome, author, archive, insights, visualizer)
 data/               track.schema.json (contract), review.toml, i18n/, backlog/, videos.json
+docs/               visualizer.md, generated from data/visualizer*.json (scripts/viz-docs.py --write)
 archetypes/         track.md, the template of a new review
 templates/          components.html (UI components), partials/ (shell, player), page templates
 static/js/          core (modules), router, player, track-menu, explorer, charts, constellation (a

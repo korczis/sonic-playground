@@ -1,5 +1,5 @@
 {
-  "$comment": "The visualiser's modes, one list read by templates/partials/visualizer.html (load_data), static/js/visualizer.js (the JSON the template embeds), scripts/i18n.py (viz.mode.<id>, viz.hint.<id>, viz.param.<id>) and test/test_visualizer.py. Each mode is an original picture in homage to one Winamp-era visualisation, credited in its hint (viz.hint.<id>). 'engine' is p5 (static/js/viz-2d.js) or gl (three.js, static/js/viz-gl.js); a gl mode falls back to its p5 'fallback' where WebGL is missing. 'groups' are the settings' sections in order; 'needs' lists capabilities a mode cannot draw without ('float': renderable float or half-float targets), else its p5 fallback draws; 'pack' names a mode's family file static/js/viz-<pack>.js (listed in 'packs'), loaded after viz-gl.js only when one of its modes is shown. 'params' are the live controls, from the vocabulary below; 'defaults' overrides a parameter's default for that mode.",
+  "$comment": "The visualiser's modes, one list read by templates/partials/visualizer.html (load_data), static/js/visualizer.js (the JSON the template embeds), scripts/i18n.py (viz.mode.<id>, viz.hint.<id>, viz.param.<id>) and test/test_visualizer.py. Each mode is an original picture in homage to one Winamp-era visualisation, credited in its hint (viz.hint.<id>). 'engine' is p5 (static/js/viz-2d.js) or gl (three.js, static/js/viz-gl.js); a gl mode falls back to its p5 'fallback' where WebGL is missing. 'groups' are the settings' sections in order; 'needs' lists capabilities a mode cannot draw without ('float': renderable float or half-float targets), else its p5 fallback draws; 'pack' names a mode's family file static/js/viz-<pack>.js (listed in 'packs'), loaded after viz-gl.js only when one of its modes is shown. 'params' are the live controls: a name from the vocabulary below, or a mode's own {name, min, max, step, default} (its name unique in the registry; a WebGL mode reads it as the uniform u<Name>, or as its family's define() maps it); 'defaults' overrides a parameter's default for that mode. Every parameter is described by viz.param_doc.<name>. The other sections ('keys', 'overlays', 'show', 'url') say what they hold in their own '$' notes; 'safety' caps every way a parameter is set (the HUD, keys, sets, URL keys) and withholds modes everywhere, sets included.",
   "groups": ["plugin", "preset", "club", "demo"],
   "packs": ["stage", "demo"],
   "safety": {
@@ -32,6 +32,59 @@
     "density":  { "min": 0.25, "max": 2,   "step": 0.05, "default": 1 },
     "glow":     { "min": 0,    "max": 2,   "step": 0.05, "default": 1 }
   },
+  "$keys": "The keyboard while the picture is open, one entry per action id (static/js/visualizer.js dispatches them; the HUD, the docs page and docs/visualizer.md list them; viz.key.<action> describes each). A binding is a key's value as the browser names it ('h', 'ArrowRight', 'Escape'; a letter in either case) or '#<code>' for a physical key whatever the layout ('#Digit1'); 'Shift+' asks for Shift and its absence forbids it; Ctrl, Alt and Meta are never taken. 'when': open (the default), hud (only while the HUD shows) or set (only while a set plays). 'output': it also acts in a projector's output window. 'arg': 'position' passes the binding's place in its list (mode_nth: the n-th mode of the group). Each overlay's key is derived from 'overlays' as the action overlay.<id>.",
+  "keys": {
+    "close":        { "keys": ["Escape"] },
+    "mode_next":    { "keys": ["ArrowRight"] },
+    "mode_prev":    { "keys": ["ArrowLeft"] },
+    "mode_nth":     { "keys": ["#Digit1", "#Digit2", "#Digit3", "#Digit4", "#Digit5", "#Digit6", "#Digit7", "#Digit8", "#Digit9", "#Digit0"], "arg": "position" },
+    "group_next":   { "keys": ["PageDown"] },
+    "group_prev":   { "keys": ["PageUp"] },
+    "cinema":       { "keys": ["c"] },
+    "fullscreen":   { "keys": ["f"], "output": true },
+    "project":      { "keys": ["p"] },
+    "hud":          { "keys": ["h"], "output": true },
+    "overlays":     { "keys": ["o"] },
+    "param_next":   { "keys": ["ArrowDown"], "when": "hud" },
+    "param_prev":   { "keys": ["ArrowUp"], "when": "hud" },
+    "param_up":     { "keys": ["Shift+ArrowRight", "#Equal"], "when": "hud" },
+    "param_down":   { "keys": ["Shift+ArrowLeft", "#Minus"], "when": "hud" },
+    "param_reset":  { "keys": ["Backspace"], "when": "hud" },
+    "params_reset": { "keys": ["Shift+Backspace"], "when": "hud" },
+    "randomise":    { "keys": ["r"], "when": "hud" },
+    "set_toggle":   { "keys": ["s"] },
+    "cue_next":     { "keys": ["n"], "when": "set" }
+  },
+  "keycaps": {
+    "ArrowRight": "→", "ArrowLeft": "←", "ArrowUp": "↑", "ArrowDown": "↓", "Shift": "⇧",
+    "Escape": "Esc", "PageUp": "PgUp", "PageDown": "PgDn", "Backspace": "⌫", "#Equal": "=", "#Minus": "-"
+  },
+  "$overlays": "Sci-fi panels for the audience, drawn over the picture by static/js/viz-overlay.js: each hidden until its key (or ?viz.overlay=<id>,<id>) shows it, remembered, and followed by a projector's output. 'at' is the panel's place (top-left, top, top-right, left, right, bottom-left, bottom, bottom-right); 'draw' the renderer's drawing for it; 'shows' the analysis features it reads (SonicAudio.snapshot's names). viz.overlay.<id> names each.",
+  "overlays": [
+    { "id": "tempo",    "key": "Shift+#Digit1", "at": "top-right",    "draw": "ring",     "shows": ["bpm", "tempoConf", "phase", "bar"] },
+    { "id": "key",      "key": "Shift+#Digit2", "at": "right",        "draw": "fifths",   "shows": ["key", "minor", "keyStrength", "chroma"] },
+    { "id": "spectrum", "key": "Shift+#Digit3", "at": "bottom",       "draw": "bands",    "shows": ["bands"] },
+    { "id": "onsets",   "key": "Shift+#Digit4", "at": "bottom-left",  "draw": "onsets",   "shows": ["kick", "snare", "hat"] },
+    { "id": "sections", "key": "Shift+#Digit5", "at": "top",          "draw": "timeline", "shows": ["section", "novelty", "bar"] },
+    { "id": "loudness", "key": "Shift+#Digit6", "at": "left",         "draw": "meter",    "shows": ["loudness", "lufs", "dynamics"] },
+    { "id": "scope",    "key": "Shift+#Digit7", "at": "bottom-right", "draw": "scope",    "shows": ["wave"] }
+  ],
+  "$show": "The show model: a set (data/visualizer-sets.json, schema data/visualizer-sets.schema.json) is cues in order, each a mode with parameters for a length, entered through a transition. 'lengths' are the ways a cue ends: bars of the analysis' bar clock, seconds, or until a new section or a drop. 'transitions' are the ways the next cue comes in, each drawn 'via' black (the veil fades out and in), the veil (the short fade every mode change has) or a blend (two pictures at once). 'blend' is the two-input composite: its inputs are kinds of source (a picture today; another source such as a video joins as a kind), its ops how they combine. viz.transition.<kind>, viz.length.<kind> and viz.until.<event> name them.",
+  "show": {
+    "lengths": ["bars", "seconds", "until"],
+    "until": ["section", "drop"],
+    "transitions": {
+      "fade":      { "via": "black" },
+      "crossfade": { "via": "blend" },
+      "cut-free":  { "via": "veil" }
+    },
+    "blend": { "inputs": ["picture"], "ops": ["mix"] }
+  },
+  "$url": "The visualiser's keys in the page's URL (static/js/visualizer.js setUrl and its readers; the player keeps its own play= and t=): each key and the id of its description, viz.url.<id>.",
+  "url": {
+    "viz": "mode", "viz.<param>": "param", "viz.video": "video", "viz.overlay": "overlay",
+    "viz.set": "set", "viz.hud": "hud", "viz.output": "output", "viz.session": "session"
+  },
   "modes": [
     { "id": "liquid",    "engine": "gl", "group": "plugin", "fallback": "flux",     "params": ["warp", "trails", "react", "hue"] },
     { "id": "patchbay",  "engine": "gl", "group": "plugin", "fallback": "kaleido",  "params": ["symmetry", "trails", "react", "speed"] },
@@ -49,7 +102,7 @@
     { "id": "kaleido",   "engine": "p5", "group": "preset", "params": ["symmetry", "speed", "react", "hue"], "defaults": { "symmetry": 8 } },
     { "id": "starlane",  "engine": "p5", "group": "preset", "params": ["speed", "density", "react", "hue"] },
     { "id": "silk",      "engine": "gl", "group": "preset", "fallback": "veil",     "params": ["warp", "trails", "react", "hue"] },
-    { "id": "cathedral", "engine": "gl", "group": "preset", "fallback": "kaleido",  "params": ["symmetry", "zoom", "react", "hue"], "defaults": { "symmetry": 6 } },
+    { "id": "cathedral", "engine": "gl", "group": "preset", "fallback": "kaleido",  "params": ["symmetry", "zoom", "react", "hue", { "name": "rays", "min": 1, "max": 4, "step": 0.5, "default": 2 }], "defaults": { "symmetry": 6 } },
     { "id": "rave",      "engine": "p5", "group": "preset", "params": ["symmetry", "trails", "react", "hue"], "defaults": { "symmetry": 5 } },
     { "id": "ripple",    "engine": "p5", "group": "preset", "params": ["speed", "detail", "react", "hue"] },
     { "id": "veil",      "engine": "p5", "group": "preset", "params": ["speed", "glow", "react", "hue"] },

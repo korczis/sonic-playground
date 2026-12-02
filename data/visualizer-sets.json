@@ -1,0 +1,26 @@
+{
+  "$schema": "./visualizer-sets.schema.json",
+  "$comment": "The visualiser's sets: shows of cues in order (the show model of data/visualizer.json 'show'). ?viz.set=<id> or the HUD plays one; static/js/visualizer.js advances on the analysis' bar clock or its sections, through each cue's transition. viz.set.<id> names each set. A new set is an entry here and its name in data/i18n/<locale>.toml; scripts/viz-docs.py --check validates every entry against the schema and names the bad one.",
+  "sets": [
+    {
+      "id": "warmup",
+      "loop": true,
+      "cues": [
+        { "mode": "veil",      "params": { "speed": 0.8 },  "length": { "bars": 8 },                   "transition": { "kind": "fade", "bars": 1 } },
+        { "mode": "silk",      "params": { "trails": 0.9 }, "length": { "bars": 8 },                   "transition": { "kind": "crossfade", "bars": 2 } },
+        { "mode": "liquid",                                 "length": { "until": "section", "bars": 32 }, "transition": { "kind": "fade", "bars": 1 } },
+        { "mode": "cathedral", "params": { "rays": 3 },     "length": { "bars": 16 },                  "transition": { "kind": "cut-free" } }
+      ]
+    },
+    {
+      "id": "peak",
+      "loop": true,
+      "cues": [
+        { "mode": "holo",      "params": { "glow": 1.4 },   "length": { "until": "drop", "bars": 32 },    "transition": { "kind": "crossfade", "bars": 2 } },
+        { "mode": "cathedral",                              "length": { "bars": 8 },                   "transition": { "kind": "cut-free" } },
+        { "mode": "ember",     "params": { "speed": 1.4 },  "length": { "bars": 8 },                   "transition": { "kind": "fade", "bars": 1 } },
+        { "mode": "reef",                                   "length": { "seconds": 30 },               "transition": { "kind": "crossfade", "bars": 4 } }
+      ]
+    }
+  ]
+}
