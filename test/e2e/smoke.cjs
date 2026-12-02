@@ -259,7 +259,7 @@ const SHARD = (() => {
 const SWEEP_ONLY = process.env.SMOKE_SWEEP === 'only';
 
 // SMOKE_ONLY=<regex>: only the feature checks whose part's label it matches run (each top-level
-// block is labelled: 'site', 'first listen', 'viz', 'viz projector', 'viz club-stage', 'viz club-data',
+// block is labelled: 'site', 'first listen', 'viz', 'viz projector', 'viz hud', 'viz club-stage', 'viz club-data',
 // 'viz gl-music', 'viz flashes', 'viz analysis', 'viz scale', 'viz safety', 'viz tab capture', 'player viz-reset',
 // 'pages welcome-author', 'facets', 'social meta', 'constellation', 'wcag',
 // 'sweep'), to iterate on one block in minutes instead of the whole run's half hour. A run that
@@ -279,7 +279,7 @@ const skipped = [];
 // their head, not script lines, and moved with shard 1's sweep share (run 46707842216).
 const PART_SHARD = {
   'viz projector': 2, 'viz club-stage': 2, 'viz analysis': 2, 'social meta': 2,
-  'viz club-demo': 3, 'viz club-data': 3, 'viz gl-music': 3,
+  'viz club-demo': 3, 'viz club-data': 3, 'viz gl-music': 3, 'viz hud': 3,
   'viz club-sdf': 4, 'viz club-sim': 4, 'viz flashes': 4, wcag: 4,
 };
 // SMOKE_TIMES=1: each part that ran prints its seconds (a labelled block lasts until the next).
@@ -732,6 +732,7 @@ function musicMic({
       g.gain.exponentialRampToValueAtTime(0.001, at + len);
       s.connect(f).connect(g).connect(bus); s.start(at, (at * 7.3) % 0.5, len + 0.02);
     };
+    // The tempo can change while it plays (window.__music.tempo): from the next bar on.
     let period = 60 / bpm;
     const offset = performance.now() / 1000 - ac.currentTime;
     const played = [];
@@ -739,10 +740,10 @@ function musicMic({
     let barAt = next;
     // Scheduled a little ahead, bar by bar, for as long as the page lives: kicks and snares where
     // the patterns put them (beats from the bar's start, 0-4), hats on every off-beat.
-    let bar = 0;
+    let nextBar = barAt;
     const plan = () => {
-      while (barAt + bar * 4 * period < ac.currentTime + 0.5) {
-        const t0 = barAt + bar * 4 * period;
+      while (nextBar < ac.currentTime + 0.5) {
+        const t0 = nextBar;
         kicks.forEach((b) => {
           const at = t0 + b * period;
           const k = ac.createOscillator();
@@ -759,14 +760,13 @@ function musicMic({
         for (let h = 0; h < hats; h++) {
           hit('highpass', 8000, t0 + (hats === 16 ? h / 4 : h + 0.5) * period, 0.6, 0.05);
         }
-        bar += 1;
+        nextBar += 4 * period;
       }
     };
     plan();
     setInterval(plan, 100);
-    // tempo(b): from the next bar on, b beats a minute.
-    const tempo = (b) => { plan(); barAt += bar * 4 * period; bar = 0; period = 60 / b; };
-    window.__music = { kicks: played, chord: setChord, tempo, gain: (g) => master.gain.setTargetAtTime(2.2 * g, ac.currentTime, 0.02) };
+    window.__music = { kicks: played, chord: setChord, gain: (g) => master.gain.setTargetAtTime(2.2 * g, ac.currentTime, 0.02),
+      tempo: (b) => { period = 60 / b; } };
     return out.stream;
   };
 }
@@ -1470,6 +1470,14 @@ async function shot(page, name) {
     }
     check(safeOf.every(([m, got]) => got === conf.safety.withheld[m] && !withheld.includes(got)),
       `visualiser safety: every withheld mode chosen opens its safe mode (${safeOf.map((x) => x.join('->')).join(', ')})`);
+    // An old name whose successor is withheld (warp, now starlane) opens the successor's safe mode.
+    const oldOf = [];
+    for (const [old, now] of Object.entries(conf.aliases).filter(([, now]) => withheld.includes(now))) {
+      await page.evaluate((x) => window.SonicVisualizer.set(x), old);
+      oldOf.push([old, now, await page.evaluate(() => window.SonicVisualizer.mode())]);
+    }
+    check(oldOf.every(([, now, got]) => got === conf.safety.withheld[now]),
+      `visualiser safety: an old name for a withheld mode opens its safe mode (${oldOf.map((x) => x.join('->')).join(', ') || 'none'})`);
     const max = await page.evaluate(() => document.getElementById('viz-param-react').max);
     await page.evaluate(() => window.SonicVisualizer.param('react', 3));
     const react = await page.evaluate(() => (window.SonicVisualizer.params() || {}).react);
@@ -3606,6 +3614,809 @@ async function shot(page, name) {
     check(errors.length === 0, `projector (two screens): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
+  // The demoscene family (static/js/viz-demo.js, the modes of pack "demo") on a projector's
+  // 1920x1080, on one page with music handed over as the microphone. Each mode draws on its own
+  // WebGL engine without a console error, at 0.85 of 1080p or more where it runs at 60 fps; moves
+  // clearly more with the music than in silence (react 1, 124 bpm, as 'viz gl-music'); turns its
+  // colours with the harmony (C to F# major, judged after 10 s). Over those 10 s, at 175 bpm, the
+  // highest react and brightest setting a reader can reach (the safety's caps), with a new
+  // section forced in: it keeps a projector's black black
+  // (the darkest tenth of its pixels at most 4/255) and is never washed out (mean luminance under
+  // 0.35, the most of five frames over two bars), holds the flash limit (fewer than three flashes in
+  // any second, as 'viz flashes' counts them) and never cuts (no frame changes half the field).
+  // At react 0 a bar-locked mode rests: the music no longer moves it. Leaving the modes frees
+  // what they held on the GPU; at 3840x2160 they still keep black black; a family that fails to
+  // load is drawn by each mode's p5 fallback. It is measured with the safety lifted (as every
+  // visualiser part); with it on, a mode the safety withholds is offered nowhere.
+  if (part('viz club-demo')) {
+    const started = Date.now();
+    const sel = '[data-visualizer-stage] canvas';
+    // In the page: a projector's reading of the picture, a 480x270 sample: the darkest tenth's
+    // brightest channel (0-255) and the mean luminance (gamma-encoded, as pictureStats reads it).
+    const projectorStats = (selector) => {
+      const c = document.querySelector(selector);
+      const g = document.createElement('canvas');
+      g.width = 480; g.height = 270;
+      const x = g.getContext('2d', { willReadFrequently: true });
+      x.drawImage(c, 0, 0, 480, 270);
+      const d = x.getImageData(0, 0, 480, 270).data;
+      const n = d.length / 4, peak = new Uint8Array(n);
+      let luma = 0;
+      for (let i = 0, k = 0; i < d.length; i += 4, k++) {
+        peak[k] = Math.max(d[i], d[i + 1], d[i + 2]);
+        luma += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+      }
+      peak.sort();
+      return { dark: peak[Math.floor(n * 0.1)], luma: luma / n, width: c.width, height: c.height };
+    };
+    // In the page: the flashes over ms, counted as 'viz flashes' counts them (a transition is a
+    // swing of the mean linear luminance by 0.1 within 50 ms, a flash a pair of opposite ones; the
+    // most in any one second), and the share of the field that changed (a cell's linear luminance
+    // by 0.1) from one frame to the next: its most over the 2 s after a new section began (the
+    // crossfade's 1.5 s and some), and its most outside them, the picture's own largest move (a
+    // kick's hit, a sweep). A section that changes more of the field in a frame than the picture
+    // itself ever does is a cut. The picture is smoothed to 480x270 first, so the 32x18 cells
+    // average its structure and never read only its gaps.
+    const flashWindow = ({ selector, ms }) => new Promise((done) => {
+      const h = document.createElement('canvas');
+      h.width = 480; h.height = 270;
+      const hx = h.getContext('2d', { willReadFrequently: true });
+      let prev = null;
+      const shares = [];
+      const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+      const LUT = Array.from({ length: 256 }, (_, i) => lin(i / 255));
+      const rows = [];
+      const t0 = performance.now();
+      const tick = () => {
+        // Every pixel of the 480x270 reading linear before the 32x18 cells (15x15 each) average
+        // it (WCAG's relative luminance; gamma bytes averaged read sparse bright detail low).
+        hx.drawImage(document.querySelector(selector), 0, 0, 480, 270);
+        const d = hx.getImageData(0, 0, 480, 270).data;
+        const cells = new Float32Array(576);
+        for (let y = 0, i = 0; y < 270; y++) {
+          for (let xx = 0; xx < 480; xx++, i += 4) {
+            cells[Math.floor(y / 15) * 32 + Math.floor(xx / 15)] += (0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]]) / 225;
+          }
+        }
+        let sum = 0, changed = 0;
+        for (let k = 0; k < 576; k++) {
+          sum += cells[k];
+          if (prev && Math.abs(cells[k] - prev[k]) > 0.1) changed++;
+        }
+        if (prev) shares.push([changed / 576, (performance.now() - t0) / 1000]);
+        prev = cells;
+        rows.push([performance.now() / 1000, sum / 576]);
+        if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
+        const ev = [];
+        let swing = 0;
+        for (let i = 0; i < rows.length - 1;) {
+          let k = 0, best = 0;
+          for (let j = 1; i + j < rows.length && (j === 1 || rows[i + j][0] - rows[i][0] <= 0.055); j++) {
+            const dv = rows[i + j][1] - rows[i][1];
+            if (Math.abs(dv) > Math.abs(best)) { best = dv; k = j; }
+          }
+          swing = Math.max(swing, Math.abs(best));
+          if (k && Math.abs(best) >= 0.1) { ev.push([rows[i + k][0], Math.sign(best)]); i += k; } else i += 1;
+        }
+        const pairs = [];
+        for (let n = 1; n < ev.length; n++) if (ev[n][1] !== ev[n - 1][1]) { pairs.push(ev[n][0]); n++; }
+        let worst = 0;
+        for (const p of pairs) worst = Math.max(worst, pairs.filter((q) => q >= p && q < p + 1).length);
+        const sec = window.__sectionAt ? window.__sectionAt - t0 / 1000 : -10;
+        let cut = 0, own = 0;
+        for (const [share, at] of shares) {
+          if (at >= sec - 0.1 && at <= sec + 2) cut = Math.max(cut, share); else own = Math.max(own, share);
+        }
+        done({ worst, swing, cut, own, sec, frames: rows.length });
+      };
+      requestAnimationFrame(tick);
+    });
+    const projector = { width: 1920, height: 1080 };
+    const { context, page, errors } = await open(browser, at('404.html'), projector, 'dark');
+    await context.grantPermissions(['microphone']);
+    await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
+    await page.goto(at(''), { waitUntil: 'load' });
+    // A new section on demand (window.__section()): one more section than the analysis counted,
+    // with its change envelope (1 when it begins, falling over 1.5 s, as the analysis's), which
+    // the grammar crossfades by; the music's own come at most every 6 s, and rarely in a test.
+    await page.evaluate(() => {
+      const create = window.SonicVizMap.create;
+      let extra = 0, at = -10;
+      window.__section = () => { extra += 1; at = performance.now() / 1000; window.__sectionAt = at; };
+      window.SonicVizMap.create = () => {
+        const mapper = create();
+        const frame = mapper.frame;
+        mapper.frame = (a, p) => {
+          const change = Math.max(a.change || 0, Math.min(1, Math.max(0, 1 - (performance.now() / 1000 - at) / 1.5)));
+          return frame(Object.assign({}, a, { section: (a.section || 0) + extra, change }), p);
+        };
+        return mapper;
+      };
+    });
+    // The family's modes and their fallbacks, as the page has them (data/visualizer.json), and the
+    // live controls' defaults.
+    const { family, defaults, caps } = await page.evaluate(() => {
+      const conf = JSON.parse(document.getElementById('viz-conf').textContent);
+      const d = {}, safety = conf.safety || {}, held = safety.withheld || {};
+      for (const [k, v] of Object.entries(conf.params)) d[k] = v.default;
+      // A fallback that is withheld (project.viz-flash-safe) draws its safe mode.
+      // With the safety on, a fallback that is withheld draws its safe mode (every context of this
+      // test lifts the safety, to measure the withheld modes, unless SMOKE_SAFETY_ON).
+      const live = window.__vizSafetyOff ? {} : held;
+      return { family: conf.modes.filter((m) => m.pack === 'demo')
+        .map((m) => ({ id: m.id, fallback: live[m.fallback] || m.fallback })), defaults: d,
+      caps: { react: safety.react_max || conf.params.react.max, density: safety.density_max || conf.params.density.max } };
+    });
+    // Each mode's brightest setting a reader can reach (the safety's caps): more tunnel twist,
+    // the most tiles, the most bars, the most stripes, the most nested solids.
+    const BRIGHT = { wormhole: ['warp', 2], rotozoom: ['zoom', 0.5], rasters: ['density', caps.density],
+      twister: ['detail', 2], glenz: ['detail', 2] };
+    check(family.length === 5, `club (demo): the family has five modes (${family.map((m) => m.id).join(', ')})`);
+    await page.evaluate((m) => window.SonicVisualizer.open(m), family[0].id);
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic'
+      && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 30000 }).catch(() => {});
+    check(await page.evaluate(() => window.SonicVisualizer.source() === 'mic'), 'club (demo): the music is heard from the microphone');
+    // How much the picture moves: the mean change of a cell between samples a quarter second apart.
+    const moves = async () => {
+      let lastStats = null, sum = 0;
+      for (let k = 0; k < 7; k++) {
+        const s = await page.evaluate(pictureStats, sel);
+        if (lastStats) sum += s.cells.reduce((acc, y, c) => acc + Math.abs(y - lastStats.cells[c]), 0) / s.cells.length;
+        lastStats = s;
+        await page.waitForTimeout(250);
+      }
+      return sum / 6;
+    };
+    // The same, with the rate the picture drew at over that window (frames counted across it):
+    // a frame-rate bound verdict is judged on its own window's rate, never on one read after it.
+    const frameNo = () => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0));
+    const movesAt = async () => {
+      const f0 = await frameNo(), t0 = Date.now();
+      const moved = await moves();
+      return { moved, rate: ((await frameNo()) - f0) / Math.max(0.001, (Date.now() - t0) / 1000) };
+    };
+    const arc = (x, y) => Math.min(Math.abs(x - y), 1 - Math.abs(x - y));
+    const C = [0, 4, 7], FIS = [6, 10, 1];
+    const shown = (id) => page.waitForFunction((m) => window.SonicVisualizer.shown() === m
+      && Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0) > 0, id, { timeout: 15000 }).catch(() => {});
+    const memory = [];
+    for (const [i, { id }] of family.entries()) {
+      const before = errors.length;
+      await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); }, id);
+      await shown(id);
+      await page.evaluate(() => window.SonicVisualizer.param('react', 1));
+      await page.waitForTimeout(500);
+      const own = await page.evaluate(() => ({ shown: window.SonicVisualizer.shown(), engine: window.SonicVisualizer.engine(),
+        fallback: document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-fallback') }));
+      if (i === 0) memory.push(await page.evaluate(() => window.SonicVisualizer.memory()));
+      await shot(page, `club-demo-${id}-1-music`);
+      const from = await page.evaluate(pictureStats, sel);
+      await page.evaluate(() => window.SonicVisualizer.flashes(true));
+      const loudAt = await movesAt();
+      const loud = loudAt.moved;
+      // The page's flash meter over that motion: a picture it reads flashing is governed, its
+      // music's motion cut (static/js/viz-map.js), which is why these modes are withheld.
+      const metered = await page.evaluate(() => window.SonicVisualizer.flashes());
+      const drawn = await page.evaluate((q) => ({ height: document.querySelector(q).height, scale: (window.SonicVisualizer.memory() || { scale: 1 }).scale }), sel);
+      const variant = await page.evaluate(() => window.SonicVisualizer.map().variant);
+      // The chord turns; at 175 bpm, the highest react a reader can set and the brightest setting
+      // the flashes are counted over the 10 s the key takes, a new section forced in after 1 s.
+      const [bright, most] = BRIGHT[id];
+      await page.evaluate(({ c, k, v, r }) => {
+        window.__music.chord(c); window.__music.tempo(175);
+        window.SonicVisualizer.param('react', r); window.SonicVisualizer.param(k, v);
+      }, { c: i % 2 ? C : FIS, k: bright, v: most, r: caps.react });
+      await page.waitForTimeout(600);
+      const counted = page.evaluate(flashWindow, { selector: sel, ms: 10000 });
+      let turned = -1;
+      const contract = { dark: 0, luma: 0 };
+      for (let k = 1; k <= 20; k++) {
+        await page.waitForTimeout(500);
+        if (k === 2) await page.evaluate(() => window.__section());
+        if (k === 4) await shot(page, `club-demo-${id}-2-section`);
+        // The contract: the worst of five frames over two bars of the loud passage.
+        if (k >= 12 && k <= 16) {
+          const st = await page.evaluate(projectorStats, sel);
+          contract.dark = Math.max(contract.dark, st.dark);
+          contract.luma = Math.max(contract.luma, st.luma);
+        }
+        if (turned < 0 && await page.evaluate((r) => window.SonicVisualizer.analysis().key === r, i % 2 ? 0 : 6)) turned = k / 2;
+      }
+      const flashes = await counted;
+      const to = await page.evaluate(pictureStats, sel);
+      // The flash window's own rate: the frames it read over its 10 s.
+      const fps = Math.round(flashes.frames / 10);
+      const sectioned = await page.evaluate((v) => window.SonicVisualizer.map().variant !== v, variant);
+      await shot(page, `club-demo-${id}-3-bright`);
+      await page.evaluate(({ k, v }) => {
+        window.__music.tempo(124); window.SonicVisualizer.param('react', 1); window.SonicVisualizer.param(k, v); window.__music.gain(0);
+      }, { k: bright, v: defaults[bright] });
+      // The exposure falls over seconds, and its fading reads as motion: judged once it settled.
+      await page.waitForTimeout(3000);
+      const scaleOf = () => page.evaluate(() => (window.SonicVisualizer.memory() || { scale: 1 }).scale);
+      const quietFrom = await scaleOf();
+      const quietAt = await movesAt();
+      const quiet = quietAt.moved;
+      const quietTo = await scaleOf();
+      const rested = await page.evaluate((q) => document.querySelector(q).height, sel);
+      await shot(page, `club-demo-${id}-4-silence`);
+      check(own.shown === id && own.engine === 'gl' && !own.fallback,
+        `club (demo): ${id} draws on its own WebGL engine (${JSON.stringify(own)})`);
+      // The adaptive resolution steps down while a frame runs long (this shared machine, the test's
+      // own readbacks) and back up after calm seconds: the best of the mode's run is its contract.
+      const rows = Math.max(drawn.height, rested);
+      const drawnFps = Math.round(Math.min(loudAt.rate, quietAt.rate));
+      const said0 = `club (demo): ${id} draws at 0.85 of 1080p or more (${rows} rows at best: ${drawn.height} with the music, ${rested} after the silence; ${drawnFps} fps over those readings)`;
+      await judgeAtRate(page, { fps: drawnFps, minFps: 55, ok: rows >= 0.85 * 1080, said: said0 });
+      const governed = metered && (metered.depth < 0.95 || Math.max(metered.peakConcurrent, metered.peakField) >= 2);
+      const said1 = `club (demo): ${id} moves with the music (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence)`;
+      // Where frames run long the resolution steps back up after calm seconds, the silence's own
+      // reading: a step redraws every edge, and glenz's thin glass read 0.042 a cell in silence
+      // against 0.012 at a steady scale (44 fps, 2026-12-01).
+      const stepped = drawn.scale !== quietFrom || quietFrom !== quietTo;
+      if (stepped) console.log(`note ${said1}: the resolution stepped while it was read (scale ${drawn.scale}, ${quietFrom}, ${quietTo})`);
+      else if (governed) {
+        console.log(`note ${said1}: governed, its motion cut (the meter read ${metered.peakConcurrent}/${metered.peakField} `
+          + `flashes a second, depth ${metered.depth.toFixed(2)}; withheld for it)`);
+      } else check(loud > quiet * 1.5 && loud > 0.012, said1);
+      check(from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
+        `club (demo): ${id} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${turned < 0 ? 'more than 10' : turned} s${sectioned ? ', a new section meanwhile' : ''})`);
+      check(contract.dark <= 4 && contract.luma < 0.35,
+        `club (demo): ${id} on a projector keeps black black and is not washed out (darkest tenth at most ${contract.dark}/255, mean luminance at most ${contract.luma.toFixed(3)} over five frames, react ${caps.react}, ${bright} ${most}, ${fps} fps at 1920x1080)`);
+      const said = `club (demo): ${id} holds the flash limit at 175 bpm, react ${caps.react}, ${bright} ${most} (at most ${flashes.worst} in any second over ${flashes.frames} frames; the largest swing of the mean linear luminance ${flashes.swing.toFixed(3)}; ${fps} fps)`;
+      await judgeAtRate(page, { fps: fps, ok: flashes.worst < 3, said });
+      const said2 = `club (demo): ${id} crossfades a new section, never cuts it (at most ${(flashes.cut * 100).toFixed(0)}% of the field changed in a frame in the 2 s after it began at ${flashes.sec.toFixed(1)} s, its own largest move ${(flashes.own * 100).toFixed(0)}%${sectioned ? '' : '; no new section came'})`;
+      // A kick may land in those 2 s: a quarter more than the picture's own largest move, and a
+      // tenth of the field, is allowed; a cut changes far more.
+      await judgeAtRate(page, { fps: fps, ok: flashes.cut <= flashes.own * 1.25 + 0.1 && sectioned, said: said2 });
+      check(errors.length === before, `club (demo): ${id}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
+    }
+    // At react 0 the bar-locked modes rest: they move as much with the music as without it. One
+    // of them stands for all (they share the bar clock and the driver), within the part's 2 min.
+    for (const id of ['rotozoom']) {
+      // Each mode keeps its own controls: react is set once the mode is shown.
+      await page.evaluate((m) => { window.SonicVisualizer.set(m); window.__music.gain(1); }, id);
+      await shown(id);
+      await page.evaluate(() => window.SonicVisualizer.param('react', 0));
+      await page.waitForTimeout(700);
+      const withAt = await movesAt();
+      const withMusic = withAt.moved;
+      await page.evaluate(() => window.__music.gain(0));
+      await page.waitForTimeout(1200);
+      const withoutAt = await movesAt();
+      const without = withoutAt.moved;
+      await page.evaluate(() => window.SonicVisualizer.param('react', 1));
+      const said3 = `club (demo): ${id} at react 0 rests (${withMusic.toFixed(4)} a cell with the music, ${without.toFixed(4)} without)`;
+      await judgeAtRate(page, { fps: Math.min(withAt.rate, withoutAt.rate), ok: withMusic < without * 1.5 && without < withMusic * 1.5, said: said3 });
+    }
+    // Through all five and back to the first: what the modes held on the GPU is freed.
+    for (const { id } of family.slice(1).concat(family.slice(0, 1))) {
+      await page.evaluate((m) => window.SonicVisualizer.set(m), id);
+      await shown(id);
+    }
+    await page.waitForTimeout(300);
+    memory.push(await page.evaluate(() => window.SonicVisualizer.memory()));
+    check(!!memory[0] && memory[1].textures <= memory[0].textures && memory[1].geometries <= memory[0].geometries,
+      `club (demo): switching through the five and back leaves nothing on the GPU (${JSON.stringify(memory)})`);
+    // A 4K projector: the picture fills it (its own resize) and black stays black.
+    await page.evaluate(() => window.__music.gain(1));
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    for (const { id } of family) {
+      await page.evaluate((m) => window.SonicVisualizer.set(m), id);
+      await shown(id);
+      await page.waitForTimeout(500);
+      const fps = await vizFps(page);
+      const big = await page.evaluate(projectorStats, sel);
+      if (id === family[0].id) await shot(page, `club-demo-${id}-5-4k`);
+      check(big.dark <= 4 && big.luma < 0.35 && big.luma > 0.01,
+        `club (demo): ${id} at 3840x2160 (drawn ${big.width}x${big.height}, ${fps} fps): black stays black (${big.dark}/255), lit and not washed out (${big.luma.toFixed(3)})`);
+    }
+    check(errors.length === 0, `club (demo): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+    // The family cannot load (offline, blocked): each mode is drawn by its p5 fallback, and the
+    // aborted request is the only thing the console says.
+    {
+      const { context: ctx2, page: p2, errors: errs } = await open(browser, at('404.html'), projector, 'dark');
+      await ctx2.route('**/js/viz-demo.js*', (route) => route.abort());
+      await p2.goto(at(`?viz=${family[0].id}`), { waitUntil: 'load' });
+      const drawn = [];
+      for (const { id, fallback } of family) {
+        await p2.evaluate((m) => window.SonicVisualizer.set(m), id);
+        await p2.waitForFunction((f) => window.SonicVisualizer.shown() === f, fallback, { timeout: 15000 }).catch(() => {});
+        drawn.push(await p2.evaluate((f) => ({ mode: window.SonicVisualizer.mode(), shown: window.SonicVisualizer.shown(), want: f,
+          marked: document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-fallback') }), fallback));
+      }
+      check(drawn.every((d) => d.shown === d.want && d.marked),
+        `club (demo): a family that cannot load is drawn by each mode's fallback (${drawn.map((d) => `${d.mode} -> ${d.shown}`).join(', ')})`);
+      const other = errs.filter((e) => !/\/js\/viz-demo\.js/.test(e));
+      check(other.length === 0, `club (demo, no family): no console error but the aborted request${other.length ? ': ' + other.join(' | ') : ''}`);
+      await ctx2.close();
+    }
+    // With the safety on, what a reader gets: a withheld mode of the family is offered nowhere
+    // and a link to it opens its safe mode; an offered one has its chip under the group's
+    // heading, and a group of nothing but withheld modes has none.
+    {
+      safetyOn = true;
+      const { context: ctx3, page: p3, errors: errs3 } = await open(browser, at(`?viz=${family[0].id}`), projector, 'dark');
+      safetyOn = readerOnly;
+      await p3.waitForFunction(() => window.SonicVisualizer && window.SonicVisualizer.mode(), null, { timeout: 15000 }).catch(() => {});
+      const safe = await p3.evaluate((ids) => {
+        const held = (JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {};
+        const offered = window.SonicVisualizer.modes();
+        return { mode: window.SonicVisualizer.mode(), want: held[ids[0]] || ids[0], heading: !!document.getElementById('viz-group-demo'),
+          held: ids.filter((id) => held[id]), wrong: ids.filter((id) => !!held[id] === (offered.includes(id) || !!document.querySelector(`[data-viz-mode="${id}"]`))) };
+      }, family.map((m) => m.id));
+      // Every withheld name resolves to its safe mode, as a link or a saved choice does.
+      const resolved = await p3.evaluate((ids) => {
+        const held = (JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {};
+        return ids.filter((id) => held[id]).map((id) => { window.SonicVisualizer.set(id); return [id, window.SonicVisualizer.mode(), held[id]]; });
+      }, family.map((m) => m.id));
+      check(resolved.every(([, got, want]) => got === want),
+        `club (demo, safety on): each withheld name opens its safe mode (${resolved.map(([id, got]) => `${id} -> ${got}`).join(', ') || 'none withheld'})`);
+      check(safe.mode === safe.want && !safe.wrong.length && safe.heading === (safe.held.length < family.length),
+        `club (demo, safety on): withheld ${safe.held.join(', ') || 'none'} offered nowhere, the rest offered under the group's heading, a link opens ${safe.want} (${JSON.stringify(safe)})`);
+      check(errs3.length === 0, `club (demo, safety on): no console error${errs3.length ? ': ' + errs3.join(' | ') : ''}`);
+      await ctx3.close();
+    }
+    console.log(`club (demo): the part ran ${((Date.now() - started) / 1000).toFixed(0)} s`);
+  }
+  // The hidden controls, the key table, the overlays and the show model (the owner, 2026-11-29:
+  // static/js/viz-hud.js, viz-overlay.js, visualizer.js's keys and sets). Nothing of the HUD is
+  // on screen, in the tab order or the accessibility tree until its key or ?viz.hud=1 shows it,
+  // in the full screen, bare and in a projector's output window; every key of the table
+  // (data/visualizer.json "keys" and the overlays') does what the table says, each action
+  // proved below or the check fails; the parameters edit, nudge, reset and randomise into the
+  // picture and the URL; a set plays its cues in order on the music's bars and sections, and the
+  // output window follows its cues and overlays; the docs page lists the registry in both
+  // languages. SMOKE_SHOTS=<dir> keeps a screenshot of the HUD and the overlays.
+  if (part('viz hud')) {
+    // As a reader gets it: the photosensitivity limits on (the other parts lift them).
+    safetyOn = true;
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
+    await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
+    await context.addInitScript(fakeWake);
+    // Two screens, as the projector's check has them, so P opens an output window.
+    await page.addInitScript(() => {
+      Object.defineProperty(screen, 'isExtended', { configurable: true, get: () => window.__oneScreen !== true });
+      const here = { availLeft: 0, availTop: 0, availWidth: 1440, availHeight: 900, width: 1440, height: 900 };
+      const far = { availLeft: 1440, availTop: 0, availWidth: 1920, availHeight: 1080, width: 1920, height: 1080 };
+      window.getScreenDetails = () => Promise.resolve({ currentScreen: here, screens: [here, far] });
+    });
+    await page.goto(at('?viz=cathedral'), { waitUntil: 'load' });
+    await page.waitForFunction(() => window.SonicVisualizer && window.SonicVisualizer.mode() === 'cathedral' && window.SonicProjector, null, { timeout: 10000 }).catch(() => {});
+    const hidden = async (p) => p.evaluate(() => {
+      const hud = document.getElementById('visualizer-hud');
+      const focusable = [...hud.querySelectorAll('a, button, input, select')].filter((e) => e.offsetParent !== null || e.getClientRects().length > 0);
+      return { hidden: hud.hidden, display: getComputedStyle(hud).display, focusable: focusable.length, state: document.documentElement.hasAttribute('data-viz-hud-state') };
+    });
+    const tree = async (p) => p.locator('#visualizer-full').ariaSnapshot().catch(() => '');
+    const hudName = await page.evaluate(() => window.Sonic.t('viz.hud'));
+    let h = await hidden(page);
+    check(h.hidden && h.display === 'none' && h.focusable === 0 && !h.state && !(await tree(page)).includes(hudName),
+      `viz hud: hidden by default in the full screen: not shown, focusable or in the accessibility tree (${JSON.stringify(h)})`);
+    // Tab through the whole picture: focus never lands in the HUD.
+    let inHud = false;
+    for (let i = 0; i < 14; i++) { await page.keyboard.press('Tab'); inHud = inHud || await page.evaluate(() => !!document.activeElement.closest('#visualizer-hud')); }
+    check(!inHud, 'viz hud: the tab order never enters the hidden HUD');
+    await page.evaluate(() => document.getElementById('visualizer-full').focus());
+    // H shows it, rendered from the data: the mode, the parameters (the mode's own "rays" too),
+    // readouts that change, the key map; remembered.
+    await page.keyboard.press('h');
+    await page.waitForFunction(() => window.SonicVizHud && !document.getElementById('visualizer-hud').hidden && document.querySelector('[data-viz-hud-value="level"]'), null, { timeout: 8000 }).catch(() => {});
+    await page.evaluate(() => window.SonicVisualizer.listen('mic'));
+    await page.waitForFunction(() => window.SonicVisualizer.analysis().level > 0.05, null, { timeout: 8000 }).catch(() => {});
+    const read = () => page.evaluate(() => {
+      const v = (n) => (document.querySelector(`[data-viz-hud-value="${n}"]`) || {}).textContent || '';
+      return { level: v('level'), phase: v('phase'), mode: v('mode'), engine: v('engine'), source: v('source'), tempo: v('tempo'), key: v('key'), frames: v('fps'),
+        params: [...document.querySelectorAll('[data-viz-hud-param]')].map((r) => r.getAttribute('data-viz-hud-param')),
+        keys: document.querySelectorAll('[data-viz-hud-key]').length, table: window.SonicVisualizer.registry().keys.length,
+        remembered: JSON.parse(localStorage.getItem('sonic.visualizer') || '{}').hud };
+    });
+    const r1 = await read();
+    await page.waitForTimeout(1300);
+    const r2 = await read();
+    check(r1.mode === await page.evaluate(() => window.Sonic.t('viz.mode.cathedral')) && r1.params.join() === 'symmetry,zoom,react,hue,rays' && r1.keys === r1.table && r1.remembered === true,
+      `viz hud: H shows it from the data: the mode, its parameters (its own too), every key (${JSON.stringify(r1)})`);
+    // The frames readout is shown as "<rate> / <scale>" and never judged here (rule
+    // project.viz-checks-by-time: a measured rate is compared only in judgeAtRate).
+    check((r1.level !== r2.level || r1.phase !== r2.phase) && /^\d+ \/ [\d.]+$/.test(r2.frames) && r2.source === await page.evaluate(() => window.Sonic.t('viz.hud_source_mic')),
+      `viz hud: the readouts follow the analysis and show the frames (${JSON.stringify([r1, r2].map((r) => [r.level, r.phase, r.frames, r.source]))})`);
+    check((await tree(page)).includes(hudName), 'viz hud: shown, it is in the accessibility tree');
+    if (process.env.SMOKE_SHOTS) await page.screenshot({ path: path.join(process.env.SMOKE_SHOTS, 'viz-hud.png') });
+    // A HUD slider edits the picture and the URL; the mode's own parameter reaches its uniform.
+    await page.locator('#viz-hud-param-rays').fill('3.5');
+    await page.waitForTimeout(400);
+    const edit = await page.evaluate(() => ({ rays: window.SonicVisualizer.params().rays, url: new URL(location.href).searchParams.get('viz.rays'), sel: window.SonicVisualizer.selected() }));
+    check(edit.rays === 3.5 && edit.url === '3.5' && edit.sel === 'rays', `viz hud: a slider edits the parameter, the URL and the selection (${JSON.stringify(edit)})`);
+    // A family's declared uniform map: define() keeps it (a probe mode, built and dropped).
+    const probe = await page.evaluate(() => {
+      const G = window.SonicVizGL;
+      G.define('hudprobe', { palette: [0, G.kit.ANALOG], uniforms: { uProbe: 'speed' }, build: () => ({ frame() {}, resize() {}, dispose() {} }) });
+      return G.modes().includes('hudprobe');
+    });
+    check(probe, 'viz hud: a family declares its uniforms with define()');
+
+    // Every key of the table, each proved by what it does.
+    const V = (fn, arg) => page.evaluate(fn, arg);
+    const state = () => V(() => ({ mode: window.SonicVisualizer.mode(), params: window.SonicVisualizer.params(), sel: window.SonicVisualizer.selected(),
+      hud: window.SonicVisualizer.hud(), overlays: window.SonicVisualizer.overlays(), show: window.SonicVisualizer.show.state(),
+      cinema: window.SonicVisualizer.cinema(), fs: !!document.fullscreenElement, bare: document.documentElement.hasAttribute('data-viz-bare'),
+      url: location.search, open: !!window.SonicVisualizer.mode() }));
+    const table = await V(() => window.SonicVisualizer.registry().keys.map((k) => ({ action: k.action, keys: k.keys, when: k.when })));
+    // The modes offered (a withheld one is never reached by a key: data/visualizer.json "safety").
+    const conf = await V(() => ({ modes: window.SonicVisualizer.registry().conf.modes.filter((m) => window.SonicVisualizer.modes().includes(m.id)).map((m) => ({ id: m.id, group: m.group })), groups: window.SonicVisualizer.registry().conf.groups, params: window.SonicVisualizer.registry().conf.params }));
+    const groupOf = (id) => conf.modes.find((m) => m.id === id).group;
+    const inGroup = (g) => conf.modes.filter((m) => m.group === g).map((m) => m.id);
+    const press = async (b) => {
+      const shift = b.startsWith('Shift+');
+      const rest = shift ? b.slice(6) : b;
+      const key = rest.startsWith('#Digit') ? rest.slice(6) : rest === '#Equal' ? '=' : rest === '#Minus' ? '-' : rest;
+      await page.keyboard.press((shift ? 'Shift+' : '') + key);
+      await page.waitForTimeout(120);
+    };
+    const proved = {};
+    const plist = () => V(() => window.SonicVisualizer.registry().conf.modes.find((m) => m.id === window.SonicVisualizer.mode()).params);
+    const prove = {
+      mode_next: async (b) => { const a = await state(); await press(b); const z = await state(); const ms = conf.modes.map((m) => m.id); return z.mode === ms[(ms.indexOf(a.mode) + 1) % ms.length]; },
+      mode_prev: async (b) => { const a = await state(); await press(b); const z = await state(); const ms = conf.modes.map((m) => m.id); return z.mode === ms[(ms.indexOf(a.mode) - 1 + ms.length) % ms.length]; },
+      mode_nth: async (b, i) => { const a = await state(); await press(b); const z = await state(); const list = inGroup(groupOf(a.mode)); return z.mode === (list[i] || a.mode); },
+      group_next: async (b) => { const a = await state(); await press(b); const z = await state(); const gs = conf.groups; return z.mode === inGroup(gs[(gs.indexOf(groupOf(a.mode)) + 1) % gs.length])[0]; },
+      group_prev: async (b) => { const a = await state(); await press(b); const z = await state(); const gs = conf.groups; return z.mode === inGroup(gs[(gs.indexOf(groupOf(a.mode)) - 1 + gs.length) % gs.length])[0]; },
+      cinema: async (b) => { await press(b); const on = (await state()).cinema; await press(b); return on && !(await state()).cinema; },
+      fullscreen: async (b) => { await press(b); await page.waitForTimeout(300); const on = (await state()).fs; await page.evaluate(() => document.exitFullscreen().catch(() => {})); await page.waitForTimeout(300); return on; },
+      hud: async (b) => { await press(b); const off = !(await state()).hud && (await hidden(page)).hidden; await press(b); return off && (await state()).hud; },
+      overlays: async (b) => {
+        await V(() => window.SonicVisualizer.overlays(['tempo', 'key']));
+        await press(b); const off = (await state()).overlays.length === 0;
+        await press(b); return off && (await state()).overlays.join() === 'tempo,key';
+      },
+      param_next: async (b) => { const list = await plist(); const a = await state(); await press(b); return (await state()).sel === list[(list.indexOf(a.sel) + 1) % list.length]; },
+      param_prev: async (b) => { const list = await plist(); const a = await state(); await press(b); return (await state()).sel === list[(list.indexOf(a.sel) - 1 + list.length) % list.length]; },
+      param_up: async (b) => { await V(() => { window.SonicVisualizer.selected('zoom'); window.SonicVisualizer.param('zoom', 1); }); await press(b); const s = await state(); return s.params.zoom > 1 && /viz\.zoom=/.test(s.url); },
+      param_down: async (b) => { await V(() => { window.SonicVisualizer.selected('zoom'); window.SonicVisualizer.param('zoom', 1); }); await press(b); return (await state()).params.zoom < 1; },
+      param_reset: async (b) => { await V(() => { window.SonicVisualizer.selected('zoom'); window.SonicVisualizer.param('zoom', 1.7); }); await press(b); const s = await state(); return s.params.zoom === conf.params.zoom.default && !/viz\.zoom=/.test(s.url); },
+      params_reset: async (b) => { await V(() => { window.SonicVisualizer.param('zoom', 1.7); window.SonicVisualizer.param('hue', 90); }); await press(b); const s = await state(); return s.params.zoom === 1 && s.params.hue === 0; },
+      randomise: async (b) => {
+        await V(() => window.SonicVisualizer.param('react', 0.7));
+        const a = await state(); await press(b); const z = await state();
+        const ks = Object.keys(a.params).filter((k) => ['symmetry', 'zoom', 'hue', 'rays'].includes(k));
+        const inRange = ks.every((k) => z.params[k] >= conf.params[k].min && z.params[k] <= conf.params[k].max);
+        return z.params.react === 0.7 && ks.some((k) => z.params[k] !== a.params[k]) && inRange;
+      },
+      set_toggle: async (b) => { const chosen = await V(() => window.SonicVisualizer.show.chosen()); await press(b); const on = (await state()).show; await press(b); return !!on && on.set === chosen && !(await state()).show; },
+      cue_next: async (b) => {
+        await V(() => window.SonicVisualizer.show.start('peak'));
+        const a = (await state()).show; await press(b);
+        await page.waitForFunction(() => { const s = window.SonicVisualizer.show.state(); return s && s.index === 1 && !s.busy; }, null, { timeout: 15000 }).catch(() => {});
+        const z = await state(); await V(() => window.SonicVisualizer.show.stop());
+        return a && a.index === 0 && z.show && z.show.index === 1 && z.mode === 'cathedral';
+      },
+      project: async (b) => {
+        await V(() => { window.__oneScreen = true; });
+        await press(b);
+        await page.waitForFunction(() => document.documentElement.hasAttribute('data-viz-bare'), null, { timeout: 4000 }).catch(() => {});
+        const on = (await state()).bare;
+        // Bare, the HUD stays as it was: hidden unless asked.
+        await V(() => window.SonicVisualizer.hud(false));
+        const hudBare = await hidden(page);
+        await V(() => { window.SonicProjector.bare(false); window.__oneScreen = false; });
+        return on && hudBare.hidden && hudBare.focusable === 0;
+      },
+      close: async (b) => {
+        // Escape with focus in the HUD hides the HUD; then it closes the picture.
+        await V(() => window.SonicVisualizer.hud(true));
+        await page.waitForFunction(() => !document.getElementById('visualizer-hud').hidden, null, { timeout: 4000 }).catch(() => {});
+        await page.focus('#viz-hud-set');
+        await press(b);
+        const hudGone = !(await state()).hud;
+        await press(b);
+        const closed = !(await state()).open;
+        await V(() => window.SonicVisualizer.open('cathedral'));
+        return hudGone && closed;
+      },
+    };
+    for (const o of await V(() => window.SonicVisualizer.registry().conf.overlays)) {
+      prove['overlay.' + o.id] = async (b) => {
+        await V(() => window.SonicVisualizer.overlays([]));
+        await press(b);
+        await page.waitForFunction((id) => window.SonicVizOverlay && window.SonicVizOverlay.drawn().includes(id), o.id, { timeout: 4000 }).catch(() => {});
+        const z = await state();
+        const drawn = await V(() => window.SonicVizOverlay ? window.SonicVizOverlay.drawn() : []);
+        await press(b);
+        return z.overlays.join() === o.id && drawn.includes(o.id) && new URLSearchParams(z.url).get('viz.overlay') === o.id && (await state()).overlays.length === 0;
+      };
+    }
+    // The table's order, close last (it shuts the picture); the HUD shown for its own keys.
+    const order = table.filter((k) => k.action !== 'close').concat(table.filter((k) => k.action === 'close'));
+    for (const k of order) {
+      if (!prove[k.action]) { check(false, `viz hud: the key table's ${k.action} has no proof here`); continue; }
+      await V(() => window.SonicVisualizer.hud(true));
+      await page.evaluate(() => document.getElementById('visualizer-full').focus());
+      if (k.action === 'mode_nth') await V(() => window.SonicVisualizer.set('liquid'));
+      // The parameters' keys on the mode with an own parameter (cathedral's rays) (the table runs in any order).
+      if (k.when === 'hud') await V(() => window.SonicVisualizer.set('cathedral'));
+      const results = [];
+      for (let i = 0; i < k.keys.length; i++) {
+        if (k.action === 'mode_nth' && i > 2 && i < k.keys.length - 1) continue; // 1-3 and 0 suffice
+        if (k.action === 'mode_nth') await V(() => window.SonicVisualizer.set('liquid'));
+        results.push(await prove[k.action](k.keys[i], i).catch((e) => { console.log(`note viz hud: ${k.action}: ${e.message}`); return false; }));
+      }
+      proved[k.action] = results;
+      check(results.every(Boolean), `viz hud: ${k.keys.join(' / ')} does ${k.action} (${JSON.stringify(results)})`);
+    }
+    // A held key acts once (rule project.viz-flash-safe): the browser's repeat of a held → never
+    // switches the mode at its rate; a held = nudges once per repeat.
+    await V(() => { window.SonicVisualizer.set('liquid'); window.SonicVisualizer.hud(true); });
+    await page.evaluate(() => document.getElementById('visualizer-full').focus());
+    const before = (await state()).mode;
+    await page.keyboard.down('ArrowRight');
+    await page.keyboard.down('ArrowRight');
+    await page.keyboard.down('ArrowRight');
+    await page.keyboard.up('ArrowRight');
+    const afterHeld = (await state()).mode;
+    const offered = conf.modes.map((m) => m.id);
+    check(afterHeld === offered[(offered.indexOf(before) + 1) % offered.length], `viz hud: a held → steps one mode, not one per repeat (${before} -> ${afterHeld})`);
+    // The HUD's own buttons: randomise and reset the selected parameter; the overlays' toggles.
+    await V(() => { window.SonicVisualizer.set('cathedral'); window.SonicVisualizer.hud(true); });
+    await page.waitForFunction(() => !document.getElementById('visualizer-hud').hidden, null, { timeout: 4000 }).catch(() => {});
+    await V(() => window.SonicVisualizer.selected('zoom'));
+    await V(() => window.SonicVisualizer.param('zoom', 1.9));
+    await page.click('[data-viz-hud-act="param_reset"]');
+    await page.click('[data-viz-hud-overlay="spectrum"]');
+    await page.selectOption('#viz-hud-set', 'peak');
+    const btn = await state();
+    check(btn.params.zoom === 1 && btn.overlays.includes('spectrum') && await V(() => window.SonicVisualizer.show.chosen()) === 'peak',
+      `viz hud: its buttons reset, toggle an overlay and choose a set (${JSON.stringify({ zoom: btn.params.zoom, overlays: btn.overlays })})`);
+    // The reader's safety (data/visualizer.json "safety"): no way the HUD changes a parameter
+    // passes a cap, and no cue plays a withheld mode. Randomise twenty times, nudge past the cap,
+    // read the HUD slider's end; a cue asking react 3 reads the cap; a cue naming a withheld mode
+    // plays its safe mode.
+    const safety = await V(() => window.SonicVisualizer.registry().conf.safety || {});
+    const withheldOne = Object.keys(safety.withheld || {})[0];
+    await V(() => { window.SonicVisualizer.set('swarm'); window.SonicVisualizer.hud(true); window.SonicVisualizer.param('react', 3); window.SonicVisualizer.param('density', 2); });
+    await page.waitForFunction(() => document.getElementById('viz-hud-param-density'), null, { timeout: 4000 }).catch(() => {});
+    await page.evaluate(() => document.getElementById('visualizer-full').focus());
+    const worst = { react: (await state()).params.react, density: (await state()).params.density };
+    for (let i = 0; i < 20; i++) {
+      await page.keyboard.press('r');
+      const p = (await state()).params;
+      worst.react = Math.max(worst.react, p.react);
+      worst.density = Math.max(worst.density, p.density);
+    }
+    await V(() => window.SonicVisualizer.selected('density'));
+    for (let i = 0; i < 25; i++) await page.keyboard.press(i % 2 ? '=' : 'Shift+ArrowRight');
+    const capped = await V(() => ({ density: window.SonicVisualizer.params().density, slider: Number(document.getElementById('viz-hud-param-density').max),
+      react: Number(document.getElementById('viz-hud-param-react').max) }));
+    check(safety.react_max != null && safety.density_max != null && worst.react <= safety.react_max && worst.density <= safety.density_max
+      && capped.density <= safety.density_max && capped.slider <= safety.density_max && capped.react <= safety.react_max,
+      `viz hud: randomise x20, nudges and the HUD's sliders keep react and density at their caps (${JSON.stringify({ worst, capped, caps: [safety.react_max, safety.density_max] })})`);
+    const safeCue = await V((gone) => {
+      const S = window.SonicVisualizer;
+      const set = S.registry().sets[0];
+      const keep = JSON.stringify(set.cues[0]);
+      set.cues[0] = { mode: 'veil', params: { react: 3 }, length: { bars: 8 } };
+      S.show.start(set.id);
+      const react = S.params().react;
+      S.show.stop();
+      set.cues[0] = { mode: gone, length: { bars: 8 } };
+      S.show.start(set.id);
+      const mode = S.mode();
+      S.show.stop();
+      set.cues[0] = JSON.parse(keep);
+      return { react, mode, offered: S.modes().includes(gone) };
+    }, withheldOne);
+    check(safeCue.react === safety.react_max && !!withheldOne && safeCue.mode === safety.withheld[withheldOne] && !safeCue.offered,
+      `viz hud: a cue asking react 3 reads the cap, a cue naming a withheld mode plays its safe mode (${JSON.stringify({ safeCue, withheldOne })})`);
+    // Every overlay at once, the HUD rendered again in the other language.
+    await V(() => window.SonicVisualizer.overlays(window.SonicVisualizer.registry().conf.overlays.map((o) => o.id)));
+    await page.waitForFunction(() => window.SonicVizOverlay.drawn().length === window.SonicVisualizer.registry().conf.overlays.length, null, { timeout: 4000 }).catch(() => {});
+    check(await V(() => window.SonicVizOverlay.drawn().length === window.SonicVisualizer.registry().conf.overlays.length), 'viz hud: every overlay draws at once');
+    // The overlays obey the flash governor: with its gain held low, every mark that follows the
+    // music (the spectrum's bars, the scope's line, the key's dots) falls and dims, so the panels'
+    // light drops; the plates and numerals stay. Sampled over 1.5 s of music each way.
+    const panelLight = () => V(() => new Promise((done) => {
+      // Read through a canvas of the test's own, made for repeated reads: reading the overlay's
+      // own context again and again makes the browser warn.
+      const c = document.querySelector('[data-viz-overlay-canvas]');
+      const copy = document.createElement('canvas');
+      const g = /** @type {CanvasRenderingContext2D} */ (copy.getContext('2d', { willReadFrequently: true }));
+      const t0 = performance.now();
+      let sum = 0, n = 0;
+      const take = () => {
+        copy.width = c.width;
+        copy.height = c.height;
+        g.drawImage(c, 0, 0);
+        const d = g.getImageData(0, 0, c.width, c.height).data;
+        for (let i = 0; i < d.length; i += 64) sum += d[i + 3] * (d[i] + d[i + 1] + d[i + 2]);
+        n += 1;
+        if (performance.now() - t0 < 1500) setTimeout(take, 150); else done(sum / n);
+      };
+      take();
+    }));
+    await V(() => window.SonicVisualizer.overlays(['spectrum', 'scope', 'key']));
+    await page.waitForTimeout(500);
+    const free = await panelLight();
+    await V(() => { const S = window.SonicVisualizer; window.__map = S.map; S.map = () => Object.assign(window.__map() || {}, { flashGain: 0.05 }); });
+    await page.waitForTimeout(600);
+    const governed = await panelLight();
+    const amp = await V(() => window.SonicVizOverlay.amp());
+    await V(() => { window.SonicVisualizer.map = window.__map; });
+    check(governed < free * 0.8 && amp <= 0.05, `viz hud: the overlays follow the flash governor: its gain held at 0.05 dims the music's marks (${Math.round(governed)} against ${Math.round(free)}, amp ${amp})`);
+    await V(() => window.SonicVisualizer.overlays(window.SonicVisualizer.registry().conf.overlays.map((o) => o.id)));
+    // A new section is a tick on the sections' timeline.
+    await V(() => { window.SonicAudio.features.section += 1; });
+    await page.waitForTimeout(300);
+    await V(() => window.Sonic.emit('sonic:locale'));
+    if (process.env.SMOKE_SHOTS) await page.screenshot({ path: path.join(process.env.SMOKE_SHOTS, 'viz-overlays.png') });
+
+    // The show: the cue's clock (pure) counts bars, seconds, a new section and a drop.
+    const clock = await V(() => {
+      const S = window.SonicVisualizer.show;
+      const f = (bar, section, loudness, t) => ({ bar, section, loudness, t, dt: 0.1 });
+      const run = (len, frames) => { const c = S.clock(frames[0]); return frames.slice(1).map((a) => S.advance(c, len, a)).indexOf(true); };
+      return {
+        bars: run({ bars: 2 }, [f(0.1, 0, 0.5, 0), f(0.9, 0, 0.5, 1), f(0.05, 0, 0.5, 2), f(0.6, 0, 0.5, 3), f(0.02, 0, 0.5, 4)]),
+        seconds: run({ seconds: 3 }, [f(0, 0, 0.5, 0), f(0.2, 0, 0.5, 1), f(0.4, 0, 0.5, 3.1)]),
+        section: run({ until: 'section' }, [f(0, 0, 0.5, 0), f(0.2, 0, 0.5, 1), f(0.4, 1, 0.5, 2)]),
+        quiet: run({ until: 'drop' }, [f(0, 0, 0.5, 0), f(0.2, 1, 0.5, 1), f(0.4, 1, 0.5, 2)]),
+        drop: run({ until: 'drop' }, [f(0, 0, 0.4, 0), f(0.2, 1, 0.42, 1), f(0.4, 2, 0.7, 2)]),
+        capped: run({ until: 'section', bars: 1 }, [f(0.5, 0, 0.5, 0), f(0.9, 0, 0.5, 1), f(0.1, 0, 0.5, 2)]),
+      };
+    });
+    check(clock.bars === 3 && clock.seconds === 1 && clock.section === 1 && clock.quiet === -1 && clock.drop === 1 && clock.capped === 1,
+      `viz hud: a cue ends on its bars, seconds, a new section, a drop (not a quieter section), at most its bars (${JSON.stringify(clock)})`);
+
+    // A set from the URL plays its cues in order with an output window following: the first
+    // cue at once, the next on the bar clock, one on a new section, the output on the same cues.
+    await V(() => window.SonicVisualizer.overlays([]));
+    await page.goto(at('?viz.set=warmup&viz.hud=0'), { waitUntil: 'load' });
+    await page.waitForFunction(() => window.SonicVisualizer && window.SonicVisualizer.show.state() && window.SonicVisualizer.mode() === 'veil', null, { timeout: 10000 }).catch(() => {});
+    const s0 = await V(() => ({ show: window.SonicVisualizer.show.state(), mode: window.SonicVisualizer.mode(), url: new URL(location.href).searchParams.get('viz.set'), speed: window.SonicVisualizer.params().speed }));
+    check(!!s0.show && s0.show.index === 0 && s0.mode === 'veil' && s0.url === 'warmup' && s0.speed === 0.8, `viz hud: ?viz.set=warmup plays its first cue with its parameters (${JSON.stringify(s0)})`);
+    await page.evaluate(() => window.SonicVisualizer.listen('mic'));
+    const popup = context.waitForEvent('page', { timeout: 10000 }).catch(() => null);
+    await page.evaluate(() => window.SonicProjector.project());
+    const out = await popup;
+    let view = null;
+    let viewErrors = [];
+    if (out) {
+      await out.waitForLoadState('load');
+      view = await context.newPage();
+      viewErrors = watch(view);
+      await view.goto(out.url(), { waitUntil: 'load' });
+      await view.waitForFunction(() => window.SonicVisualizer && window.SonicVisualizer.mode(), null, { timeout: 10000 }).catch(() => {});
+      const vh = await hidden(view);
+      check(vh.hidden && vh.focusable === 0 && !(await tree(view)).includes(hudName), `viz hud: hidden by default in the output window (${JSON.stringify(vh)})`);
+      // Its own H shows it there: the session, the parameters shown, not edited (the controller's).
+      await view.keyboard.press('h');
+      await view.waitForFunction(() => document.querySelector('[data-viz-hud-value="session"]'), null, { timeout: 8000 }).catch(() => {});
+      const vo = await view.evaluate(() => ({ session: (document.querySelector('[data-viz-hud-value="session"]') || {}).textContent, disabled: [...document.querySelectorAll('[data-viz-hud-input]')].every((i) => i.disabled),
+        remembered: JSON.parse(localStorage.getItem('sonic.visualizer') || '{}').hudOut }));
+      check(vo.session === new URL(out.url()).searchParams.get('viz.session') && vo.disabled && vo.remembered === true, `viz hud: H shows it in the output, its session and the controller's parameters (${JSON.stringify(vo)})`);
+      await view.keyboard.press('h');
+    }
+    // The controller's overlays follow to the output.
+    await page.keyboard.press('Shift+1');
+    if (view) {
+      await view.waitForFunction(() => window.SonicVisualizer.overlays().join() === 'tempo' && window.SonicVizOverlay && window.SonicVizOverlay.drawn().includes('tempo'), null, { timeout: 6000 }).catch(() => {});
+      check(await view.evaluate(() => window.SonicVisualizer.overlays().join() === 'tempo'), 'viz hud: the output follows the controller\'s overlays');
+    }
+    // The next cue (a crossfade: two pictures at once, then one) on the controller and the output.
+    await page.keyboard.press('n');
+    await page.waitForFunction(() => window.SonicVisualizer.blending(), null, { timeout: 6000 }).catch(() => {});
+    const mid = await V(() => ({ blend: window.SonicVisualizer.blending(), layers: document.querySelectorAll('#visualizer-full canvas').length }));
+    await page.waitForFunction(() => { const s = window.SonicVisualizer.show.state(); return s && s.index === 1 && !s.busy; }, null, { timeout: 15000 }).catch(() => {});
+    const s1 = await V(() => ({ show: window.SonicVisualizer.show.state(), mode: window.SonicVisualizer.mode(), stages: document.querySelectorAll('[data-visualizer-stage]').length }));
+    check(!!mid.blend && mid.blend.to === 'silk' && s1.mode === 'silk' && s1.show.index === 1 && s1.stages === 1,
+      `viz hud: a crossfade draws both pictures, then the next cue alone (${JSON.stringify({ mid, s1 })})`);
+    if (view) {
+      await view.waitForFunction(() => window.SonicVisualizer.mode() === 'silk' && !window.SonicVisualizer.transitioning(), null, { timeout: 15000 }).catch(() => {});
+      check(await view.evaluate(() => window.SonicVisualizer.mode() === 'silk'), 'viz hud: the output plays the same cue');
+    }
+    // A fade (through black) to the third cue, which lasts until a new section.
+    await page.keyboard.press('n');
+    await page.waitForFunction(() => { const s = window.SonicVisualizer.show.state(); return s && s.index === 2 && !s.busy; }, null, { timeout: 15000 }).catch(() => {});
+    check(await V(() => window.SonicVisualizer.mode() === 'liquid'), 'viz hud: a fade through black brings the third cue');
+    await page.waitForTimeout(800);
+    await V(() => { window.SonicAudio.features.section += 1; });
+    await page.waitForFunction(() => { const s = window.SonicVisualizer.show.state(); return s && s.index === 3; }, null, { timeout: 6000 }).catch(() => {});
+    const s3 = await V(() => ({ show: window.SonicVisualizer.show.state(), mode: window.SonicVisualizer.mode(), rays: window.SonicVisualizer.params().rays }));
+    check(s3.show && s3.show.index === 3 && s3.mode === 'cathedral' && s3.rays === 3, `viz hud: a new section ends a cue "until section" (${JSON.stringify(s3)})`);
+    if (view) {
+      await view.waitForFunction(() => window.SonicVisualizer.mode() === 'cathedral', null, { timeout: 8000 }).catch(() => {});
+      check(await view.evaluate(() => window.SonicVisualizer.mode() === 'cathedral'), 'viz hud: the output follows the cue a section brought');
+    }
+    // The last cue, shortened to two bars, ends on the music's bar clock and the set loops.
+    await V(() => { window.SonicVisualizer.registry().sets[0].cues[3].length = { bars: 2 }; });
+    await page.waitForFunction(() => { const s = window.SonicVisualizer.show.state(); return s && s.index === 0 && !s.busy; }, null, { timeout: 15000 }).catch(() => {});
+    const loop = await V(() => ({ show: window.SonicVisualizer.show.state(), mode: window.SonicVisualizer.mode() }));
+    check(loop.show && loop.show.index === 0 && loop.mode === 'veil', `viz hud: the bar clock ends a cue of bars, the set loops (${JSON.stringify(loop)})`);
+    // A second blend while one runs replaces it: S, S and N inside a crossfade leave one picture,
+    // never the first blend's layer over everything.
+    await V(() => { const S = window.SonicVisualizer; S.show.stop(); S.registry().sets[0].cues[1].transition = { kind: 'crossfade', bars: 2 }; S.show.start('warmup'); });
+    await page.evaluate(() => document.getElementById('visualizer-full').focus());
+    await page.keyboard.press('n');
+    await page.waitForFunction(() => window.SonicVisualizer.blending(), null, { timeout: 6000 }).catch(() => {});
+    await page.keyboard.press('s');
+    await page.keyboard.press('s');
+    await page.keyboard.press('n');
+    await page.waitForFunction(() => { const s = window.SonicVisualizer.show.state(); return s && s.index === 1 && !s.busy && !window.SonicVisualizer.blending(); }, null, { timeout: 15000 }).catch(() => {});
+    const layers = await V(() => ({ pictures: document.querySelectorAll('#visualizer-full [data-visualizer-frame]').length, mode: window.SonicVisualizer.mode() }));
+    check(layers.pictures === 1 && layers.mode === 'silk', `viz hud: a blend started inside a blend leaves one picture (${JSON.stringify(layers)})`);
+    // A fade through black stops with the picture and with the set: no late cut to its mode, no
+    // transition left under way.
+    const fadeClosed = await V(() => new Promise((done) => {
+      const S = window.SonicVisualizer;
+      S.show.stop();
+      S.transition('fade', 'kaleido', {}, 2000);
+      setTimeout(() => {
+        S.close();
+        const closed = S.transitioning();
+        S.open('veil');
+        setTimeout(() => done({ closed, mode: S.mode(), busy: S.transitioning() }), 1300);
+      }, 300);
+    }));
+    check(!fadeClosed.closed && fadeClosed.mode === 'veil' && !fadeClosed.busy, `viz hud: a fade through black ends with the picture, never cuts to its mode after a reopen (${JSON.stringify(fadeClosed)})`);
+    const fadeStopped = await V(() => new Promise((done) => {
+      const S = window.SonicVisualizer;
+      const set = S.registry().sets[0];
+      set.cues[1].transition = { kind: 'fade', bars: 1 };
+      S.show.start(set.id);
+      S.show.next();
+      setTimeout(() => S.show.stop(), 200);
+      setTimeout(() => done({ mode: S.mode(), busy: S.transitioning() }), 2500);
+    }));
+    check(fadeStopped.mode === 'veil' && !fadeStopped.busy, `viz hud: a set stopped inside a fade stays on its cue, the veil lifted (${JSON.stringify(fadeStopped)})`);
+    // A blend's source of another kind (a video, later) stays over the picture until it closes.
+    const held = await V(() => new Promise((done) => {
+      const V = window.SonicVisualizer;
+      V.show.stop();
+      V.blendSource('probe', () => { const el = document.createElement('div'); el.setAttribute('data-probe', ''); return { el, ready: () => true, remove: () => el.remove() }; });
+      V.blend('probe', {}, 200);
+      setTimeout(() => { const on = !!document.querySelector('[data-probe]') && !V.blending(); V.close(); done({ on, gone: !document.querySelector('[data-probe]') }); }, 700);
+    }));
+    check(held.on && held.gone, `viz hud: a blend source that is no picture stays over it until the picture closes (${JSON.stringify(held)})`);
+    // A set that does not loop stops on its last cue; one started while closed opens the picture.
+    await V(() => { const s = window.SonicVisualizer.registry().sets[1]; s.loop = false; s.cues = [s.cues[1]]; s.cues[0].length = { bars: 1 }; window.SonicVisualizer.show.start('peak'); });
+    await page.waitForFunction(() => !window.SonicVisualizer.show.state(), null, { timeout: 12000 }).catch(() => {});
+    check(await V(() => !window.SonicVisualizer.show.state() && window.SonicVisualizer.mode() === 'cathedral'), 'viz hud: a set without loop stops on its last cue, which stays');
+    // The output page stays open until its context closes: its coverage is read then.
+    if (view) check(viewErrors.length === 0, `viz hud (output window): no console error${viewErrors.length ? ': ' + viewErrors.join(' | ') : ''}`);
+    if (out) await out.close();
+    check(errors.length === 0, `viz hud: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+    safetyOn = false;
+  }
+  if (part('viz hud')) {
+    // A link with the HUD and overlays asked for; reduced motion refuses a set; the docs pages.
+    safetyOn = true;
+    const { context, page, errors } = await open(browser, at('?viz=kaleido&viz.hud=1&viz.overlay=key,scope&viz.react=3'), desktop, 'light', { reducedMotion: 'reduce' });
+    await page.waitForFunction(() => window.SonicVizHud && !document.getElementById('visualizer-hud').hidden && window.SonicVizOverlay && window.SonicVizOverlay.drawn().length === 2, null, { timeout: 10000 }).catch(() => {});
+    const linked = await page.evaluate(() => ({ hud: !document.getElementById('visualizer-hud').hidden, drawn: window.SonicVizOverlay ? window.SonicVizOverlay.drawn() : [],
+      react: window.SonicVisualizer.params().react, cap: (window.SonicVisualizer.registry().conf.safety || {}).react_max }));
+    check(linked.hud && linked.drawn.join() === 'key,scope' && linked.react <= linked.cap,
+      `viz hud: viz.hud=1 and viz.overlay=key,scope show them, viz.react=3 reads the cap (${JSON.stringify(linked)})`);
+    const refused = await page.evaluate(() => ({ started: window.SonicVisualizer.show.start('warmup'), said: document.querySelector('[data-viz-live]').textContent === window.Sonic.t('viz.set_reduced') }));
+    check(!refused.started && refused.said, `viz hud: reduced motion plays no set and says so (${JSON.stringify(refused)})`);
+    await page.evaluate(() => window.SonicVisualizer.close());
+    for (const lang of ['', 'cs/']) {
+      await page.goto(at(lang + 'visualizer/'), { waitUntil: 'load' });
+      const doc = await page.evaluate(() => {
+        const c = window.SonicVisualizer.registry().conf;
+        return { modes: document.querySelectorAll('[id^="mode-"]').length, want: c.modes.length,
+          keys: document.querySelectorAll('[id^="key-"]').length, wantKeys: window.SonicVisualizer.registry().keys.length,
+          params: document.querySelectorAll('[id^="param-"]').length, wantParams: Object.keys(c.params).length,
+          sets: document.querySelectorAll('[id^="set-"]').length, wantSets: window.SonicVisualizer.registry().sets.length };
+      });
+      check(doc.modes === doc.want && doc.keys === doc.wantKeys && doc.params === doc.wantParams && doc.sets === doc.wantSets,
+        `viz hud: the docs page (${lang || 'en'}) lists every mode, key, parameter and set (${JSON.stringify(doc)})`);
+    }
+    check(errors.length === 0, `viz hud (link, docs): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+    safetyOn = false;
+  }
   // The stage family of club modes (static/js/viz-stage.js: lasers, beams, ledwall, chroma,
   // holo), on a projector's 1920x1080 with music handed over as the microphone at 175 bpm. Each
   // mode draws on its own WebGL engine without a console error and moves clearly more with the
@@ -4573,6 +5384,8 @@ async function shot(page, name) {
       }
     }
     await page.evaluate(() => window.__music.gain(1));
+    // A withheld mode (safety: starlane, prism) reaches no reader: its light is reported, not judged.
+    const heldModes = Object.keys((await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).safety) || {}).withheld || {});
     for (const [mode, least] of [['starlane', 0.045], ['swarm', 0.06], ['prism', 0.075]]) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForTimeout(2500);
@@ -4581,8 +5394,9 @@ async function shot(page, name) {
       // frames a second) is darker and blockier: its look is judged at full resolution only, and
       // otherwise reported with what was measured.
       const scale = await page.evaluate(() => (window.SonicVisualizer.memory() || { scale: 1 }).scale);
-      await judgeAtRate(page, { unless: scale < 1 ? `drawn at ${scale} of its resolution here, its luminance not judged` : '',
-        ok: seen.luma > least, said: `visualiser (${mode}): with music it is not nearly black (median luminance ${seen.luma.toFixed(3)}, above ${least}${await govNow(page)})` });
+      const said = `visualiser (${mode}): with music it is not nearly black (median luminance ${seen.luma.toFixed(3)}, above ${least}${await govNow(page)})`;
+      if (heldModes.includes(mode)) console.log(`note ${said}: withheld (safety), reported, not judged`);
+      else await judgeAtRate(page, { unless: scale < 1 ? `drawn at ${scale} of its resolution here, its luminance not judged` : '', ok: seen.luma > least, said });
     }
     check(errors.length === 0, `visualiser (loud and sparse modes): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -4881,12 +5695,19 @@ async function shot(page, name) {
     const said = `visualiser (starlane): fewer than three flashes a second (at most `
       + `${flashes.worst} in any second over ${flashes.frames} frames, ${(flashes.frames / 8).toFixed(0)} fps; `
       + `the largest swing of the mean luminance ${flashes.swing.toFixed(3)})`;
-    await judgeAtRate(page, { fps, ok: flashes.worst < 3, said });
     // The floor under that ceiling: the field still rushes with the music (the mean change of a
     // cell's linear luminance from frame to frame).
     const said3 = `visualiser (starlane): under the flash limit it still moves with the music (a `
       + `cell changes ${flashes.moved.toFixed(4)} a frame, above 0.002)`;
-    await judgeAtRate(page, { fps, ok: flashes.moved > 0.002, said: said3 });
+    // starlane is withheld (safety, 2026-12-02): its flashes and motion are reported, not judged.
+    const starHeld = await page.evaluate(() => 'starlane' in ((JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {}));
+    if (starHeld) {
+      console.log(`note ${said}: withheld (safety), reported, not judged`);
+      console.log(`note ${said3}: withheld (safety), reported, not judged`);
+    } else {
+      await judgeAtRate(page, { fps, ok: flashes.worst < 3, said });
+      await judgeAtRate(page, { fps, ok: flashes.moved > 0.002, said: said3 });
+    }
     // prism at gain 1 and 0.3, twice each: its light follows the loudness.
     await page.evaluate(() => {
       window.SonicVisualizer.param('density', 1);
@@ -5557,16 +6378,17 @@ async function shot(page, name) {
   // The governor at work, on both engines, made to act rather than left to a picture that
   // happens to flash: the full screen's meter is fed a field flashing ten times a second for
   // 1.5 s (on a timer, so a capped frame rate feeds it as fast). The depth falls, the output gain
-  // dims the picture drawn (p5's starlane, which draws on its own last frame, and WebGL's liquid),
-  // and once the feed stops the depth comes back within 3 s. Two readers of the analysis in one
-  // frame each get the frame's whole step and every beat (one step shared by every reader halved
-  // it for the second, and the first used the beat up).
+  // dims the picture drawn (p5's kaleido, which draws on its own last frame, and WebGL's liquid),
+  // and once the feed stops the depth comes back within 3 s. kaleido stands in for starlane,
+  // withheld on 2026-12-02: the safe mode of the withheld, it is offered whatever is withheld.
+  // Two readers of the analysis in one frame each get the frame's whole step and every beat (one
+  // step shared by every reader halved it for the second, and the first used the beat up).
   if (part('viz flashes')) {
     const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
     await context.grantPermissions(['microphone']);
     await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
     await page.goto(at(''), { waitUntil: 'load' });
-    await page.evaluate(() => window.SonicVisualizer.open('starlane'));
+    await page.evaluate(() => window.SonicVisualizer.open('kaleido'));
     await showViz(page);
     await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
     await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic'
@@ -5611,7 +6433,7 @@ async function shot(page, name) {
     // governor's, not the rate's.
     const drawn = () => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]')
       .getAttribute('data-visualizer-frame') || 0));
-    for (const mode of ['starlane', 'liquid']) {
+    for (const mode of ['kaleido', 'liquid']) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForFunction((m) => window.SonicVisualizer.shown() === m, mode,
         { timeout: 10000 }).catch(() => {});
