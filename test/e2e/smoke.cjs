@@ -3954,13 +3954,17 @@ async function shot(page, name) {
       return { dark: mx[Math.floor(mx.length * 0.1)], luma: luma / mx.length, w: g.width, h: g.height };
     };
     const arc = (x, y) => Math.min(Math.abs(x - y), 1 - Math.abs(x - y));
-    // A judgement bound to the frame rate, at the rate the mode itself drew (judgeAtRate).
-    const fluent = (fps, said, ok) => judgeAtRate(page, { fps, ok, said });
-    // A withheld mode (data/visualizer.json safety) is offered to no reader: its look is
-    // reported, not judged, as main reports a withheld mode's flashes and prism's light. Its
-    // drawing, colour, black, flash limit and console stay judged.
+    // Every judgement bound to the frame rate goes through judgeAtRate at the rate measured over
+    // its own window: the loud window's frames over its measured length (fpsOf), or a section
+    // window's own frames.
+    // A withheld mode (data/visualizer.json safety) is offered to no reader: no smoke loop judges
+    // it (rule project.viz-flash-safe v2). Its look (colour, black, light, flashes, size, motion,
+    // section cut) is reported as a note; that it draws on its own engine without a console error
+    // and leaves no GPU memory behind stays judged (the code ships to every reader). Fail closed:
+    // the list is read beside the registry, and a mode not in it (every offered mode) is judged.
     const HELD = await page.evaluate(() => Object.keys((JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {}));
     const heldNote = (mode) => (HELD.includes(mode) ? 'withheld (safety), reported, not judged' : '');
+    const look = (mode, ok, said) => (heldNote(mode) ? console.log(`note ${said}: ${heldNote(mode)}`) : check(ok, said));
     const C = [0, 4, 7], FIS = [6, 10, 1];
     const loud = {}, fpsOf = {};
     let siteName = null;
@@ -4005,11 +4009,13 @@ async function shot(page, name) {
       await shot(page, `club-data-${mode}`);
       await page.evaluate(() => { window.SonicVisualizer.param('react', 1); window.__music.tempo(124); });
       await setParams(Object.fromEntries(Object.keys(BRIGHT[mode]).map((k) => [k, before2[k]])));
-      check(from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
+      look(mode, from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
         `club-data: ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${turned < 0 ? 'more than 10' : turned} s)`);
-      check(px.dark <= 4, `club-data: ${mode} keeps black black on a projector (the darkest tenth at most ${px.dark}/255 in 5 frames at ${px.w}x${px.h})`);
-      await fluent(fps, `club-data: ${mode} is never washed out (mean luminance at most ${px.luma.toFixed(3)} in 5 frames of a loud passage at its brightest settings, under 0.35, ${fps.toFixed(0)} fps at 1920x1080)`, px.luma < 0.35);
-      await fluent(fps, `club-data: ${mode} keeps the flash limit (at most ${flashes.worst} flashes in any second over ${flashes.frames} frames at 175 bpm, react 2; the largest swing ${flashes.swing.toFixed(3)})`, flashes.worst < 3);
+      look(mode, px.dark <= 4, `club-data: ${mode} keeps black black on a projector (the darkest tenth at most ${px.dark}/255 in 5 frames at ${px.w}x${px.h})`);
+      await judgeAtRate(page, { fps: fpsOf[mode], unless: heldNote(mode), ok: px.luma < 0.35,
+        said: `club-data: ${mode} is never washed out (mean luminance at most ${px.luma.toFixed(3)} in 5 frames of a loud passage at its brightest settings, under 0.35, ${fps.toFixed(0)} fps at 1920x1080)` });
+      await judgeAtRate(page, { fps: fpsOf[mode], unless: heldNote(mode), ok: flashes.worst < 3,
+        said: `club-data: ${mode} keeps the flash limit (at most ${flashes.worst} flashes in any second over ${flashes.frames} frames at 175 bpm, react 2; the largest swing ${flashes.swing.toFixed(3)})` });
       check(errors.length === before, `club-data: ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
     }
     // Silence, settled once, then each mode again: the music moved it clearly more.
@@ -4025,7 +4031,7 @@ async function shot(page, name) {
       // steps its resolution down for them.
       const drawn = await page.evaluate((q) => { const c = document.querySelector(q); return { w: c.width, h: c.height }; }, sel);
       // A WebGL scale steps up only above about 54 fps (viz-gl.js adapt()): judged at 55 or more.
-      await judgeAtRate(page, { minFps: 55, fps: fpsOf[mode], ok: drawn.h >= 0.85 * 1080 - 1,
+      await judgeAtRate(page, { minFps: 55, fps: fpsOf[mode], unless: heldNote(mode), ok: drawn.h >= 0.85 * 1080 - 1,
         said: `club-data: ${mode} draws at 1080p on a fluent machine (${drawn.w}x${drawn.h}, ${fpsOf[mode].toFixed(0)} fps)` });
       await judgeAtRate(page, { fps: fpsOf[mode], unless: heldNote(mode), ok: loud[mode] > quiet * 1.5 && loud[mode] > 0.012,
         said: `club-data: ${mode} moves with the music (${loud[mode].toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence)` });
