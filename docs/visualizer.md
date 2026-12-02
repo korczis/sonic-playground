@@ -48,6 +48,11 @@ Each an original picture in homage to one visualisation of the Winamp era. A Web
 | Copper Rasters | `rasters` | Demoscene | WebGL (three.js) (`viz-demo.js`) | Withheld (it flashes): plays Northern Veil | `density`, `speed`, `react`, `hue` | After the Amiga's copper bars |
 | Twister | `twister` | Demoscene | WebGL (three.js) (`viz-demo.js`) | Withheld (it flashes): plays Kaleido | `detail`, `speed`, `react`, `hue` | After the twisters of the Amiga demos |
 | Glenz Vectors | `glenz` | Demoscene | WebGL (three.js) (`viz-demo.js`) | Withheld (it flashes): plays Kaleido | `detail`, `speed`, `react`, `hue` | After the first glenz vectors of the Amiga megademos |
+| Fluid Ink | `fluid` | Club | WebGL (three.js) (`viz-sim.js`) | Northern Veil | `trails`, `warp`, `react`, `hue` | A fluid simulation on the graphics card, dye thrown by the kicks and swirled by the snares; after the fluid-simulation visuals of club VJs |
+| Particle Sculpture | `particles` | Club | WebGL (three.js) (`viz-sim.js`) | Firefly Swarm | `density`, `speed`, `react`, `hue` | A quarter of a million points in a curl flow, a new shape each section, blown apart on the kick; after the particle sculptures of festival stages |
+| Inferno | `inferno` | Demoscene | WebGL (three.js) (`viz-sim.js`) | Kaleido | `detail`, `speed`, `react`, `hue` | A cellular fire rising from a line of coals, surging on the kicks; after the fire effects of the DOS demoscene |
+| Vector Balls | `vectorballs` | Demoscene | WebGL (three.js) (`viz-sim.js`) | Firefly Swarm | `density`, `speed`, `react`, `hue` | Shaded balls in turning 3D formations over a mirror floor, bouncing on the kick; after the vector balls of Amiga demos |
+| Mapped Cubes | `mapping` | Club | WebGL (three.js) (`viz-sim.js`) | Kaleido | `detail`, `speed`, `react`, `hue` | A stack of cubes in the dark, its faces lit with lines, grids and scans on the beat; after projection-mapped audiovisual stage sets |
 
 ## Parameters
 
@@ -55,15 +60,15 @@ The live controls: one vocabulary every mode draws from, and a mode's own. Each 
 
 | Parameter | URL key | Range / step | Default | What it does | Modes |
 |---|---|---|---|---|---|
-| Speed | `viz.speed` | 0.25 - 3 / 0.05 | 1 | How fast the picture's own time runs. | patchbay, ember, tidal, hyperloop, chrome, choir, garden, kaleido, starlane, ripple, veil, reef, swarm, fold, moire, lasers, beams, ledwall, chroma, wormhole, rotozoom, rasters, twister, glenz |
-| Reacts to the music | `viz.react` | 0 - 3 / 0.05 (capped at 1 for the reader) | 1 | How strongly it follows the music; 0 is a resting picture. | liquid, patchbay, prism, ember, flux, tidal, tower, hyperloop, chrome, pocket, whirlpool, choir, garden, kaleido, starlane, silk, cathedral, rave, ripple, veil, reef, swarm, mercury, fold, moire, lasers, beams, ledwall, chroma, holo, wormhole, rotozoom, rasters, twister, glenz |
-| Colour shift | `viz.hue` | 0 - 360 / 1 | 0 | Turns the whole palette round the colour wheel, in degrees. | liquid, prism, ember, flux, tidal, hyperloop, pocket, whirlpool, choir, garden, kaleido, starlane, silk, cathedral, rave, ripple, veil, reef, swarm, mercury, fold, moire, lasers, beams, ledwall, chroma, holo, wormhole, rotozoom, rasters, twister, glenz |
-| Trails | `viz.trails` | 0 - 1 / 0.01 | 0.85 | How long the last frames linger. | liquid, patchbay, ember, flux, whirlpool, silk, rave |
-| Warp | `viz.warp` | 0 - 2 / 0.01 | 1 | How far the space bends. | liquid, prism, flux, hyperloop, chrome, whirlpool, silk, wormhole |
+| Speed | `viz.speed` | 0.25 - 3 / 0.05 | 1 | How fast the picture's own time runs. | patchbay, ember, tidal, hyperloop, chrome, choir, garden, kaleido, starlane, ripple, veil, reef, swarm, fold, moire, lasers, beams, ledwall, chroma, wormhole, rotozoom, rasters, twister, glenz, particles, inferno, vectorballs, mapping |
+| Reacts to the music | `viz.react` | 0 - 3 / 0.05 (capped at 1 for the reader) | 1 | How strongly it follows the music; 0 is a resting picture. | liquid, patchbay, prism, ember, flux, tidal, tower, hyperloop, chrome, pocket, whirlpool, choir, garden, kaleido, starlane, silk, cathedral, rave, ripple, veil, reef, swarm, mercury, fold, moire, lasers, beams, ledwall, chroma, holo, wormhole, rotozoom, rasters, twister, glenz, fluid, particles, inferno, vectorballs, mapping |
+| Colour shift | `viz.hue` | 0 - 360 / 1 | 0 | Turns the whole palette round the colour wheel, in degrees. | liquid, prism, ember, flux, tidal, hyperloop, pocket, whirlpool, choir, garden, kaleido, starlane, silk, cathedral, rave, ripple, veil, reef, swarm, mercury, fold, moire, lasers, beams, ledwall, chroma, holo, wormhole, rotozoom, rasters, twister, glenz, fluid, particles, inferno, vectorballs, mapping |
+| Trails | `viz.trails` | 0 - 1 / 0.01 | 0.85 | How long the last frames linger. | liquid, patchbay, ember, flux, whirlpool, silk, rave, fluid |
+| Warp | `viz.warp` | 0 - 2 / 0.01 | 1 | How far the space bends. | liquid, prism, flux, hyperloop, chrome, whirlpool, silk, wormhole, fluid |
 | Zoom | `viz.zoom` | 0.5 - 2 / 0.01 | 1 | How close the camera is. | tidal, cathedral, holo, rotozoom |
 | Symmetry | `viz.symmetry` | 2 - 12 / 1 | 6 | How many mirrored parts. | patchbay, kaleido, cathedral, rave, chroma |
-| Detail | `viz.detail` | 0.25 - 2 / 0.05 | 1 | How fine the shapes are. | tower, pocket, garden, ripple, reef, mercury, fold, moire, ledwall, twister, glenz |
-| Density | `viz.density` | 0.25 - 2 / 0.05 (capped at 1 for the reader) | 1 | How many things are drawn. | choir, starlane, swarm, lasers, beams, rasters |
+| Detail | `viz.detail` | 0.25 - 2 / 0.05 | 1 | How fine the shapes are. | tower, pocket, garden, ripple, reef, mercury, fold, moire, ledwall, twister, glenz, inferno, mapping |
+| Density | `viz.density` | 0.25 - 2 / 0.05 (capped at 1 for the reader) | 1 | How many things are drawn. | choir, starlane, swarm, lasers, beams, rasters, particles, vectorballs |
 | Glow | `viz.glow` | 0 - 2 / 0.05 | 1 | How strongly the light blooms. | prism, tower, chrome, veil, mercury, holo |
 | Rays | `viz.rays` | 1 - 4 / 0.5 | 2 | Fractal Cathedral's own: rays per mirrored part. | cathedral |
 
