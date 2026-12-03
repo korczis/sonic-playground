@@ -1125,12 +1125,16 @@
           // a chase steps on the beat), times the speed; at react 0 a resting 120 bpm.
           // How much music is heard sets the patterns' light, not their clock. The scan runs a face
           // per bar.
-          st.heard += (heard(m, p.react) - st.heard) * (1 - Math.exp(-h / 0.4));
+          var hears = heard(m, p.react);
+          if (isFinite(hears)) st.heard += (hears - st.heard) * (1 - Math.exp(-h / 0.4));
           var rr = Math.min(1, p.react), r = rate(m, p.react);
-          // The first frame takes the clock's own place in the beat, so whole steps fall on beats.
-          if (st.clock < 0) { st.clock = ctx.U.uBeats.value; st.beats = st.fill = st.clock % 1; }
-          var db = ctx.U.uBeats.value - st.clock;
-          st.clock = ctx.U.uBeats.value;
+          // The first frame takes the clock's own place in the beat, so whole steps fall on beats. A
+          // clock that is no number (viz-gl.js adds the analysis's phase as it comes) is not read:
+          // one NaN taken in would hold every pattern still for good.
+          var now = isFinite(ctx.U.uBeats.value) ? ctx.U.uBeats.value : Math.max(0, st.clock);
+          if (st.clock < 0) { st.clock = now; st.beats = st.fill = now % 1; }
+          var db = now - st.clock;
+          st.clock = now;
           // Where the fills should be: the clock's own moves, back ones too, whole beats aside.
           if (Math.abs(db) >= 1.5) db -= Math.round(db);
           var moved = (rr * db + (1 - rr) * h * 2) * p.speed, inc = Math.max(0, moved);

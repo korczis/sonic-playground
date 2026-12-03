@@ -24,9 +24,10 @@ CAPS = {"fills": 4.0, "sweep": 1.5, "relight": 1.25, "scan": 1.0}
 SLACK = 1.02
 
 
-def clocks(bpm, speed, fps, seconds=10, jumps=""):
+def clocks(bpm, speed, fps, seconds=10, jumps="", **env):
     out = subprocess.run(["node", str(HARNESS), str(bpm), str(speed), str(fps), str(seconds), jumps],
-                         cwd=ROOT, capture_output=True, text=True, check=True, timeout=60)
+                         cwd=ROOT, capture_output=True, text=True, check=True, timeout=60,
+                         env={**os.environ, **env})
     return json.loads(out.stdout)
 
 
@@ -89,6 +90,50 @@ class MappingClocksAreCappedInTime(unittest.TestCase):
                 with self.subTest(fps=fps, clock=name):
                     self.assertGreater(got[name], 0, "the harness read no motion")
                     self.assertLessEqual(got[name], cap * SLACK, str(got))
+
+    def test_a_number_that_is_missing_holds_the_patterns_only_while_it_is_missing(self):
+        # viz-gl.js adds the analysis's phase to the beats as it comes; viz-map.js guards it. One
+        # NaN taken in held every pattern still for good (a review of de803a88); the code before it
+        # recovered.
+        for bad in ("phase", "level"):
+            for fps in (60, 44, 30):
+                for spell in ("2:2.02", "2:3.1", "0:0.4"):
+                    with self.subTest(bad=bad, fps=fps, spell=spell):
+                        got = clocks(124, 1, fps, 8, NAN=f"{spell}:{bad}")
+                        self.assertTrue(got["finite"], got)
+                        self.assertAlmostEqual(got["off"][-1], 0, delta=0.01, msg=str(got))
+                        self.assertGreater(min(got["ends"]), 2, "a pattern stood still")
+                        self.assertLessEqual(got["fastest"], 4 * SLACK)
+
+    def test_uneven_and_long_frames_keep_the_beat(self):
+        frames = {"uneven": "16,17,33,16,50", "a hitch": "16," * 120 + "250", "slow": "200,250,300",
+                  "a stall past the cap": "16," * 200 + "900"}
+        for name, lengths in frames.items():
+            with self.subTest(name):
+                got = clocks(124, 1, 60, 12, "5:-0.45", FRAMES=lengths)
+                self.assertGreaterEqual(got["slowest"], -1e-9)
+                self.assertLessEqual(got["fastest"], 4 * SLACK, str(got))
+                if name != "a stall past the cap":
+                    self.assertAlmostEqual(got["off"][-1], 0, delta=0.02, msg=str(got))
+
+    def test_jumps_of_every_size_in_one_run(self):
+        sizes = [-0.9, 0.05, 0.49, -0.45, 0.9, -0.09, 1.4, -1.4, 2.3, -3.6, 0.5, -0.5]
+        jumps = ",".join(f"{2 + 3 * k}:{v}" for k, v in enumerate(sizes))
+        for fps in (60, 44, 30):
+            with self.subTest(fps=fps):
+                got = clocks(124, 1, fps, 2 + 3 * len(sizes) + 1, jumps)
+                # Each is back on the beat before the next: read just before it, and at the end.
+                for k, off in enumerate(got["off"]):
+                    self.assertAlmostEqual(off, 0, delta=0.01, msg=f"after jump {k}: {got}")
+
+    def test_the_fills_recover_at_other_speeds(self):
+        # At speed s a fill steps s times a beat; the first frame sets where in the beat it starts.
+        for speed in (0.25, 0.5, 1.5):
+            for size in (-0.4, 0.4, 0.8):
+                for fps in (60, 30):
+                    with self.subTest(speed=speed, jump=size, fps=fps):
+                        got = clocks(124, speed, fps, 10, f"3:{size}")
+                        self.assertAlmostEqual(got["off"][-1], got["off"][0], delta=0.02, msg=str(got))
 
 
 if __name__ == "__main__":

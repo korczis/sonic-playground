@@ -9,6 +9,8 @@
 // analysis does (a kick's pull, the phase set to 0, a new tempo lock). `off` then says how far the
 // fills are from the beat (in beats, -0.5 to 0.5), just before each later jump and at the end;
 // `fastest` and `slowest` are the fills' extremes over a frame, in beats a second.
+// NAN=<from>:<to>[:phase|level] makes the beat clock (or that number of the map's) NaN between
+// those seconds; FRAMES=<ms,ms,...> repeats those frame lengths instead of an even rate.
 // VIZ_MODE=particles drives that mode instead and prints the fastest its flow, its turn and its tilt
 // ran in any frame (units and radians a second).
 // VIZ_SIM=<file> runs another build of the family file (a revert proof).
@@ -91,23 +93,33 @@ const h = 1 / fps;
 const start = {};
 let t = 0, fastest = 0, slowest = Infinity, last = null;
 const off = [];
-const apart = () => { const d = uniforms.uB.value - beats.value; return d - Math.round(d); };
+const apart = () => { const d = uniforms.uB.value - speed * clock; return d - Math.round(d); };
 const left = [...jumps];
-for (let f = 0; t < seconds; f++, t += h) {
-  beats.value += h * bpm / 60;
-  if (left.length && t >= left[0][0]) { off.push(apart()); beats.value += left.shift()[1]; }
-  mode.frame({ dt: h, t, section: 0 }, { m, params });
+const lengths = (process.env.FRAMES || '').split(',').filter(Boolean).map((v) => Number(v) / 1000);
+const [badFrom, badTo, bad = 'phase'] = (process.env.NAN || '').split(':').map((v, i) => (i < 2 ? Number(v) : v));
+let clock = 0;
+for (let f = 0, even = h; t < seconds; f++, t += even) {
+  even = lengths.length ? lengths[f % lengths.length] : h;
+  // Read before the clock moves: the fills and the clock then both stand at the last frame.
+  const jump = left.length && t >= left[0][0] ? left.shift()[1] : 0;
+  if (jump) off.push(apart());
+  const broken = t >= badFrom && t < badTo;
+  clock += even * bpm / 60 + jump;
+  beats.value = broken && bad === 'phase' ? NaN : clock;
+  m.level = broken && bad === 'level' ? NaN : 0.8;
+  mode.frame({ dt: even, t, section: 0 }, { m, params });
   if (last !== null) {
-    fastest = Math.max(fastest, (uniforms.uB.value - last) / h);
-    slowest = Math.min(slowest, (uniforms.uB.value - last) / h);
+    fastest = Math.max(fastest, (uniforms.uB.value - last) / even);
+    slowest = Math.min(slowest, (uniforms.uB.value - last) / even);
   }
   last = uniforms.uB.value;
   if (f === Math.round(fps)) for (const k of ['uB', 'uSweep', 'uRelight', 'uScan']) start[k] = uniforms[k].value;
 }
 off.push(apart());
 const span = t - 1;
+const finite = [uniforms.uB, uniforms.uSweep, uniforms.uRelight, uniforms.uScan, uniforms.uLit].every((u) => Number.isFinite(u.value));
 const rate = (k) => (uniforms[k].value - start[k]) / span;
 mode.dispose();
 process.stdout.write(JSON.stringify({ bpm, speed, fps, beatsGiven: bpm / 60 * speed,
   fills: rate('uB'), sweep: rate('uSweep'), relight: rate('uRelight'), scan: rate('uScan'),
-  off, fastest, slowest }) + '\n');
+  off, fastest, slowest, finite, ends: [uniforms.uB.value, uniforms.uSweep.value, uniforms.uRelight.value, uniforms.uScan.value] }) + '\n');
