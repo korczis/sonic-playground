@@ -490,7 +490,7 @@
     '}',
   ].join('\n');
   var PT_VS = [
-    'uniform sampler2D uP, uV; uniform float uPulse, uSnap, uMotion, uFlash, uVariant, uPrevVariant, uMorph; uniform vec2 uRes;',
+    'uniform sampler2D uP, uV; uniform float uSnap, uMotion, uFlash, uVariant, uPrevVariant, uMorph; uniform vec2 uRes;',
     PT_SHAPES,
     'varying float vT; varying float vHeat; varying float vNear; varying vec2 vUv;',
     'void main() {',
@@ -498,9 +498,9 @@
     '  vec4 sd = texture2D(uSeed, uv);',
     '  vec3 hm = home(cell, sd);',
     '  vec3 x = hm + texture2D(uP, uv).xyz;',
-    // The beat's swell grows the lit area a little (2%; 6% on every beat moved a dense shape's
-    // edge over its neighbouring cells): under the flash gain.
-    '  x *= 1.0 + (0.02 * uPulse + 0.02 * uSnap) * uMotion * mix(0.4, 1.0, uFlash);',
+    // Only a snare swells the shape (2%, under the flash gain): a swell on every beat moved a dense
+    // shape's edge over its neighbouring cells at the beat's rate.
+    '  x *= 1.0 + 0.02 * uSnap * uMotion * mix(0.4, 1.0, uFlash);',
     '  vec4 mv = modelViewMatrix * vec4(x, 1.0);',
     '  gl_Position = projectionMatrix * mv;',
     '  float depth = max(0.2, -mv.z);',
@@ -607,7 +607,10 @@
           if (Math.abs(p.density - st.live) > 0.05 || st.built !== st.scale || !geo) build(p.density);
           if (an.section !== st.section) { st.section = an.section; waves(m.variant); }
           var hd = heard(m, p.react);
-          st.t += h * p.speed * rate(m, p.react) * ctx.pace;
+          // The flow runs at most a unit a second and the swell is gone: with the speed at its top (3,
+          // 175 bpm) the flow ran 4.4 times as fast, and the shape swelled on every beat (2/2.5
+          // flashes a second at 30 fps, on the line, 2026-12-03). Withheld until measured again.
+          st.t += Math.min(h, h * p.speed * rate(m, p.react) * ctx.pace);
           var t = st.t;
           ph.set(t * 0.7, t * 0.53 + 1.3, t * 0.61 + 2.9, t * 0.47 + 4.1);
           // A punch throws the sculpture apart; the flow stirs harder as the passage is loud.
@@ -629,10 +632,10 @@
           shared.uP.value = Pt[0].texture;
           // A turn at the tempo's pace, faster as more music is heard, a slow tilt; a snare pushes.
           var paced = h * ctx.pace * rate(m, p.react) * p.speed;
-          // At most 0.6 rad/s, whatever the speed and the tempo: the turn grew with both, and a
+          // At most 0.3 rad/s, whatever the speed and the tempo: the turn grew with both, and a
           // sculpture of bright points turning fast sweeps light over the field.
-          st.spin += Math.min(0.6 * h, paced * (0.12 + 0.35 * hd + 1.2 * m.snap * rr));
-          st.tilt += paced * 0.09;
+          st.spin += Math.min(0.3 * h, paced * (0.12 + 0.35 * hd + 1.2 * m.snap * rr));
+          st.tilt += Math.min(h, paced) * 0.09;
           points.rotation.set(0.35 * Math.sin(st.tilt), st.spin, 0.12 * Math.sin(st.tilt * 0.7));
           var back = 1 / Math.pow(Math.min(1, ctx.w / ctx.h), 0.85);
           cam.position.set(m.pan * 1.2 * Math.min(1, p.react), 0.15, 3.7 * back);

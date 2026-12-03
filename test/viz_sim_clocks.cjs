@@ -9,6 +9,8 @@
 // analysis does (a kick's pull, the phase set to 0, a new tempo lock). `off` then says how far the
 // fills are from the beat (in beats, -0.5 to 0.5), just before each later jump and at the end;
 // `fastest` and `slowest` are the fills' extremes over a frame, in beats a second.
+// VIZ_MODE=particles drives that mode instead and prints the fastest its flow, its turn and its tilt
+// ran in any frame (units and radians a second).
 // VIZ_SIM=<file> runs another build of the family file (a revert proof).
 //
 // The caps (project.viz-flash-safe: a mode's light changes are capped in real time at every
@@ -38,6 +40,14 @@ function inert() {
   });
   return proxy;
 }
+// The particles' clocks, as the mode hands them to three.js: the flow's phases (a Vector4) and the
+// sculpture's rotation.
+const seen = { flow: 0, turn: 0, tilt: 0 };
+const three = inert();
+three.Vector4 = function () { this.set = (x) => { seen.flow = x / 0.7; }; };
+three.Points = function () {
+  this.rotation = { set: (x, y) => { seen.tilt = x / 0.35; seen.turn = y; } };
+};
 const defined = {};
 const kit = {
   TRIAD: [], SPLIT: [], ANALOG: [], COMPL: [], BLOOM: [],
@@ -45,12 +55,28 @@ const kit = {
   pass: (ctx, fs_, uniforms) => ({ u: uniforms, render() {}, dispose() {} }),
   target: () => inert(),
 };
-const sandbox = { window: { SonicVizGL: { define: (id, spec) => { defined[id] = spec; }, kit }, THREE: inert() } };
+const sandbox = { window: { SonicVizGL: { define: (id, spec) => { defined[id] = spec; }, kit }, THREE: three } };
 sandbox.window.window = sandbox.window;
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(process.env.VIZ_SIM || path.join(__dirname, '..', 'static', 'js', 'viz-sim.js'), 'utf8'),
   sandbox, { filename: 'viz-sim.js' });
 
+if (process.env.VIZ_MODE === 'particles') {
+  const at = { w: 1920, h: 1080, pace: 1, small: false, renderer: inert(), U: {} };
+  const made = defined.particles.build(at);
+  const music = { variant: 0, prevVariant: 0, morph: 1, punch: 0, snap: 1, motion: 1, flashGain: 1, pan: 0,
+    level: 1, rate: bpm / 120 };
+  const worst = { flow: 0, turn: 0, tilt: 0 };
+  let was = null;
+  // Over the first 2 s the tilt's sine is near its argument, so its slope is the tilt's rate.
+  for (let t = 0; t < 2; t += 1 / fps) {
+    made.frame({ dt: 1 / fps, t, section: 0, bpm }, { m: music, params: { react: 1, speed, density: 1, warp: 1 } });
+    if (was) for (const k of Object.keys(worst)) worst[k] = Math.max(worst[k], (seen[k] - was[k]) * fps);
+    was = { ...seen };
+  }
+  process.stdout.write(JSON.stringify(worst) + '\n');
+  process.exit(0);
+}
 const beats = { value: 0 };
 const ctx = { w: 1920, h: 1080, pace: 1, small: false, U: { uBeats: beats },
   renderer: { domElement: { setAttribute() {} }, setRenderTarget() {}, render() {} } };

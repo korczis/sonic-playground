@@ -11,6 +11,7 @@ without a browser (the revert proof the rule asks of a safety cap).
 """
 
 import json
+import os
 import shutil
 import subprocess
 import unittest
@@ -76,6 +77,18 @@ class MappingClocksAreCappedInTime(unittest.TestCase):
         got = clocks(175, 3, 60, 30, "10:0.9,20:-0.45")
         self.assertLessEqual(got["fastest"], 4 * SLACK)
         self.assertGreaterEqual(got["slowest"], -1e-9)
+
+    def test_the_particles_run_no_faster_than_their_caps(self):
+        # At speed 3 and 175 bpm the flow ran 4.4 units a second and the turn 0.6 rad/s.
+        for fps in (60, 44, 30):
+            out = subprocess.run(["node", str(HARNESS), "175", "3", str(fps)], cwd=ROOT, check=True,
+                                 env={**os.environ, "VIZ_MODE": "particles"},
+                                 capture_output=True, text=True, timeout=60)
+            got = json.loads(out.stdout)
+            for name, cap in {"flow": 1.0, "turn": 0.3, "tilt": 0.09}.items():
+                with self.subTest(fps=fps, clock=name):
+                    self.assertGreater(got[name], 0, "the harness read no motion")
+                    self.assertLessEqual(got[name], cap * SLACK, str(got))
 
 
 if __name__ == "__main__":
