@@ -1461,6 +1461,20 @@ async function shot(page, name) {
       said: `visualiser (flash meter): an eye whose readback ring is full counts each frame it cannot read (`
         + `${b.missed - a.missed} unread in 2.5 s; ${b.cover.fed} of ${b.cover.drawn} frames read in a second, `
         + `one slot, reads held 0.67 s)` });
+    // Read whole again, the picture held at the limit for seconds comes back, wary: a quiet second
+    // at a swing of 0.08 first, then the gain only as far as the meter has seen (create() frame()).
+    await page.evaluate(() => { window.__vizEyeSlots = 0; window.__vizEyeLag = 0; });
+    const back = await page.evaluate(() => new Promise((done) => {
+      const V = window.SonicVisualizer, t0 = performance.now();
+      const tick = () => {
+        const g = V.map().gain;
+        if (g > 0.5 || performance.now() - t0 > 10000) done({ gain: g, s: (performance.now() - t0) / 1000, blind: V.flashes().blind });
+        else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }));
+    check(back.gain > 0.5 && !back.blind, `visualiser (flash governor): read whole again, a calm picture's gain comes back `
+      + `(above 0.5 after ${back.s.toFixed(1)} s, gain ${back.gain.toFixed(2)}, blind ${back.blind})`);
     check(errors.length === 0, `visualiser (eye at its cap): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
