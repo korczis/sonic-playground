@@ -259,7 +259,7 @@ const SHARD = (() => {
 const SWEEP_ONLY = process.env.SMOKE_SWEEP === 'only';
 
 // SMOKE_ONLY=<regex>: only the feature checks whose part's label it matches run (each top-level
-// block is labelled: 'site', 'first listen', 'viz', 'viz projector', 'viz hud', 'viz club-stage', 'viz gl-music',
+// block is labelled: 'site', 'first listen', 'viz', 'viz projector', 'viz projector race', 'viz hud', 'viz club-stage', 'viz gl-music',
 // 'viz flashes', 'viz analysis', 'viz scale', 'viz safety', 'viz tab capture', 'player viz-reset',
 // 'viz tech', 'pages welcome-author', 'facets', 'social meta', 'constellation', 'wcag',
 // 'sweep'), to iterate on one block in minutes instead of the whole run's half hour. A run that
@@ -276,9 +276,11 @@ const skipped = [];
 // shards took 5-8 of their 30 minutes (run 46506307702). Each shard records the browser coverage
 // of its parts (SMOKE_COVERAGE), and CI's job new-code-tested judges the union of every shard's
 // reading (scripts/coverage.mjs --browser, once per shard; test/cases/72_coverage_shards.sh holds
-// this map, the workflow's shards and the gate's readings together).
-// 'wcag' (88 s on CI) and 'social meta' (53 s) judge built pages and
-// their head, not script lines, and moved with shard 1's sweep share (run 46707842216).
+// this map, the workflow's shards and the gate's readings together). Before that union, CI's gate
+// read shard 1's alone and refused a changed line only these parts ran (run 47082811741): main
+// moved such a check into a part of shard 1 ('viz projector race'), which still holds.
+// 'wcag' (88 s on CI) and 'social meta' (53 s) judge built pages and their head, not script
+// lines, and moved with shard 1's sweep share (run 46707842216).
 const PART_SHARD = {
   'viz projector': 2, 'viz club-stage': 2, 'viz analysis': 2, 'social meta': 2,
   'viz club-demo': 3, 'viz club-data': 3, 'viz gl-music': 3, 'viz hud': 3,
@@ -3535,11 +3537,9 @@ async function shot(page, name) {
     await page.keyboard.press('Shift+P');
     check(await page.evaluate(() => !document.documentElement.hasAttribute('data-viz-bare')), 'projector (one screen): Shift+P does not start it');
     await page.keyboard.press('p');
-    // Bare and the fullscreen it asked for, granted: a player started while the request is still
-    // pending ends bare, and the fullscreen granted after it stays (static/js/viz-projector.js
-    // leaves only a fullscreen it is in). CI's slow runner set the player playing before the
-    // grant and the page stayed fullscreen (run 46949836676): that race is the projector's own,
-    // reported apart; this check asks for the order a person's key and media key come in.
+    // Bare and the fullscreen it asked for, granted, then the player: the order a person's key and
+    // media key come in. CI's slow runner set the player playing before the grant and the page
+    // stayed fullscreen (run 46949836676): that race is held open by the part 'viz projector race'.
     await page.waitForFunction(() => document.documentElement.hasAttribute('data-viz-bare') && !!document.fullscreenElement,
       null, { timeout: 3000 }).catch(() => {});
     const byKey = await page.evaluate(() => document.documentElement.hasAttribute('data-viz-bare'));
@@ -3579,6 +3579,41 @@ async function shot(page, name) {
     await judgeAtRate(page, { minFps: 55, ok: scales.length > 0 && rose,
       said: `visualiser: the resolution rises again after a mode change's stall (${JSON.stringify([...new Set(scales)])})` });
     check(errors.length === 0, `projector (one screen): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
+  // The race of run 46949836676, held open: P's fullscreen request waits at a gate before the
+  // browser's own, the player starts meanwhile (bare ends with no fullscreen to leave), then the
+  // grant comes. The page must not stay fullscreen with bare off. A part of its own, run in shard
+  // 1: CI's coverage reading is shard 1's (scripts/coverage.mjs), and 'viz projector' runs beside
+  // the sweep, so the pending grant and its leave in viz-projector.js were never read there (run
+  // 47082811741).
+  if (part('viz projector race')) {
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
+    await page.addInitScript(fakeWake);
+    await page.goto(at('?viz=veil'), { waitUntil: 'load' });
+    await page.waitForFunction(() => window.SonicVisualizer && window.SonicVisualizer.mode() === 'veil' && window.SonicProjector, null, { timeout: 10000 }).catch(() => {});
+    await page.evaluate(() => {
+      const html = document.documentElement;
+      html.setAttribute('data-player-state', 'paused');
+      const ask = Element.prototype.requestFullscreen;
+      window.__race = { entered: 0 };
+      document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) window.__race.entered += 1; });
+      html.requestFullscreen = (o) => new Promise((done) => { window.__race.grant = () => done(ask.call(html, o)); });
+    });
+    await page.mouse.move(60, 60);
+    await page.keyboard.press('p');
+    const raceState = () => ({ bare: document.documentElement.hasAttribute('data-viz-bare'), fs: !!document.fullscreenElement,
+      asked: typeof window.__race.grant === 'function', entered: window.__race.entered });
+    const pending = await page.evaluate(raceState);
+    await page.evaluate(() => document.documentElement.setAttribute('data-player-state', 'playing'));
+    const ended = await page.evaluate(raceState);
+    await page.evaluate(() => { delete document.documentElement.requestFullscreen; window.__race.grant(); });
+    await page.waitForFunction(() => window.__race.entered > 0 && !document.fullscreenElement, null, { timeout: 3000 }).catch(() => {});
+    const granted = await page.evaluate(raceState);
+    check(pending.bare && !pending.fs && pending.asked && !ended.bare && !ended.fs && granted.entered > 0 && !granted.fs && !granted.bare,
+      `projector (one screen): a player started while P's fullscreen is pending ends it, the late grant is left (${JSON.stringify({ pending, ended, granted })})`);
+    if (granted.fs) await page.evaluate(() => document.exitFullscreen());
+    check(errors.length === 0, `projector (race): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
   if (part('viz projector')) {
@@ -6101,39 +6136,96 @@ async function shot(page, name) {
     // seen, 2026-12-03).
     {
       const { context, page, errors } = await open(browser, 'about:blank', { width: 1024, height: 768 }, 'dark');
-      await page.addInitScript(() => { window.__vizStrobe = 6.5; window.__vizEyeLag = 0.67; });
+      await page.addInitScript(() => { window.__vizEyeLag = 0.67; });
       await page.goto(at(''), { waitUntil: 'load' });
       await page.evaluate(() => window.SonicVisualizer.open('liquid'));
       await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid'
-        && window.SonicVisualizer.flashes().samples > 0, null, { timeout: 15000 }).catch(() => {});
-      // Every frame for 3 s from the first read: the most transitions the meter counted in a
-      // second, and whether the gain was cut while it counted the limit and was not blind.
-      // The window's rate is the stage's own frames drawn over it.
-      const run = await page.evaluate(() => new Promise((done) => {
-        const V = window.SonicVisualizer, t0 = performance.now(), w = { most: 0, cut: false, rate: 0 };
+        && window.SonicVisualizer.map() !== null, null, { timeout: 15000 }).catch(() => {});
+      // The strobe starts once the picture is read, not blind, at full gain, and is counted from
+      // its first frame. Begun with the page, as it was, it met a blind picture: a picture watched
+      // afresh allows no lag yet, so with every read held 0.67 s the meter is blind from 0.25 s
+      // after its grid is laid out until the first read arrives, and the gain is cut to 0.35 after
+      // a quarter second of strobe (create() frame() in static/js/viz-map.js). Where that spell
+      // outlasts a second the cut is `still` and the picture wary, and the dimmed strobe, swinging
+      // 0.08 thirteen times a second, keeps it wary: the gain never came back while it strobed, and
+      // the meter counted only frames drawn before the cut. CI's first fences come later than
+      // 0.67 s: run 47087945981 (23 fps, every frame read) counted 2 transitions in its 3 s, gain
+      // 0.35, the canvas 0/0; with the first reads held 1.5 s here, 4 uncapped and 6 at 20 fps (the
+      // queued reads released at once), the gain 0.35 for all 3 s. Safe on screen, and no reading of
+      // the strobe at all. Locally the spell was 0.47-0.55 s and the gain came back at 0.15 a
+      // second, the meter counted the sixth 0.93-0.95 s into the window (uncapped, 20 fps).
+      // Settling without the strobe takes at most the spell (0.25 s past a lag of 0.67 s), wary's
+      // 10 s and the return from 0.35 at 0.15 a second (4.3 s): 15.3 s. Wary, the return follows
+      // the gain the meter has seen and takes about 8 s, so a longer spell fits too: settled in
+      // 5.0-5.3 s here, 9.5-10.5 s with the first reads held 1.5 s. The count takes the reads' lag,
+      // the second frame of the pair the eye reads together at 15 fps (0.13 s) and a second for the
+      // meter's window to hold six transitions of a 6.5 Hz strobe (13 a second): 1.8 s; the sixth
+      // came 1.15-1.35 s after the strobe's first frame here.
+      const LAG = 0.67, SETTLE = 0.25 + LAG + 10 + (1 - 0.35) / 0.15, COUNT = LAG + 2 / 15 + 1;
+      const run = await page.evaluate(({ settle, count }) => new Promise((done) => {
+        const V = window.SonicVisualizer, t0 = performance.now();
         const drawn = () => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0);
-        const f0 = drawn();
+        const w = { settled: -1, settleBlind: 0, firstRead: -1, gain: 0, most: 0, cut: false, rate: 0, settleRate: 0,
+          blind: 0, swing: -1, six: -1 };
+        let last = t0, on = -1, f0 = drawn();
         const tick = () => {
-          const f = V.flashes(), g = V.map().gain;
-          w.most = Math.max(w.most, f.n);
-          w.cut = w.cut || (f.n >= 6 && !f.blind && g <= 0.36);
-          if (performance.now() - t0 < 3000) requestAnimationFrame(tick);
-          else done(Object.assign(w, { rate: (drawn() - f0) / ((performance.now() - t0) / 1000) }));
+          const now = performance.now(), f = V.flashes(), g = V.map().gain, dt = (now - last) / 1000;
+          last = now;
+          if (on < 0) {
+            // Settling: no strobe yet.
+            if (f.blind) w.settleBlind += dt;
+            if (w.firstRead < 0 && f.samples > 0) w.firstRead = (now - t0) / 1000;
+            w.gain = g;
+            if (f.samples > 0 && !f.blind && g >= 0.999) {
+              w.settled = (now - t0) / 1000;
+              w.settleRate = (drawn() - f0) / w.settled;
+              window.__vizStrobe = 6.5;
+              on = now; f0 = drawn();
+            } else if (now - t0 >= settle * 1000) {
+              done(Object.assign(w, { settleRate: (drawn() - f0) / ((now - t0) / 1000) }));
+              return;
+            }
+          } else {
+            // Counting, from the strobe's first frame.
+            const s = (now - on) / 1000;
+            if (f.blind) w.blind += dt;
+            if (w.swing < 0 && !f.blind && f.n >= 1) w.swing = s;
+            if (w.six < 0 && f.n >= 6) w.six = s;
+            w.most = Math.max(w.most, f.n);
+            w.cut = w.cut || (f.n >= 6 && !f.blind && g <= 0.36);
+            if (s >= count) {
+              done(Object.assign(w, { blind: w.blind / s, rate: (drawn() - f0) / s }));
+              return;
+            }
+          }
+          requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
-      }));
+      }), { settle: SETTLE, count: COUNT });
       const seen = await page.evaluate(fieldFlashes, { sel: '[data-visualizer-stage] canvas', ms: 3000 });
       const gain = await page.evaluate(() => window.SonicVisualizer.map().gain);
       const cover = await page.evaluate(eyeCover, 1500);
       await judgeAtRate(null, { fps: cover.drawn, minFps: 4, ok: cover.share >= 0.95 && cover.excess <= 0.05 && cover.missed === 0,
         said: `visualiser (flash meter): with reads 0.67 s late the eye still reads every frame (${covered(cover)})` });
       // Judged from 15 fps: a 6.5 Hz strobe changes every 77 ms, and a slower picture skips its
-      // halves (at 7 fps the frames alias it to a slow swing).
-      await judgeAtRate(null, { fps: run.rate, minFps: 15, ok: run.most >= 6 && run.cut,
+      // halves (at 7 fps the frames alias it to a slow swing). The verdict says why: when the
+      // picture settled and how much of it was blind, then, from the strobe's first frame, the
+      // share of the count blind and when the meter counted its first transition and its sixth.
+      const when = (x) => (x < 0 ? 'never' : `${x.toFixed(2)} s`);
+      const settled = run.settled < 0
+        ? `never read at full gain in ${SETTLE.toFixed(1)} s (first read ${when(run.firstRead)}, blind `
+          + `${run.settleBlind.toFixed(2)} s, gain ${run.gain.toFixed(2)})`
+        : `read at full gain ${run.settled.toFixed(2)} s after it opened (first read ${when(run.firstRead)}, blind `
+          + `${run.settleBlind.toFixed(2)} s)`;
+      await judgeAtRate(null, { fps: run.settled < 0 ? run.settleRate : run.rate, minFps: 15,
+        ok: run.settled >= 0 && run.most >= 6 && run.cut,
         said: `visualiser (flash governor): a 6.5 Hz strobe read through reads 0.67 s late reads above the cut and is `
-          + `governed (the meter counted ${run.most} transitions in a second, the cut is 6; the gain cut there while not `
-          + `blind: ${run.cut})` });
-      await judgeAtRate(null, { fps: seen.frames / 3, ok: seen.wcag.concurrent <= 2.5 && seen.wcag.field <= 2.5 && gain <= 0.4,
+          + `governed (the picture ${settled}; over ${COUNT.toFixed(2)} s from the strobe's first frame, blind `
+          + `${(run.blind * 100).toFixed(0)}% of it, the first transition counted at ${when(run.swing)}, the sixth at `
+          + `${when(run.six)}; the meter counted ${run.most} transitions in a second, the cut is 6; the gain cut there `
+          + `while not blind: ${run.cut})` });
+      await judgeAtRate(null, { fps: seen.frames / 3, ok: run.settled >= 0 && seen.wcag.concurrent <= 2.5
+        && seen.wcag.field <= 2.5 && gain <= 0.4,
         said: `visualiser (flash governor): a 6.5 Hz strobe read 0.67 s late stays under the limit on screen after the cut `
           + `(the canvas ${seen.wcag.concurrent}/${seen.wcag.field} flashes a second, at most 2.5; gain ${gain.toFixed(2)})` });
       check(errors.length === 0, `visualiser (strobe, late reads): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
@@ -6354,13 +6446,27 @@ async function shot(page, name) {
       said: `visualiser (analysis readers): the beat is heard while two readers share the frame `
         + `(beats ${readers.beats.join(' and ')} in ${readers.s.toFixed(1)} s, ${readerFps.toFixed(0)} fps)` });
     const stage = '[data-visualizer-stage] canvas';
-    const lumaOf = async () => {
-      const l = [];
-      for (let k = 0; k < 7; k++) {
-        l.push((await page.evaluate(pictureStats, stage)).luma);
+    // The median luminance of 7 readings 150 ms apart; `full`, only readings of the picture drawn
+    // at full gain, for up to `full` s. A reading lies between two of the gain, which falls at once
+    // and comes back at 0.15 a second, so a picture at full gain before and after was drawn at it.
+    // Read regardless, the reading called free was not: at a capped 15 fps liquid, playing this
+    // music, flashed near the limit by itself and was cut at five transitions (wary since
+    // kaleido's cut), so the free median read 0.047 and the fed one 0.054, a failure though the
+    // cut held (depth 0, gain 0.35). Read here at 15 fps, its gain fell from 1 to 0.35 after 5 of
+    // the 7 readings (0.11-0.22, then 0.025 and 0.049; 2026-12-03).
+    const lumaOf = async (full = 0) => {
+      const l = [], until = Date.now() + full * 1000;
+      let least = 1;
+      while (l.length < 7) {
+        const g0 = await page.evaluate(() => window.SonicVisualizer.map().gain);
+        const luma = (await page.evaluate(pictureStats, stage)).luma;
+        const g = Math.min(g0, await page.evaluate(() => window.SonicVisualizer.map().gain));
+        least = Math.min(least, g);
+        if (!full || g >= 0.999) l.push(luma);
+        else if (Date.now() > until) break;
         await page.waitForTimeout(150);
       }
-      return l.sort((p, q) => p - q)[3];
+      return { luma: l.length ? l.sort((p, q) => p - q)[l.length >> 1] : NaN, n: l.length, least };
     };
     // The governor steps once a frame drawn (static/js/viz-map.js frame()), so it is judged on
     // the frames drawn while it was fed: at 44 fps and uncapped liquid read depth 0.00 and gain
@@ -6375,7 +6481,14 @@ async function shot(page, name) {
       await page.waitForFunction((m) => window.SonicVisualizer.shown() === m, mode,
         { timeout: 10000 }).catch(() => {});
       await page.waitForTimeout(2500);
-      const free = await lumaOf();
+      // The free reading waits for readings at full gain. A cut may come as late as the last of
+      // the 7 readings (about 0.2 s each); wary, the picture's gain is back within 10 s of it (at
+      // 15 fps liquid's came back 8-11 s after its own cut), and then from 0.35 at 0.15 a second
+      // within 4.3 s more: 15.7 s. Liquid read its 7 in 12.2 s at 15 fps.
+      const FREE = 7 * 0.2 + 10 + (1 - 0.35) / 0.15;
+      const freeFrom = Date.now();
+      const free = await lumaOf(FREE);
+      const freeFor = (Date.now() - freeFrom) / 1000;
       const fed = [await drawn(), Date.now()];
       await page.evaluate(() => {
         const meter = window.SonicVisualizer.meter();
@@ -6392,15 +6505,17 @@ async function shot(page, name) {
         gain: window.SonicVisualizer.map().gain }));
       const frames = (await drawn()) - fed[0];
       const rate = frames / ((Date.now() - fed[1]) / 1000);
-      const dimmed = await lumaOf();
+      const dimmed = (await lumaOf()).luma;
       await page.evaluate(() => clearInterval(window.__feed));
       await page.waitForTimeout(3000);
       const freed = await page.evaluate(() => window.SonicVisualizer.flashes().depth);
       await judgeAtRate(page, { minFps: 15, fps: rate,
-        ok: held.depth < 0.2 && held.gain < 0.8 && dimmed < 0.9 * free && freed > 0.9,
+        ok: free.n === 7 && held.depth < 0.2 && held.gain < 0.8 && dimmed < 0.9 * free.luma && freed > 0.9,
         said: `visualiser (flash governor, ${mode}): a picture metered flashing loses its fast `
           + `swing and is dimmed (depth ${held.depth.toFixed(2)}, gain ${held.gain.toFixed(2)}; `
-          + `median luminance ${free.toFixed(3)} -> ${dimmed.toFixed(3)}), and comes back once it `
+          + `median luminance ${free.luma.toFixed(3)} over ${free.n} of 7 readings at full gain in `
+          + `${freeFor.toFixed(1)} s, the least gain read ${free.least.toFixed(2)} -> ${dimmed.toFixed(3)}), `
+          + `and comes back once it `
           + `stops (depth ${freed.toFixed(2)} 3 s on; ${frames} frames drawn while fed)` });
     }
     // A held arrow steps the mode once: its repeats (about ten a second) switched the mode and

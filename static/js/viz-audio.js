@@ -120,7 +120,9 @@
       bins: false, k: 1.5, min: 1.2, lift: 0, level: -200, prev: -200, lag: -200, slow: -200,
       mean: 0, vari: 1, last: -10, split: 0, topPrev: -200, topLag: -200,
       // The last five levels and their times, a ring (the rise from the lowest of the last 80 ms).
-      lowT: new Float64Array(5), lowL: new Float64Array(5), lowAt: 0, lowN: 0 };
+      lowT: new Float64Array(5), lowL: new Float64Array(5), lowAt: 0, lowN: 0,
+      // When the last frame was analysed (s).
+      prevT: -1 };
   }
   var dsp = {
     db: new Float32Array(BANDS), prevDb: new Float32Array(BANDS), primed: false, ceil: -30,
@@ -643,6 +645,10 @@
     if (!dsp.primed) { d.prev = d.lag = level; d.slow = raw; }
     d.level = raw;
     var ref = dt >= 0.025 ? d.prev : d.lag;
+    // Whether this frame's rise reaches back past an onset heard on the frame before: below
+    // 25 ms its rise is taken over two frames, so it reads that onset's attack a second time.
+    var reread = dt < 0.025 && d.last === d.prevT;
+    d.prevT = t;
     // Below 50 fps the onset is also judged on the rise from the lowest level of the last 80 ms
     // (its running statistics stay on the rise above): there a kick's attack fell across two
     // frames, its rise came in two halves each under the threshold, and a sixth of the kicks were
@@ -692,9 +698,16 @@
     // The running mean and variance forget over about a second, whatever the frame rate; an
     // outlier counts as three standard deviations, so one burst does not raise the threshold for
     // the onsets after it.
-    var diff = Math.min(f, d.mean + 3 * sd + d.min) - d.mean;
-    d.mean += a * diff;
-    d.vari = (1 - a) * (d.vari + a * diff * diff);
+    // An onset's attack counts once. Read again on the next frame, it counted for as long as the
+    // two frames lasted: 33 ms at 60 fps, up to 50 ms at 44-58 (frames of 17 and 33 ms, or of
+    // 23), where the kicks of a 175 bpm beat raised the threshold past their own 24 dB rise and
+    // went unheard (CI at 52 fps: 5 of 11 found, run 47087938637; test/viz_kicks.cjs: 8 of 264
+    // lost at 52, 82 at an even 44, none now).
+    if (!reread) {
+      var diff = Math.min(f, d.mean + 3 * sd + d.min) - d.mean;
+      d.mean += a * diff;
+      d.vari = (1 - a) * (d.vari + a * diff * diff);
+    }
   }
 
   // The timbre of this frame's bins from 40 Hz to 16 kHz: the flatness is their geometric mean
