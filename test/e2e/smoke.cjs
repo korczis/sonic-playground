@@ -27,6 +27,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { retryAfter, HOST_PAUSES_MS } = require('./retry.cjs');
 const v8lines = require('./v8lines.cjs');
+const { judgeChase } = require('./chase.cjs');
 
 let chromium;
 try {
@@ -4781,7 +4782,7 @@ async function shot(page, name) {
   // 1, each mode is drawn by its own WebGL engine, at 0.85 of 1080p or more where the page draws
   // at 55 fps or more, without a console error; moves clearly more with the music than in
   // silence; keeps black black (the darkest tenth of the pixels at most 4/255) and is never washed
-  // out (a mean luminance under 0.35 over four frames of the loud passage, at its brightest
+  // out (a mean luminance under 0.35 over three frames of the loud passage, at its brightest
   // setting). At 175 bpm and react 2, it is coloured by the harmony (C to F# major or back, judged
   // after 10 s as 'viz gl-music' judges it) and never cuts: no frame changes more than a fifth of
   // the picture's cells by 0.2 in linear luminance, each pixel made linear before a cell is
@@ -4797,11 +4798,15 @@ async function shot(page, name) {
     const hd = { width: 1920, height: 1080 };
     // 124 bpm, react 1: the engine, the resolution, the motion, the projector's contract.
     const a = await open(browser, at('404.html'), hd, 'dark');
-    // The family as a reader is offered it (data/visualizer.json, less safety.withheld) and each
-    // mode's p5 fallback: a withheld mode is judged by no check here.
+    // The family and each mode's p5 fallback. A mode withheld for photosensitivity (data/visualizer.json
+    // safety.withheld) runs too, so its lines are, and its readings are reported, never judged;
+    // a console error fails for it as for any mode.
     const vizConf = await a.page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent));
     const heldModes = (vizConf.safety || {}).withheld || {};
-    const family = vizConf.modes.filter((m) => m.pack === 'sim' && !(m.id in heldModes));
+    const family = vizConf.modes.filter((m) => m.pack === 'sim');
+    const WITHHELD = 'withheld (safety), reported, not judged';
+    const see = (mode, ok, said) => (mode in heldModes ? console.log(`note ${said}: ${WITHHELD}`) : check(ok, said));
+    const dimmed = (gain) => (gain < 0.9 ? `the flash governor dimmed it to gain ${gain.toFixed(2)} in the window, reported` : '');
     const SIM = Object.fromEntries(family.map((m) => [m.id, m.fallback]));
     const FLOAT = family.filter((m) => (m.needs || []).includes('float')).map((m) => m.id);
     // Each mode at its brightest for the luminance contract, then back to its defaults.
@@ -4890,15 +4895,19 @@ async function shot(page, name) {
       requestAnimationFrame(tick);
     });
     const frameNo = (page) => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0));
+    // How much the picture moves, the rate the stage drew at over that window, and the flash
+    // governor's lowest gain at the samples (as 'viz gl-music' reads them).
     const moves = async (page) => {
-      let last = null, sum = 0;
+      let last = null, sum = 0, gain = 1;
+      const f0 = await frameNo(page), t0 = Date.now();
       for (let i = 0; i < 7; i++) {
         const s = await page.evaluate(smooth, sel);
+        gain = Math.min(gain, await page.evaluate(() => window.SonicVisualizer.map().gain));
         if (last) sum += s.cells.reduce((acc, y, k) => acc + Math.abs(y - last.cells[k]), 0) / s.cells.length;
         last = s;
         await page.waitForTimeout(250);
       }
-      return sum / 6;
+      return { cell: sum / 6, rate: ((await frameNo(page)) - f0) / ((Date.now() - t0) / 1000), gain };
     };
     const listen = async (page, mode) => {
       await page.goto(at(''), { waitUntil: 'load' });
@@ -4925,38 +4934,40 @@ async function shot(page, name) {
           fallback: stage.hasAttribute('data-visualizer-fallback'), defined: window.SonicVizGL.modes().includes(m), h: c.height };
       }, mode);
       const lit = await page.evaluate(litShare, sel);
-      const f0 = await frameNo(page);
-      const t0 = Date.now();
-      // mapping's chase steps on the beat clock: every step it takes is timed against the kick
-      // played nearest to it. The kick reaches the analysis 60-100 ms after it is played (as the
-      // beat-phase check states), more on a loaded machine: a step lags its kick by a steady
-      // delay of 0-150 ms, each step within 70 ms of the median (the onset check's window). An
-      // absolute bound of 80 ms failed a run at a median lag of 92 ms (2026-12-01). It steps on
-      // every kick: as many steps as kicks played in the window, within one (a chase on every
-      // other kick also lies within 70 ms of its kicks).
-      if (mode === 'mapping') await page.evaluate((s) => {
-        window.__steps = [];
-        window.__stepsFrom = performance.now() / 1000;
-        const c = document.querySelector(s);
-        new MutationObserver(() => window.__steps.push(performance.now() / 1000)).observe(c, { attributeFilter: ['data-viz-step'] });
-      }, sel);
-      const loud = await moves(page);
-      const fps = Math.round(((await frameNo(page)) - f0) / ((Date.now() - t0) / 1000));
+      const loudWin = await moves(page);
+      const loud = loudWin.cell, fps = Math.round(loudWin.rate);
+      // mapping's chase steps where the analysis finds a kick, once for each (chase.cjs: the bound
+      // derived, the kicks found in this very run, the negative controls in test/test_chase.py), over
+      // 8 s at 124 bpm: every frame's time, the kicks found and the steps taken.
       if (mode === 'mapping') {
-        const off = await page.evaluate(() => window.__steps.map((t) => window.__music.kicks.reduce((b, k) => (Math.abs(t - k) < Math.abs(b) ? t - k : b), 9)));
-        const kicked = await page.evaluate(() => {
-          const now = performance.now() / 1000;
-          return window.__music.kicks.filter((k) => k >= window.__stepsFrom && k < now).length;
+        await page.evaluate(({ s, ms }) => new Promise((done) => {
+          const w = /** @type {any} */ (window);
+          w.__chase = { steps: [], found: new Map(), frames: [] };
+          const seen = new MutationObserver(() => w.__chase.steps.push(performance.now() / 1000));
+          seen.observe(document.querySelector(s), { attributeFilter: ['data-viz-step'] });
+          const t0 = performance.now();
+          const tick = () => {
+            w.__chase.frames.push(performance.now() / 1000);
+            w.SonicVisualizer.analysis().onsets.forEach((o) => { if (o.name === 'kick') w.__chase.found.set(o.t, o.t); });
+            if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
+            seen.disconnect();
+            done(undefined);
+          };
+          requestAnimationFrame(tick);
+        }), { s: sel, ms: 8000 });
+        const got = await page.evaluate(() => {
+          const c = /** @type {any} */ (window).__chase, f = c.frames;
+          return { steps: c.steps, found: [...c.found.values()], from: f[0], to: f[f.length - 1], n: f.length,
+            frame: Math.max(...f.slice(1).map((t, k) => t - f[k])), kicks: window.__music.kicks };
         });
-        const med = off.length ? [...off].sort((x, y) => x - y)[Math.floor(off.length / 2)] : 9;
-        const spread = Math.max(0, ...off.map((x) => Math.abs(x - med)));
-        await judgeAtRate(page, { fps: fps, ok: off.length >= 2 && Math.abs(off.length - kicked) <= 1 && med >= -0.02 && med <= 0.15 && spread <= 0.07,
-          said: `club-sim: mapping's chase steps on the kick (${off.length} steps for ${kicked} kicks, within one; a median lag of ${(med * 1000).toFixed(0)} ms `
-            + `behind the nearest kick, 0-150; each within ${(spread * 1000).toFixed(0)} ms of it, at most 70; ${fps} fps)` });
+        const v = judgeChase({ ...got, beat: 60 / 124, played: got.kicks.filter((k) => k >= got.from && k <= got.to) });
+        const chaseFps = (got.n - 1) / (got.to - got.from);
+        const said = `club-sim: mapping's chase steps on the kick (${v.judged ? v.said : v.why}; ${chaseFps.toFixed(0)} fps, the longest frame ${(got.frame * 1000).toFixed(0)} ms)`;
+        await judgeAtRate(page, { fps: chaseFps, unless: v.judged ? (mode in heldModes ? WITHHELD : '') : 'not judged', ok: !!v.ok, said });
       }
-      check(drawn.shown === mode && drawn.engine === 'gl' && !drawn.fallback && drawn.defined && lit > 0.02,
+      see(mode, drawn.shown === mode && drawn.engine === 'gl' && !drawn.fallback && drawn.defined && lit > 0.02,
         `club-sim: ${mode} draws on its own WebGL engine (${JSON.stringify(drawn)}, ${(lit * 100).toFixed(0)}% lit)`);
-      // The contract over four frames of the loud passage, the mode at its brightest.
+      // The contract over three frames of the loud passage, the mode at its brightest.
       await page.evaluate((b) => Object.entries(b).forEach(([k, v]) => window.SonicVisualizer.param(k, v[0])), BRIGHT[mode]);
       await page.waitForTimeout(600);
       let dark = 0, luma = 0, size = '';
@@ -4969,21 +4980,25 @@ async function shot(page, name) {
       await page.evaluate((b) => Object.entries(b).forEach(([k, v]) => window.SonicVisualizer.param(k, v[1])), BRIGHT[mode]);
       await page.evaluate(() => window.__music.gain(0));
       await page.waitForTimeout(1600);
-      const quiet = await moves(page);
+      const quietWin = await moves(page);
+      const quiet = quietWin.cell;
       await shot(page, `club-sim-${mode}-silence`);
       // The resolution as the mode settled (the first frames compile its shaders and may run long):
       // the larger of the rows at its start and at its end.
       const rows = Math.max(drawn.h, await page.evaluate((s) => document.querySelector(s).height, sel));
       // viz-gl.js adapt() holds 0.85 of 1080p only where the GPU draws near 60 fps.
-      await judgeAtRate(page, { minFps: 55, fps: fps, ok: rows >= 0.85 * 1080,
+      await judgeAtRate(page, { minFps: 55, fps: fps, unless: mode in heldModes ? WITHHELD : '', ok: rows >= 0.85 * 1080,
         said: `club-sim: ${mode} draws at 0.85 of 1080p or more (${rows} rows at ${fps} fps)` });
-      // Judged from 10 fps: at 4 fps the picture moves once in each 250 ms sample and the analysis
-      // hears few onsets (ANALYSIS_FPS), so the music's motion and the resting drift read alike
-      // (0.0046-0.0081 a cell with the music, 0.0035-0.0054 in silence, 2026-12-03); at 15 fps it
-      // passed for all five.
-      await judgeAtRate(page, { minFps: 10, fps: fps, ok: loud > quiet * 1.5 && loud > 0.012,
-        said: `club-sim: ${mode} moves with the music at react 1, 124 bpm (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, ${fps} fps)` });
-      check(dark <= 4 && luma < 0.35,
+      // Judged at the slower of the two windows' own rates, from 15 fps: the lowest rate it has been
+      // seen to pass at (all five, 2026-12-03; 4, 7, 10 and 12 fps are not measured three times yet).
+      // At 4 fps fluid, inferno and vectorballs read near their silence (1.3, 1.1 and 1.5 times) and
+      // particles 2.3 times its silence, under the 0.012 floor alone. While the governor holds the
+      // gain under 0.9 the motion is reported (rule project.viz-flash-safe).
+      await judgeAtRate(page, { minFps: 15, fps: Math.min(loudWin.rate, quietWin.rate),
+        unless: mode in heldModes ? WITHHELD : dimmed(loudWin.gain), ok: loud > quiet * 1.5 && loud > 0.012,
+        said: `club-sim: ${mode} moves with the music at react 1, 124 bpm (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, `
+          + `${loudWin.rate.toFixed(0)} and ${quietWin.rate.toFixed(0)} fps)` });
+      see(mode, dark <= 4 && luma < 0.35,
         `club-sim: ${mode} on a projector: black stays black, never washed out (darkest tenth ${dark}/255, the most mean luminance of three loud frames ${luma.toFixed(3)} at its brightest setting, ${size})`);
       check(errors.length === before, `club-sim: ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
     }
@@ -4999,6 +5014,11 @@ async function shot(page, name) {
       const before = errors.length;
       await page.evaluate((m) => { window.SonicVisualizer.set(m); window.SonicVisualizer.param('react', 2); }, mode);
       await page.waitForTimeout(300);
+      // Each hue is read once the governor gives the gain back (above 0.9, up to 6 s), else the
+      // colouring is reported (as 'viz gl-music').
+      const gainBack = () => page.waitForFunction(() => window.SonicVisualizer.map().gain > 0.9, null, { timeout: 6000 })
+        .then(() => true, () => false);
+      const freeFrom = await gainBack();
       const from = await page.evaluate(smooth, sel);
       const key = i % 2 ? 0 : 6;
       await page.evaluate((c) => window.__music.chord(c), i % 2 ? C : FIS);
@@ -5013,15 +5033,17 @@ async function shot(page, name) {
       const [fl] = await Promise.all([page.evaluate(cuts, { s: sel, ms: 10000 }), poll]);
       const sec1 = await page.evaluate(() => window.SonicVisualizer.analysis().section);
       const fps = Math.round(fl.frames / 10);
+      const freeTo = await gainBack();
       const to = await page.evaluate(smooth, sel);
       await shot(page, `club-sim-${mode}-drop`);
       await page.evaluate(() => window.SonicVisualizer.param('react', 1));
-      check(from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1,
-        `club-sim: ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${turned < 0 ? 'more than 10' : turned} s)`);
+      const hued = `club-sim: ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${turned < 0 ? 'more than 10' : turned} s)`;
+      if (!(freeFrom && freeTo)) console.log(`note ${hued}: the flash governor held its gain under 0.9 for 6 s at a hue read, reported`);
+      else see(mode, from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1, hued);
       // The window holds a section change or not (the new chord often starts one): said either way.
       const cutSaid = `club-sim: ${mode} never cuts (at most ${(fl.cut * 100).toFixed(1)}% of the cells changed by 0.2 in one frame, under 20%; `
         + `${sec1 !== sec0 ? `a section change in the window, ${sec0} -> ${sec1}` : `no section change in the window (section ${sec0})`})`;
-      await judgeAtRate(page, { fps: fps, ok: fl.cut < 0.2, said: cutSaid });
+      await judgeAtRate(page, { fps: fps, unless: mode in heldModes ? WITHHELD : '', ok: fl.cut < 0.2, said: cutSaid });
       check(errors.length === before, `club-sim: ${mode} (react 2): no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
     }
     // Through all five and back, twice; the second time each is resized to another aspect and its
@@ -5108,7 +5130,7 @@ async function shot(page, name) {
         await slow.page.waitForFunction(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0) > 0, null, { timeout: 15000 }).catch(() => {});
         await slow.page.waitForTimeout(3500);
         const slowLit = await slow.page.evaluate(litShare, sel);
-        check(slowLit > 0.01 && slow.errors.length === 0,
+        see('particles', slowLit > 0.01 && slow.errors.length === 0,
           `club-sim: particles below 30 fps keep drawing on a smaller lattice (${(slowLit * 100).toFixed(0)}% lit)${slow.errors.length ? ': ' + slow.errors.join(' | ') : ''}`);
         await slow.context.close();
       })(),

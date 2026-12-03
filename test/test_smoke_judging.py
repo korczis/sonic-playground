@@ -41,16 +41,16 @@ WHOLE_REGISTRY_EXEMPT = {
     "JSON.parse(document.getElementById('viz-conf').textContent).modes);":
         "looks up each stage mode's p5 fallback when its script is refused; judges the fallback",
     "&& window.SonicVizGL.modes().includes(m), mode, { timeout: 15000 }).catch(() => {});":
-        "club-sim waits for one sim mode's WebGL engine to load; its modes come from the "
-        "registry less safety.withheld",
+        "club-sim waits for one sim mode's WebGL engine to load; a withheld "
+        "mode's readings are reported, never judged",
     "fallback: stage.hasAttribute('data-visualizer-fallback'), defined: "
     "window.SonicVizGL.modes().includes(m), h: c.height };":
-        "club-sim asks whether the one sim mode it draws is defined; its modes come from the "
-        "registry less safety.withheld",
+        "club-sim asks whether the one sim mode it draws is defined; a withheld "
+        "mode's readings are reported, never judged",
     "&& !!window.SonicVizGL && window.SonicVizGL.modes().includes(f), FLOAT[0], "
     "{ timeout: 15000 }).catch(() => {});":
-        "club-sim waits for the first float-needing sim mode's engine; its modes come from the "
-        "registry less safety.withheld",
+        "club-sim waits for the first float-needing sim mode's engine; a withheld "
+        "mode's readings are reported, never judged",
 }
 WHOLE = re.compile(
     r"SonicVizGL\.modes\(\)|getElementById\('viz-conf'\)\.textContent\)\.modes|\bconf\.modes\b")
