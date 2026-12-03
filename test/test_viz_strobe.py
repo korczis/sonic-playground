@@ -1,4 +1,4 @@
-"""A strobe's onset is cut by its third flash at the rates CI and the rule measure at
+"""A 5 Hz strobe's onset is cut by its third flash at the rates CI and the rule measure at
 (static/js/viz-map.js, test/viz_strobe.cjs; rule project.viz-flash-safe).
 
 The smoke test's onset check (part 'viz flashes') read 3.5 flashes in the strobe's first second in
@@ -21,8 +21,13 @@ four or five read, never six, and at most 3 flashes reach the screen in every ph
 margin, the time from the cut to the strobe's edge that would have drawn the seventh transition,
 is 100-280 ms (at least a whole transition) at 24, 30, 44 and 60 fps with reads one or two frames
 late. Below 20 fps the pairs' latency is three or more of the strobe's transitions and the onset
-can still pass three (an even 15 fps with reads two frames late: 4 in 8 of 40 phases, against 5
-in 40 before); the browser's check is judged from 30 fps (judgeAtRate).
+can still pass three (an even 15 fps with reads two frames late: 8 of 40 phases, at most 4
+flashes, against 40 of 40 and at most 5 before); the browser's check is judged from 30 fps.
+
+Only a 5 Hz strobe is judged here. Replayed from 4 to 15 Hz, this governor still passes three at
+24 fps from 8 Hz, 30 from 10 and 44 from 13, and it dims 83-85 of 100 made-up pictures that never
+reach the limit (main 0-1): not for main as it is (2026-12-04). A replay over ordinary pictures is
+still owed here.
 """
 
 import json

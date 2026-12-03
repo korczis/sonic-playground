@@ -1485,6 +1485,8 @@ async function shot(page, name) {
   // sixth. Cut on the reading alone, at a capped 30 fps a seventh transition got through (3.5
   // flashes, main 1b6cf010). liquid read whole and at full gain, then window.__vizStrobe: on the
   // frame the gain is first cut, the meter's ahead() reads six or more while it had read fewer.
+  // It fails on a governor without ahead() because the field is missing, which proves little:
+  // the revert proof is test/test_viz_strobe.py and the onset read on screen.
   // A part of shard 1: CI's coverage reading is shard 1's (scripts/coverage.mjs), and the onset
   // read on screen ('viz flashes') runs in shard 4.
   if (part('viz safety')) {
@@ -6038,15 +6040,15 @@ async function shot(page, name) {
         && window.SonicVisualizer.flashes().samples > 10 && window.SonicVisualizer.map().gain > 0.99,
       null, { timeout: 15000 }).catch(() => {});
       // Its onset: the canvas read for 1.5 s from the picture before the strobe, read and at full
-      // gain, which starts after the first frame read, so every transition of it is counted (begun
-      // with the page, it met a picture whose gain was not yet whole). The meter reads a frame
+      // gain, which starts after the first frame read, so every transition of it is counted. Begun
+      // with the page, main's governor passed three in 1 of 20 runs at 24-60 fps; counted whole, in
+      // 7 of 10 at 24 and 30 (2026-12-04; why was not measured). The meter reads a frame
       // two to four frames after it is drawn (eye() reads in pairs), so the governor cuts the gain
       // when the transitions read and those the strobe's own pace puts after them reach the limit
       // (six in a second) by the frame after the one it draws: at most three flashes get through,
       // WCAG's limit, and then none. Cut only on the transitions read, it let a seventh through
       // at a capped 30 fps once the reads were 100 ms late, a strobe's period: 3.5 flashes in 2 of
-      // 3 runs (main 1b6cf010, 2026-12-03), and counted from the first read, as it was, the check
-      // missed the first transitions the meter had already seen.
+      // 3 runs (main 1b6cf010, 2026-12-03).
       const onset = await page.evaluate(fieldFlashes, { sel: '[data-visualizer-stage] canvas', ms: 1500, strobe: true });
       await judgeAtRate(null, { fps: onset.frames / 1.5, ok: onset.wcag.concurrent <= 3 && onset.wcag.field <= 3,
         said: `visualiser (flash governor): a strobe's onset is cut at the limit (the canvas over its first 1.5 s: `

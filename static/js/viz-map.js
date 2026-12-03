@@ -491,7 +491,11 @@
       // 19-40 of 40 phases of the strobe against the frames in a replay (test/viz_strobe.cjs),
       // 11-25 at 44 and 30-40 at 24; at 60 the cut came 2-50 ms before the seventh. Now it cuts
       // with four or five read and comes at least 100 ms (a whole transition) before the seventh
-      // at 24-60 fps, with a pair's read one or two frames late (2026-12-03).
+      // at 24-60 fps, with a pair's read one or two frames late (2026-12-03). That is a 5 Hz strobe,
+      // replayed. Not for main: in the replay faster strobes still pass three (24 fps from 8 Hz, 30
+      // from 10, 44 from 13), and it dims pictures that never reach the limit: 83-85 of 100 made-up
+      // ones (main 0-1), and in a browser at 30 fps liquid, ember, silk and veil were held under
+      // gain 0.5 for 20-46% of the time (main 0%, silk once 26%; 2026-12-04, other browsers beside).
       var due = G.grid[0] && typeof a.t === 'number' ? Math.max(n, gauge.ahead(a.t + AHEAD * dt)) : n;
       if (due >= (st.wary > 0 ? 5 : 6) && st.gain > 0.35) { st.gain = 0.35; still = true; }
       // Wary for 10 s after a picture flashed at the limit: its gain comes back only after a
