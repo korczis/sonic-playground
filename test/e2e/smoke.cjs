@@ -1432,8 +1432,11 @@ async function shot(page, name) {
   if (part('viz safety')) {
     const { context, page, errors } = await open(browser, at(''), desktop, 'dark');
     await page.evaluate(() => window.SonicVisualizer.open('liquid'));
+    // Read, and at full gain again: a software GPU's first reads come 0.67 s late, the meter is
+    // blind until then and the gain comes back over seconds (CI read 0.63 at 10 reads).
     await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid'
-      && window.SonicVisualizer.flashes().samples > 10, null, { timeout: 15000 }).catch(() => {});
+      && window.SonicVisualizer.flashes().samples > 10 && window.SonicVisualizer.map().gain > 0.99,
+    null, { timeout: 15000 }).catch(() => {});
     const cut = await page.evaluate(() => new Promise((done) => {
       const V = window.SonicVisualizer, g0 = V.map().gain, t0 = performance.now();
       V.meter().miss(t0 / 1000);
@@ -4814,10 +4817,12 @@ async function shot(page, name) {
       const from = await page.evaluate(pictureStats, sel);
       const loudWin = await moves();
       const loud = loudWin.cell;
-      // The flash governor's hold on the picture while it moved (1: none).
+      // The flash governor's hold on the picture while it moved (1: none), and its eye's reads:
+      // the frames read of those drawn in the second up to its last read, and whether it is blind.
       const held = await page.evaluate(() => {
         const f = window.SonicVisualizer.flashes && window.SonicVisualizer.flashes();
-        return f ? `depth ${f.depth.toFixed(2)}, gain ${window.SonicVisualizer.map().gain.toFixed(2)}` : '';
+        return f ? `depth ${f.depth.toFixed(2)}, gain ${window.SonicVisualizer.map().gain.toFixed(2)}, eye `
+          + `${f.cover.fed}/${f.cover.drawn} frames read${f.blind ? ', blind' : ''}` : '';
       });
       await page.evaluate((c) => window.__music.chord(c), i % 2 ? C : FIS);
       // The key is read over about 8 s and held against a newcomer for 2 s, and the palette turns
@@ -6164,6 +6169,11 @@ async function shot(page, name) {
               + `the picture ${r.wcag.concurrent}/${r.wcag.field})` });
         }
       }
+      // The eye's reads per picture (read/drawn in the second up to its last read, the longest
+      // gap between reads): reported, the coverage a slow GPU leaves the meter.
+      console.log(`note visualiser (flash meter, ${kind}): the eye's reads per picture, read/drawn in a second `
+        + `(longest gap): ${of.map((r) => (r.meter ? `${r.mode} ${r.meter.cover.fed}/${r.meter.cover.drawn} `
+          + `(${(r.meter.cover.gap * 1000).toFixed(0)} ms)` : `${r.mode} -`)).join(', ')}`);
       // The meter read something wherever the picture flashed at all (a meter reading 0 agrees
       // with a still picture only); a picture that read no flash here asks nothing of it.
       const flashed = judged.filter((r) => r.wcag.concurrent + r.wcag.field >= 1);
