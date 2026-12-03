@@ -8707,11 +8707,17 @@ async function shot(page, name) {
       .filter((e) => e.offsetParent).filter((e) => e.getBoundingClientRect().height < 39.5).map((e) => e.outerHTML.slice(0, 60)));
     check(tiny.length === 0, `visualiser: every control of the settings is at least 40 px tall${tiny.length ? ': ' + tiny.join(' | ') : ''}`);
     // The radio pattern: one tab stop per group; the arrows move within a group and check what they
-    // reach, and never change the picture from the Sound group.
-    check(await page.evaluate(() => [...document.querySelectorAll('#visualizer-settings [role=radiogroup]')]
-      .every((g) => g.querySelectorAll('[role=radio][tabindex="0"]').length === 1 && g.querySelector('[role=radio][tabindex="0"]').getAttribute('aria-checked') !== 'false')
-      || [...document.querySelectorAll('#visualizer-settings [role=radiogroup]')].every((g) => g.querySelectorAll('[role=radio][tabindex="0"]').length === 1)),
-    'visualiser: one tab stop per radio group');
+    // reach, and never change the picture from the Sound group. A group inside a hidden box (the
+    // cameras before the browser names one) is in no tab order and holds no radio yet: it is
+    // counted, not judged, and the shown groups must still number the modes', sources' and video's.
+    const radioGroups = await page.evaluate(() => {
+      const shown = [...document.querySelectorAll('#visualizer-settings [role=radiogroup]')].filter((g) => !g.closest('[hidden]'));
+      const one = (g) => g.querySelectorAll('[role=radio][tabindex="0"]').length === 1;
+      return { shown: shown.length, hidden: document.querySelectorAll('#visualizer-settings [role=radiogroup]').length - shown.length,
+        ok: shown.every((g) => one(g) && g.querySelector('[role=radio][tabindex="0"]').getAttribute('aria-checked') !== 'false') || shown.every(one) };
+    });
+    check(radioGroups.ok && radioGroups.shown >= 7,
+      `visualiser: one tab stop per radio group (${radioGroups.shown} shown, ${radioGroups.hidden} hidden)`);
     await page.focus('#visualizer-settings [data-viz-mode][aria-checked="true"]');
     const fromMode = await page.evaluate(() => window.SonicVisualizer.mode());
     await page.keyboard.press('ArrowRight');
