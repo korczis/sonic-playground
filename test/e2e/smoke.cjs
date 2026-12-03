@@ -4508,14 +4508,14 @@ async function shot(page, name) {
   }
   // Chroma recomposes by wipes, never a cut (static/js/viz-stage.js), also when a bar line comes
   // while the last wipe is still under way: the bar's count re-elects its downbeat or restarts
-  // (static/js/viz-audio.js count()), and the bar jumps on by beats (2 of 12 probes of 'viz
-  // club-stage' at 175 bpm read a bar line with the wipe at 0.58 and 0.93). Here the analysis's bar is
+  // (static/js/viz-audio.js count()), and the bar jumps on by beats (4 of 12 probes of 'viz
+  // club-stage' at 175 bpm read a bar line with the wipe at 0.58, 0.58, 0.89 and 0.93). Here the analysis's bar is
   // the test's own at 175 bpm, and 0.15 s after every bar line it jumps on by three beats, so a
   // second bar line comes 0.34 s after the first, the wipe (0.62 s) half done. A new composition
   // there swapped the wipe's half still showing the old one in a single frame. Over 6 s (four
   // such bars) the largest share of a 32x18 sample's cells that changed colour by more than 0.2
   // from one frame to the next is judged, as 'viz club-stage' judges it in a loud passage (from
-  // 30 fps), and the compositions must still change (by wipes) for the test to mean anything.
+  // 30 fps). The picture must move, too; that does not prove it recomposes (its stripes also slide).
   // A frame the flash governor dimmed at once (its gain cut to 0.35) is left out of the cut.
   // Shard 1 (PART_SHARD): CI's coverage gate reads this shard's browser coverage only.
   if (part('viz chroma wipes')) {
@@ -4666,9 +4666,9 @@ async function shot(page, name) {
     // projector's contract (the function's source handed in) at 2, 4, 6, 8 and 10 s. A frame in
     // which the flash governor cut its output gain at once (static/js/viz-map.js: to 0.35 at the
     // limit or blind) dims every lit cell together: it is the governor's, not the mode's, and is
-    // left out of the cut (counted, `dimmed`); the flashes count every frame. Chroma at react 2
-    // holds the governor at depth 0, and a probe of 98357023 read its 35% cut on the frame the
-    // gain fell from 1 to 0.35 (mean luminance 0.041 -> 0.005, the composition unchanged).
+    // left out of the cut (counted, `dimmed`); the flashes count every frame. All 12 probes of chroma
+    // read the governor's gain cut, before the window or in it; the 5 in it failed at 35-54% on that
+    // very frame (the gain 0.91-1 -> 0.35, the mean luminance 0.04-0.07 -> 0.005-0.009).
     const window10 = ([s, src, shrinkSrc]) => new Promise((done) => {
       const measure = new Function(`return (${src})`)();
       const small = new Function(`return (${shrinkSrc})`)();
