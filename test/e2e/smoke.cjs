@@ -6292,8 +6292,12 @@ async function shot(page, name) {
           + `(${(r.meter.cover.gap * 1000).toFixed(0)} ms)` : `${r.mode} -`)).join(', ')}`);
       // The meter read something wherever the picture flashed at all (a meter reading 0 agrees
       // with a still picture only); a picture that read no flash here asks nothing of it.
+      // Read means any flash at all: both sides count in half flashes, and the bar for "read"
+      // was once the picture's own bar of 1. On CI (run 47151684664, Verify 4) swarm's picture
+      // read 0.5/0.5 and its meter 0/0.5. That agrees within one flash, but it fell under a
+      // bar of 1, so a meter that saw swarm flash was counted as one that saw nothing.
       const flashed = judged.filter((r) => r.wcag.concurrent + r.wcag.field >= 1);
-      const read = flashed.filter((r) => r.meter && r.meter.peakConcurrent + r.meter.peakField >= 1);
+      const read = flashed.filter((r) => r.meter && r.meter.peakConcurrent + r.meter.peakField > 0);
       const want = Math.min(reads, flashed.length);
       check(read.length >= want, `visualiser (flash meter, ${kind}): the meter read flashes in at least `
         + `${want} of the pictures that flashed (${read.map((r) => r.mode).join(', ') || 'none'})`);
