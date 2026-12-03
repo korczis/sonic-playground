@@ -53,6 +53,19 @@ every 100 ms for 20 s, 3 runs a rate, it stayed at gain 1.00 at 60 and 30 fps an
 0.5 for 12-14% of the time at 44 fps in 2 of 3 runs (under 0.9 for 57%; b104b60e). It stays
 offered, and the look check the dimming bent (moves with the music) reports instead of judging.
 
+The eye that dropped frames (fix/eye-no-drop, 2026-12-03). The eye read each pair of frames into one
+of four slots and skipped the pair whenever that slot's fence had not signalled. On CI's software
+GPU (fences about 0.67 s late) it read 12 of 35 frames a second in bursts of 8, 440 ms apart, and a
+6-7 Hz strobe read as 1.5-2 transitions a second, never the cut at six; only the blind spells the
+gaps caused ever dimmed it. Read whole (the ring grows to the fences' latency, up to 32 slots), the
+meter reached the limit, and a second flaw showed: wary of a strobe it had dimmed under WCAG's
+swing, the governor took the strobe's quiet at 0.1 for its end, brought the gain back, and the
+late meter let 4-4.5 flashes a second reach the canvas before it cut again. The wary return now
+asks a quiet at a swing of 0.08 and returns the gain only as far as the meter has seen (0/0 on
+the canvas). CI then read 100% of every mode's frames (16/16 to 49/49 a second, against about a
+third before); reef at 2 fps reads every frame and is still blind, as a frame every 0.5 s is
+longer than the blind bound allows: fail-closed.
+
 # Required behaviour
 
 - `data/visualizer.json` `safety` holds `withheld` (mode -> safe p5 mode), `react_max` and
@@ -84,6 +97,17 @@ offered, and the look check the dimming bent (moves with the music) reports inst
   pass that does not compile or link, a gap longer than its bounded lag, a hidden tab's return)
   reads as at the limit and cuts the gain at once; no allowance is learned from time the picture
   was not drawing.
+- The eye drops no frame: every frame drawn reaches the meter in the order it was drawn. Its
+  readback ring grows with the fences' latency (a slot whenever every slot is in flight, up to
+  32); a frame it still cannot read (the ring at its cap) is counted (`reading.missed`) and reads
+  as at the limit, as blind does. Its coverage over the second up to its last read (frames drawn
+  and fed, the longest gap between reads and between frames, the slots) is `reading.cover`,
+  reported per mode by the smoke test.
+- Wary after a strobe, the governor returns through a late meter only as far as it has seen: the
+  picture stays held while its dimmed frames swing 0.08 or more six times a second
+  (`reading.low`, the swing it would have 10% brighter: 0.08 x 1.1^2.2 = 0.098), the gain comes
+  back only after a second with no such swing, and to at most 1.1 times the gain of the newest
+  frame the meter has read. A blind or unread frame reads six there too.
 - A safety reading's negative control uses a non-binary value (a cell partly covered, a grey
   between 0 and 255), so a missing or doubled transfer function fails it; 0 and 255 alone prove
   nothing about linear light.
