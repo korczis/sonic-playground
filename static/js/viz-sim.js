@@ -648,7 +648,7 @@
   // none), and are shown smooth (a B-spline of the grid) in the key's flame colours.
 
   var IN_STEP = [
-    'uniform sampler2D uState; uniform vec2 uSim; uniform float uStep, uHot, uDecay, uCool, uWind;',
+    'uniform sampler2D uState; uniform vec2 uSim; uniform float uStep, uHot, uDecay, uCool, uWind, uSway;',
     'uniform vec4 uEmb;',
     // The emblem kind k in cells p (centred, the short side 1): its stroke, at least two cells.
     'float emblem(float k, vec2 p, float cw) {',
@@ -660,7 +660,9 @@
     '}',
     'void main() {',
     '  vec2 px = 1.0 / uSim; vec2 cell = floor(vUv * uSim);',
-    '  float sway = (noise(vec2(cell.y * 0.06, uStep * 0.03)) - 0.5) * uWind;',
+    // The flames sway on a clock of their own (uSway, in time): stepped with the fire, at speed 3
+    // the whole fire swayed side to side three times as fast.
+    '  float sway = (noise(vec2(cell.y * 0.06, uSway)) - 0.5) * uWind;',
     '  vec2 uv = vUv + vec2(sway * px.x, 0.0);',
     '  float h = (texture2D(uState, uv + vec2(-px.x, -px.y)).r + texture2D(uState, uv - vec2(0.0, px.y)).r',
     '    + texture2D(uState, uv + vec2(px.x, -px.y)).r + texture2D(uState, uv - vec2(0.0, 2.0 * px.y)).r) * 0.25;',
@@ -717,7 +719,7 @@
       var sim = new THREE.Vector2(1, 1);
       var emb = new THREE.Vector4(0, 0, 1, 0.6);
       var stepP = K.pass(ctx, IN_STEP, { uState: { value: null }, uSim: { value: sim }, uStep: { value: 0 },
-        uHot: { value: 1 }, uDecay: { value: 0.97 }, uCool: { value: 0.01 }, uWind: { value: 0.6 }, uEmb: { value: emb } });
+        uHot: { value: 1 }, uDecay: { value: 0.97 }, uCool: { value: 0.01 }, uWind: { value: 0.6 }, uSway: { value: 0 }, uEmb: { value: emb } });
       var show = K.pass(ctx, IN_SHOW, { uState: { value: null }, uSim: { value: sim } });
       var copy = K.pass(ctx, COPY, { uSrc: { value: null } });
       var A = null, made = '', detail = -1, acc = 0, count = 0;
@@ -763,8 +765,13 @@
           stepP.u.uCool.value = 1.6 / sim.y;
           stepP.u.uWind.value = 0.7 + 7 * st.gust;
           emb.w = 0.75 + 0.5 * st.surge;
-          // Sixty steps a second at speed 1 (slower in a quiet passage), whatever the frame rate.
-          acc += h * 60 * p.speed * (0.55 + 0.45 * ctx.pace);
+          // Sixty steps a second at speed 1 (slower in a quiet passage), whatever the frame rate, at
+          // most ninety (speed 1.5): at speed 3 and detail 2, with the sway stepped with the fire,
+          // tongues of flame crossed the field fast enough to read 4.5/1.5 concurrent/field at 44
+          // fps at 175 bpm in linear light (2026-12-03). The sway runs 1.8 units a second.
+          var pace = 0.55 + 0.45 * ctx.pace;
+          acc += h * 60 * Math.min(1.5, p.speed) * pace;
+          stepP.u.uSway.value += h * 1.8 * pace;
           var n = Math.min(18, Math.floor(acc));
           acc -= n;
           for (var i = 0; i < n; i++) {
