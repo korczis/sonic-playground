@@ -3,7 +3,13 @@
 // built, and its frame() driven for a span of simulated time at a tempo and a speed. Prints, as
 // JSON, how fast each pattern clock ran (units a second) and the beats a second it was given.
 //
-//   node test/viz_sim_clocks.cjs <bpm> <speed> <fps> [seconds]
+//   node test/viz_sim_clocks.cjs <bpm> <speed> <fps> [seconds] [jumps]
+//
+// jumps: "<second>:<beats>,..." moves the beat clock by that many beats at that second, as the
+// analysis does (a kick's pull, the phase set to 0, a new tempo lock). `off` then says how far the
+// fills are from the beat (in beats, -0.5 to 0.5), just before each later jump and at the end;
+// `fastest` and `slowest` are the fills' extremes over a frame, in beats a second.
+// VIZ_SIM=<file> runs another build of the family file (a revert proof).
 //
 // The caps (project.viz-flash-safe: a mode's light changes are capped in real time at every
 // speed) are judged by test/test_viz_sim_clocks.py; with them reverted, speed 3 at 175 bpm runs
@@ -13,7 +19,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const [bpm, speed, fps, seconds = 10] = process.argv.slice(2).map(Number);
+const [bpm, speed, fps, seconds = 10] = process.argv.slice(2, 6).map(Number);
+const jumps = (process.argv[6] || '').split(',').filter(Boolean).map((j) => j.split(':').map(Number));
 
 // Any three.js object: every property is a callable stand-in that returns the object again, so
 // set(), lookAt(), position.set() and the like are accepted and do nothing.
@@ -41,7 +48,7 @@ const kit = {
 const sandbox = { window: { SonicVizGL: { define: (id, spec) => { defined[id] = spec; }, kit }, THREE: inert() } };
 sandbox.window.window = sandbox.window;
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'static', 'js', 'viz-sim.js'), 'utf8'),
+vm.runInContext(fs.readFileSync(process.env.VIZ_SIM || path.join(__dirname, '..', 'static', 'js', 'viz-sim.js'), 'utf8'),
   sandbox, { filename: 'viz-sim.js' });
 
 const beats = { value: 0 };
@@ -56,14 +63,25 @@ const m = { prevVariant: 0, variant: 0, morph: 1, punch: 0, motion: 1, flashGain
 const params = { react: 1, speed, detail: 1, hue: 0 };
 const h = 1 / fps;
 const start = {};
-let t = 0;
+let t = 0, fastest = 0, slowest = Infinity, last = null;
+const off = [];
+const apart = () => { const d = uniforms.uB.value - beats.value; return d - Math.round(d); };
+const left = [...jumps];
 for (let f = 0; t < seconds; f++, t += h) {
   beats.value += h * bpm / 60;
+  if (left.length && t >= left[0][0]) { off.push(apart()); beats.value += left.shift()[1]; }
   mode.frame({ dt: h, t, section: 0 }, { m, params });
+  if (last !== null) {
+    fastest = Math.max(fastest, (uniforms.uB.value - last) / h);
+    slowest = Math.min(slowest, (uniforms.uB.value - last) / h);
+  }
+  last = uniforms.uB.value;
   if (f === Math.round(fps)) for (const k of ['uB', 'uSweep', 'uRelight', 'uScan']) start[k] = uniforms[k].value;
 }
+off.push(apart());
 const span = t - 1;
 const rate = (k) => (uniforms[k].value - start[k]) / span;
 mode.dispose();
 process.stdout.write(JSON.stringify({ bpm, speed, fps, beatsGiven: bpm / 60 * speed,
-  fills: rate('uB'), sweep: rate('uSweep'), relight: rate('uRelight'), scan: rate('uScan') }) + '\n');
+  fills: rate('uB'), sweep: rate('uSweep'), relight: rate('uRelight'), scan: rate('uScan'),
+  off, fastest, slowest }) + '\n');

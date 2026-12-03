@@ -80,6 +80,18 @@
     ctx.renderer.setRenderTarget(null);
     return rt;
   }
+  /** A pattern's place (beats, never backwards, at most `cap` a second) following a wanted place
+   *  that jumps where the beat clock does (a kick's pull, a phase set anew, a new tempo lock).
+   *  Returns { at, want }: the wanted place drops or takes whole beats, so the pattern is back on
+   *  the beat without a jump and without running a backlog off: up to a beat behind it catches up,
+   *  within half a beat ahead it waits. Adding each frame's clipped step instead kept every clipped
+   *  jump for ever: the chase stayed off the beat. */
+  function follow(at, want, cap, h) {
+    var e = want - at;
+    if (e >= 1) want -= Math.floor(e);
+    else if (e < -0.5) want += Math.ceil(-0.5 - e);
+    return { at: at + clamp(want - at, 0, cap * h), want: want };
+  }
   function vec4s(n) { var out = []; for (var i = 0; i < n; i++) out.push(new THREE.Vector4()); return out; }
   // A copy of one target into another of any size (a grid kept across a resize).
   var COPY = [
@@ -1106,8 +1118,8 @@
             turn[i].set(a[4] + (b[4] - a[4]) * k, (k < 0.5 ? m.prevVariant : m.variant) * 17.0,
               smoothstep(0, 0.12, Math.abs(k - 0.5)), 0);
           }
-          // The patterns' clock is the beat clock's (its step taken whole, so a chase steps on the
-          // kick; a jump of the clock is not taken), times the speed; at react 0 a resting 120 bpm.
+          // The patterns' clock is the beat clock's (the fills are brought back to it after a jump, so
+          // a chase steps on the beat), times the speed; at react 0 a resting 120 bpm.
           // How much music is heard sets the patterns' light, not their clock. The scan runs a face
           // per bar.
           st.heard += (heard(m, p.react) - st.heard) * (1 - Math.exp(-h / 0.4));
@@ -1116,14 +1128,16 @@
           if (st.clock < 0) { st.clock = ctx.U.uBeats.value; st.beats = st.fill = st.clock % 1; }
           var db = ctx.U.uBeats.value - st.clock;
           st.clock = ctx.U.uBeats.value;
-          var inc = (rr * (db >= 0 && db < 1.5 ? db : 0) + (1 - rr) * h * 2) * p.speed;
-          st.beats += inc;
+          // Where the fills should be: the clock's own moves, back ones too, whole beats aside.
+          if (Math.abs(db) >= 1.5) db -= Math.round(db);
+          var moved = (rr * db + (1 - rr) * h * 2) * p.speed, inc = Math.max(0, moved);
           // Each pattern's own clock follows the beats up to a cap in time, whatever the tempo
           // and the speed (0.25-3): at speed 3 and 175 bpm the beats run 8.75 a second, and the
           // grid relit 4.4 times a second and the bars swept a point as often. Fills step at
           // most 4 beats a second, bars pass a point at most 1.5 times, the grid relights at most
           // 1.25 times and the scan crosses a face at most once a second.
-          st.fill += Math.min(inc, 4 * h);
+          var f = follow(st.fill, st.beats + moved, 4, h);
+          st.fill = f.at; st.beats = f.want;
           st.sweep += Math.min(inc * 0.5, 1.5 * h);
           st.relight += Math.min(inc * 0.5, 1.25 * h);
           st.scan += Math.min(inc / 4, h);
