@@ -6108,18 +6108,34 @@ async function shot(page, name) {
         const frame = () => Number(st.getAttribute('data-visualizer-frame') || 0);
         const f0 = frame(), t0 = performance.now(), gains = [];
         const id = setInterval(() => {
-          gains.push(window.SonicVisualizer.map().gain);
+          gains.push({ g: window.SonicVisualizer.map().gain,
+            blind: !!(window.SonicVisualizer.flashes() || {}).blind });
           const t = performance.now() - t0;
           if (t < ms) return;
           clearInterval(id);
           done({ gains, s: t / 1000, fps: (frame() - f0) / (t / 1000), shown: window.SonicVisualizer.shown() });
         }, 100);
       }), 8000);
-      const low = r.gains.filter((g) => g < 0.5).length / Math.max(1, r.gains.length);
-      const mean = r.gains.reduce((a, g) => a + g, 0) / Math.max(1, r.gains.length);
+      // A blind meter's cut (gain 0.35, depth 0) is the fail-closed answer to no reading, not a
+      // hold for flashes: it is left out of the share, and a mode blind for most of the window is
+      // unread, never a pass; unread at a rule rate (30 fps or more) fails (sonic-playground-36,
+      // 2026-12-02: reef drew at 3 fps on CI and sat at the blind floor for its whole window).
+      const seen = r.gains.filter((x) => !x.blind);
+      const unread = 1 - seen.length / Math.max(1, r.gains.length);
+      const low = seen.filter((x) => x.g < 0.5).length / Math.max(1, seen.length);
+      const mean = r.gains.reduce((a, x) => a + x.g, 0) / Math.max(1, r.gains.length);
+      const tail = `(mean gain ${mean.toFixed(2)}, ${r.gains.length} reads, blind for `
+        + `${(unread * 100).toFixed(0)}%, ${r.fps.toFixed(0)} fps over the window`
+        + `${r.shown === mode ? '' : ', drawn by ' + r.shown})`;
+      if (unread > 0.5) {
+        const said = `visualiser (governor): ${mode} is read by the meter for at least half of `
+          + `${r.s.toFixed(1)} s at ${r.fps.toFixed(0)} fps ${tail}`;
+        if (GOVERNOR_SHARE_BLOCKING && r.fps >= 30) check(false, said);
+        else console.log(`REPORT unread at ${r.fps.toFixed(0)} fps: ${said}`);
+        continue;
+      }
       const said = `visualiser (governor): ${mode} is held under gain 0.5 for ${(low * 100).toFixed(0)}% `
-        + `of ${r.s.toFixed(1)} s, at most 50% (mean gain ${mean.toFixed(2)}, ${r.gains.length} reads, `
-        + `${r.fps.toFixed(0)} fps over the window${r.shown === mode ? '' : ', drawn by ' + r.shown})`;
+        + `of its read ${r.s.toFixed(1)} s, at most 50% ${tail}`;
       if (GOVERNOR_SHARE_BLOCKING) check(low <= 0.5, said);
       else console.log(`REPORT ${said}`);
     }
