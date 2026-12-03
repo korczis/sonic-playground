@@ -259,7 +259,7 @@ const SHARD = (() => {
 const SWEEP_ONLY = process.env.SMOKE_SWEEP === 'only';
 
 // SMOKE_ONLY=<regex>: only the feature checks whose part's label it matches run (each top-level
-// block is labelled: 'site', 'first listen', 'viz', 'viz projector', 'viz hud', 'viz club-stage', 'viz gl-music',
+// block is labelled: 'site', 'first listen', 'viz', 'viz projector', 'viz projector race', 'viz hud', 'viz club-stage', 'viz gl-music',
 // 'viz flashes', 'viz analysis', 'viz scale', 'viz safety', 'viz tab capture', 'player viz-reset',
 // 'pages welcome-author', 'facets', 'social meta', 'constellation', 'wcag',
 // 'sweep'), to iterate on one block in minutes instead of the whole run's half hour. A run that
@@ -274,9 +274,10 @@ const skipped = [];
 // (35 min, run 46637982481, still in the flash checks): locally 'viz gl-music' takes 268 s,
 // 'viz flashes' about 340 and 'viz analysis' 81, two to three times that on CI; the sweep
 // shards took 5-8 of their 30 minutes (run 46506307702). They report no browser coverage
-// (scripts/coverage.mjs reads shard 1's): a changed line only these parts run is covered by
-// the unsharded local gate. 'wcag' (88 s on CI) and 'social meta' (53 s) judge built pages and
-// their head, not script lines, and moved with shard 1's sweep share (run 46707842216).
+// (scripts/coverage.mjs reads shard 1's), and CI's gate refuses a changed line only these parts
+// run (run 47082811741): a check that runs it goes in a part of shard 1 ('viz projector race').
+// 'wcag' (88 s on CI) and 'social meta' (53 s) judge built pages and their head, not script
+// lines, and moved with shard 1's sweep share (run 46707842216).
 const PART_SHARD = {
   'viz projector': 2, 'viz club-stage': 2, 'viz analysis': 2, 'social meta': 2,
   'viz club-demo': 3, 'viz club-data': 3, 'viz gl-music': 3, 'viz hud': 3,
@@ -3491,7 +3492,7 @@ async function shot(page, name) {
     await page.keyboard.press('p');
     // Bare and the fullscreen it asked for, granted, then the player: the order a person's key and
     // media key come in. CI's slow runner set the player playing before the grant and the page
-    // stayed fullscreen (run 46949836676): that race is held open by the check after this one.
+    // stayed fullscreen (run 46949836676): that race is held open by the part 'viz projector race'.
     await page.waitForFunction(() => document.documentElement.hasAttribute('data-viz-bare') && !!document.fullscreenElement,
       null, { timeout: 3000 }).catch(() => {});
     const byKey = await page.evaluate(() => document.documentElement.hasAttribute('data-viz-bare'));
@@ -3499,29 +3500,6 @@ async function shot(page, name) {
     await page.waitForFunction(() => !document.documentElement.hasAttribute('data-viz-bare') && !document.fullscreenElement, null, { timeout: 3000 }).catch(() => {});
     const played = await page.evaluate(() => !document.documentElement.hasAttribute('data-viz-bare') && !document.fullscreenElement);
     check(byKey && played, `projector (one screen): P starts it, a playing player ends it (${byKey}, ${played})`);
-    // The race of run 46949836676, held open: P's fullscreen request waits at a gate before the
-    // browser's own, the player starts meanwhile (bare ends with no fullscreen to leave), then
-    // the grant comes. The page must not stay fullscreen with bare off.
-    await page.evaluate(() => {
-      const html = document.documentElement;
-      html.setAttribute('data-player-state', 'paused');
-      const ask = Element.prototype.requestFullscreen;
-      window.__race = { entered: 0 };
-      document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) window.__race.entered += 1; });
-      html.requestFullscreen = (o) => new Promise((done) => { window.__race.grant = () => done(ask.call(html, o)); });
-    });
-    await page.keyboard.press('p');
-    const raceState = () => ({ bare: document.documentElement.hasAttribute('data-viz-bare'), fs: !!document.fullscreenElement,
-      asked: typeof window.__race.grant === 'function', entered: window.__race.entered });
-    const pending = await page.evaluate(raceState);
-    await page.evaluate(() => document.documentElement.setAttribute('data-player-state', 'playing'));
-    const ended = await page.evaluate(raceState);
-    await page.evaluate(() => { delete document.documentElement.requestFullscreen; window.__race.grant(); });
-    await page.waitForFunction(() => window.__race.entered > 0 && !document.fullscreenElement, null, { timeout: 3000 }).catch(() => {});
-    const granted = await page.evaluate(raceState);
-    check(pending.bare && !pending.fs && pending.asked && !ended.bare && !ended.fs && granted.entered > 0 && !granted.fs && !granted.bare,
-      `projector (one screen): a player started while P's fullscreen is pending ends it, the late grant is left (${JSON.stringify({ pending, ended, granted })})`);
-    if (granted.fs) await page.evaluate(() => document.exitFullscreen());
     // Closing the picture ends it too; a remembered input is the one heard.
     await page.evaluate(() => { document.documentElement.setAttribute('data-player-state', 'paused'); window.SonicProjector.bare(true); });
     await page.evaluate(() => window.SonicVisualizer.close());
@@ -3553,6 +3531,41 @@ async function shot(page, name) {
     await judgeAtRate(page, { minFps: 55, ok: scales.length > 0 && rose,
       said: `visualiser: the resolution rises again after a mode change's stall (${JSON.stringify([...new Set(scales)])})` });
     check(errors.length === 0, `projector (one screen): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
+  // The race of run 46949836676, held open: P's fullscreen request waits at a gate before the
+  // browser's own, the player starts meanwhile (bare ends with no fullscreen to leave), then the
+  // grant comes. The page must not stay fullscreen with bare off. A part of its own, run in shard
+  // 1: CI's coverage reading is shard 1's (scripts/coverage.mjs), and 'viz projector' runs beside
+  // the sweep, so the pending grant and its leave in viz-projector.js were never read there (run
+  // 47082811741).
+  if (part('viz projector race')) {
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
+    await page.addInitScript(fakeWake);
+    await page.goto(at('?viz=veil'), { waitUntil: 'load' });
+    await page.waitForFunction(() => window.SonicVisualizer && window.SonicVisualizer.mode() === 'veil' && window.SonicProjector, null, { timeout: 10000 }).catch(() => {});
+    await page.evaluate(() => {
+      const html = document.documentElement;
+      html.setAttribute('data-player-state', 'paused');
+      const ask = Element.prototype.requestFullscreen;
+      window.__race = { entered: 0 };
+      document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) window.__race.entered += 1; });
+      html.requestFullscreen = (o) => new Promise((done) => { window.__race.grant = () => done(ask.call(html, o)); });
+    });
+    await page.mouse.move(60, 60);
+    await page.keyboard.press('p');
+    const raceState = () => ({ bare: document.documentElement.hasAttribute('data-viz-bare'), fs: !!document.fullscreenElement,
+      asked: typeof window.__race.grant === 'function', entered: window.__race.entered });
+    const pending = await page.evaluate(raceState);
+    await page.evaluate(() => document.documentElement.setAttribute('data-player-state', 'playing'));
+    const ended = await page.evaluate(raceState);
+    await page.evaluate(() => { delete document.documentElement.requestFullscreen; window.__race.grant(); });
+    await page.waitForFunction(() => window.__race.entered > 0 && !document.fullscreenElement, null, { timeout: 3000 }).catch(() => {});
+    const granted = await page.evaluate(raceState);
+    check(pending.bare && !pending.fs && pending.asked && !ended.bare && !ended.fs && granted.entered > 0 && !granted.fs && !granted.bare,
+      `projector (one screen): a player started while P's fullscreen is pending ends it, the late grant is left (${JSON.stringify({ pending, ended, granted })})`);
+    if (granted.fs) await page.evaluate(() => document.exitFullscreen());
+    check(errors.length === 0, `projector (race): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
   if (part('viz projector')) {
