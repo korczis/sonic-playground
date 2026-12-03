@@ -4821,8 +4821,8 @@ async function shot(page, name) {
       // the frames read of those drawn in the second up to its last read, and whether it is blind.
       const held = await page.evaluate(() => {
         const f = window.SonicVisualizer.flashes && window.SonicVisualizer.flashes();
-        return f ? `depth ${f.depth.toFixed(2)}, gain ${window.SonicVisualizer.map().gain.toFixed(2)}, eye `
-          + `${f.cover.fed}/${f.cover.drawn} frames read${f.blind ? ', blind' : ''}` : '';
+        return f ? `depth ${f.depth.toFixed(2)}, gain ${window.SonicVisualizer.map().gain.toFixed(2)}`
+          + `${f.cover ? `, eye ${f.cover.fed}/${f.cover.drawn} frames read` : ''}${f.blind ? ', blind' : ''}` : '';
       });
       await page.evaluate((c) => window.__music.chord(c), i % 2 ? C : FIS);
       // The key is read over about 8 s and held against a newcomer for 2 s, and the palette turns
@@ -6000,13 +6000,17 @@ async function shot(page, name) {
         && window.SonicVisualizer.flashes().samples > 0, null, { timeout: 15000 }).catch(() => {});
       // Every frame for 3 s from the first read: the most transitions the meter counted in a
       // second, and whether the gain was cut while it counted the limit and was not blind.
+      // The window's rate is the stage's own frames drawn over it.
       const run = await page.evaluate(() => new Promise((done) => {
-        const V = window.SonicVisualizer, t0 = performance.now(), w = { most: 0, cut: false, drawn: 0 };
+        const V = window.SonicVisualizer, t0 = performance.now(), w = { most: 0, cut: false, rate: 0 };
+        const drawn = () => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0);
+        const f0 = drawn();
         const tick = () => {
           const f = V.flashes(), g = V.map().gain;
-          w.most = Math.max(w.most, f.n); w.drawn = f.cover.drawn;
+          w.most = Math.max(w.most, f.n);
           w.cut = w.cut || (f.n >= 6 && !f.blind && g <= 0.36);
-          if (performance.now() - t0 < 3000) requestAnimationFrame(tick); else done(w);
+          if (performance.now() - t0 < 3000) requestAnimationFrame(tick);
+          else done(Object.assign(w, { rate: (drawn() - f0) / ((performance.now() - t0) / 1000) }));
         };
         requestAnimationFrame(tick);
       }));
@@ -6017,7 +6021,7 @@ async function shot(page, name) {
         said: `visualiser (flash meter): with reads 0.67 s late the eye still reads every frame (${covered(cover)})` });
       // Judged from 15 fps: a 6.5 Hz strobe changes every 77 ms, and a slower picture skips its
       // halves (at 7 fps the frames alias it to a slow swing).
-      await judgeAtRate(null, { fps: run.drawn, minFps: 15, ok: run.most >= 6 && run.cut,
+      await judgeAtRate(null, { fps: run.rate, minFps: 15, ok: run.most >= 6 && run.cut,
         said: `visualiser (flash governor): a 6.5 Hz strobe read through reads 0.67 s late reads above the cut and is `
           + `governed (the meter counted ${run.most} transitions in a second, the cut is 6; the gain cut there while not `
           + `blind: ${run.cut})` });
@@ -6172,7 +6176,7 @@ async function shot(page, name) {
       // The eye's reads per picture (read/drawn in the second up to its last read, the longest
       // gap between reads): reported, the coverage a slow GPU leaves the meter.
       console.log(`note visualiser (flash meter, ${kind}): the eye's reads per picture, read/drawn in a second `
-        + `(longest gap): ${of.map((r) => (r.meter ? `${r.mode} ${r.meter.cover.fed}/${r.meter.cover.drawn} `
+        + `(longest gap): ${of.map((r) => (r.meter && r.meter.cover ? `${r.mode} ${r.meter.cover.fed}/${r.meter.cover.drawn} `
           + `(${(r.meter.cover.gap * 1000).toFixed(0)} ms)` : `${r.mode} -`)).join(', ')}`);
       // The meter read something wherever the picture flashed at all (a meter reading 0 agrees
       // with a still picture only); a picture that read no flash here asks nothing of it.
