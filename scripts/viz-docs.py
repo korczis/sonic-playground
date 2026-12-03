@@ -188,6 +188,17 @@ def safety(conf: dict) -> tuple[dict, dict]:
     return s.get("withheld", {}), {k[:-4]: v for k, v in s.items() if k.endswith("_max")}
 
 
+def plays(mode: str, withheld: dict) -> str:
+    """The mode that draws in place of `mode` (static/js/visualizer.js effective(), rule
+    project.viz-flash-safe): a withheld mode resolves through safety.withheld, followed along a
+    chain and stopped where it would come back to a mode already passed."""
+    seen = {mode}
+    while mode in withheld and withheld[mode] not in seen:
+        mode = withheld[mode]
+        seen.add(mode)
+    return mode
+
+
 def check_sets(conf: dict, sets: dict, schema: dict) -> list[str]:
     errors = validate(schema, sets, "sets.json")
     if errors:
@@ -250,9 +261,9 @@ def render(conf: dict, sets: dict, t: dict) -> str:
     ]
     for m in reg["modes"]:
         engine = t[f"viz.engine.{m['engine']}"] + (f" (`viz-{m['pack']}.js`)" if m.get("pack") else "")
-        fallback = t[f"viz.mode.{m['fallback']}"] if m.get("fallback") else ""
+        fallback = t["viz.mode." + plays(m["fallback"], withheld)] if m.get("fallback") else ""
         if m["id"] in withheld:
-            fallback = t["vdocs.withheld"].replace("{mode}", t["viz.mode." + withheld[m["id"]]])
+            fallback = t["vdocs.withheld"].replace("{mode}", t["viz.mode." + plays(m["id"], withheld)])
         lines.append(f"| {t['viz.mode.' + m['id']]} | `{m['id']}` | {t['viz.group.' + m['group']]} | {engine} | {fallback} | "
                      + ", ".join(f"`{p}`" for p in m["params"]) + f" | {t['viz.hint.' + m['id']]} |")
     lines += ["", f"## {t['vdocs.params']}", "", t["vdocs.params_caption"], "",

@@ -1495,8 +1495,10 @@
     /** @param {number} gain */
     function dim(gain) {
       // window.__vizStrobe (a test's): the whole frame white every other 0.1 s, five flashes a
-      // second drawn by the picture itself, so a test can see the governor stop it on screen.
-      if (/** @type {any} */ (window).__vizStrobe && Math.floor(performance.now() / 100) % 2) {
+      // second drawn by the picture itself, so a test can see the governor stop it on screen; a
+      // number is the flashes a second instead.
+      var strobe = /** @type {any} */ (window).__vizStrobe;
+      if (strobe && Math.floor(performance.now() * 2 * (strobe === true ? 5 : strobe) / 1000) % 2) {
         dimMat.uniforms.uDim.value = 1;
         dimMat.uniforms.uLight.value = 1;
         cover();
