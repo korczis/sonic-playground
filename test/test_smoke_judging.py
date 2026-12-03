@@ -23,11 +23,12 @@ FRESH = re.compile(r"\b(?:rafFps|vizFps)\(")
 # How far before a judgeAtRate call the binding of its rate is looked for.
 REACH = 40
 
-# judgeAtRate calls on main (b1cf1ca0, 2026-12-02) whose rate is read after their window: the rate
+# judgeAtRate calls on main (b1cf1ca0, 2026-12-02: 21; 20 once the reduced-motion kicks counted
+# their own window's frames) whose rate is read after their window: the rate
 # argument left out (the helper then reads vizFps at the verdict), a rafFps/vizFps call inside it,
 # or a name bound to one. A ratchet: a new check measures its rate over its window, and a fix that
 # pays one lowers this number in the same change.
-POST_WINDOW_DEBT = 21
+POST_WINDOW_DEBT = 20
 
 # Reads of the whole mode registry with no withheld list beside them, each with why it judges no
 # withheld mode. Keyed by the line's text, so a moved line keeps its exemption and a changed one

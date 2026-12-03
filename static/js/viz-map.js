@@ -79,6 +79,8 @@
     LIN[li] = cv <= 0.04045 ? cv / 12.92 : Math.pow((cv + 0.055) / 1.055, 2.4);
   }
   var SWING = 0.1, DARK = 0.8, SPAN = 0.05, KEEP = 16;
+  // The quiet reading the governor's wary return asks of a dimmed picture (create() frame()).
+  var LOW = 0.08;
 
   /** The transitions of many signals at one swing (th): per signal its direction (0 before the
    *  first swing, 1 rising with ext the peak, -1 falling with ext the trough). */
@@ -123,8 +125,36 @@
     var S, lum;
     var R = {
       field: 0, concurrent: 0, n: 0, peakField: 0, peakConcurrent: 0, samples: 0, ms: 0, at: 0,
-      lag: 0, since: -Infinity, grid: [0, 0], window: [0, 0], need: 0,
+      lag: 0, since: -Infinity, grid: [0, 0], window: [0, 0], need: 0, missed: 0, missAt: 0, low: 0,
+      cover: { drawn: 0, fed: 0, gap: 0, drawnGap: 0, slots: 0 },
     };
+    // The eye's coverage: the times of the frames drawn and of the frames read, newest last, so
+    // the second of clock time up to the last read says how many frames it drew, how many reached
+    // swing() and the longest time between two reads (a hole a flash can hide in). An eye that
+    // dropped a pair whenever its readback ring was full read 12 of 35 frames a second on CI's
+    // software GPU, in bursts of 8 with 440 ms between them, and a 6-7 Hz strobe read as 1.5-2
+    // transitions a second, never the limit (a review of main b104b60e, 2026-12-02).
+    var DR = 512, dT = new Float64Array(DR), dN = 0, fT = new Float64Array(DR), fN = 0, spanGap = 0;
+    /** The frames of ring T (N written) in the second up to t; spanGap the longest interval
+     *  that ends in it. */
+    function span(T, N, t) {
+      var n = 0, prev = -1;
+      spanGap = 0;
+      for (var k = 1; k <= Math.min(N, DR); k++) {
+        var v = T[(N - k) % DR];
+        if (v > t) continue;
+        if (prev >= 0) spanGap = Math.max(spanGap, prev - v);
+        if (v <= t - 1) break;
+        n++; prev = v;
+      }
+      return n;
+    }
+    /** A frame drawn at t (s) that an eye will read; slots the readback ring it holds. */
+    function drew(t, slots) {
+      if (dN && dT[(dN - 1) % DR] >= t) return;
+      dT[dN % DR] = t; dN++;
+      if (slots) R.cover.slots = slots;
+    }
     /** The grid for a canvas of cssW x cssH CSS pixels: 64 cells along its longer side. */
     function layout(cssW, cssH) {
       var W = Math.max(1, cssW), H = Math.max(1, cssH);
@@ -139,7 +169,7 @@
       nx = gw - fw + 1; ny = gh - fh + 1;
       var N = gw * gh, nw = nx * ny, ns = (gw + 1) * (gh + 1);
       S = new Float64Array(ns); lum = new Float32Array(N);
-      reads = [SWING].map(function (th) {
+      reads = [SWING, LOW].map(function (th) {
         return {
           cells: signals(N, th), up: new Float64Array(N).fill(-9), dn: new Float64Array(N).fill(-9),
           SU: new Float64Array(ns), SD: new Float64Array(ns), fields: signals(nw, th),
@@ -257,12 +287,24 @@
       count(reads[0], t);
       R.field = reads[0].field / 2; R.concurrent = reads[0].concurrent / 2;
       R.n = Math.max(reads[0].field, reads[0].concurrent);
+      count(reads[1], t);
+      R.low = Math.max(reads[1].field, reads[1].concurrent);
       R.peakField = Math.max(R.peakField, R.field);
       R.peakConcurrent = Math.max(R.peakConcurrent, R.concurrent);
       R.samples += 1; R.at = t;
+      drew(t, 0);
+      fT[fN % DR] = t; fN++;
+      var E = R.cover;
+      E.fed = span(fT, fN, t); E.gap = spanGap;
+      E.drawn = span(dT, dN, t); E.drawnGap = spanGap;
     }
     return {
-      layout: layout, feed: feed, feedImage: feedImage, reading: R,
+      layout: layout, feed: feed, feedImage: feedImage, reading: R, drew: drew,
+      /** A frame drawn at t that the eye could not read (its readback ring full at its cap): it
+       *  counts as drawn and never fed, and the governor reads it as at the limit. */
+      miss: function (/** @type {number} */ t) {
+        R.missed += 1; R.missAt = Math.max(R.missAt, t);
+      },
       /** A read of the frame drawn at t reached the meter at now (s): its lateness is the eye's
        *  pipeline depth, which the governor allows before it calls the meter blind. It rises at
        *  once and eases down over a few reads, at most 1 s; a read of a frame drawn before the
@@ -286,6 +328,8 @@
     };
   }
 
+  // The governor's gains of the last frames, 1 s and more at 240 fps.
+  var GAINS = 512;
   function create() {
     var st = {
       fast: /** @type {Record<string, number>} */ ({}), long: /** @type {Record<string, number>} */ ({}),
@@ -294,10 +338,19 @@
       section: -1, variant: 0, prevVariant: 0,
       glints: /** @type {number[]} */ ([]), shimGain: 1, rate: 1, lastPunch: 0,
       heard: 0, silent: 0, peak: 0, depth: 1, shown: 0.4, easing: false, gain: 1, cutFor: 0, low: 0, share: 1,
-      watch: -1, drawnAt: -1, blind: false, wary: 0,
+      watch: -1, drawnAt: -1, blind: false, wary: 0, missSeen: 0,
+      gains: new Float32Array(GAINS), gainT: new Float64Array(GAINS), gainN: 0,
       bands: /** @type {Float32Array | null} */ (null),
     };
     var gauge = meter();
+    /** The gain the frame drawn at t was dimmed by (the newest drawn at or before it). */
+    function gainAt(/** @type {number} */ t) {
+      for (var k = 1; k <= Math.min(st.gainN, GAINS); k++) {
+        var j = (st.gainN - k) % GAINS;
+        if (st.gainT[j] <= t) return st.gains[j];
+      }
+      return st.gainN ? st.gains[(st.gainN - Math.min(st.gainN, GAINS)) % GAINS] : st.gain;
+    }
     REL.forEach(function (r) { st.fast[r[0]] = 0; st.long[r[0]] = 0; });
     /** @type {SonicVizMap} */
     var M = {
@@ -351,7 +404,7 @@
       // drawn but fed nothing for 0.25 s past its eye's own lag (a lost WebGL context, an eye
       // that could not be built) reads the limit, so the depth falls and the gain dims as for a
       // picture at the limit, until reads come again.
-      var G = gauge.reading, n = G.n;
+      var G = gauge.reading, n = G.n, missed = false;
       if (G.grid[0] && typeof a.t === 'number') {
         // A picture that was not drawing for a second (off screen, a hidden tab) is watched afresh.
         if (st.watch < 0 || a.t - st.drawnAt > 1) { st.watch = a.t; gauge.watch(a.t); }
@@ -362,7 +415,11 @@
         // does not reach; waited for as a picture at the limit is, the gain took 2.1 s (a review).
         // A hitch of 0.25 s past the lag reads blind too, and costs the picture about 4 s of
         // dimming while its gain comes back: accepted, as the price of failing closed.
-        if (st.blind) { n = 6; st.depth = 0; st.gain = 0.35; }
+        // A frame the eye drew and could not read (its readback ring full at its cap) is a
+        // frame unseen: it reads as at the limit and cuts as blind does (rule viz-flash-safe).
+        missed = G.missAt > st.missSeen;
+        st.missSeen = G.missAt;
+        if (st.blind || missed) { n = 6; st.depth = 0; st.gain = 0.35; }
       }
       var near = clamp((n - 3) / 3, 0, 1);
       st.share = follow(st.share, 1 - 0.8 * near, dt, 0.6, 0.05);
@@ -396,11 +453,23 @@
       // again. Coming back as soon as four or fewer remained, a strobing picture dimmed to 0.35
       // climbed straight back over WCAG's swing and the canvas read 4 flashes a second at a gain
       // of 0.35-0.4 (liquid with a 5 Hz strobe, 2026-12-01). A change of mode keeps it.
-      if (still) st.wary = 10;
+      // Wary, the gain returns through a late meter (CI's software GPU reads a frame 0.67 s after
+      // it was drawn) only as far as the meter has seen: a strobe dimmed under WCAG's swing reads
+      // nothing at 0.1, so a second later the gain came back, crossed the swing, and flashed 4
+      // times in the second the meter took to learn it (a 6.5 Hz strobe, 2026-12-03). So, wary:
+      // the picture is still held while its dimmed frames swing 0.08 or more six times a second
+      // (the swing it would have 10% brighter, 0.08 x 1.1^2.2 = 0.098), the gain returns only
+      // after a second with no such swing, and to at most 1.1 times the gain of the newest frame
+      // the meter has read. With a meter a frame behind that bound is never reached.
+      var low = st.blind || missed ? 6 : G.low;
+      if (still || (st.wary > 0 && low >= 6)) st.wary = 10;
       else st.wary = Math.max(0, st.wary - dt);
       var again = st.wary > 0 && st.gain < 1 && n >= 2;
       if (still || again) st.gain = Math.max(0.35, st.gain - 0.6 * dt);
-      else if (n <= (st.wary > 0 ? 0 : 4)) st.gain = Math.min(1, st.gain + 0.15 * dt);
+      else if (st.wary > 0 ? low <= 0 : n <= 4) {
+        st.gain = Math.max(st.gain, Math.min(1, st.gain + 0.15 * dt, st.wary > 0 ? 1.1 * gainAt(G.at) : 1));
+      }
+      st.gains[st.gainN % GAINS] = st.gain; st.gainT[st.gainN % GAINS] = a.t || 0; st.gainN++;
       M.gain = st.gain;
       var D = st.depth;
       REL.forEach(function (r) {
@@ -620,7 +689,11 @@
     '  o = vec4(sum / float((b.x - a.x) * (b.y - a.y)), 1.0);',
     '}',
   ].join('\n');
-  var EYES = 4;
+  // The most reads an eye keeps in flight, a pair of frames each (about 25 KB a slot at the
+  // 64x48 grid): it grows a slot whenever every one is still in flight, so it holds as many as the
+  // fences' latency times the pairs drawn in it. Four slots read 12 of 35 frames a second where a
+  // fence took 0.67 s (CI's SwiftShader); 32 cover 1.8 s at 35 fps, 1.07 s at 60.
+  var EYES = 32;
   /**
    * The eye of one WebGL 2 context, or null where its pass does not compile or link (the caller
    * then reads its picture another way). look(meter, upload, w, h) feeds the meter every finished
@@ -632,7 +705,9 @@
    * caller makes a new eye once the context is restored, or reads another way, and the governor
    * meanwhile reads a blind meter as at the limit (create() frame()). Leaves the context's
    * bindings changed: a caller that caches them (three.js) resets its state after.
-   * window.__vizEyeBreak (a test's) makes the pass fail to compile.
+   * window.__vizEyeBreak (a test's) makes the pass fail to compile; window.__vizEyeLag (a test's,
+   * in s) holds every read back until it is that old, as a software GPU's fences do, and
+   * window.__vizEyeSlots (a test's) caps the readback ring below EYES.
    * @param {WebGL2RenderingContext} gl
    */
   function eye(gl) {
@@ -659,8 +734,8 @@
       flip: gl.getUniformLocation(prog, 'uFlip') };
     var MAX = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
     /** @type {any} */
-    var E = { w: 0, h: 0, sw: 0, sh: 0, at: 0, half: 0, t: [0, 0], src: null, srcFb: null,
-      pair: null, two: null, slots: [], gridOk: false, srcOk: false };
+    var E = { w: 0, h: 0, sw: 0, sh: 0, half: 0, t: [0, 0], src: null, srcFb: null,
+      pair: null, two: null, queue: [], free: [], gridOk: false, srcOk: false };
     /** Whether the framebuffer bound to FRAMEBUFFER is complete. */
     function complete() { return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; }
     function dropSource() {
@@ -669,13 +744,17 @@
       E.src = E.srcFb = null; E.sw = E.sh = 0;
     }
     function dropGrid() {
-      E.slots.forEach(function (/** @type {any} */ sl) {
+      E.queue.concat(E.free).forEach(function (/** @type {any} */ sl) {
         if (sl.fence) gl.deleteSync(sl.fence);
         gl.deleteBuffer(sl.buf);
       });
       if (E.pair) gl.deleteRenderbuffer(E.pair);
       if (E.two) gl.deleteFramebuffer(E.two);
-      E.slots = []; E.pair = E.two = null; E.w = E.h = E.at = E.half = 0;
+      E.queue = []; E.free = []; E.pair = E.two = null; E.w = E.h = E.half = 0;
+    }
+    /** A new slot of the readback ring: a pixel pack buffer and its bytes, a pair of frames. */
+    function slot() {
+      return { buf: gl.createBuffer(), fence: null, t: [0, 0], px: new Uint8Array(E.w * E.h * 8) };
     }
     /** @param {number} w @param {number} h the source's pixels */
     function source(w, h) {
@@ -699,9 +778,6 @@
       E.two = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, E.two);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, E.pair);
-      for (var i = 0; i < EYES; i++) {
-        E.slots.push({ buf: gl.createBuffer(), fence: null, t: [0, 0], px: new Uint8Array(w * h * 8) });
-      }
       return complete();
     }
     /** @param {SonicFlashMeter} meter @param {(gl: WebGL2RenderingContext, tex: WebGLTexture,
@@ -715,18 +791,22 @@
       if (g[0] !== E.w || g[1] !== E.h) E.gridOk = grid(g[0], g[1]);
       if (sw !== E.sw || sh !== E.sh) E.srcOk = source(sw, sh);
       if (!E.gridOk || !E.srcOk) return false;
-      var PACK = gl.PIXEL_PACK_BUFFER, w = E.w, h = E.h;
-      for (var i = 0; i < EYES; i++) {
-        var done = E.slots[(E.at + i) % EYES];
-        if (!done.fence) continue;
-        if (gl.getSyncParameter(done.fence, gl.SYNC_STATUS) !== gl.SIGNALED) break;
+      var PACK = gl.PIXEL_PACK_BUFFER, w = E.w, h = E.h, now = t0 / 1000;
+      var hook = /** @type {any} */ (window), held = hook.__vizEyeLag || 0;
+      // Every finished read, oldest first, up to the first still in flight: the frames reach the
+      // meter in the order they were drawn.
+      while (E.queue.length) {
+        var done = E.queue[0];
+        if (gl.getSyncParameter(done.fence, gl.SYNC_STATUS) !== gl.SIGNALED || now - done.t[1] < held) break;
+        E.queue.shift();
         gl.bindBuffer(PACK, done.buf);
         gl.getBufferSubData(PACK, 0, done.px);
         gl.deleteSync(done.fence);
         done.fence = null;
+        E.free.push(done);
         meter.feed(done.px, done.t[0], 0, w * 2);
         meter.feed(done.px, done.t[1], w, w * 2);
-        meter.late(t0 / 1000, done.t[0]);
+        meter.late(now, done.t[0]);
       }
       gl.bindBuffer(PACK, null);
       upload(gl, E.src, E.srcFb);
@@ -745,19 +825,27 @@
       gl.uniform1i(U.x0, E.half * w);
       gl.uniform1i(U.flip, flip ? 1 : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      E.t[E.half] = t0 / 1000;
+      E.t[E.half] = now;
+      meter.drew(now, E.queue.length + E.free.length);
       E.half ^= 1;
-      var sl = E.slots[E.at];
-      // Both halves hold a frame; a slot still in flight (the GPU is behind) skips this pair.
-      if (E.half === 0 && !sl.fence) {
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, E.two);
-        gl.bindBuffer(PACK, sl.buf);
-        gl.bufferData(PACK, w * h * 8, gl.STREAM_READ);
-        gl.readPixels(0, 0, w * 2, h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
-        sl.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-        sl.t[0] = E.t[0]; sl.t[1] = E.t[1];
-        E.at = (E.at + 1) % EYES;
-        gl.bindBuffer(PACK, null);
+      if (E.half === 0) {
+        // Both halves hold a frame. Every slot still in flight (the GPU behind by its fences'
+        // latency), the ring grows by one, up to its cap; past the cap the pair is never read,
+        // and the meter counts both frames as unseen, at the limit (create() frame()). Skipped
+        // silently, as it was, the meter read a third of a software GPU's frames.
+        var sl = E.queue.length < (hook.__vizEyeSlots || EYES) ? E.free.pop() || slot() : null;
+        if (sl) {
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, E.two);
+          gl.bindBuffer(PACK, sl.buf);
+          gl.bufferData(PACK, w * h * 8, gl.STREAM_READ);
+          gl.readPixels(0, 0, w * 2, h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+          sl.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+          sl.t[0] = E.t[0]; sl.t[1] = E.t[1];
+          E.queue.push(sl);
+          gl.bindBuffer(PACK, null);
+        } else {
+          meter.miss(E.t[0]); meter.miss(E.t[1]);
+        }
       }
       meter.cost(performance.now() - t0);
       return true;

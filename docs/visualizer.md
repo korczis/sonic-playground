@@ -13,7 +13,7 @@ Each an original picture in homage to one visualisation of the Winamp era. A Web
 
 | Mode | Id | Group | Engine | Fallback | Parameters | Homage |
 |---|---|---|---|---|---|---|
-| Liquid Mirror | `liquid` | Plugins | WebGL (three.js) | Ribbon Flux | `warp`, `trails`, `react`, `hue` | After MilkDrop 1 (Ryan Geiss, 2001) |
+| Liquid Mirror | `liquid` | Plugins | WebGL (three.js) | Kaleido | `warp`, `trails`, `react`, `hue` | After MilkDrop 1 (Ryan Geiss, 2001) |
 | Patchbay | `patchbay` | Plugins | WebGL (three.js) | Kaleido | `symmetry`, `trails`, `react`, `speed` | After Advanced Visualization Studio (Nullsoft, 1999) |
 | Prism Bloom | `prism` | Plugins | WebGL (three.js) | Withheld (it flashes): plays Kaleido | `warp`, `glow`, `react`, `hue` | After MilkDrop 2 (Ryan Geiss, 2007) |
 | Ember Drift | `ember` | Plugins | WebGL (three.js) | Firefly Swarm | `trails`, `speed`, `react`, `hue` | After Geiss (Ryan Geiss, 1998) |
@@ -24,7 +24,7 @@ Each an original picture in homage to one visualisation of the Winamp era. A Web
 | Chrome Heart | `chrome` | Plugins | WebGL (three.js) | Withheld (it flashes): plays Northern Veil | `warp`, `speed`, `react`, `glow` | After Morphyre (Gordon Williams) |
 | Pocket Scope | `pocket` | Plugins | 2D canvas (p5.js) | Withheld (it flashes): plays Kaleido | `react`, `detail`, `hue` | After Nullsoft Tiny Fullscreen |
 | Whirlpool | `whirlpool` | Plugins | WebGL (three.js) | Withheld (it flashes): plays Kaleido | `warp`, `trails`, `react`, `hue` | After Goom (Jean-Christophe Hoelt) |
-| Point Choir | `choir` | Presets | WebGL (three.js) | Starlane | `density`, `speed`, `react`, `hue` | After UnConeD's Whacko AVS presets |
+| Point Choir | `choir` | Presets | WebGL (three.js) | Withheld (it flashes): plays Kaleido | `density`, `speed`, `react`, `hue` | After UnConeD's Whacko AVS presets |
 | Equation Garden | `garden` | Presets | WebGL (three.js) | Withheld (it flashes): plays Kaleido | `detail`, `speed`, `react`, `hue` | After Jheriko's scripted AVS presets |
 | Kaleido | `kaleido` | Presets | 2D canvas (p5.js) |  | `symmetry`, `speed`, `react`, `hue` | After Tuggummi's AVS compositions |
 | Starlane | `starlane` | Presets | 2D canvas (p5.js) | Withheld (it flashes): plays Kaleido | `speed`, `density`, `react`, `hue` | After the AVS presets Winamp 5 shipped with |
@@ -33,13 +33,13 @@ Each an original picture in homage to one visualisation of the Winamp era. A Web
 | Polygon Rave | `rave` | Presets | 2D canvas (p5.js) | Withheld (it flashes): plays Kaleido | `symmetry`, `trails`, `react`, `hue` | After Unchained's geometric MilkDrop presets |
 | Ripple Pulse | `ripple` | Presets | 2D canvas (p5.js) | Withheld (it flashes): plays Moiré Engine | `speed`, `detail`, `react`, `hue` | After Zylot's rhythmic MilkDrop presets |
 | Northern Veil | `veil` | Presets | 2D canvas (p5.js) |  | `speed`, `glow`, `react`, `hue` | After Aderrasi's atmospheric MilkDrop presets |
-| Turing Reef | `reef` | Presets | WebGL (three.js) | Ripple Pulse | `speed`, `detail`, `react`, `hue` | After Ryan Geiss's reaction-diffusion presets for MilkDrop 2 |
+| Turing Reef | `reef` | Presets | WebGL (three.js) | Moiré Engine | `speed`, `detail`, `react`, `hue` | After Ryan Geiss's reaction-diffusion presets for MilkDrop 2 |
 | Firefly Swarm | `swarm` | Presets | 2D canvas (p5.js) |  | `density`, `speed`, `react`, `hue` | After Eo.S. and Phat's MilkDrop presets |
 | Mercury Lava | `mercury` | Presets | WebGL (three.js) | Withheld (it flashes): plays Northern Veil | `detail`, `glow`, `react`, `hue` | After Flexi's shader presets for MilkDrop 2 |
 | Infinite Fold | `fold` | Presets | WebGL (three.js) | Withheld (it flashes): plays Kaleido | `detail`, `speed`, `react`, `hue` | After Martin's fractal shader presets for MilkDrop 2 |
 | Moiré Engine | `moire` | Presets | 2D canvas (p5.js) |  | `detail`, `speed`, `react`, `hue` | After Telek's hypnotic MilkDrop presets |
-| Laser Fans | `lasers` | Club | WebGL (three.js) (`viz-stage.js`) | Starlane | `density`, `speed`, `react`, `hue` | Laser fans, beams and tunnels through haze, after the laser shows of festival main stages |
-| Moving Heads | `beams` | Club | WebGL (three.js) (`viz-stage.js`) | Polygon Rave | `density`, `speed`, `react`, `hue` | Moving-head beams from an overhead truss in haze, after the lighting rigs of festival main stages |
+| Laser Fans | `lasers` | Club | WebGL (three.js) (`viz-stage.js`) | Kaleido | `density`, `speed`, `react`, `hue` | Laser fans, beams and tunnels through haze, after the laser shows of festival main stages |
+| Moving Heads | `beams` | Club | WebGL (three.js) (`viz-stage.js`) | Withheld (it flashes): plays Northern Veil | `density`, `speed`, `react`, `hue` | Moving-head beams from an overhead truss in haze, after the lighting rigs of festival main stages |
 | LED Wall | `ledwall` | Club | WebGL (three.js) (`viz-stage.js`) | Signal Tower | `detail`, `speed`, `react`, `hue` | An LED wall whose pixels show, after the LED pyramid of Daft Punk's Alive 2006/2007 tour |
 | Colour Fields | `chroma` | Club | WebGL (three.js) (`viz-stage.js`) | Moiré Engine | `symmetry`, `speed`, `react`, `hue` | Hard-edged colour fields recomposed on the bar, after the colour-blocked visuals of Bicep's live shows |
 | Hologram Stage | `holo` | Club | WebGL (three.js) (`viz-stage.js`) | Kaleido | `zoom`, `glow`, `react`, `hue` | Three layers in depth: an LED wall, a wireframe on gauze, an LED mesh, after holographic festival productions |
