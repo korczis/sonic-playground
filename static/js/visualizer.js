@@ -24,6 +24,11 @@
 // fullscreen; focus returns to the opener. Reduced motion: a calm mode, slowed, that never
 // changes by itself.
 //
+// The reader's own video (files, a camera, a shared screen) is blended into the full screen's
+// WebGL picture, and an opt-in overlay lays the picture over the player: static/js/viz-video.js
+// (data/visualizer.json "video"); this file hands its layer() to the picture as s.video. Neither
+// is ever in the URL: a link carries the picture, never a video or the overlay.
+//
 // The URL is the state (everything shareable): ?viz=<mode>, viz.<param>=<value> for every live
 // control away from its default, viz.video=cinema; the player adds play=<track>&t=<seconds>
 // (static/js/player.js). "Copy link" copies exactly that.
@@ -240,9 +245,10 @@
    * A picture in an element. The returned handle changes the mode and its parameters and removes
    * the sketch. opt.modes: the modes the cycle walks (all by default); opt.slow: time runs at that
    * fraction (reduced motion); opt.onMode: told when the cycle changes the mode by itself;
-   * opt.params: the first mode's parameters (a shared link's), else the reader's.
+   * opt.params: the first mode's parameters (a shared link's), else the reader's; opt.video: the
+   * frame's video to blend (static/js/viz-video.js, read by a WebGL mode's blend pass as s.video).
    * @param {HTMLElement} el
-   * @param {{mode: string, cycle: boolean, fps: number, density: number, modes?: string[], slow?: number, params?: Record<string, number>, onMode?: (m: string) => void}} opt
+   * @param {{mode: string, cycle: boolean, fps: number, density: number, modes?: string[], slow?: number, params?: Record<string, number>, onMode?: (m: string) => void, video?: () => SonicVizVideoLayer | null}} opt
    */
   function sketch(el, opt) {
     var ring = opt.modes && opt.modes.length ? opt.modes : MODES;
@@ -313,6 +319,7 @@
       }
       scratch.t = age * (opt.slow || 1);
       scratch.m = mapper.frame(a, st.params);
+      scratch.video = opt.video ? opt.video() : null;
       // The flash governor holds back the react control the modes read, so every mode's own
       // reaction to the music (its waveform, its bars, its terrain) falls with the depth; react
       // 0 is each mode's calm picture. The controls themselves stay as the reader set them.
@@ -752,6 +759,8 @@
         density: Math.min(1.5, window.devicePixelRatio || 1),
         params: shared && shared.params ? paramsFor(m, shared.params, true) : undefined,
         onMode: function (next) { setUrl(); syncControls(); announceMode(next); },
+        // The reader's own video, blended into the full screen's picture only.
+        video: function () { return window.SonicVizVideo ? window.SonicVizVideo.layer(true) : null; },
       });
     }
     applyCinema();

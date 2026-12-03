@@ -228,3 +228,114 @@ Every concept has one place; the rest is derived from it, this page included.
   `viz.param_doc.<name>`, `viz.key.<action>`, `viz.overlay.<id>`, `viz.overlay_doc.<id>`,
   `viz.set.<id>`, `viz.transition.<kind>`, `viz.transition_doc.<kind>`, `viz.url.<id>`, in
   `data/i18n/en.toml` and every other locale (`scripts/i18n.py` derives the keys from the data).
+
+## Other sections
+
+Sections of the registry this page has no table for yet, as data.
+
+### `video`
+
+```json
+{
+  "$comment": "The reader's own video in the picture (the owner, 2026-11-29, 'Both'; static/js/viz-video.js, the blend pass in static/js/viz-gl.js). 'inputs' are the sources a reader can choose, each asked for only on a click: file (clips picked from this computer, VJ loops, played muted and looped one after another, never uploaded), camera (getUserMedia, a choice of cameras), capture (getDisplayMedia: a screen, window or tab the reader shares). 'blends' composite the mode's picture with the video by an 'op' the blend pass implements (add, screen, multiply, difference, luma: the video's light keyed over the picture between key[0] and key[1], mix); 'default' is the first blend. 'params' are the blend's live controls: amount (how much video) and music (how far the punch and a new section of the song swing the amount). The amount never changes faster than 'slew' per second ('calm' under reduced motion, where the music swings nothing): no blend flashes (WCAG 2.3.1), the video's own cuts are its content. 'floor' is the video's black level, crushed to no light (a camera's grey black is light on a projector). 'engines': the pictures that blend (a p5 picture is drawn without the video). 'overlay': the opt-in layer of the picture over the playing YouTube player, laid with 'blend' (a CSS mix-blend-mode) at 'opacity', letting the pointer through; off by default, switched on only by the reader (its key or the switch, remembered), never by a link, gone when the picture closes; the owner's explicit decision against YouTube's API terms (player-and-background-playback). 'keys' work while the picture is open, apart from the visualiser's key table (\"keys\" above, the HUD's; test/test_visualizer.py keeps them apart). Every string is an interface key: viz.video.input.<id>, viz.video.input_doc.<id>, viz.video.blend.<id>, viz.video.blend_doc.<id>, viz.video.param.<name>, viz.video.key.<action> (scripts/i18n.py).",
+  "inputs": [
+    {
+      "id": "file",
+      "ask": "picker",
+      "doc": "viz.video.input_doc.file"
+    },
+    {
+      "id": "camera",
+      "ask": "getUserMedia",
+      "doc": "viz.video.input_doc.camera"
+    },
+    {
+      "id": "capture",
+      "ask": "getDisplayMedia",
+      "doc": "viz.video.input_doc.capture"
+    }
+  ],
+  "blends": [
+    {
+      "id": "screen",
+      "op": "screen",
+      "doc": "viz.video.blend_doc.screen"
+    },
+    {
+      "id": "add",
+      "op": "add",
+      "doc": "viz.video.blend_doc.add"
+    },
+    {
+      "id": "multiply",
+      "op": "multiply",
+      "doc": "viz.video.blend_doc.multiply"
+    },
+    {
+      "id": "luma",
+      "op": "luma",
+      "doc": "viz.video.blend_doc.luma",
+      "key": [
+        0.3,
+        0.65
+      ]
+    },
+    {
+      "id": "difference",
+      "op": "difference",
+      "doc": "viz.video.blend_doc.difference"
+    },
+    {
+      "id": "mix",
+      "op": "mix",
+      "doc": "viz.video.blend_doc.mix"
+    }
+  ],
+  "default": "screen",
+  "params": {
+    "amount": {
+      "min": 0,
+      "max": 1,
+      "step": 0.01,
+      "default": 0.6,
+      "doc": "viz.video.param.amount"
+    },
+    "music": {
+      "min": 0,
+      "max": 1,
+      "step": 0.01,
+      "default": 0.3,
+      "doc": "viz.video.param.music"
+    }
+  },
+  "slew": 1.5,
+  "calm": 0.4,
+  "floor": 0.06,
+  "engines": [
+    "gl"
+  ],
+  "overlay": {
+    "blend": "screen",
+    "opacity": 0.6,
+    "default": false,
+    "doc": "viz.video.overlay_note"
+  },
+  "keys": [
+    {
+      "key": "y",
+      "action": "overlay",
+      "doc": "viz.video.key.overlay"
+    },
+    {
+      "key": "b",
+      "action": "blend",
+      "doc": "viz.video.key.blend"
+    },
+    {
+      "key": "v",
+      "action": "next",
+      "doc": "viz.video.key.next"
+    }
+  ]
+}
+```

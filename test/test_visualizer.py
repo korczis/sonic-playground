@@ -257,5 +257,78 @@ class Visualizer(unittest.TestCase):
         self.assertRegex(CSS, r"prefers-reduced-motion: reduce\)\s*\{\s*#visualizer-bg \{ display: none; \}")
 
 
+VIDEO = CONF["video"]
+JS_VIDEO = (ROOT / "static/js/viz-video.js").read_text(encoding="utf-8")
+
+
+class Video(unittest.TestCase):
+    """The reader's own video and the opt-in overlay over the player (data/visualizer.json
+    "video", static/js/viz-video.js, the blend pass of static/js/viz-gl.js): declared once,
+    documented in each locale, nothing started by itself, the overlay off by default and never
+    carried by a link."""
+
+    def test_every_blend_names_an_op_the_blend_pass_implements(self):
+        ops = re.search(r"var OPS = \[([^\]]+)\]", JS_GL)
+        assert ops is not None, "viz-gl.js declares the blend pass's OPS"
+        known = set(re.findall(r"'([a-z]+)'", ops.group(1)))
+        for b in VIDEO["blends"]:
+            self.assertIn(b["op"], known, b["id"])
+        self.assertIn(VIDEO["default"], [b["id"] for b in VIDEO["blends"]])
+        self.assertEqual(len({b["id"] for b in VIDEO["blends"]}), len(VIDEO["blends"]))
+
+    def test_inputs_are_the_three_kinds_and_controls_stay_in_range(self):
+        self.assertEqual([i["id"] for i in VIDEO["inputs"]], ["file", "camera", "capture"])
+        for name, p in VIDEO["params"].items():
+            self.assertTrue(p["min"] <= p["default"] <= p["max"], name)
+        self.assertTrue(0 < VIDEO["calm"] < VIDEO["slew"] <= 3, "the amount slews, calmer under reduced motion")
+        self.assertTrue(0 <= VIDEO["floor"] < 0.2)
+
+    def test_every_string_and_doc_exists_in_each_locale(self):
+        for locale in ("en", "cs"):
+            strings = tomllib.loads((ROOT / f"data/i18n/{locale}.toml").read_text(encoding="utf-8"))
+            keys = [i["doc"] for i in VIDEO["inputs"]] + [b["doc"] for b in VIDEO["blends"]]
+            keys += [k["doc"] for k in VIDEO["keys"]] + [p["doc"] for p in VIDEO["params"].values()]
+            keys += [VIDEO["overlay"]["doc"]]
+            keys += [f"viz.video.input.{i['id']}" for i in VIDEO["inputs"]]
+            keys += [f"viz.video.blend.{b['id']}" for b in VIDEO["blends"]]
+            for key in keys:
+                self.assertIn(key, strings, f"{locale}: {key}")
+
+    def test_keys_do_not_take_the_visualisers_or_the_players(self):
+        # The visualiser's key table (data/visualizer.json "keys", the HUD's) and the player's own.
+        taken = {"k", "q", " "}
+        for action in CONF["keys"].values():
+            for key in action["keys"]:
+                taken.add(key.split("+")[-1].lower())
+        for k in VIDEO["keys"]:
+            self.assertNotIn(k["key"], taken, k["action"])
+        self.assertEqual(len({k["key"] for k in VIDEO["keys"]}), len(VIDEO["keys"]))
+
+    def test_the_overlay_is_off_by_default_and_never_from_a_link(self):
+        self.assertIs(VIDEO["overlay"]["default"], False)
+        self.assertIn("overlay: p.overlay === true", JS_VIDEO)
+        self.assertIn("var linked = here.has('viz')", JS_VIDEO)
+        self.assertNotIn("searchParams.set", JS_VIDEO, "the video module writes nothing into the link")
+        self.assertIn('id="viz-player-overlay" hidden', SHELL)
+        self.assertIn("pointer-events-none", SHELL.split('id="viz-player-overlay"')[1].split(">")[0])
+
+    def test_no_input_starts_by_itself(self):
+        # getUserMedia and getDisplayMedia are reached only from start() (a click or a key) and
+        # from a projector's output following its controller: every camera ask is inside camera()
+        # (its own fallback to the camera of a name included).
+        cam = JS_VIDEO.split("function camera(")[1].split("function capture(")[0]
+        self.assertGreaterEqual(JS_VIDEO.count("getUserMedia("), 1)
+        self.assertEqual(cam.count("getUserMedia("), JS_VIDEO.count("getUserMedia("))
+        self.assertEqual(JS_VIDEO.count("getDisplayMedia("), 1)
+        self.assertIn('"viz-video"', BASE)
+
+    def test_the_blend_target_stands_in_for_the_screen(self):
+        # Every pass a mode draws to the screen draws into the blend's target while a video
+        # blends, the 3D scenes with depth testing among them: it has a depth buffer, as the
+        # screen has (a review, 2026-12-02).
+        made = JS_GL.split("vid.target = new THREE.WebGLRenderTarget(")[1].split(");")[0]
+        self.assertIn("depthBuffer: true", made)
+
+
 if __name__ == "__main__":
     unittest.main()

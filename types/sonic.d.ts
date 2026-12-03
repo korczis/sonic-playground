@@ -284,6 +284,32 @@ interface SonicVizScratch {
   [key: string]: any;
 }
 
+/** The reader's own video as the blend pass reads it each frame (static/js/viz-video.js layer(),
+ *  scratch.video of the full screen's picture; data/visualizer.json "video"). */
+interface SonicVizVideoLayer {
+  /** The playing video element (muted, never in the page). */
+  el: HTMLVideoElement;
+  /** The blend's op: add, screen, multiply, difference, luma, mix (SonicVizGL.ops()). */
+  op: string;
+  /** The reader's amount and how far the music swings it, 0..1. */
+  amount: number; music: number;
+  /** The amount's fastest change per second, and under reduced motion. */
+  slew: number; calm: number;
+  /** The video's black level, crushed to no light; the luma key's thresholds. */
+  floor: number; key: [number, number];
+  /** Told the amount the blend pass drew each frame (a new source waits until it is 0). */
+  drawn?: (amount: number) => void;
+}
+/** The video's state a projector's controller sends its output (the output opens its own input). */
+interface SonicVizVideoState {
+  kind: '' | 'file' | 'camera' | 'capture';
+  /** The clips' blob: URLs (this origin's; alive while the controller's page is). */
+  files: string[];
+  /** The camera's id (this document's own) and its name, which a projector's output opens. */
+  device: string; label: string;
+  blend: string; amount: number; music: number;
+}
+
 /** A WebGL mode as a family file defines it (SonicVizGL.define). */
 interface SonicVizGLModeSpec {
   /** [the offset of its hue on the wheel, in turns, [harmony a, harmony b]] */
@@ -420,6 +446,32 @@ interface Window {
     receive(msg: Record<string, unknown>): void;
     snapshot(): ReturnType<Window['SonicVisualizer']['analysis']>;
   };
+  /** The reader's own video in the picture, and the opt-in overlay over the player
+   *  (static/js/viz-video.js). */
+  SonicVizVideo?: {
+    /** The frame's video for the blend pass, or null; held: also while a source loads (amount 0). */
+    layer(held?: boolean): SonicVizVideoLayer | null;
+    /** The input playing ('' for none). */
+    kind(): string;
+    /** Start an input: files (the picker), a camera (a device id, or the default), a capture. */
+    start(kind: 'file' | 'camera' | 'capture', device?: string): Promise<void>;
+    stop(): void;
+    /** The next clip of the loop list. */
+    next(): void;
+    blend(id?: string): string;
+    amount(v?: number): number;
+    music(v?: number): number;
+    /** The overlay over the YouTube player: a boolean switches it, as the reader does. */
+    overlay(on?: boolean): boolean;
+    /** Whether the overlay lies over the player now. */
+    overlaid(): boolean;
+    state(): SonicVizVideoState;
+    /** A controller's state, followed by a projector's output. */
+    follow(v: SonicVizVideoState): void;
+    /** A gesture in an output window: a capture it follows can be asked for now. */
+    gesture(): void;
+    onChange(fn: () => void): void;
+  };
   /** The projector (static/js/viz-projector.js): an output window or the picture bare. */
   SonicProjector?: {
     project(): void;
@@ -524,6 +576,8 @@ interface Window {
     mount(el: HTMLElement, opt: { density: number; fps?: number }): SonicVizGLHandle | null;
     /** A mode of a family file (static/js/viz-<pack>.js): its palette, weight and builder. */
     define(id: string, spec: SonicVizGLModeSpec): void;
+    /** The ops the video blend pass implements. */
+    ops(): string[];
     /** What a family file builds with (the shared GLSL, passes, targets, kinds of picture). */
     kit: SonicVizGLKit;
   };

@@ -176,16 +176,18 @@
     // black stays exactly black (no grain, no vignette lift on it); the exposure and the filmic
     // curve as finish(); a static dither, scaled by the light, breaks the bands of 8-bit gradients
     // without a shimmer.
-    'vec3 club(vec3 c, vec2 uv) {',
-    '  c = aces(max(c, 0.0) * uExpo);',
-    '  vec2 q = uv - 0.5; c *= 1.0 - dot(q, q) * 0.35;',
-    '  c = pow(c, vec3(0.4545));',
-    '  float l = max(c.r, max(c.g, c.b));',
     // Triangular noise of about 2 steps (two hashes summed) hides 8-bit banding without the
     // patterned look of a uniform dither; scaled by the light, so black stays exactly black.
+    'vec3 dither(vec3 c, vec2 uv) {',
+    '  float l = max(c.r, max(c.g, c.b));',
     '  vec2 px = floor(uv * uRes);',
     '  float tri = hash(px) + hash(px + 17.31) - 1.0;',
     '  return c + tri * (2.0 / 255.0) * smoothstep(0.0, 0.02, l);',
+    '}',
+    'vec3 club(vec3 c, vec2 uv) {',
+    '  c = aces(max(c, 0.0) * uExpo);',
+    '  vec2 q = uv - 0.5; c *= 1.0 - dot(q, q) * 0.35;',
+    '  return dither(pow(c, vec3(0.4545)), uv);',
     '}',
     // A line px pixels wide at 1080p, and as wide a share of the screen above it (4 px at 4K): a
     // hairline vanishes at projection distance (Codex and the club-visuals research, 2026-11-29);
@@ -1003,6 +1005,35 @@
     '}',
   ];
 
+  // ---- The reader's own video, blended (data/visualizer.json "video", static/js/viz-video.js). ----
+  // The mode draws its finished picture into a target instead of the screen (every pass that
+  // draws "to the screen" is redirected), and this pass composites it with the video frame by the
+  // blend's op, in display values: add, screen, multiply, difference, luma (the video's light keyed
+  // over the picture between uKeyLo and uKeyHi) and mix, by the slewed amount. The video's black
+  // level (uFloor) is crushed to no light and the result is dithered as club() dithers, scaled by
+  // the light: where the picture and the video are both black the screen is exactly black, on a
+  // projector no light. Every op at amount 0 is the picture alone, so a change of op fades through
+  // it. The video is cropped to cover the screen (uVidScale).
+  var OPS = ['add', 'screen', 'multiply', 'difference', 'luma', 'mix'];
+  var BLEND = [
+    'uniform sampler2D uPic; uniform sampler2D uVid;',
+    'uniform float uOp, uAmount, uKeyLo, uKeyHi, uFloor;',
+    'uniform vec2 uVidScale;',
+    'void main() {',
+    '  vec3 p = texture2D(uPic, vUv).rgb;',
+    '  vec3 v = texture2D(uVid, (vUv - 0.5) * uVidScale + 0.5).rgb;',
+    '  v = max(v - uFloor, 0.0) / (1.0 - uFloor);',
+    '  float a = uAmount; vec3 c;',
+    '  if (uOp < 0.5) c = p + v * a;',
+    '  else if (uOp < 1.5) c = 1.0 - (1.0 - p) * (1.0 - v * a);',
+    '  else if (uOp < 2.5) c = p * mix(vec3(1.0), v, a);',
+    '  else if (uOp < 3.5) c = mix(p, abs(p - v), a);',
+    '  else if (uOp < 4.5) c = mix(p, v, a * smoothstep(uKeyLo, uKeyHi, dot(v, vec3(0.2126, 0.7152, 0.0722))));',
+    '  else c = mix(p, v, a);',
+    '  gl_FragColor = vec4(dither(clamp(c, 0.0, 1.0), vUv), 1.0);',
+    '}',
+  ];
+
   // ---- The machinery. -----------------------------------------------------------------------------
 
   var supported = null;
@@ -1412,6 +1443,131 @@
     specTex.needsUpdate = true;
     ctx.U.uSpec.value = specTex;
 
+    // The video blend (see BLEND): while a frame blends, a pass that draws to the screen draws into
+    // `vid.target` instead; the blend pass then draws to the screen. Built on the first frame with a
+    // video, released when the video has gone.
+    var setTarget = renderer.setRenderTarget.bind(renderer);
+    var vid = { target: null, pass: null, tex: null, el: null, src: null, op: '', now: 0, last: null, aspect: 16 / 9,
+      fresh: false, call: 0, up: false };
+    // The video's frames, uploaded only while the element has one: three's VideoTexture marks a
+    // frame for upload when the video presents it and uploads at the next render, and where that
+    // render comes later (a capped or slow frame rate) the element may have lost its data by then
+    // (a source changed, a loop rewound): the upload failed ("texImage2D: no video") and left the
+    // texture black, a black frame at full amount. Here a frame presented is uploaded at the next
+    // render that finds the element still holding one; until then the last frame stays.
+    /** @param {HTMLVideoElement} video */
+    function videoTexture(video) {
+      var t = new THREE.VideoTexture(video);
+      t.minFilter = THREE.LinearFilter;
+      t.magFilter = THREE.LinearFilter;
+      // Its own chain (three 0.187, static/vendor) marks each frame at once: replaced by this one.
+      // (A plain Texture would not do: three sizes it by the element's width attribute, 0.)
+      if (t._requestVideoFrameCallbackId) video.cancelVideoFrameCallback(t._requestVideoFrameCallbackId);
+      t._requestVideoFrameCallbackId = 0;
+      vid.fresh = true;
+      var tick = function () { vid.fresh = true; vid.call = video.requestVideoFrameCallback(tick); };
+      vid.call = video.requestVideoFrameCallback(tick);
+      return t;
+    }
+    function videoFree() {
+      if (vid.tex && vid.el && vid.call) vid.el.cancelVideoFrameCallback(vid.call);
+      if (vid.tex) vid.tex.dispose();
+      vid.call = 0;
+    }
+    renderer.setRenderTarget = function (t, face, level) { return setTarget(t || vid.target || null, face, level); };
+    function blendFree() {
+      if (vid.target) vid.target.dispose();
+      if (vid.pass) vid.pass.dispose();
+      videoFree();
+      vid.target = vid.pass = vid.tex = vid.el = vid.src = vid.last = null;
+      vid.op = '';
+      vid.now = 0;
+      el.removeAttribute('data-visualizer-blend');
+    }
+    /**
+     * The amount this frame: towards the reader's amount, swung by the music (the punch, a new
+     * section) as far as `music` says, never faster than `slew` per second (`calm` under reduced
+     * motion, which swings nothing). A change of op first fades the amount to 0.
+     * @param {SonicVizVideoLayer} v @param {SonicVizMap} m @param {number} dt
+     */
+    function blendAmount(v, m, dt) {
+      // The first op is taken at once (from nothing, the amount rises from 0 anyway).
+      if (!vid.op) vid.op = v.op;
+      var music = m.reduced ? 0 : v.music;
+      var drive = Math.min(1, 0.35 + 0.65 * Math.max(m.punch * m.flashGain, 1 - m.morph));
+      var want = v.op === vid.op ? v.amount * (1 - music + music * drive) : 0;
+      // In time at every frame rate down to CI's slowest, 4 fps (a step cut at 0.1 s ran the slew
+      // at 40% of real time there); a longer stall (a tab come back) steps a quarter second.
+      var rate = (m.reduced ? v.calm : v.slew) * Math.min(0.25, Math.max(0, dt));
+      vid.now += Math.max(-rate, Math.min(rate, want - vid.now));
+      if (vid.now <= 1e-3 && v.op !== vid.op) vid.op = v.op;
+      return vid.now;
+    }
+    /** @param {SonicVizVideoLayer | null} v the frame's video, or null @param {SonicVizScratch} s */
+    function blendBegin(v, s, dt) {
+      // A video that has gone fades out on its last frame first.
+      var layer = v || (vid.last && vid.now > 1e-3 ? Object.assign({}, vid.last, { amount: 0 }) : null);
+      if (!layer) { if (vid.pass) blendFree(); return null; }
+      if (!vid.pass) {
+        vid.pass = pass(ctx, BLEND.join('\n'), { uPic: { value: null }, uVid: { value: null }, uOp: { value: 0 },
+          uAmount: { value: 0 }, uKeyLo: { value: 0.3 }, uKeyHi: { value: 0.65 }, uFloor: { value: 0 },
+          uVidScale: { value: new THREE.Vector2(1, 1) } });
+      }
+      // A texture per source: three's VideoTexture follows its element's frames by a chain of
+      // requestVideoFrameCallback, which a new source can break, leaving the last clip's frame
+      // on screen. (A video that has gone keeps its texture: it fades out on its last frame.)
+      var src = v ? v.el.srcObject || v.el.currentSrc || v.el.src : vid.src;
+      var other = !!vid.tex && (vid.el !== layer.el || vid.src !== src);
+      // A new source while the last one's frame is still on screen (a camera chosen just after
+      // "No video", a projector's output following its controller): that frame fades out first,
+      // its texture kept and nothing uploaded into it, and the new source comes in from 0 only
+      // after. Swapped at once, the old frame vanished in one frame at whatever amount it had.
+      var holding = other && vid.now > 1e-3;
+      if (holding) layer = Object.assign({}, vid.last, { amount: 0 });
+      else {
+        vid.last = layer;
+        if (other || !vid.tex) {
+          videoFree();
+          vid.el = layer.el;
+          vid.src = src;
+          vid.tex = videoTexture(layer.el);
+          vid.up = false;
+        }
+        if (vid.fresh && layer.el.readyState >= 2) {
+          vid.fresh = false;
+          vid.tex.needsUpdate = true;
+          vid.up = true;
+        }
+        // Nothing of a source shows before its first frame is uploaded (an empty texture is black).
+        if (!vid.up) layer = Object.assign({}, layer, { amount: 0 });
+      }
+      // It stands in for the screen, so it has what the screen has: a depth buffer (every pass a
+      // mode draws to the screen draws here, the 3D scenes with depth testing among them).
+      if (!vid.target || vid.target.width !== ctx.w || vid.target.height !== ctx.h) {
+        if (vid.target) vid.target.dispose();
+        vid.target = new THREE.WebGLRenderTarget(ctx.w, ctx.h, { minFilter: THREE.LinearFilter,
+          magFilter: THREE.LinearFilter, depthBuffer: true });
+      }
+      var a = blendAmount(layer, s.m, dt);
+      var u = vid.pass.u;
+      u.uPic.value = vid.target.texture;
+      u.uVid.value = vid.tex;
+      u.uOp.value = Math.max(0, OPS.indexOf(vid.op));
+      u.uAmount.value = a;
+      u.uKeyLo.value = layer.key[0];
+      u.uKeyHi.value = layer.key[1];
+      u.uFloor.value = layer.floor;
+      // Cover the screen: the video's longer side is cropped.
+      // (A video that has gone keeps the shape of its last frame while it fades.)
+      if (!holding && layer.el.videoWidth && layer.el.videoHeight) vid.aspect = layer.el.videoWidth / layer.el.videoHeight;
+      var screenAspect = ctx.w / ctx.h;
+      u.uVidScale.value.set(screenAspect > vid.aspect ? 1 : screenAspect / vid.aspect,
+        screenAspect > vid.aspect ? vid.aspect / screenAspect : 1);
+      el.setAttribute('data-visualizer-blend', vid.op + ' ' + a.toFixed(3));
+      if (v && v.drawn) v.drawn(a);
+      return vid.pass;
+    }
+
     var id = '';
     var mode = null;
     /** The mode's parameters beyond the shared uniforms: uniform name -> parameter (bindings()). */
@@ -1680,8 +1836,16 @@
           var v = s.params[bound[u]];
           if (typeof v === 'number') ctx.U[u].value = v;
         });
+        var blend = blendBegin(s.video || null, s, a.dt);
+        // With a video the mode draws into the blend's target, then the blend draws to the screen.
         mode.frame(a, s);
+        var into = vid.target;
+        vid.target = null;
+        if (blend) blend.render(null);
+        // The flash governor's gain over the frame as the reader sees it, the video blended in:
+        // the meter reads the canvas, so the video is under the meter and the governor too.
         dim(s.m.gain);
+        vid.target = into;
       },
       /** Reads the frame on the canvas for the flash meter (static/js/viz-map.js), before the
        *  next is drawn. */
@@ -1690,6 +1854,7 @@
       remove: function () {
         if (mode) { try { mode.dispose(); } catch (e) { console.error('viz-gl: dispose ' + id, e); } }
         mode = null;
+        blendFree();
         if (eye) eye.drop();
         dimMat.dispose();
         specTex.dispose();
@@ -1752,6 +1917,8 @@
     modes: function () { return IDS.slice(); },
     mount: mount,
     define: define,
+    /** The ops the video blend pass implements (data/visualizer.json "video" blends name one). */
+    ops: function () { return OPS.slice(); },
     // What a family file builds with: the shared GLSL (PRELUDE and its helpers, the feedback
     // buffer's FEED, the bloom), the passes and targets, the kinds of picture, the harmonies.
     kit: {

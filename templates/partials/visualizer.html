@@ -29,6 +29,9 @@
 <div id="visualizer-full" hidden tabindex="-1" role="dialog" aria-modal="false" aria-label="{{ l["viz.region"] }}" data-i18n-aria-label="viz.region" data-controls="shown" class="group fixed inset-0 z-[35] bg-black outline-none data-[controls=hidden]:cursor-none">
   <div data-visualizer-stage class="absolute inset-0"></div>
   <p data-viz-live class="sr-only" aria-live="polite"></p>
+  {#- A projector's output waiting to start a camera or a shared screen: they start only at a
+      gesture in this window (static/js/viz-video.js gesture), and this says so (and is one). -#}
+  <button type="button" data-viz-video-resume hidden class="absolute bottom-6 left-1/2 z-10 inline-flex min-h-10 -translate-x-1/2 items-center gap-1.5 rounded-full bg-primary-600 px-4 py-2 text-sm font-medium text-white shadow-2xl shadow-black/50 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-300" data-i18n="viz.video.resume_camera">{{ l["viz.video.resume_camera"] }}</button>
   <div data-viz-cluster class="pointer-events-none absolute left-0 top-0 flex max-w-full flex-col items-start gap-2 p-3 transition-opacity duration-500 group-data-[controls=hidden]:opacity-0 sm:p-4">
     <div class="pointer-events-auto flex items-center gap-0.5 rounded-full bg-gray-900/70 p-1 shadow-2xl shadow-black/50 ring-1 ring-white/15 backdrop-blur-md group-data-[controls=hidden]:pointer-events-none">
       <button type="button" data-viz-settings aria-expanded="false" aria-controls="visualizer-settings" class="{{ round }}" aria-label="{{ l["viz.settings"] }}" data-i18n-aria-label="viz.settings" title="{{ l["viz.settings"] }}" data-i18n-title="viz.settings">
@@ -140,6 +143,53 @@
         <p data-viz-status data-i18n="viz.status_clock" class="mt-2 text-xs text-gray-300">{{ l["viz.status_clock"] }}</p>
         <p data-viz-fallback hidden class="mt-2 text-xs text-amber-300" data-i18n="viz.fallback">{{ l["viz.fallback"] }}</p>
       </div>
+      {#- The reader's own video (data/visualizer.json "video", static/js/viz-video.js): an input
+          (asked for only on a click; files are never uploaded), the blend and its live controls,
+          and the opt-in overlay of the picture over the YouTube player, labelled with what it
+          does. -#}
+      <div data-viz-video-box>
+        <p id="viz-video-label" class="mb-1 text-xs font-semibold uppercase tracking-wider text-gray-400" data-i18n="viz.video">{{ l["viz.video"] }}</p>
+        <p class="mb-2 text-xs text-gray-400" data-i18n="viz.video.intro">{{ l["viz.video.intro"] }}</p>
+        <div role="radiogroup" aria-labelledby="viz-video-label" class="flex flex-wrap gap-1.5">
+          {%- for i in vz.video.inputs %}
+          <button type="button" role="radio" data-viz-video-input="{{ i.id }}" aria-checked="false" class="{{ chip }} text-sm font-medium" title="{{ l[i.doc] }}" data-i18n-title="{{ i.doc }}"><span data-i18n="viz.video.input.{{ i.id }}">{{ l["viz.video.input." ~ i.id] }}</span></button>
+          {%- endfor %}
+          <button type="button" role="radio" data-viz-video-input="" aria-checked="true" class="{{ chip }} text-sm font-medium" data-i18n="viz.video.input.none">{{ l["viz.video.input.none"] }}</button>
+        </div>
+        <input type="file" data-viz-video-files accept="video/*" multiple hidden tabindex="-1" aria-hidden="true">
+        {#- The cameras, once the browser names them (shown when there is a choice). -#}
+        <div data-viz-cameras-box hidden class="mt-3">
+          <p id="viz-cameras-label" class="mb-1.5 text-[11px] font-medium uppercase tracking-wider text-gray-400" data-i18n="viz.video.cameras">{{ l["viz.video.cameras"] }}</p>
+          <div data-viz-cameras role="radiogroup" aria-labelledby="viz-video-label viz-cameras-label" class="flex flex-wrap gap-1.5"></div>
+          <template data-viz-camera-chip>
+            <button type="button" role="radio" aria-checked="false" class="{{ chip }} text-sm font-medium"></button>
+          </template>
+        </div>
+        <p id="viz-blends-label" class="mb-1.5 mt-3 text-[11px] font-medium uppercase tracking-wider text-gray-400" data-i18n="viz.video.blends">{{ l["viz.video.blends"] }}</p>
+        <div role="radiogroup" aria-labelledby="viz-video-label viz-blends-label" class="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+          {%- for b in vz.video.blends %}
+          <button type="button" role="radio" data-viz-video-blend="{{ b.id }}" aria-checked="{% if b.id == vz.video.default %}true{% else %}false{% endif %}" class="{{ chip }}">
+            <span class="block text-sm font-medium" data-i18n="viz.video.blend.{{ b.id }}">{{ l["viz.video.blend." ~ b.id] }}</span>
+            <span class="mt-0.5 line-clamp-2 block text-[11px] leading-snug opacity-80 [@media(max-height:720px)]:hidden" data-i18n="{{ b.doc }}">{{ l[b.doc] }}</span>
+          </button>
+          {%- endfor %}
+        </div>
+        <div class="mt-3 grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+          {%- for name, p in vz.video.params %}
+          <div>
+            <div class="flex items-baseline justify-between text-sm text-gray-200"><label for="viz-video-{{ name }}" data-i18n="viz.video.param.{{ name }}">{{ l["viz.video.param." ~ name] }}</label><output id="viz-video-{{ name }}-value" for="viz-video-{{ name }}" data-viz-video-value="{{ name }}" class="text-xs tabular-nums text-gray-300">{{ p.default }}</output></div>
+            <input type="range" id="viz-video-{{ name }}" aria-describedby="viz-video-{{ name }}-value" data-viz-video-param="{{ name }}" min="{{ p.min }}" max="{{ p.max }}" step="{{ p.step }}" value="{{ p.default }}" class="block h-10 w-full cursor-pointer accent-primary-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400">
+          </div>
+          {%- endfor %}
+        </div>
+        <p data-viz-video-status data-i18n="viz.video.status_none" aria-live="polite" class="mt-2 text-xs text-gray-300">{{ l["viz.video.status_none"] }}</p>
+        <label class="mt-3 flex min-h-10 cursor-pointer items-center gap-3">
+          <input type="checkbox" data-viz-player-overlay-switch aria-describedby="viz-player-overlay-note" class="peer sr-only">
+          <span class="{{ toggle }}" aria-hidden="true"></span>
+          <span class="text-sm text-gray-200" data-i18n="viz.video.overlay">{{ l["viz.video.overlay"] }}</span>
+        </label>
+        <p id="viz-player-overlay-note" class="mt-1 text-xs text-amber-300" data-i18n="viz.video.overlay_note">{{ l["viz.video.overlay_note"] }}</p>
+      </div>
       {#- Everything the picture can do, documented from the same data (templates/visualizer-docs.html). -#}
       <a href="{{ get_url(path="@/pages/visualizer.md", lang=lang) }}" data-viz-docs data-follows-page="viz-docs-settings" class="inline-flex min-h-10 items-center text-sm font-medium text-primary-300 underline-offset-2 hover:underline focus:outline-none focus:ring-2 focus:ring-primary-400" data-i18n="viz.docs_link">{{ l["viz.docs_link"] }}</a>
     </div>
@@ -194,3 +244,9 @@
     </div>
   </section>
 </div>
+{#- The opt-in overlay (static/js/viz-video.js): the part of the picture under the YouTube player,
+    laid over it with the blend and opacity of data/visualizer.json "video".overlay, letting the
+    pointer through so the player stays usable. Hidden unless the reader switched it on while the
+    picture is open (never by a link); above the video panel (40), under the bar (50) and the
+    toast (60). -#}
+<div id="viz-player-overlay" hidden aria-hidden="true" class="pointer-events-none fixed left-0 top-0 z-[45] overflow-hidden transition-opacity duration-[400ms] ease-linear" style="mix-blend-mode: {{ vz.video.overlay.blend }}; opacity: 0;"><canvas class="block h-full w-full"></canvas></div>

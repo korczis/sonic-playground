@@ -94,6 +94,18 @@ DYNAMIC = {
     "viz.mode.": [m["id"] for m in VIZ["modes"]], "viz.hint.": [m["id"] for m in VIZ["modes"]],
     "viz.param.": VIZ_PARAMS, "viz.param_doc.": VIZ_PARAMS,
     "viz.group.": list(VIZ["groups"]),
+    # The reader's own video (data/visualizer.json "video"): its inputs, blends, controls and keys,
+    # each named and documented.
+    "viz.video.input.": [i["id"] for i in VIZ["video"]["inputs"]],
+    "viz.video.input_doc.": [i["id"] for i in VIZ["video"]["inputs"]],
+    "viz.video.blend.": [b["id"] for b in VIZ["video"]["blends"]],
+    "viz.video.blend_doc.": [b["id"] for b in VIZ["video"]["blends"]],
+    "viz.video.param.": list(VIZ["video"]["params"]),
+    "viz.video.key.": [k["action"] for k in VIZ["video"]["keys"]],
+    # The input's status line (static/js/viz-video.js status()), its key chosen at run time.
+    "viz.video.status_": ["none", "waiting", "waiting_camera", "p5", "file", "camera", "capture"],
+    # The output window's start control (static/js/viz-video.js sync), for what it waits to start.
+    "viz.video.resume_": ["camera", "capture"],
     # The hidden controls, overlays and show model (data/visualizer.json, data/visualizer-sets.json):
     # each action's, overlay's, set's, transition's and URL key's words, rendered from the data by
     # static/js/viz-hud.js, static/js/viz-overlay.js, templates/visualizer-docs.html and

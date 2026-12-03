@@ -86,7 +86,9 @@
     html.setAttribute('data-viz-output', '');
     SA.remote(true);
     // The first click or key fills the screen; after that only Escape (the browser's) leaves it.
-    var gesture = function () { fill(); };
+    // A capture the controller shares is asked for here too, on the same gesture (a browser shares
+    // a screen only on a gesture in the window that asks; static/js/viz-video.js).
+    var gesture = function () { fill(); if (window.SonicVizVideo) window.SonicVizVideo.gesture(); };
     window.addEventListener('pointerdown', gesture);
     window.addEventListener('keydown', gesture);
     document.addEventListener('fullscreenchange', function () {
@@ -114,8 +116,9 @@
   var cueSeen = 0;
   /**
    * The controller's state, followed by the output: its overlays, a new cue's transition (played
-   * here as there, so both screens change together), else its mode and live controls.
-   * @param {{mode: string, params: Record<string, number>, cycle: boolean, overlays?: string[], cue?: VizCue | null, track?: {artist: string, title: string} | null}} d
+   * here as there, so both screens change together), else its mode and live controls; and the
+   * video, which the output opens itself (static/js/viz-video.js follow).
+   * @param {{mode: string, params: Record<string, number>, cycle: boolean, overlays?: string[], cue?: VizCue | null, track?: {artist: string, title: string} | null, video?: SonicVizVideoState}} d
    */
   function apply(d) {
     heard = d.track || null;
@@ -128,6 +131,8 @@
       var cue = set && set.cues[d.cue.index];
       if (cue) V.transition(d.cue.kind, cue.mode, cue.params || {}, d.cue.ms);
     }
+    // The video follows at once (static/js/viz-video.js follow), a transition or not.
+    if (d.video && window.SonicVizVideo) window.SonicVizVideo.follow(d.video);
     // While a transition plays its own mode change comes at its middle: the state sent meanwhile
     // waits for the next.
     if (V.transitioning()) return;
@@ -149,8 +154,9 @@
     var s = V.state();
     // While this window shows the picture it changes the mode and the output follows; closed, the
     // output walks the modes by itself.
+    var video = window.SonicVizVideo ? window.SonicVizVideo.state() : undefined;
     return { type: 'state', session: session, mode: s.mode, params: s.params, cycle: open ? false : s.cycle,
-      overlays: s.overlays, cue: s.cue, track: playing() };
+      overlays: s.overlays, cue: s.cue, track: playing(), video: video };
   }
   // The track is looked at twice a second while the output shows, and sent when it changed (the
   // player tells nobody; its state() is a copy, too large to take every frame). Only the track:
@@ -182,6 +188,7 @@
     };
   }
   V.onState(function () { if (out && channel) channel.postMessage(state()); });
+  if (window.SonicVizVideo) window.SonicVizVideo.onChange(function () { if (out && channel) channel.postMessage(state()); });
 
   /** The URL of the output: the site's root with the picture's keys. */
   function outputUrl() {
