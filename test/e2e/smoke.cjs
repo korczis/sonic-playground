@@ -3498,11 +3498,9 @@ async function shot(page, name) {
     await page.keyboard.press('Shift+P');
     check(await page.evaluate(() => !document.documentElement.hasAttribute('data-viz-bare')), 'projector (one screen): Shift+P does not start it');
     await page.keyboard.press('p');
-    // Bare and the fullscreen it asked for, granted: a player started while the request is still
-    // pending ends bare, and the fullscreen granted after it stays (static/js/viz-projector.js
-    // leaves only a fullscreen it is in). CI's slow runner set the player playing before the
-    // grant and the page stayed fullscreen (run 46949836676): that race is the projector's own,
-    // reported apart; this check asks for the order a person's key and media key come in.
+    // Bare and the fullscreen it asked for, granted, then the player: the order a person's key and
+    // media key come in. CI's slow runner set the player playing before the grant and the page
+    // stayed fullscreen (run 46949836676): that race is held open by the check after this one.
     await page.waitForFunction(() => document.documentElement.hasAttribute('data-viz-bare') && !!document.fullscreenElement,
       null, { timeout: 3000 }).catch(() => {});
     const byKey = await page.evaluate(() => document.documentElement.hasAttribute('data-viz-bare'));
@@ -3510,6 +3508,29 @@ async function shot(page, name) {
     await page.waitForFunction(() => !document.documentElement.hasAttribute('data-viz-bare') && !document.fullscreenElement, null, { timeout: 3000 }).catch(() => {});
     const played = await page.evaluate(() => !document.documentElement.hasAttribute('data-viz-bare') && !document.fullscreenElement);
     check(byKey && played, `projector (one screen): P starts it, a playing player ends it (${byKey}, ${played})`);
+    // The race of run 46949836676, held open: P's fullscreen request waits at a gate before the
+    // browser's own, the player starts meanwhile (bare ends with no fullscreen to leave), then
+    // the grant comes. The page must not stay fullscreen with bare off.
+    await page.evaluate(() => {
+      const html = document.documentElement;
+      html.setAttribute('data-player-state', 'paused');
+      const ask = Element.prototype.requestFullscreen;
+      window.__race = { entered: 0 };
+      document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) window.__race.entered += 1; });
+      html.requestFullscreen = (o) => new Promise((done) => { window.__race.grant = () => done(ask.call(html, o)); });
+    });
+    await page.keyboard.press('p');
+    const raceState = () => ({ bare: document.documentElement.hasAttribute('data-viz-bare'), fs: !!document.fullscreenElement,
+      asked: typeof window.__race.grant === 'function', entered: window.__race.entered });
+    const pending = await page.evaluate(raceState);
+    await page.evaluate(() => document.documentElement.setAttribute('data-player-state', 'playing'));
+    const ended = await page.evaluate(raceState);
+    await page.evaluate(() => { delete document.documentElement.requestFullscreen; window.__race.grant(); });
+    await page.waitForFunction(() => window.__race.entered > 0 && !document.fullscreenElement, null, { timeout: 3000 }).catch(() => {});
+    const granted = await page.evaluate(raceState);
+    check(pending.bare && !pending.fs && pending.asked && !ended.bare && !ended.fs && granted.entered > 0 && !granted.fs && !granted.bare,
+      `projector (one screen): a player started while P's fullscreen is pending ends it, the late grant is left (${JSON.stringify({ pending, ended, granted })})`);
+    if (granted.fs) await page.evaluate(() => document.exitFullscreen());
     // Closing the picture ends it too; a remembered input is the one heard.
     await page.evaluate(() => { document.documentElement.setAttribute('data-player-state', 'paused'); window.SonicProjector.bare(true); });
     await page.evaluate(() => window.SonicVisualizer.close());

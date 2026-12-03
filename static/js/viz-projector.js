@@ -213,6 +213,16 @@
   // An exit from fullscreen this module asked for and the browser has not finished: a fullscreen
   // still showing then is not one bare fills (a bare started at once must not end on its event).
   var exiting = false;
+  // A fullscreen bare asked for that the browser has not yet shown, and whether bare ended
+  // meanwhile: a player started before the grant leaves that fullscreen once it shows, else the
+  // page stayed fullscreen with bare off (CI run 46949836676). The grant resolves fill() a frame
+  // before its fullscreenchange; the exit waits for the event, the end of the browser's entry.
+  var asking = false;
+  var leaveOnGrant = false;
+  function leave() {
+    exiting = true;
+    document.exitFullscreen().catch(function () { exiting = false; });
+  }
   /** @param {boolean} on */
   function bare(on) {
     if (on === isBare) return;
@@ -221,10 +231,12 @@
     html.toggleAttribute('data-viz-bare', on);
     wake(on);
     if (!on) {
-      if (document.fullscreenElement) { exiting = true; document.exitFullscreen().catch(function () { exiting = false; }); }
+      if (document.fullscreenElement) leave();
+      else if (asking) leaveOnGrant = true;
       V.notify();
       return;
     }
+    leaveOnGrant = false;
     if (!V.mode()) V.open();
     // A playing video is never hidden: it pauses first.
     if (html.getAttribute('data-player-state') === 'playing' && window.SonicPlayer) window.SonicPlayer.toggle();
@@ -235,12 +247,22 @@
         V.say(Sonic.t('viz.denied'), true);
       });
     }
-    fill();
+    if (!document.fullscreenElement) {
+      asking = true;
+      // A refused request (or no Fullscreen API) shows nothing: no grant is awaited any more.
+      fill().then(function () { if (!document.fullscreenElement) asking = leaveOnGrant = false; });
+    }
     V.notify();
   }
   document.addEventListener('fullscreenchange', function () {
-    if (!isBare) return;
+    // An exit is finished whoever asked for it: a flag left set would keep a later bare from
+    // ending on Escape.
     if (!document.fullscreenElement) exiting = false;
+    else if (asking) {
+      asking = false;
+      if (leaveOnGrant) { leaveOnGrant = false; leave(); return; }
+    }
+    if (!isBare) return;
     if (document.fullscreenElement) bareFilled = true;
     else if (bareFilled) bare(false);
   });
