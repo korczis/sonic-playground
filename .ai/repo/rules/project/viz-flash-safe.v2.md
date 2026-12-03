@@ -97,7 +97,11 @@ offered, and the look check the dimming bent (moves with the music) reports inst
   that window. It is judged at every rate (the governor is what is measured), report-only while
   `GOVERNOR_SHARE_BLOCKING` is false; a mode it reads over the line is a withhold candidate,
   never a check to quiet. Above the line, a look check the governor's dimming bends reads the
-  gain over its own window and reports, not judges, where the gain fell under 0.9.
+  gain over its own window and reports, not judges, where the gain fell under 0.9. A blind
+  meter's cut (gain 0.35, depth 0) is the fail-closed answer to no reading, not a hold for
+  flashes: it is left out of the share. A mode blind for more than half its window is unread,
+  never a pass; unread at 30 fps or more it fails (reef drew at 3 fps on CI's run 46990313313
+  and sat at the blind floor for its whole window, a speed defect, not a flash one).
 - No smoke loop judges a withheld mode. A loop over modes judges the offered set
   (`SonicVisualizer.modes()`), or reads the whole registry (`SonicVizGL.modes()`, viz-conf's
   `modes`) beside the withheld list and reports a withheld mode as a note. A read of the whole

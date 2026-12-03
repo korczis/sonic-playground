@@ -25,7 +25,10 @@ NEEDS = [
     (r"!withheld\.includes\(m\)", "no withheld mode measured"),
     (r"window\.SonicVisualizer\.map\(\)\.gain", "the governor's gain"),
     (r"performance\.now\(\) - t0", "a window measured by the clock, not in frames"),
-    (r"g < 0\.5\)", "the gain line, half"),
+    (r"x\.g < 0\.5\)", "the gain line, half"),
+    (r"filter\(\(x\) => !x\.blind\)", "a blind meter's cut left out of the share"),
+    (r"unread > 0\.5", "a mode blind for most of the window is unread, never a pass"),
+    (r"r\.fps >= 30\) check\(false", "unread at a rule rate fails"),
     (r"low <= 0\.5", "the time line, at most half the window"),
     (r"fps over the window", "the rate the stage drew at over the window, in the verdict"),
     (r"check\(low <= 0\.5, said\)", "the blocking path"),
@@ -69,6 +72,10 @@ class GovernorShareMeasured(unittest.TestCase):
         text = SMOKE.read_text(encoding="utf-8").replace("check(low <= 0.5, said)",
                                                          "check(low <= 0.8, said)")
         self.assertTrue(any("blocking path" in p for p in problems(text)))
+
+    def test_it_refuses_counting_blind_reads_as_a_pass(self):
+        text = SMOKE.read_text(encoding="utf-8").replace("if (unread > 0.5) {", "if (false) {")
+        self.assertTrue(any("unread, never a pass" in p for p in problems(text)))
 
     def test_it_refuses_a_missing_function(self):
         self.assertIn("the function governorShares is missing", problems("const x = 1;\n"))
