@@ -4977,8 +4977,12 @@ async function shot(page, name) {
       // viz-gl.js adapt() holds 0.85 of 1080p only where the GPU draws near 60 fps.
       await judgeAtRate(page, { minFps: 55, fps: fps, ok: rows >= 0.85 * 1080,
         said: `club-sim: ${mode} draws at 0.85 of 1080p or more (${rows} rows at ${fps} fps)` });
-      check(loud > quiet * 1.5 && loud > 0.012,
-        `club-sim: ${mode} moves with the music at react 1, 124 bpm (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, ${fps} fps)`);
+      // Judged from 10 fps: at 4 fps the picture moves once in each 250 ms sample and the analysis
+      // hears few onsets (ANALYSIS_FPS), so the music's motion and the resting drift read alike
+      // (0.0046-0.0081 a cell with the music, 0.0035-0.0054 in silence, 2026-12-03); at 15 fps it
+      // passed for all five.
+      await judgeAtRate(page, { minFps: 10, fps: fps, ok: loud > quiet * 1.5 && loud > 0.012,
+        said: `club-sim: ${mode} moves with the music at react 1, 124 bpm (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, ${fps} fps)` });
       check(dark <= 4 && luma < 0.35,
         `club-sim: ${mode} on a projector: black stays black, never washed out (darkest tenth ${dark}/255, the most mean luminance of three loud frames ${luma.toFixed(3)} at its brightest setting, ${size})`);
       check(errors.length === before, `club-sim: ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
