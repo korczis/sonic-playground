@@ -4799,8 +4799,9 @@ async function shot(page, name) {
     // 124 bpm, react 1: the engine, the resolution, the motion, the projector's contract.
     const a = await open(browser, at('404.html'), hd, 'dark');
     // The family and each mode's p5 fallback. A mode withheld for photosensitivity (data/visualizer.json
-    // safety.withheld) runs too, so its lines are, and its readings are reported, never judged;
-    // a console error fails for it as for any mode.
+    // safety.withheld) runs too, so its lines are. What its picture reads, and which engine or
+    // fallback draws it, is reported, never judged (see()). A console error and GPU memory left
+    // behind fail for it as for any mode: they are checked on their own, never through see().
     const vizConf = await a.page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent));
     const heldModes = (vizConf.safety || {}).withheld || {};
     const family = vizConf.modes.filter((m) => m.pack === 'sim');
@@ -4942,13 +4943,15 @@ async function shot(page, name) {
       if (mode === 'mapping') {
         await page.evaluate(({ s, ms }) => new Promise((done) => {
           const w = /** @type {any} */ (window);
-          w.__chase = { steps: [], found: new Map(), frames: [] };
+          w.__chase = { steps: [], found: new Map(), frames: [], said: [] };
           const seen = new MutationObserver(() => w.__chase.steps.push(performance.now() / 1000));
           seen.observe(document.querySelector(s), { attributeFilter: ['data-viz-step'] });
           const t0 = performance.now();
           const tick = () => {
             w.__chase.frames.push(performance.now() / 1000);
-            w.SonicVisualizer.analysis().onsets.forEach((o) => { if (o.name === 'kick') w.__chase.found.set(o.t, o.t); });
+            const an = w.SonicVisualizer.analysis();
+            w.__chase.said.push(an.bpm);
+            an.onsets.forEach((o) => { if (o.name === 'kick') w.__chase.found.set(o.t, o.t); });
             if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
             seen.disconnect();
             done(undefined);
@@ -4957,13 +4960,17 @@ async function shot(page, name) {
         }), { s: sel, ms: 8000 });
         const got = await page.evaluate(() => {
           const c = /** @type {any} */ (window).__chase, f = c.frames;
-          return { steps: c.steps, found: [...c.found.values()], from: f[0], to: f[f.length - 1], n: f.length,
-            frame: Math.max(...f.slice(1).map((t, k) => t - f[k])), kicks: window.__music.kicks };
+          return { steps: c.steps, found: [...c.found.values()], frames: f, said: c.said, from: f[0],
+            to: f[f.length - 1], kicks: window.__music.kicks };
         });
-        const v = judgeChase({ ...got, beat: 60 / 124, played: got.kicks.filter((k) => k >= got.from && k <= got.to) });
-        const chaseFps = (got.n - 1) / (got.to - got.from);
-        const said = `club-sim: mapping's chase steps on the kick (${v.judged ? v.said : v.why}; ${chaseFps.toFixed(0)} fps, the longest frame ${(got.frame * 1000).toFixed(0)} ms)`;
-        await judgeAtRate(page, { fps: chaseFps, unless: v.judged ? (mode in heldModes ? WITHHELD : '') : 'not judged', ok: !!v.ok, said });
+        const v = judgeChase({ ...got, bpm: 124, played: got.kicks.filter((k) => k >= got.from && k <= got.to) });
+        const chaseFps = (got.frames.length - 1) / (got.to - got.from);
+        const held = mode in heldModes ? WITHHELD : '';
+        // The analysis itself: below EVERY_HIT_FPS it misses some hits, so there it is reported.
+        await judgeAtRate(page, { minFps: EVERY_HIT_FPS, fps: chaseFps, unless: held, ok: v.analysis.ok,
+          said: `club-sim: the analysis hears mapping's kicks (${v.analysis.said}; ${chaseFps.toFixed(0)} fps)` });
+        const said = `club-sim: mapping's chase steps on the kick (${v.judged ? v.said : v.why}; ${chaseFps.toFixed(0)} fps)`;
+        await judgeAtRate(page, { fps: chaseFps, unless: v.judged ? held : 'not judged', ok: !!v.ok, said });
       }
       see(mode, drawn.shown === mode && drawn.engine === 'gl' && !drawn.fallback && drawn.defined && lit > 0.02,
         `club-sim: ${mode} draws on its own WebGL engine (${JSON.stringify(drawn)}, ${(lit * 100).toFixed(0)}% lit)`);
@@ -5004,6 +5011,7 @@ async function shot(page, name) {
     }
     await a.context.close();
     // 175 bpm, react 2: the harmony, the flashes, the cuts; then the GPU memory.
+    // The harmony is judged at every frame rate: it has no rate gate, and no measurement asks for one.
     const b = await open(browser, at('404.html'), hd, 'dark');
     const { page, errors } = b;
     await page.addInitScript(musicMic, { bpm: 175, chord: [0, 4, 7] });
@@ -5076,6 +5084,7 @@ async function shot(page, name) {
       await settle();
       held.push(await page.evaluate(() => window.SonicVisualizer.memory()));
     }
+    // A leak fails whichever mode it comes from, a withheld one too.
     check(held.every((h) => h && h.textures <= held[0].textures && h.geometries <= held[0].geometries),
       `club-sim: switching through all five and back leaves no GPU memory behind (${held.map((h) => h ? `${h.textures} textures, ${h.geometries} geometries` : 'none').join(' -> ')})`);
     check(errors.length === 0, `club-sim: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
@@ -5101,9 +5110,10 @@ async function shot(page, name) {
           plain.push(await nofloat.page.evaluate(() => `${window.SonicVisualizer.mode()}:${window.SonicVisualizer.shown()}:`
             + `${document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-fallback')}`));
         }
-        check(FLOAT.length === 2 && plain.join() === FLOAT.map((m) => `${m}:${SIM[m]}:true`).join() && nofloat.errors.length === 0,
-          `club-sim: without float targets fluid and particles are drawn by their p5 fallbacks (${plain.join(', ')})`
-          + `${nofloat.errors.length ? ': ' + nofloat.errors.join(' | ') : ''}`);
+        check(FLOAT.length === 2, `club-sim: two modes need float targets (${FLOAT.join(', ')})`);
+        FLOAT.forEach((m, k) => see(m, plain[k] === `${m}:${SIM[m]}:true`,
+          `club-sim: without float targets ${m} is drawn by its p5 fallback (${plain[k]})`));
+        check(nofloat.errors.length === 0, `club-sim (no float targets): no console error${nofloat.errors.length ? ': ' + nofloat.errors.join(' | ') : ''}`);
         await nofloat.context.close();
       })(),
       // A link naming a mode that needs float targets, the page's first choice, draws that mode
@@ -5130,8 +5140,9 @@ async function shot(page, name) {
         await slow.page.waitForFunction(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0) > 0, null, { timeout: 15000 }).catch(() => {});
         await slow.page.waitForTimeout(3500);
         const slowLit = await slow.page.evaluate(litShare, sel);
-        see('particles', slowLit > 0.01 && slow.errors.length === 0,
-          `club-sim: particles below 30 fps keep drawing on a smaller lattice (${(slowLit * 100).toFixed(0)}% lit)${slow.errors.length ? ': ' + slow.errors.join(' | ') : ''}`);
+        see('particles', slowLit > 0.01,
+          `club-sim: particles below 30 fps keep drawing on a smaller lattice (${(slowLit * 100).toFixed(0)}% lit)`);
+        check(slow.errors.length === 0, `club-sim (below 30 fps): no console error${slow.errors.length ? ': ' + slow.errors.join(' | ') : ''}`);
         await slow.context.close();
       })(),
       // The family file cannot load: each mode is drawn by its p5 fallback, and nothing but the
@@ -5149,8 +5160,8 @@ async function shot(page, name) {
             return `${window.SonicVisualizer.mode()}:${window.SonicVisualizer.shown()}:${stage.getAttribute('data-visualizer-engine')}:${stage.hasAttribute('data-visualizer-fallback')}`;
           }));
         }
-        check(seen.every((s, k) => s === `${ids[k]}:${SIM[ids[k]]}:p5:true`),
-          `club-sim: without its family file every mode is drawn by its p5 fallback (${seen.join(', ')})`);
+        ids.forEach((m, k) => see(m, seen[k] === `${m}:${SIM[m]}:p5:true`,
+          `club-sim: without its family file ${m} is drawn by its p5 fallback (${seen[k]})`));
         const other = lost.errors.filter((e) => !/js\/viz-sim\.js/.test(e));
         check(other.length === 0, `club-sim (no family file): no console error but the aborted request${other.length ? ': ' + other.join(' | ') : ''}`);
         await lost.context.close();
