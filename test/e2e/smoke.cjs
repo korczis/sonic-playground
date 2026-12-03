@@ -1479,6 +1479,40 @@ async function shot(page, name) {
     check(errors.length === 0, `visualiser (eye at its cap): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
+  // The limit is the picture's, not the reading's (create() frame(), meter() ahead()): the eye
+  // reads a frame two to four frames after it was drawn, so the governor cuts a strobe when the
+  // transitions read and those its pace puts after them reach six, before the meter has read the
+  // sixth. Cut on the reading alone, at a capped 30 fps a seventh transition got through (3.5
+  // flashes, main 1b6cf010). liquid read whole and at full gain, then window.__vizStrobe: on the
+  // frame the gain is first cut, the meter's ahead() reads six or more while it had read fewer.
+  // A part of shard 1: CI's coverage reading is shard 1's (scripts/coverage.mjs), and the onset
+  // read on screen ('viz flashes') runs in shard 4.
+  if (part('viz safety')) {
+    const { context, page, errors } = await open(browser, at(''), desktop, 'dark');
+    await page.evaluate(() => window.SonicVisualizer.open('liquid'));
+    await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid'
+      && window.SonicVisualizer.flashes().samples > 10 && window.SonicVisualizer.map().gain > 0.99,
+    null, { timeout: 15000 }).catch(() => {});
+    const cut = await page.evaluate(() => new Promise((done) => {
+      const V = window.SonicVisualizer, t0 = performance.now(), m0 = V.flashes().missed;
+      const frame = () => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0);
+      const f0 = frame();
+      window.__vizStrobe = true;
+      const tick = () => {
+        const g = V.map().gain, f = V.flashes(), s = (performance.now() - t0) / 1000;
+        if (g <= 0.36 || s > 3) {
+          done({ gain: g, ahead: f.ahead, of: f.aheadOf, blind: f.blind, missed: f.missed - m0, s, rate: (frame() - f0) / s });
+        } else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }));
+    await judgeAtRate(null, { fps: cut.rate, ok: cut.gain <= 0.36 && !cut.blind && cut.missed === 0 && cut.of < 6 && cut.ahead >= 6,
+      said: `visualiser (flash governor): a strobe is cut on its pace, before the meter has read the sixth transition `
+        + `(after ${cut.s.toFixed(2)} s: gain ${cut.gain.toFixed(2)}, ${cut.of} read, ${cut.ahead} by the next frame's read; `
+        + `blind ${cut.blind}, ${cut.missed} unread; ${cut.rate.toFixed(0)} fps over the window)` });
+    check(errors.length === 0, `visualiser (strobe, pace): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
   // The rest of an independent review's findings (2026-11-22), each checked end to end on a phone.
   if (part('viz')) {
     const t = catalog.tracks.find((x) => x.youtube && !x.video_gone);
@@ -5574,7 +5608,9 @@ async function shot(page, name) {
     // In the page: `ms` of the picture read every frame, and its flashes by both readings.
     // gamma: the same frames also read the old way (each cell's encoded bytes averaged, then made
     // linear), side by side, for a measurement that compares the two (SMOKE_FLASH_GAMMA=1).
-    const fieldFlashes = ({ sel, ms, gamma }) => new Promise((done) => {
+    // strobe: window.__vizStrobe is set to it once the first frame is read, so a strobe's onset
+    // is counted whole, from the picture before it.
+    const fieldFlashes = ({ sel, ms, gamma, strobe }) => new Promise((done) => {
       const GW = 64, GH = 48;
       const old = [];
       const g = document.createElement('canvas');
@@ -5710,6 +5746,7 @@ async function shot(page, name) {
       const tick = () => {
         frames.push(cells());
         T.push(performance.now() / 1000);
+        if (strobe && frames.length === 1) window.__vizStrobe = strobe;
         if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
         done({ frames: frames.length, top, first: Array.from(frames[0]), wcag: readings(GW, GH, 21, 16, 85),
           gamma: gamma ? readings(GW, GH, 21, 16, 85, old) : null });
@@ -5995,15 +6032,22 @@ async function shot(page, name) {
     // is never made, and a p5 picture then reads on the CPU, never blind.
     {
       const { context, page, errors } = await open(browser, 'about:blank', { width: 1024, height: 768 }, 'dark');
-      await page.addInitScript(() => { window.__vizStrobe = true; });
       await page.goto(at(''), { waitUntil: 'load' });
       await page.evaluate(() => window.SonicVisualizer.open('liquid'));
       await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid'
-        && window.SonicVisualizer.flashes().samples > 0, null, { timeout: 15000 }).catch(() => {});
-      // Its onset: the canvas read from the first reads of the strobe for 1.5 s. The gain is cut
-      // at once when the meter counts the limit (six transitions in a second), so at most three
-      // flashes get through in any one second, WCAG's limit, and then none.
-      const onset = await page.evaluate(fieldFlashes, { sel: '[data-visualizer-stage] canvas', ms: 1500 });
+        && window.SonicVisualizer.flashes().samples > 10 && window.SonicVisualizer.map().gain > 0.99,
+      null, { timeout: 15000 }).catch(() => {});
+      // Its onset: the canvas read for 1.5 s from the picture before the strobe, read and at full
+      // gain, which starts after the first frame read, so every transition of it is counted (begun
+      // with the page, it met a picture whose gain was not yet whole). The meter reads a frame
+      // two to four frames after it is drawn (eye() reads in pairs), so the governor cuts the gain
+      // when the transitions read and those the strobe's own pace puts after them reach the limit
+      // (six in a second) by the frame after the one it draws: at most three flashes get through,
+      // WCAG's limit, and then none. Cut only on the transitions read, it let a seventh through
+      // at a capped 30 fps once the reads were 100 ms late, a strobe's period: 3.5 flashes in 2 of
+      // 3 runs (main 1b6cf010, 2026-12-03), and counted from the first read, as it was, the check
+      // missed the first transitions the meter had already seen.
+      const onset = await page.evaluate(fieldFlashes, { sel: '[data-visualizer-stage] canvas', ms: 1500, strobe: true });
       await judgeAtRate(null, { fps: onset.frames / 1.5, ok: onset.wcag.concurrent <= 3 && onset.wcag.field <= 3,
         said: `visualiser (flash governor): a strobe's onset is cut at the limit (the canvas over its first 1.5 s: `
           + `${onset.wcag.concurrent}/${onset.wcag.field} flashes in the worst second, at most 3)` });

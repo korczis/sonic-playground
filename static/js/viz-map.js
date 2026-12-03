@@ -126,6 +126,7 @@
     var R = {
       field: 0, concurrent: 0, n: 0, peakField: 0, peakConcurrent: 0, samples: 0, ms: 0, at: 0,
       lag: 0, since: -Infinity, grid: [0, 0], window: [0, 0], need: 0, missed: 0, missAt: 0, low: 0,
+      ahead: 0, aheadOf: 0,
       cover: { drawn: 0, fed: 0, gap: 0, drawnGap: 0, slots: 0 },
     };
     // The eye's coverage: the times of the frames drawn and of the frames read, newest last, so
@@ -298,7 +299,36 @@
       E.fed = span(fT, fN, t); E.gap = spanGap;
       E.drawn = span(dT, dN, t); E.drawnGap = spanGap;
     }
+    /** The transitions window w of ring holds in the second up to t (s): those read that are
+     *  still in it, and those its own pace puts after the newest read. The pace is the mean
+     *  interval of the window's transitions in the second up to the last read, taken from four
+     *  on (two flashes): from two or three, a glint's rise and fall a frame apart made a pace of
+     *  a frame. */
+    function paced(ring, w, t) {
+      var k = 0, first = Infinity, newest = -Infinity, kept = 0;
+      for (var j = w * KEEP, e = j + KEEP; j < e; j++) {
+        var v = ring[j];
+        if (v > R.at - 1) { k++; first = Math.min(first, v); newest = Math.max(newest, v); }
+        if (v > t - 1) kept++;
+      }
+      return k < 4 ? kept : kept + Math.floor((t - newest) * (k - 1) / (newest - first));
+    }
+    /** The most transitions any window will hold in the second up to t (s, a frame not read
+     *  yet) if each goes on at its own pace: what the picture shows by then, where the reading
+     *  says what it showed up to the last frame read (create() frame()). Kept in the reading
+     *  as `ahead`, beside `aheadOf`, the transitions read when it was asked. */
+    function ahead(t) {
+      var most = R.n;
+      if (R.n >= 4) {
+        for (var w = 0, q = reads[0]; w < nx * ny; w++) {
+          most = Math.max(most, paced(q.wT, w, t), paced(q.sT, w, t));
+        }
+      }
+      R.ahead = most; R.aheadOf = R.n;
+      return most;
+    }
     return {
+      ahead: ahead,
       layout: layout, feed: feed, feedImage: feedImage, reading: R, drew: drew,
       /** A frame drawn at t that the eye could not read (its readback ring full at its cap): it
        *  counts as drawn and never fed, and the governor reads it as at the limit. */
@@ -330,6 +360,9 @@
 
   // The governor's gains of the last frames, 1 s and more at 240 fps.
   var GAINS = 512;
+  // The frames ahead the governor asks the meter's pace about: the frame it draws (read a frame
+  // later) and one more for the frames' unevenness (create() frame()).
+  var AHEAD = 2;
   function create() {
     var st = {
       fast: /** @type {Record<string, number>} */ ({}), long: /** @type {Record<string, number>} */ ({}),
@@ -447,7 +480,20 @@
       // Wary (below), the cut comes a transition earlier: a strobe going on through a change of
       // mode reached the next picture at full gain, and at a capped 30 fps, the eye's reads a
       // frame or two behind, 3.5 flashes got through in its first second.
-      if (n >= (st.wary > 0 ? 5 : 6) && st.gain > 0.35) { st.gain = 0.35; still = true; }
+      // The limit is the picture's, not the reading's: the eye reads a frame two to four frames
+      // after it was drawn (in pairs, a pair's read a frame or more after its readback) and the
+      // gain set from it is drawn on the next frame, so the cut is made when the transitions read
+      // and those each window's own pace puts after them reach the limit by the read of the frame
+      // after this one (meter() ahead(); AHEAD frames on, a frame of the frames' own unevenness
+      // spare). Cut on the transitions read alone, at a capped 30 fps those 100-133 ms were a 5 Hz
+      // strobe's half period, a seventh transition got through and the cut's own fall made an
+      // eighth: 3.5 flashes in 2 of 3 runs of the smoke test's onset check (main 1b6cf010), 4 in
+      // 19-40 of 40 phases of the strobe against the frames in a replay (test/viz_strobe.cjs),
+      // 11-25 at 44 and 30-40 at 24; at 60 the cut came 2-50 ms before the seventh. Now it cuts
+      // with four or five read and comes at least 100 ms (a whole transition) before the seventh
+      // at 24-60 fps, with a pair's read one or two frames late (2026-12-03).
+      var due = G.grid[0] && typeof a.t === 'number' ? Math.max(n, gauge.ahead(a.t + AHEAD * dt)) : n;
+      if (due >= (st.wary > 0 ? 5 : 6) && st.gain > 0.35) { st.gain = 0.35; still = true; }
       // Wary for 10 s after a picture flashed at the limit: its gain comes back only after a
       // second with no transition at all, and the first two transitions on the way back dim it
       // again. Coming back as soon as four or fewer remained, a strobing picture dimmed to 0.35
