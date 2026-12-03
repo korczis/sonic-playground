@@ -4663,14 +4663,19 @@ async function shot(page, name) {
     // is a swing of the mean linear luminance of 0.1 or more within 50 ms, a flash a pair of
     // opposing transitions, the most in any one second: 'viz flashes'), the largest share of the
     // cells whose colour changed by more than 0.2 from one frame to the next (a cut), and the
-    // projector's contract (the function's source handed in) at 2, 4, 6, 8 and 10 s.
+    // projector's contract (the function's source handed in) at 2, 4, 6, 8 and 10 s. A frame in
+    // which the flash governor cut its output gain at once (static/js/viz-map.js: to 0.35 at the
+    // limit or blind) dims every lit cell together: it is the governor's, not the mode's, and is
+    // left out of the cut (counted, `dimmed`); the flashes count every frame. Chroma at react 2
+    // holds the governor at depth 0, and a probe of 98357023 read its 35% cut on the frame the
+    // gain fell from 1 to 0.35 (mean luminance 0.041 -> 0.005, the composition unchanged).
     const window10 = ([s, src, shrinkSrc]) => new Promise((done) => {
       const measure = new Function(`return (${src})`)();
       const small = new Function(`return (${shrinkSrc})`)();
       const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
       const LUT = Array.from({ length: 256 }, (_, i) => lin(i / 255));
       const rows = [], samples = [];
-      let prev = null, cut = 0;
+      let prev = null, cut = 0, gainWas = 1, dimmed = 0;
       const t0 = performance.now();
       const tick = () => {
         const age = performance.now() - t0;
@@ -4680,7 +4685,10 @@ async function shot(page, name) {
           sum += 0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]];
           if (prev && Math.max(Math.abs(d[i] - prev[i]), Math.abs(d[i + 1] - prev[i + 1]), Math.abs(d[i + 2] - prev[i + 2])) > 51) changed++;
         }
-        if (prev) cut = Math.max(cut, changed / 576);
+        const gain = window.SonicVisualizer.map().gain;
+        if (prev && gain < gainWas - 0.05) dimmed++;
+        else if (prev) cut = Math.max(cut, changed / 576);
+        gainWas = gain;
         prev = d;
         rows.push([performance.now() / 1000, sum / 576]);
         if (age >= 2000 * (samples.length + 1) - 1 && samples.length < 4) samples.push(measure(s));
@@ -4701,7 +4709,7 @@ async function shot(page, name) {
         for (let n = 1; n < ev.length; n++) if (ev[n][1] !== ev[n - 1][1]) { pairs.push(ev[n][0]); n++; }
         let worst = 0;
         for (const p of pairs) worst = Math.max(worst, pairs.filter((q) => q >= p && q < p + 1).length);
-        done({ worst, swing, cut, frames: rows.length, samples });
+        done({ worst, swing, cut, dimmed, frames: rows.length, samples });
       };
       requestAnimationFrame(tick);
     });
@@ -4795,7 +4803,8 @@ async function shot(page, name) {
         // A wipe changes a few percent of the cells a frame; a cut, most of them. Judged for
         // chroma, whose fields recompose; the others sweep light across many cells at once, and
         // the LED wall's spectrum columns follow the music frame by frame: reported.
-        const saidCut = `club (stage): ${mode} recomposes by wipes, never a cut (at most ${(f.cut * 100).toFixed(0)}% of the cells changed colour in one frame)`;
+        const saidCut = `club (stage): ${mode} recomposes by wipes, never a cut (at most ${(f.cut * 100).toFixed(0)}% of the cells changed colour in one frame`
+          + `${f.dimmed ? `; ${f.dimmed} frame(s) the governor dimmed at once left out` : ''})`;
         if (mode === 'chroma') judged(f.cut < 0.35, saidCut, fps);
         else console.log(`note ${saidCut}: reported, not judged (light sweeps or a spectrum)`);
         // The LED wall's palette is split-complementary, like silk's (static/js/viz-stage.js), and
