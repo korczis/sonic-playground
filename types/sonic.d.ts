@@ -206,6 +206,14 @@ interface SonicFlashReading {
   samples: number; ms: number; at: number; lag: number; since: number; grid: number[];
   window: number[];
   need: number;
+  /** Frames an eye drew and could not read (its readback ring full at its cap), and the time
+   *  of the last (s): each reads as at the limit. */
+  missed: number; missAt: number;
+  /** The most transitions of swings of 0.08 in the last second (the wary governor's quiet). */
+  low: number;
+  /** The eye's coverage over the second up to the last read: frames drawn and fed to swing(),
+   *  the longest time between two reads and between two frames drawn (s), the ring's slots. */
+  cover: { drawn: number; fed: number; gap: number; drawnGap: number; slots: number };
 }
 
 interface SonicFlashMeter {
@@ -219,6 +227,10 @@ interface SonicFlashMeter {
   /** One whole frame of W x H RGBA bytes, read at its own pixels (each made linear). */
   feedImage(px: Uint8Array | Uint8ClampedArray, t: number, W: number, H: number): void;
   reading: SonicFlashReading;
+  /** A frame drawn at t (s) that an eye will read; slots its readback ring (0: unchanged). */
+  drew(t: number, slots: number): void;
+  /** A frame drawn at t that the eye could not read: unseen, at the limit. */
+  miss(t: number): void;
   cost(ms: number): void;
   /** A read of the frame drawn at t reached the meter at now (s): the eye's lag, allowed
    *  before it is blind (at most 1 s; frames before the last watch() count for nothing). */

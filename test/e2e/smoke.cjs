@@ -653,6 +653,9 @@ const ANALYSIS_FPS = 30;
 // a kick on every beat at 175 bpm under reduced motion 12 of 12 at 61, 10 of 12 at 45 (r2p3,
 // 2026-12-01).
 const EVERY_HIT_FPS = 50;
+// The kick detector judges a rise from the lowest level of the last 80 ms (viz-audio.js): a frame
+// longer than that lets a kick's whole attack pass unseen, a stall, not a miss of the analysis.
+const KICK_RISE_MS = 80;
 // The bar's phase is learnt from the kicks' accents, each the loudest level within 80 ms of its
 // onset: below this rate a kick is read a frame or more down its decay (some 10 dB at 20 fps,
 // over the 6 dB accent), kicks are missed for 2 s and the count restarts on another beat.
@@ -1417,6 +1420,62 @@ async function shot(page, name) {
     check(Number(dmax) === conf.safety.density_max && (density === undefined || density <= conf.safety.density_max),
       `visualiser safety: density stops at ${conf.safety.density_max} (slider max ${dmax}, set 2 reads ${density})`);
     check(errors.length === 0, `visualiser safety: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
+  // A frame the eye could not read reads as at the limit (rule viz-flash-safe). The governor: an
+  // unread frame handed to a calm picture's meter cuts its depth and gain on the next frame,
+  // while the meter is not blind. The eye: its readback ring capped at one slot
+  // (window.__vizEyeSlots) and every read held 0.67 s (window.__vizEyeLag, the fence latency of
+  // CI's software GPU), liquid draws more pairs than the ring holds, and each frame it cannot read
+  // is counted, never silently dropped (four slots, skipped when full, read 12 of 35 frames a
+  // second on CI, a review of main b104b60e, 2026-12-02).
+  if (part('viz safety')) {
+    const { context, page, errors } = await open(browser, at(''), desktop, 'dark');
+    await page.evaluate(() => window.SonicVisualizer.open('liquid'));
+    // Read, and at full gain again: a software GPU's first reads come 0.67 s late, the meter is
+    // blind until then and the gain comes back over seconds (CI read 0.63 at 10 reads).
+    await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid'
+      && window.SonicVisualizer.flashes().samples > 10 && window.SonicVisualizer.map().gain > 0.99,
+    null, { timeout: 15000 }).catch(() => {});
+    const cut = await page.evaluate(() => new Promise((done) => {
+      const V = window.SonicVisualizer, g0 = V.map().gain, t0 = performance.now();
+      V.meter().miss(t0 / 1000);
+      const tick = () => {
+        const m = V.map(), f = V.flashes();
+        if (m.gain <= 0.36 || performance.now() - t0 > 2000) {
+          done({ g0, gain: m.gain, depth: f.depth, blind: f.blind, missed: f.missed, ms: performance.now() - t0 });
+        } else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }));
+    check(cut.g0 > 0.99 && cut.gain <= 0.36 && cut.depth < 0.1 && !cut.blind && cut.missed >= 1,
+      `visualiser (flash governor): a frame the eye could not read cuts at once, as the limit does (gain `
+      + `${cut.g0.toFixed(2)} -> ${cut.gain.toFixed(2)}, depth ${cut.depth.toFixed(2)} after ${cut.ms.toFixed(0)} ms; `
+      + `blind ${cut.blind}, ${cut.missed} unread)`);
+    await page.evaluate(() => { window.__vizEyeSlots = 1; window.__vizEyeLag = 0.67; });
+    const a = await page.evaluate(() => window.SonicVisualizer.flashes());
+    await page.waitForTimeout(2500);
+    const b = await page.evaluate(() => window.SonicVisualizer.flashes());
+    // From 4 fps up a pair is drawn every 0.5 s or sooner, before one slot's 0.67 s read is back.
+    await judgeAtRate(null, { fps: b.cover.drawn, minFps: 4, ok: b.missed > a.missed && b.cover.fed < b.cover.drawn,
+      said: `visualiser (flash meter): an eye whose readback ring is full counts each frame it cannot read (`
+        + `${b.missed - a.missed} unread in 2.5 s; ${b.cover.fed} of ${b.cover.drawn} frames read in a second, `
+        + `one slot, reads held 0.67 s)` });
+    // Read whole again, the picture held at the limit for seconds comes back, wary: a quiet second
+    // at a swing of 0.08 first, then the gain only as far as the meter has seen (create() frame()).
+    await page.evaluate(() => { window.__vizEyeSlots = 0; window.__vizEyeLag = 0; });
+    const back = await page.evaluate(() => new Promise((done) => {
+      const V = window.SonicVisualizer, t0 = performance.now();
+      const tick = () => {
+        const g = V.map().gain;
+        if (g > 0.5 || performance.now() - t0 > 10000) done({ gain: g, s: (performance.now() - t0) / 1000, blind: V.flashes().blind });
+        else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }));
+    check(back.gain > 0.5 && !back.blind, `visualiser (flash governor): read whole again, a calm picture's gain comes back `
+      + `(above 0.5 after ${back.s.toFixed(1)} s, gain ${back.gain.toFixed(2)}, blind ${back.blind})`);
+    check(errors.length === 0, `visualiser (eye at its cap): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
   // The rest of an independent review's findings (2026-11-22), each checked end to end on a phone.
@@ -2597,7 +2656,7 @@ async function shot(page, name) {
       const right = seen.filter((b) => (b >= 86 && b <= 90) || (b >= 172 && b <= 178)).length;
       // The kicks of the last 4 s, each found within 250 ms of when it was played; the page's
       // rate over the whole window and over those 4 s, the slower of the two judging.
-      const k = await page.evaluate(() => {
+      const k = await page.evaluate((KICK_RISE_MS) => {
         const now = performance.now() / 1000;
         const found = window.SonicVisualizer.analysis().onsets.filter((o) => o.name === 'kick').map((o) => o.t);
         const played = window.__music.kicks.filter((t) => t > now - 4.3 && t < now - 0.3);
@@ -2606,13 +2665,24 @@ async function shot(page, name) {
         const span = now - w.t0 / 1000;
         const kicksRate = w.t.filter((t) => t / 1000 > now - 4.3 && t / 1000 < now - 0.3).length / 4;
         const picture = (Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0) - w.f0) / span;
-        return { played: played.length, found: played.filter((t) => found.some((f) => f - t > -0.01 && f - t < 0.25)).length,
-          rate: Math.min(w.t.length / span, kicksRate), picture };
-      });
+        // A kick missed while the page drew no frame for longer than the detector's rise window
+        // (the lowest level of the last 80 ms, viz-audio.js) fell into a stall: its attack came
+        // and went between two frames. Such a kick is counted apart, not as a miss: CI's run
+        // 46995079639 found 10 of 12 at 54 fps over the window, a rate an average of a stall hides.
+        const gaps = [];
+        for (let i = 1; i < w.t.length; i++) if (w.t[i] - w.t[i - 1] > KICK_RISE_MS) gaps.push([w.t[i - 1] / 1000, w.t[i] / 1000]);
+        const heard = (t) => found.some((f) => f - t > -0.01 && f - t < 0.25);
+        const stalled = played.filter((t) => !heard(t) && gaps.some(([a, b]) => b > t - 0.01 && a < t + 0.25));
+        const longest = w.t.reduce((m, t, i) => (i ? Math.max(m, t - w.t[i - 1]) : m), 0);
+        return { played: played.length - stalled.length, found: played.filter(heard).length, stalled: stalled.length,
+          longest, rate: Math.min(w.t.length / span, kicksRate), picture };
+      }, KICK_RISE_MS);
       // The picture draws at 24 fps here and the analysis at the page's rate; every hit asks for
       // EVERY_HIT_FPS over the window, so a slower page is reported, not judged.
-      const said = `visualiser: under reduced motion a kick on every beat at 175 bpm is heard as in motion: every kick found, the tempo 175 or 88 (${k.found} of ${k.played} kicks; ${seen.join(' ')}; the picture at ${k.picture.toFixed(0)} fps, the page at ${k.rate.toFixed(0)} over the window)`;
-      await judgeAtRate(page, { minFps: EVERY_HIT_FPS, fps: k.rate, ok: right >= 9 && k.found >= k.played - 1 && k.played >= 10, said });
+      const said = `visualiser: under reduced motion a kick on every beat at 175 bpm is heard as in motion: every kick found, the tempo 175 or 88 (${k.found} of ${k.played} kicks${k.stalled ? `, ${k.stalled} more lost in a stall` : ''}; ${seen.join(' ')}; the picture at ${k.picture.toFixed(0)} fps, the page at ${k.rate.toFixed(0)} over the window, its longest frame ${Math.round(k.longest)} ms)`;
+      // A window where stalls took a kick and left fewer than 10 to judge is reported, not judged.
+      const unless = k.stalled && k.played < 10 ? `${k.stalled} of the kicks fell in frames longer than ${KICK_RISE_MS} ms, ${k.played} left` : '';
+      await judgeAtRate(page, { minFps: EVERY_HIT_FPS, fps: k.rate, unless, ok: right >= 9 && k.found >= k.played - 1 && k.played >= 10, said });
     }
     check(errors.length === 0, `visualiser (analysis at ${label}): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -5057,10 +5127,12 @@ async function shot(page, name) {
       const from = await page.evaluate(pictureStats, sel);
       const loudWin = await moves();
       const loud = loudWin.cell;
-      // The flash governor's hold on the picture while it moved (1: none).
+      // The flash governor's hold on the picture while it moved (1: none), and its eye's reads:
+      // the frames read of those drawn in the second up to its last read, and whether it is blind.
       const held = await page.evaluate(() => {
         const f = window.SonicVisualizer.flashes && window.SonicVisualizer.flashes();
-        return f ? `depth ${f.depth.toFixed(2)}, gain ${window.SonicVisualizer.map().gain.toFixed(2)}` : '';
+        return f ? `depth ${f.depth.toFixed(2)}, gain ${window.SonicVisualizer.map().gain.toFixed(2)}`
+          + `${f.cover ? `, eye ${f.cover.fed}/${f.cover.drawn} frames read` : ''}${f.blind ? ', blind' : ''}` : '';
       });
       await page.evaluate((c) => window.__music.chord(c), i % 2 ? C : FIS);
       // The key is read over about 8 s and held against a newcomer for 2 s, and the palette turns
@@ -5218,6 +5290,13 @@ async function shot(page, name) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForTimeout(900);
       const music = await watchPicture();
+      // The flash governor's hold as it was watched with music, and the meter's count: a picture
+      // the governor holds moves less with the music, and the reason is in the line.
+      const gov = await page.evaluate(() => {
+        const f = window.SonicVisualizer.flashes();
+        return f ? `; governor depth ${f.depth.toFixed(2)}, gain ${window.SonicVisualizer.map().gain.toFixed(2)}, `
+          + `${f.n} transitions a second${f.blind ? ', blind' : ''}` : '';
+      });
       await page.evaluate(() => window.__music.gain(0));
       await page.waitForTimeout(1000);
       const quiet = await watchPicture();
@@ -5229,7 +5308,7 @@ async function shot(page, name) {
       const turned = await watchPicture();
       const moves = `visualiser (${mode}): the picture moves with the music (cell change `
         + `${music.moved.toFixed(4)} with music, ${quiet.moved.toFixed(4)} in silence, `
-        + `${music.rate.toFixed(0)} fps)`;
+        + `${music.rate.toFixed(0)} fps${gov})`;
       const colours = `visualiser (${mode}): the harmony colours it (mean hue ${music.hue.toFixed(3)} in ${chord ? 'C' : 'F#'}, ${turned.hue.toFixed(3)} in ${chord ? 'F#' : 'C'}, ${arc(music.hue, turned.hue).toFixed(3)} apart)`;
       // A mode withheld for photosensitivity (data/visualizer.json "safety") reaches no reader and
       // is being redesigned: its motion and colour are reported, as the WebGL modes' are. flux
@@ -5734,6 +5813,26 @@ async function shot(page, name) {
   // meter (SonicVisualizer.flashes()) reads the same picture on the same grid from the GPU: its
   // peaks agree with the readings made here within one flash, and it read something.
   if (part('viz flashes')) {
+    // In the page: the eye's coverage, read on every animation frame for `ms`: the least share of
+    // the frames drawn in a second that reached the meter, the most the longest time between two
+    // reads passed the longest between two frames drawn (s), the fewest frames drawn in a second
+    // (the window's own rate) and the most slots the readback ring held.
+    const eyeCover = (ms) => new Promise((done) => {
+      const t0 = performance.now(), w = { share: 1, excess: 0, gap: 0, drawn: Infinity, slots: 0, missed: 0 };
+      const tick = () => {
+        const f = window.SonicVisualizer.flashes(), e = f && f.cover;
+        if (e && e.drawn) {
+          w.share = Math.min(w.share, e.fed / e.drawn); w.excess = Math.max(w.excess, e.gap - e.drawnGap);
+          w.gap = Math.max(w.gap, e.gap); w.drawn = Math.min(w.drawn, e.drawn);
+          w.slots = Math.max(w.slots, e.slots); w.missed = f.missed;
+        }
+        if (performance.now() - t0 < ms) requestAnimationFrame(tick);
+        else done(Object.assign(w, { drawn: w.drawn === Infinity ? 0 : w.drawn }));
+      };
+      requestAnimationFrame(tick);
+    });
+    const covered = (c) => `${(c.share * 100).toFixed(0)}% of the frames read, the longest gap ${(c.gap * 1000).toFixed(0)} ms `
+      + `(${(c.excess * 1000).toFixed(0)} ms past the frames'), ${c.drawn} frames a second, ${c.slots} slots, ${c.missed} unread`;
     // In the page: `ms` of the picture read every frame, and its flashes by both readings.
     // gamma: the same frames also read the old way (each cell's encoded bytes averaged, then made
     // linear), side by side, for a measurement that compares the two (SMOKE_FLASH_GAMMA=1).
@@ -6190,7 +6289,63 @@ async function shot(page, name) {
       await judgeAtRate(null, { fps: seen.frames / 3, ok: seen.wcag.concurrent <= 2.5 && seen.wcag.field <= 2.5 && gain <= 0.4,
         said: `visualiser (flash governor): a strobing WebGL picture seen by its eye stays under the limit on screen (the `
           + `canvas ${seen.wcag.concurrent}/${seen.wcag.field} flashes a second, 5 drawn, at most 2.5; gain ${gain.toFixed(2)})` });
+      // Every frame it draws reaches the meter, in order, at the GPU's own fence latency: the
+      // readback ring grows to hold it. Where four slots were skipped when full, CI's software
+      // GPU (fences 0.67 s late) read 12 of 35 frames a second, with 440 ms between bursts.
+      const cover = await page.evaluate(eyeCover, 1500);
+      await judgeAtRate(null, { fps: cover.drawn, minFps: 4, ok: cover.share >= 0.95 && cover.excess <= 0.05 && cover.missed === 0,
+        said: `visualiser (flash meter): the eye reads every frame of a strobing WebGL picture (${covered(cover)})` });
       check(errors.length === 0, `visualiser (strobe): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+    // The negative control of the eye's coverage (a review of main b104b60e, 2026-12-02): every
+    // read held 0.67 s (window.__vizEyeLag, as CI's software GPU signals its fences) and liquid
+    // strobing 6.5 times a second. An eye that skipped a pair whenever its four slots were in
+    // flight read it in bursts of 8 frames and counted 1.5-2 transitions a second, never the
+    // limit of six, so only a blind spell ever cut it. Read whole, the meter reaches the limit
+    // and the governor cuts the gain there, on a frame it is not blind. And the canvas after the
+    // cut stays under the limit: wary, the governor once took a dimmed strobe's quiet at 0.1 for
+    // its end, brought the gain back, and the 0.67 s the meter learned it late let 4/4 flashes a
+    // second through (0/0 since the wary return reads the 0.08 quiet and the gain the meter has
+    // seen, 2026-12-03).
+    {
+      const { context, page, errors } = await open(browser, 'about:blank', { width: 1024, height: 768 }, 'dark');
+      await page.addInitScript(() => { window.__vizStrobe = 6.5; window.__vizEyeLag = 0.67; });
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.evaluate(() => window.SonicVisualizer.open('liquid'));
+      await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid'
+        && window.SonicVisualizer.flashes().samples > 0, null, { timeout: 15000 }).catch(() => {});
+      // Every frame for 3 s from the first read: the most transitions the meter counted in a
+      // second, and whether the gain was cut while it counted the limit and was not blind.
+      // The window's rate is the stage's own frames drawn over it.
+      const run = await page.evaluate(() => new Promise((done) => {
+        const V = window.SonicVisualizer, t0 = performance.now(), w = { most: 0, cut: false, rate: 0 };
+        const drawn = () => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0);
+        const f0 = drawn();
+        const tick = () => {
+          const f = V.flashes(), g = V.map().gain;
+          w.most = Math.max(w.most, f.n);
+          w.cut = w.cut || (f.n >= 6 && !f.blind && g <= 0.36);
+          if (performance.now() - t0 < 3000) requestAnimationFrame(tick);
+          else done(Object.assign(w, { rate: (drawn() - f0) / ((performance.now() - t0) / 1000) }));
+        };
+        requestAnimationFrame(tick);
+      }));
+      const seen = await page.evaluate(fieldFlashes, { sel: '[data-visualizer-stage] canvas', ms: 3000 });
+      const gain = await page.evaluate(() => window.SonicVisualizer.map().gain);
+      const cover = await page.evaluate(eyeCover, 1500);
+      await judgeAtRate(null, { fps: cover.drawn, minFps: 4, ok: cover.share >= 0.95 && cover.excess <= 0.05 && cover.missed === 0,
+        said: `visualiser (flash meter): with reads 0.67 s late the eye still reads every frame (${covered(cover)})` });
+      // Judged from 15 fps: a 6.5 Hz strobe changes every 77 ms, and a slower picture skips its
+      // halves (at 7 fps the frames alias it to a slow swing).
+      await judgeAtRate(null, { fps: run.rate, minFps: 15, ok: run.most >= 6 && run.cut,
+        said: `visualiser (flash governor): a 6.5 Hz strobe read through reads 0.67 s late reads above the cut and is `
+          + `governed (the meter counted ${run.most} transitions in a second, the cut is 6; the gain cut there while not `
+          + `blind: ${run.cut})` });
+      await judgeAtRate(null, { fps: seen.frames / 3, ok: seen.wcag.concurrent <= 2.5 && seen.wcag.field <= 2.5 && gain <= 0.4,
+        said: `visualiser (flash governor): a 6.5 Hz strobe read 0.67 s late stays under the limit on screen after the cut `
+          + `(the canvas ${seen.wcag.concurrent}/${seen.wcag.field} flashes a second, at most 2.5; gain ${gain.toFixed(2)})` });
+      check(errors.length === 0, `visualiser (strobe, late reads): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }
     {
@@ -6350,6 +6505,11 @@ async function shot(page, name) {
               + `the picture ${r.wcag.concurrent}/${r.wcag.field})` });
         }
       }
+      // The eye's reads per picture (read/drawn in the second up to its last read, the longest
+      // gap between reads): reported, the coverage a slow GPU leaves the meter.
+      console.log(`note visualiser (flash meter, ${kind}): the eye's reads per picture, read/drawn in a second `
+        + `(longest gap): ${of.map((r) => (r.meter && r.meter.cover ? `${r.mode} ${r.meter.cover.fed}/${r.meter.cover.drawn} `
+          + `(${(r.meter.cover.gap * 1000).toFixed(0)} ms)` : `${r.mode} -`)).join(', ')}`);
       // The meter read something wherever the picture flashed at all (a meter reading 0 agrees
       // with a still picture only); a picture that read no flash here asks nothing of it.
       const flashed = judged.filter((r) => r.wcag.concurrent + r.wcag.field >= 1);
@@ -6481,6 +6641,76 @@ async function shot(page, name) {
     check(errors.length === 0, `visualiser (flash governor): no console error${errs}`);
     await context.close();
   }
+  // How long the flash governor holds each offered mode under half its gain (rule
+  // project.viz-flash-safe): a mode it holds below 0.5 for more than half the time sits at the
+  // flash limit and is withheld, as pocket (share 0.98) and starlane (0.99) were (89f3a346,
+  // 5b265305); silk, held under 0.5 for 12-14% of 20 s at 44 fps and never at 60 or 30, stays
+  // (b104b60e). Each mode plays the ordinary setting's music (124 bpm, react 1, density 1) and its
+  // gain is read every 100 ms for 8 s of the clock, with the rate the stage drew at over that
+  // window. Judged at every rate: the governor is what is measured, at whatever rate it runs.
+  // Report-only on its first landing (GOVERNOR_SHARE_BLOCKING false, 2026-12-02: production had
+  // been red all day); SMOKE_GOVERNOR_BLOCKING=1 judges, SMOKE_GOVERNOR_MODES=<a,b> narrows.
+  const GOVERNOR_SHARE_BLOCKING = process.env.SMOKE_GOVERNOR_BLOCKING === '1';
+  const governorShares = async () => {
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
+    await context.grantPermissions(['microphone']);
+    await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
+    await page.goto(at(''), { waitUntil: 'load' });
+    await page.evaluate(() => window.SonicVisualizer.open('kaleido'));
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic'
+      && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 30000 }).catch(() => {});
+    // The offered modes, the withheld list beside them (a withheld mode is never judged here).
+    const { offered, withheld } = await page.evaluate(() => ({ offered: window.SonicVisualizer.modes(),
+      withheld: Object.keys((JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {}) }));
+    const only = process.env.SMOKE_GOVERNOR_MODES ? process.env.SMOKE_GOVERNOR_MODES.split(',') : null;
+    const modes = offered.filter((m) => !withheld.includes(m) && (!only || only.includes(m)));
+    const started = Date.now();
+    for (const mode of modes) {
+      await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); }, mode);
+      await page.waitForTimeout(1500);
+      const r = await page.evaluate((ms) => new Promise((done) => {
+        const st = document.querySelector('[data-visualizer-stage]');
+        const frame = () => Number(st.getAttribute('data-visualizer-frame') || 0);
+        const f0 = frame(), t0 = performance.now(), gains = [];
+        const id = setInterval(() => {
+          gains.push({ g: window.SonicVisualizer.map().gain,
+            blind: !!(window.SonicVisualizer.flashes() || {}).blind });
+          const t = performance.now() - t0;
+          if (t < ms) return;
+          clearInterval(id);
+          done({ gains, s: t / 1000, fps: (frame() - f0) / (t / 1000), shown: window.SonicVisualizer.shown() });
+        }, 100);
+      }), 8000);
+      // A blind meter's cut (gain 0.35, depth 0) is the fail-closed answer to no reading, not a
+      // hold for flashes: it is left out of the share, and a mode blind for most of the window is
+      // unread, never a pass; unread at a rule rate (30 fps or more) fails (sonic-playground-36,
+      // 2026-12-02: reef drew at 3 fps on CI and sat at the blind floor for its whole window).
+      const seen = r.gains.filter((x) => !x.blind);
+      const unread = 1 - seen.length / Math.max(1, r.gains.length);
+      const low = seen.filter((x) => x.g < 0.5).length / Math.max(1, seen.length);
+      const mean = r.gains.reduce((a, x) => a + x.g, 0) / Math.max(1, r.gains.length);
+      const tail = `(mean gain ${mean.toFixed(2)}, ${r.gains.length} reads, blind for `
+        + `${(unread * 100).toFixed(0)}%, ${r.fps.toFixed(0)} fps over the window`
+        + `${r.shown === mode ? '' : ', drawn by ' + r.shown})`;
+      if (unread > 0.5) {
+        const said = `visualiser (governor): ${mode} is read by the meter for at least half of `
+          + `${r.s.toFixed(1)} s at ${r.fps.toFixed(0)} fps ${tail}`;
+        if (GOVERNOR_SHARE_BLOCKING && r.fps >= 30) check(false, said);
+        else console.log(`REPORT unread at ${r.fps.toFixed(0)} fps: ${said}`);
+        continue;
+      }
+      const said = `visualiser (governor): ${mode} is held under gain 0.5 for ${(low * 100).toFixed(0)}% `
+        + `of its read ${r.s.toFixed(1)} s, at most 50% ${tail}`;
+      if (GOVERNOR_SHARE_BLOCKING) check(low <= 0.5, said);
+      else console.log(`REPORT ${said}`);
+    }
+    console.log(`visualiser (governor): ${modes.length} offered modes read in ${((Date.now() - started) / 1000).toFixed(0)} s`);
+    check(errors.length === 0, `visualiser (governor): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  };
+  if (part('viz flashes')) await governorShares();
   // The WebGL scale steps back up once a slow spell ends (round 2 pass 2, high 2): a frame was
   // calm only below 0.7 of the budget, 15.75 ms, under a 60 Hz frame's 16.7 ms, so the scale only
   // ever stepped down. Here 2.5 s of 40 ms frames (a busy main thread) take it down, and within
