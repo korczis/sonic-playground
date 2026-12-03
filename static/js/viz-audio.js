@@ -29,7 +29,8 @@
 //
 // Beyond the bands and the onsets, the musical dimensions a picture can follow, each clamped to
 // a documented range (types/sonic.d.ts) and smoothed so it does not flicker:
-//   stereo     balance and width from the two channels (a mono source reads as 0 and 0);
+//   stereo     balance and width from the two channels (a mono source reads as 0 and 0), and
+//              each channel's own waveform (an X-Y oscilloscope draws the one against the other);
 //   pitch      a 12-class chroma from a longer window, its dominant class, and the triad (key or
 //              chord colour) the last second matches, which changes only after holding 0.8 s;
 //   timbre     spectral flatness, the 85% rolloff and the brightness (the share above 1.5 kHz);
@@ -55,6 +56,7 @@
   /** @type {SonicVizAnalysis} */
   var A = {
     bands: new Float32Array(BANDS), wave: new Float32Array(256),
+    waveL: new Float32Array(256), waveR: new Float32Array(256),
     level: 0, bass: 0, mid: 0, high: 0, kick: 0, snare: 0, hat: 0, beat: false,
     flux: 0, centroid: 0, bpm: 0, phase: 0, energy: 0, t: 0, dt: 1 / 60, source: 'clock',
     balance: 0, width: 0, chroma: new Float32Array(12), pitch: 0, key: 0, minor: 0, keyStrength: 0,
@@ -833,6 +835,22 @@
     }
     dsp.dynDb = 10 * Math.log10(peak * n / sum);
     A.dynamics = unit(dsp.dynDb / 20);
+    // Each channel's waveform, 256 points over the analysers' window, every point the mean of its
+    // stretch (a box filter: point samples of 2048 alias every voice above 3 kHz into the figure),
+    // gained together like the mono waveform, so the balance between them stays.
+    var step = l.length / A.waveL.length, rms = 0;
+    for (var w = 0; w < A.waveL.length; w++) {
+      var lo = Math.floor(w * step), hi = Math.floor((w + 1) * step), ml = 0, mr = 0;
+      for (var q = lo; q < hi; q++) { ml += l[q]; mr += r[q]; }
+      A.waveL[w] = ml / (hi - lo);
+      A.waveR[w] = mr / (hi - lo);
+      rms += A.waveL[w] * A.waveL[w] + A.waveR[w] * A.waveR[w];
+    }
+    var wg = Math.min(6, 0.5 / Math.max(0.02, Math.sqrt(rms / (2 * A.waveL.length))));
+    for (var y = 0; y < A.waveL.length; y++) {
+      A.waveL[y] = Math.max(-1, Math.min(1, A.waveL[y] * wg));
+      A.waveR[y] = Math.max(-1, Math.min(1, A.waveR[y] * wg));
+    }
   }
 
   // The accent of a kick on the grid: its range's loudest level within 80 ms of the onset, in dB
@@ -984,6 +1002,9 @@
       var x = j / A.wave.length;
       A.wave[j] = gain * (Math.sin(x * 12 + drift * 3) * 0.6 + Math.sin(x * 31 - drift * 5) * 0.25)
         * (0.6 + A.kick * 0.8);
+      // The two channels: a slowly turning 3:2 Lissajous figure.
+      A.waveL[j] = gain * Math.sin(x * Math.PI * 6 + drift) * (0.7 + A.kick * 0.5);
+      A.waveR[j] = gain * Math.sin(x * Math.PI * 4 + drift * 1.3) * (0.7 + A.kick * 0.5);
     }
     A.phase = on ? (t * 2) % 1 : 0;
     A.bar = on ? (t * 2) % 4 / 4 : 0;

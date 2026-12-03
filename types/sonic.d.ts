@@ -114,6 +114,10 @@ interface SonicVizAnalysis {
   bands: Float32Array;
   /** 256 samples of the waveform, -1..1. */
   wave: Float32Array;
+  /** The left and the right channel's waveforms, 256 points each over the same window (each the
+   *  mean of its stretch), gained together, -1..1: an X-Y oscilloscope's two axes. A mono source
+   *  reads the same on both; the clock draws a 3:2 Lissajous figure. */
+  waveL: Float32Array; waveR: Float32Array;
   level: number; bass: number; mid: number; high: number;
   /** Onset envelopes: 1 on an onset in that range, decaying. */
   kick: number; snare: number; hat: number;
@@ -422,7 +426,11 @@ interface Window {
     bare(on: boolean): boolean;
     projecting(): boolean;
     stop(): void;
+    /** The track that plays (an output window: the controller's), or null. */
+    playing(): { artist: string; title: string } | null;
   };
+  /** The data family (static/js/viz-data.js): what its marquee set in type last, and how often. */
+  SonicVizData?: { marquee(): { lines: string[]; made: number } };
   SonicVisualizer: {
     /** A copy of the full screen's shared signals, or null while it is closed. */
     map(): SonicVizMap | null;
