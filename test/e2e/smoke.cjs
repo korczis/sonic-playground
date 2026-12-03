@@ -4994,6 +4994,13 @@ async function shot(page, name) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForTimeout(900);
       const music = await watchPicture();
+      // The flash governor's hold as it was watched with music, and the meter's count: a picture
+      // the governor holds moves less with the music, and the reason is in the line.
+      const gov = await page.evaluate(() => {
+        const f = window.SonicVisualizer.flashes();
+        return f ? `; governor depth ${f.depth.toFixed(2)}, gain ${window.SonicVisualizer.map().gain.toFixed(2)}, `
+          + `${f.n} transitions a second${f.blind ? ', blind' : ''}` : '';
+      });
       await page.evaluate(() => window.__music.gain(0));
       await page.waitForTimeout(1000);
       const quiet = await watchPicture();
@@ -5005,7 +5012,7 @@ async function shot(page, name) {
       const turned = await watchPicture();
       const moves = `visualiser (${mode}): the picture moves with the music (cell change `
         + `${music.moved.toFixed(4)} with music, ${quiet.moved.toFixed(4)} in silence, `
-        + `${music.rate.toFixed(0)} fps)`;
+        + `${music.rate.toFixed(0)} fps${gov})`;
       const colours = `visualiser (${mode}): the harmony colours it (mean hue ${music.hue.toFixed(3)} in ${chord ? 'C' : 'F#'}, ${turned.hue.toFixed(3)} in ${chord ? 'F#' : 'C'}, ${arc(music.hue, turned.hue).toFixed(3)} apart)`;
       // A mode withheld for photosensitivity (data/visualizer.json "safety") reaches no reader and
       // is being redesigned: its motion and colour are reported, as the WebGL modes' are. flux
