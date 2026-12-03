@@ -721,7 +721,7 @@
       var show = K.pass(ctx, IN_SHOW, { uState: { value: null }, uSim: { value: sim } });
       var copy = K.pass(ctx, COPY, { uSrc: { value: null } });
       var A = null, made = '', detail = -1, acc = 0, count = 0;
-      var st = { punch: 0, surge: 0, gust: 0, section: -1 };
+      var st = { punch: 0, surge: 0, gust: 0, section: -1, surged: -9 };
       function make() {
         var g = dims(Math.round(clamp(100 + 80 * detail, 60, 300)), ctx.w, ctx.h);
         var key = g.join('x');
@@ -736,8 +736,15 @@
         frame: function (an, s) {
           var m = s.m, p = s.params, rr = Math.min(1, p.react), h = step(an);
           if (Math.abs(p.detail - detail) > 0.05) { detail = p.detail; make(); }
-          // The surge: a kick's heat, its light under the flash gain, decaying over 0.35 s.
-          if (rise(st, m, p.react, an.t)) st.surge = Math.min(1.5, p.react) * (0.4 + 0.6 * m.flashGain) * m.motion;
+          // The surge: a kick's heat, its light under the flash gain, decaying over 0.35 s; one in
+          // 1.6 beats at most (a surge on every kick at 175 bpm, speed 3 and detail 2 read 3/1
+          // concurrent/field at 30 fps in linear light, 2026-12-03: the flames rise over the field
+          // at once).
+          var beatLen = 60 / clamp(an.bpm || 120, 60, 200);
+          if (rise(st, m, p.react, an.t) && an.t - st.surged >= 1.6 * beatLen) {
+            st.surged = an.t;
+            st.surge = Math.min(1.5, p.react) * (0.4 + 0.6 * m.flashGain) * m.motion;
+          }
           st.surge *= Math.exp(-h / 0.35);
           st.gust = Math.max(st.gust * Math.exp(-h / 0.25), m.snap * rr * m.motion);
           // A section burns a new emblem, crossfaded.
@@ -916,8 +923,10 @@
           var pace = h * p.speed * rate(m, p.react);
           st.spin += Math.min(h * 0.22, pace * 0.2) * (0.03 + 0.97 * st.heard);
           st.tilt += pace * 0.23 * st.heard;
-          // The wave and the colours drift as far as music is heard (still in a silence).
-          st.clock += pace * (0.1 + 0.9 * st.heard);
+          // The wave and the colours drift as far as music is heard (still in a silence), at most a
+          // unit a second whatever the speed and tempo: at speed 3 and 175 bpm the sheet's wave
+          // travelled 1.7 times a second and read 2.5 concurrent flashes at 30 fps (2026-12-03).
+          st.clock += Math.min(h, pace * (0.1 + 0.9 * st.heard));
           own.uClock.value = st.clock;
           var sway = 0.15 * st.heard * Math.min(1, p.react) * Math.sin(barPhase(st, an, h) * Math.PI / 2) * m.motion;
           balls.rotation.set(0.4 + 0.18 * Math.sin(st.tilt), st.spin + sway, 0.1 * Math.sin(st.spin * 0.5));
