@@ -4506,6 +4506,80 @@ async function shot(page, name) {
     await context.close();
     safetyOn = false;
   }
+  // Chroma recomposes by wipes, never a cut (static/js/viz-stage.js), also when a bar line comes
+  // while the last wipe is still under way: the bar's count re-elects its downbeat or restarts
+  // (static/js/viz-audio.js count()), and the bar jumps on by beats (2 of 12 probes of 'viz
+  // club-stage' at 175 bpm read a bar line with the wipe at 0.58 and 0.93). Here the analysis's bar is
+  // the test's own at 175 bpm, and 0.15 s after every bar line it jumps on by three beats, so a
+  // second bar line comes 0.34 s after the first, the wipe (0.62 s) half done. A new composition
+  // there swapped the wipe's half still showing the old one in a single frame. Over 6 s (four
+  // such bars) the largest share of a 32x18 sample's cells that changed colour by more than 0.2
+  // from one frame to the next is judged, as 'viz club-stage' judges it in a loud passage (from
+  // 30 fps), and the compositions must still change (by wipes) for the test to mean anything.
+  // A frame the flash governor dimmed at once (its gain cut to 0.35) is left out of the cut.
+  // Shard 1 (PART_SHARD): CI's coverage gate reads this shard's browser coverage only.
+  if (part('viz chroma wipes')) {
+    const screen = { width: 960, height: 540 };
+    const { context, page, errors } = await open(browser, at('404.html'), screen, 'dark');
+    await page.addInitScript(musicMic, { bpm: 175, chord: [0, 4, 7] });
+    await page.addInitScript(() => {
+      // The analysis's bar replaced from window.__barFrom on (performance.now(), ms).
+      let real;
+      Object.defineProperty(window, 'SonicAudio', { configurable: true, get: () => real, set: (v) => {
+        const analyse = v.analyse;
+        v.analyse = function (who) {
+          const a = analyse.call(this, who);
+          if (a && window.__barFrom) {
+            const u = ((performance.now() - window.__barFrom) / 1000 / (4 * 60 / 175)) % 1;
+            a.bar = u < 0.11 ? u : u < 0.25 ? u + 0.75 : u - 0.25;
+          }
+          return a;
+        };
+        real = v;
+      } });
+    });
+    await page.goto(at(''), { waitUntil: 'load' });
+    await page.evaluate(() => window.SonicVisualizer.open('chroma'));
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic' && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 15000 }).catch(() => {});
+    await page.mouse.move(screen.width - 20, screen.height - 20);
+    await page.waitForFunction(() => window.SonicVisualizer.shown() === 'chroma' && window.SonicVisualizer.engine() === 'gl', null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(1500);
+    const own = await page.evaluate(() => ({ shown: window.SonicVisualizer.shown(), engine: window.SonicVisualizer.engine() }));
+    const f = await page.evaluate(() => new Promise((done) => {
+      const c = document.querySelector('[data-visualizer-stage] canvas');
+      const g = document.createElement('canvas');
+      g.width = 32; g.height = 18;
+      const x = g.getContext('2d', { willReadFrequently: true });
+      let prev = null, prevGain = 1, cut = 0, wiped = 0, dimmed = 0, frames = 0;
+      window.__barFrom = performance.now();
+      const t0 = performance.now();
+      const tick = () => {
+        x.drawImage(c, 0, 0, 32, 18);
+        const d = x.getImageData(0, 0, 32, 18).data;
+        const gain = window.SonicVisualizer.map().gain;
+        let changed = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          if (prev && Math.max(Math.abs(d[i] - prev[i]), Math.abs(d[i + 1] - prev[i + 1]), Math.abs(d[i + 2] - prev[i + 2])) > 51) changed++;
+        }
+        if (prev && gain < prevGain - 0.05) dimmed++;
+        else if (prev) cut = Math.max(cut, changed / 576);
+        if (changed / 576 > 0.02) wiped++;
+        prev = d; prevGain = gain; frames++;
+        if (performance.now() - t0 < 6000) requestAnimationFrame(tick);
+        else done({ cut, wiped, dimmed, frames });
+      };
+      requestAnimationFrame(tick);
+    }));
+    check(own.shown === 'chroma' && own.engine === 'gl' && f.wiped >= 4,
+      `chroma (bar lines mid-wipe): it draws on WebGL and recomposes (${JSON.stringify(own)}, ${f.wiped} of ${f.frames} frames changed)`);
+    await judgeAtRate(page, { fps: f.frames / 6, ok: f.cut < 0.35,
+      said: `chroma (bar lines mid-wipe): a bar line during a wipe never cuts (at most ${(f.cut * 100).toFixed(0)}% of the cells `
+        + `changed colour in one frame, ${f.frames} frames in 6 s${f.dimmed ? `, ${f.dimmed} dimmed by the governor left out` : ''})` });
+    check(errors.length === 0, `chroma (bar lines mid-wipe): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
   // The stage family of club modes (static/js/viz-stage.js: lasers, beams, ledwall, chroma,
   // holo), on a projector's 1920x1080 with music handed over as the microphone at 175 bpm. Each
   // mode draws on its own WebGL engine without a console error and moves clearly more with the
