@@ -13,6 +13,8 @@
 // those seconds; FRAMES=<ms,ms,...> repeats those frame lengths instead of an even rate.
 // VIZ_MODE=particles drives that mode instead and prints the fastest its flow, its turn and its tilt
 // ran in any frame (units and radians a second).
+// VIZ_MODE=fluid drives that mode at <bpm> and <fps> with no kick heard, and prints how many times
+// it threw dye on the beat in <seconds>.
 // VIZ_SIM=<file> runs another build of the family file (a revert proof).
 //
 // The caps (project.viz-flash-safe: a mode's light changes are capped in real time at every
@@ -46,7 +48,12 @@ function inert() {
 // sculpture's rotation.
 const seen = { flow: 0, turn: 0, tilt: 0 };
 const three = inert();
-three.Vector4 = function () { this.set = (x) => { seen.flow = x / 0.7; }; };
+const vec4s = [];
+three.Vector4 = function () {
+  this.x = this.y = this.z = this.w = 0;
+  this.set = (x, y, z, w) => { Object.assign(this, { x, y, z, w }); seen.flow = x / 0.7; return this; };
+  vec4s.push(this);
+};
 three.Points = function () {
   this.rotation = { set: (x, y) => { seen.tilt = x / 0.35; seen.turn = y; } };
 };
@@ -77,6 +84,23 @@ if (process.env.VIZ_MODE === 'particles') {
     was = { ...seen };
   }
   process.stdout.write(JSON.stringify(worst) + '\n');
+  process.exit(0);
+}
+if (process.env.VIZ_MODE === 'fluid') {
+  const at = { w: 1920, h: 1080, pace: 1, small: false, renderer: inert(), U: { uBeats: { value: 0 } } };
+  const made = defined.fluid.build(at);
+  // The splats' slots: the first four Vector4s the mode makes (slot 0 the emitter, 1-2 a throw).
+  const slots = vec4s.slice(0, 4);
+  // A steady passage the analysis hears no kick in: the punch never rises, the beat runs on.
+  const music = { variant: 0, punch: 0, snap: 0, motion: 1, flashGain: 1, pan: 0, level: 1, rate: bpm / 120 };
+  let throws = 0;
+  for (let f = 0, t = 0; t < seconds; f++, t = f / fps) {
+    const phase = (t * bpm / 60) % 1;
+    at.U.uBeats.value = t * bpm / 60;
+    made.frame({ dt: 1 / fps, t, phase, bpm }, { m: music, params: { react: 1, speed: 1, warp: 1, trails: 0.5 } });
+    if (slots[1].w > 0) throws++;
+  }
+  process.stdout.write(JSON.stringify({ bpm, fps, seconds, throws }) + '\n');
   process.exit(0);
 }
 const beats = { value: 0 };

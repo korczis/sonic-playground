@@ -136,5 +136,30 @@ class MappingClocksAreCappedInTime(unittest.TestCase):
                         self.assertAlmostEqual(got["off"][-1], got["off"][0], delta=0.02, msg=str(got))
 
 
+
+def throws(bpm, fps, seconds=20):
+    out = subprocess.run(["node", str(HARNESS), str(bpm), "1", str(fps), str(seconds)], cwd=ROOT,
+                         capture_output=True, text=True, check=True, timeout=60,
+                         env={**os.environ, "VIZ_MODE": "fluid"})
+    return json.loads(out.stdout)["throws"]
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class FluidThrowsOnTheBeatAtAnyFrameRate(unittest.TestCase):
+    def test_a_frame_longer_than_half_a_beat_still_finds_the_beat(self):
+        # With no kick heard, fluid throws dye on the beat, one throw in two beats at most. It
+        # found a beat by the phase dropping more than half of one, which a frame of over half a
+        # beat never does: at 4 fps and 124 bpm it threw nothing (club-sim read fluid 1-2% lit there,
+        # 2026-12-04).
+        # At most: the mode's own guard, one throw in 1.6 beats, at every frame rate.
+        for bpm in (75, 124, 175):
+            fluent, most = throws(bpm, 60), 20 * bpm / 60 / 1.6 + 1
+            for fps in (60, 10, 5, 4, 3, 2):
+                with self.subTest(bpm=bpm, fps=fps):
+                    got = throws(bpm, fps)
+                    self.assertLessEqual(got, most, "more than one throw in 1.6 beats")
+                    self.assertGreaterEqual(got, fluent * 0.6, f"{got} throws, {fluent} at 60 fps")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -325,9 +325,15 @@
           // the kicks heard: below 30 fps the analysis misses kicks, and a count of them drifted.
           // A kick, or a beat on which no kick was heard: below 30 fps the analysis misses most
           // onsets, and the beat clock still keeps the music's time.
-          var wrap = (an.phase || 0) < st.phase - 0.5;
-          st.phase = an.phase || 0;
-          var beat = 60 / clamp(an.bpm || 120, 60, 200);
+          // A new beat: the phase moved past 1 this frame. A drop of more than half a beat missed every
+          // beat once a frame lasts over half a beat (4 fps at 124 bpm: each frame moves the phase
+          // 0.52 on, so it drops by 0.48), and fluid threw no dye at all. The phase's move is taken
+          // as the one nearest to what the frame's time says it should be.
+          var beat = 60 / clamp(an.bpm || 120, 60, 200), now = an.phase || 0;
+          var moved = ((now - st.phase) % 1 + 1) % 1, due = h / beat;
+          moved += Math.round(due - moved);
+          var wrap = st.phase + moved >= 1;
+          st.phase = now;
           // One throw in two beats at most, by either path (guarded on the beat's wrap alone, a
           // kick heard 0-0.4 of a beat after the wrap threw dye a second time in that beat). A
           // throw on every beat read 2.5 concurrent flashes a second at 175 bpm with the trails
