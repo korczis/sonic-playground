@@ -9397,6 +9397,31 @@ async function shot(page, name) {
     check(await page.evaluate(() => document.documentElement.style.getPropertyValue('--viz-kick') === ''
       && document.getElementById('player-panel').style.getPropertyValue('--viz-kick') !== ''),
     'visualiser (cinema): the glow lives on the video panel, not on the root');
+    // The glow's kick pulse follows the flash governor (plan issue I0001): with the clock's beat it
+    // pulses, and while a flashing picture is fed to the meter the governor cuts and the pulse
+    // stays at 0. Before the fix the glow read the raw kick and pulsed on through the cut.
+    const kickPeak = (ms) => page.evaluate((dur) => new Promise((done) => {
+      let most = 0; const until = performance.now() + dur;
+      (function look() {
+        most = Math.max(most, Number(document.getElementById('player-panel').style.getPropertyValue('--viz-kick')) || 0);
+        if (performance.now() < until) requestAnimationFrame(look); else done(most);
+      })();
+    }), ms);
+    const pulsed = await kickPeak(2500);
+    await page.evaluate(() => {
+      const meter = window.SonicVisualizer.meter();
+      const [gw, gh] = meter.reading.grid;
+      const lit = new Uint8Array(gw * gh * 4).fill(230), dark = new Uint8Array(gw * gh * 4);
+      let i = 0;
+      window.__glowFeed = setInterval(() => { i += 1; meter.feed(i % 2 ? lit : dark, performance.now() / 1000); }, 50);
+    });
+    await page.waitForTimeout(1500);
+    const cut = await kickPeak(2500);
+    const cutGain = await page.evaluate(() => window.SonicVisualizer.map().gain);
+    await page.evaluate(() => clearInterval(window.__glowFeed));
+    await page.waitForTimeout(3000);
+    check(pulsed > 0.05 && cutGain < 1 && cut === 0,
+      `visualiser (cinema): the glow's kick pulses with the beat (peak ${pulsed.toFixed(2)}) and not while the flash governor cuts (peak ${cut.toFixed(2)}, gain ${cutGain.toFixed(2)})`);
     // The 40 s change switch is remembered both ways.
     await vizClick(page, '#visualizer-full label:has([data-viz-cycle])');
     check(await page.evaluate(() => JSON.parse(localStorage.getItem('sonic.visualizer') || '{}').cycle === false), 'visualiser: the change switch turns the 40 s change off');

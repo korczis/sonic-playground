@@ -1,0 +1,14 @@
+id: the-visualiser-is-safe-and-checked-on-every-device
+title: "The visualiser is safe and checked on every device"
+slug: "the-visualiser-is-safe-and-checked-on-every-device"
+order: 10
+priority: "p1"
+problem: "Open items left by the sessions of 2026-12-02 to 2026-12-04 lived only in handover notes: the cinema glow pulses past the flash governor, red flashes are not measured, the production checks live outside the repository, and the section analysis' cost on slow devices is not bounded by any check."
+outcome: "Every light the visualiser sends follows the flash governor, red flashes are metered, the production checks run from the repository after each deploy, and the analysis' cost per frame is checked on CI."
+acceptance_criteria:
+  - "Every issue of this milestone is done, each deployed and verified in production."
+validation:
+  - "bash scripts/verify.sh"
+evidence_required:
+  - "milestone_verified"
+created_at: "2026-12-04"

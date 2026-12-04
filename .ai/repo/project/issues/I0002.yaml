@@ -1,0 +1,20 @@
+id: "I0002"
+milestone: the-visualiser-is-safe-and-checked-on-every-device
+title: "Red flashes are metered"
+slug: "red-flashes-are-metered"
+priority: "p1"
+profile: "implementation"
+objective: "The flash meter (static/js/viz-map.js) and the smoke's reader count general flashes only. Add the WCAG 2.3.1 red flash: a pair of opposing transitions to or from saturated red, counted like the general flash, reported by 'viz flashes' and held under 3 a second by the governor."
+why: "WCAG 2.3.1 has two thresholds, general and red; only the general one is measured (handover follow-up, 2026-12-03)."
+scope:
+  - "static/js/viz-map.js"
+  - "test/e2e/smoke.cjs"
+depends_on: []
+acceptance_criteria:
+  - "A test picture alternating saturated red and black reads as red flashes, the same picture in grey does not, and the governor cuts on red flashes."
+  - "Every changed line is run by the tests (scripts/coverage.mjs)."
+validation:
+  - "bash scripts/verify.sh"
+evidence_required:
+  - "verified"
+created_at: "2026-12-04"

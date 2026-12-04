@@ -1,0 +1,18 @@
+id: "I0004"
+milestone: the-visualiser-is-safe-and-checked-on-every-device
+title: "The analysis' cost per frame is checked on CI"
+slug: "analysis-cost-is-checked-on-ci"
+priority: "p3"
+profile: "implementation"
+objective: "Since 24f9f4d7 the section analysis reads every window between slow frames: about 1.0-1.5 ms a frame on CI, 2.4-3.2 ms at CPU/6. The smoke records the cost (a.cost) and judges nothing. Report it per frame rate and fail when the median at CI's rate passes a declared bar."
+why: "Fix B's commit named the risk that a slower runner crosses 2 ms; nothing would notice."
+scope:
+  - "test/e2e/smoke.cjs"
+depends_on: []
+acceptance_criteria:
+  - "The smoke prints the analysis' median cost and fails above the declared bar; the bar is proven by a run that exceeds it."
+validation:
+  - "bash scripts/verify.sh"
+evidence_required:
+  - "verified"
+created_at: "2026-12-04"
