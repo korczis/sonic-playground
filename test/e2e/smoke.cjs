@@ -5120,8 +5120,10 @@ async function shot(page, name) {
     // is measured, not assumed (the median from a kick played to the kick the analysis found), and
     // the windows start at the kick's arrival. No kick found reads 0: a deaf analysis is no jump.
     // The first window is 60 ms, the jump itself, over 8 s (about 16 kicks). A tower whose bars never
-    // jump (no pump, no rise at once) read 1.48-1.66x at 60 fps (6 runs), 1.44-1.70x at 44 (3) and
-    // 1.36-1.77x at 30 (4); the real one 2.26-2.43x (5), 2.44-2.79x (3) and 2.55-2.75x (3), no other
+    // jump (no pump, no rise at once) read 1.48-1.69x at 60 fps (8 runs), 1.44-1.70x at 44 (3) and
+    // 1.36-1.77x at 30 (4); the real one 2.13-2.43x (7), 2.44-2.79x (3) and 2.55-2.75x (3), so the
+    // limit of 2.1 is close under the real one's least reading at 60 fps: measure it again before
+    // tower is judged on it as an offered mode. No other
     // browser open when they started. One broken run at 30 beside another browser read 2.03x. Over
     // 4 s a broken run at 44 read 1.97x, and over 150 ms the broken tower's 1.23-1.37x sat above the
     // old limit of 1.18. `off` is the same frames read half a beat late, the negative control: its
@@ -5160,7 +5162,7 @@ async function shot(page, name) {
     // Loud music moves the bars no less (0.85 of their change at the usual gain), but tower's safe
     // bank (bars up at once only on a kick, down over 0.35 s; owner-answers-2026-11-30-safe-modes)
     // holds near its top when loud: 0.71 and 0.97 in two runs (0.0435 against 0.0610, 0.0502
-    // against 0.0515; 2026-11-30), so its floor is 0.6. Its jump on the kick (2.26-2.79x) and
+    // against 0.0515; 2026-11-30), so its floor is 0.6. Its jump on the kick (2.13-2.79x) and
     // the frozen copy's no-jump (0.00x) keep the check meaningful.
     const loudFloor = { tower: 0.6 };
     for (const [mode, jump] of [['tower', 2.1], ['pocket', 1.05], ['moire', 0]]) {
