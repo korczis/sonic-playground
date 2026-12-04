@@ -6,6 +6,7 @@ both libraries vendored and loaded on demand only, the fullscreen layer under th
 playing video is never covered (cinema included), and the URL carrying the song and the picture.
 """
 
+import copy
 import json
 import re
 import tomllib
@@ -29,6 +30,20 @@ BY = {m["id"]: m for m in CONF["modes"]}
 
 def engine(name):
     return [m["id"] for m in CONF["modes"] if m["engine"] == name]
+
+
+def dangling(conf):
+    """Every entry of the registry that ends on a withheld mode. static/js/visualizer.js takes one
+    step through safety.withheld (resolve(), effective()), so a chain of two is never followed:
+    a withheld mode's target, an offered mode's WebGL fallback (a missing WebGL, a family that
+    fails to load, missing float targets) and an old name's successor after that one step."""
+    withheld = conf["safety"]["withheld"]
+    found = [f"withheld {m} -> {safe}" for m, safe in withheld.items() if safe in withheld]
+    found += [f"fallback {m['id']} -> {m['fallback']}" for m in conf["modes"]
+              if m["id"] not in withheld and m.get("fallback") in withheld]
+    found += [f"alias {old} -> {new} -> {withheld[new]}" for old, new in conf["aliases"].items()
+              if withheld.get(new) in withheld]
+    return found
 
 
 class Visualizer(unittest.TestCase):
@@ -134,6 +149,30 @@ class Visualizer(unittest.TestCase):
             self.assertTrue(param["min"] < safety[name + "_max"] <= param["max"], name)
             self.assertLessEqual(param["default"], safety[name + "_max"], name)
         self.assertIn("m.id not in vz.safety.withheld", SHELL)
+
+    def test_nothing_ends_on_a_withheld_mode(self):
+        self.assertEqual(dangling(CONF), [])
+        for old, new in CONF["aliases"].items():
+            self.assertNotIn(CONF["safety"]["withheld"].get(new, new), CONF["safety"]["withheld"], old)
+
+    def test_each_entry_that_ends_on_a_withheld_mode_is_named(self):
+        """The check's own case: each kind of entry pointed at a withheld mode is refused."""
+        def after(change):
+            conf = copy.deepcopy(CONF)
+            change(conf)
+            return dangling(conf)
+        withheld = CONF["safety"]["withheld"]
+        bad, safe = next(iter(withheld.items()))
+        offered = next(m["id"] for m in CONF["modes"] if m["engine"] == "gl" and m["id"] not in withheld)
+        other = next(m for m in withheld if m != bad)
+        self.assertEqual(after(lambda c: c["safety"]["withheld"].update({other: bad})), [f"withheld {other} -> {bad}"])
+        self.assertEqual(after(lambda c: next(m for m in c["modes"] if m["id"] == offered).update(fallback=bad)),
+                         [f"fallback {offered} -> {bad}"])
+        self.assertIn(f"alias old -> {other} -> {bad}",
+                      after(lambda c: (c["aliases"].update(old=other), c["safety"]["withheld"].update({other: bad}))))
+        # A mode withheld while entries still point at it: every one of them is named.
+        found = after(lambda c: c["safety"]["withheld"].update({safe: "veil"}))
+        self.assertIn(f"withheld {bad} -> {safe}", found)
 
     def test_the_settings_render_the_one_list(self):
         self.assertIn('load_data(path="data/visualizer.json")', SHELL)
