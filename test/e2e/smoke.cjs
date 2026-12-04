@@ -3079,9 +3079,12 @@ async function shot(page, name) {
       const steps = run.frames.slice(1).filter((f, i) => f.section !== run.frames[i].section).map((f) => f.t - T.sw);
       const before = Math.max(...run.frames.filter((f) => f.t > T.sw - 2.5 && f.t < T.sw).map((f) => f.novelty));
       const after = Math.max(...run.frames.filter((f) => f.t > T.sw && f.t < T.sw + 4).map((f) => f.novelty));
-      const lifted = run.frames.find((f) => f.t > T.sw + (steps[0] || 0) && f.t < T.sw + (steps[0] || 0) + 0.1);
-      check(steps.length === 1 && steps[0] > 0.05 && steps[0] < 4 && after > before * 2 && lifted && lifted.change > 0.8,
-        `visualiser: a new texture counts one new section, not one on every beat (${steps.map((s) => s.toFixed(2) + ' s after the switch').join(', ') || 'none'}; novelty ${before.toFixed(2)} before, ${after.toFixed(2)} after)`);
+      // The lift is read on the frame the section steps on: the analysis raises it there. The first
+      // frame within 0.1 s after that one need not exist at 12 fps (run 47201381614, attempt 2).
+      const lift = run.frames.slice(1).filter((f, i) => f.section !== run.frames[i].section).map((f) => f.change);
+      check(steps.length === 1 && steps[0] > 0.05 && steps[0] < 4 && after > before * 2 && lift[0] > 0.8,
+        `visualiser: a new texture counts one new section, not one on every beat (${steps.map((s) => s.toFixed(2) + ' s after the switch').join(', ') || 'none'}; novelty ${before.toFixed(2)} before, ${after.toFixed(2)} after; `
+        + `change ${lift.map((c) => c.toFixed(2)).join(', ') || 'none'} on the step)`);
       const dyn = run.frames.filter((f) => f.t > settled && f.t < T.sw).map((f) => f.dyn);
       const low = dyn.slice().sort((x, y) => x - y)[dyn.length >> 2];
       check(low > 5 && run.frames.every((f) => f.dynamics >= 0 && f.dynamics <= 1),
