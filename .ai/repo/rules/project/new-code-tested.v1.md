@@ -44,8 +44,13 @@ and leaked a canvas per switch. Code a test never runs is code whose defects onl
   marker without a reason is refused. Every exemption is printed with its reason in every run,
   so the count stays visible.
 - `scripts/verify.sh` runs the check as its last step. With `--no-browser` (the pre-push hook)
-  the browser scripts are named and left to the full gate; CI's site job runs the full gate on
-  every pull request and every deploy.
+  the browser scripts are named and left to the full gate. In CI the smoke test is sharded
+  (`SMOKE_SHARD=k/n`, the feature parts of `PART_SHARD` in shards 2..n), so the site job judges
+  Node and Python and defers the browser verdict (`COVERAGE_DEFER_BROWSER=1`) to the job
+  `new-code-tested`, which judges the union of every shard's reading (`--browser` once per
+  shard): a line any shard ran is covered, a shard's absent reading is refused, and
+  `test/cases/72_coverage_shards.sh` refuses a shard the gate does not read. It runs on every
+  pull request and every deploy.
 
 # Failure behaviour
 
@@ -58,5 +63,6 @@ against nothing.
 
 ```sh
 bash test/run.sh 69_new_code_tested     # the checker: refuses, accepts, exempts, needs a reason
+bash test/run.sh 72_coverage_shards     # every smoke shard's reading reaches CI's gate
 bash scripts/verify.sh                   # step 7 judges the change against the real readings
 ```

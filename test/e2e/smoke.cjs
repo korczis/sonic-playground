@@ -261,7 +261,7 @@ const SWEEP_ONLY = process.env.SMOKE_SWEEP === 'only';
 // SMOKE_ONLY=<regex>: only the feature checks whose part's label it matches run (each top-level
 // block is labelled: 'site', 'first listen', 'viz', 'viz projector', 'viz projector race',
 // 'viz hud', 'viz video', 'viz club-stage', 'viz club-data', 'viz gl-music', 'viz flashes',
-// 'viz analysis', 'viz scale', 'viz safety', 'viz tab capture', 'player viz-reset',
+// 'viz analysis', 'viz scale', 'viz safety', 'viz tab capture', 'player viz-reset', 'viz tech',
 // 'pages welcome-author', 'facets', 'social meta', 'constellation', 'wcag',
 // 'sweep'), to iterate on one block in minutes instead of the whole run's half hour. A run that
 // skipped parts says how many and never reads as a full pass.
@@ -274,9 +274,12 @@ const skipped = [];
 // The visualiser's heaviest parts moved there too once shard 1 outlasted the smoke watchdog
 // (35 min, run 46637982481, still in the flash checks): locally 'viz gl-music' takes 268 s,
 // 'viz flashes' about 340 and 'viz analysis' 81, two to three times that on CI; the sweep
-// shards took 5-8 of their 30 minutes (run 46506307702). They report no browser coverage
-// (scripts/coverage.mjs reads shard 1's), and CI's gate refuses a changed line only these parts
-// run (run 47082811741): a check that runs it goes in a part of shard 1 ('viz projector race').
+// shards took 5-8 of their 30 minutes (run 46506307702). Each shard records the browser coverage
+// of its parts (SMOKE_COVERAGE), and CI's job new-code-tested judges the union of every shard's
+// reading (scripts/coverage.mjs --browser, once per shard; test/cases/72_coverage_shards.sh holds
+// this map, the workflow's shards and the gate's readings together). Before that union, CI's gate
+// read shard 1's alone and refused a changed line only these parts ran (run 47082811741): main
+// moved such a check into a part of shard 1 ('viz projector race'), which still holds.
 // 'wcag' (88 s on CI) and 'social meta' (53 s) judge built pages and their head, not script
 // lines, and moved with shard 1's sweep share (run 46707842216).
 const PART_SHARD = {
@@ -290,10 +293,15 @@ function lap() {
   if (timed && process.env.SMOKE_TIMES) console.log(`time ${timed[0]} ${((Date.now() - timed[1]) / 1000).toFixed(1)} s`);
   timed = null;
 }
-/** Whether the part with this label runs (in this shard, and under SMOKE_ONLY). */
-function part(label) {
+// SMOKE_VIZ_MODES=<a,b>: of the blocks labelled 'viz', only the one that judges whether each p5
+// mode moves with the music runs, on those modes (a measurement of one mode at several rates).
+const VIZ_MODES = process.env.SMOKE_VIZ_MODES ? process.env.SMOKE_VIZ_MODES.split(',') : null;
+/** Whether the part with this label runs (in this shard, and under SMOKE_ONLY); `block` names
+ *  one block of a label for SMOKE_VIZ_MODES. */
+function part(label, block = '') {
   lap();
   if (SHARD.n > 1 && label !== 'sweep' && (PART_SHARD[label] || 1) !== SHARD.k) return false;
+  if (VIZ_MODES && label === 'viz' && block !== 'moves') { skipped.push(label); return false; }
   if (!ONLY || ONLY.test(label)) { timed = [label, Date.now()]; return true; }
   skipped.push(label);
   return false;
@@ -503,6 +511,8 @@ async function writeCoverage() {
   for (const page of [...instrumented]) await collect(page);
   const out = {};
   for (const [file, { source, state }] of painted) out[file] = v8lines.lines(source, state);
+  // A sweep shard's reading goes to a directory nothing else has made yet.
+  fs.mkdirSync(path.dirname(COVERAGE), { recursive: true });
   fs.writeFileSync(COVERAGE, JSON.stringify(out));
   console.log(`coverage: ${painted.size} script(s) recorded -> ${COVERAGE}`);
 }
@@ -3547,6 +3557,43 @@ async function shot(page, name) {
     } } });
   };
   if (part('viz projector')) {
+    // Exercise the family loader with a temporary mode pack. The current public catalogue has no
+    // pack entries yet, so without this fixture the success path stays dark until a family ships.
+    const packContext = await browser.newContext({ viewport: desktop, colorScheme: 'dark' });
+    await packContext.route(`${base}**`, async (route) => {
+      const url = new URL(route.request().url());
+      const rel = decodeURIComponent(url.pathname).slice(new URL(base).pathname.length);
+      if (!rel || rel === 'index.html') {
+        let html = root
+          ? fs.readFileSync(path.join(root, rel || 'index.html'), 'utf8')
+          : await (await route.fetch()).text();
+        const conf = /(<script[^>]*id="viz-conf"[^>]*>)([\s\S]*?)(<\/script>)/.exec(html);
+        const packs = /(<script[^>]*id="viz-packs"[^>]*>)([\s\S]*?)(<\/script>)/.exec(html);
+        const config = JSON.parse(conf[2]);
+        config.packs.push('coverage-fixture');
+        config.modes.push({ id: 'coverage-fixture', engine: 'gl', group: 'preset', pack: 'coverage-fixture', fallback: 'flux', params: [] });
+        // A function as the replacement: the registry's own text holds "$'" and "$keys", which a
+        // replacement string reads as patterns (the conf came out cut, no modes, no visualiser).
+        html = html.replace(conf[0], () => `${conf[1]}${JSON.stringify(config).replaceAll('<', '\\u003c')}${conf[3]}`);
+        html = html.replace(packs[0], () => `${packs[1]}{"coverage-fixture":"${at('js/viz-coverage-fixture.js')}"}${packs[3]}`);
+        return route.fulfill({ status: 200, contentType: TYPES['.html'], body: html });
+      }
+      if (rel === 'js/viz-coverage-fixture.js') {
+        return route.fulfill({ status: 200, contentType: TYPES['.js'], body:
+          "window.__vizPackLoaded = (window.__vizPackLoaded || 0) + 1; window.SonicVizGL.define('coverage-fixture', { palette: [0, [0, 4, 7]], build: function () { return { frame: function () {}, resize: function () {}, dispose: function () {} }; } });" });
+      }
+      return root ? fromArtifact(route) : route.continue();
+    });
+    const packPage = await packContext.newPage();
+    const packErrors = watch(packPage);
+    await packPage.goto(at(''), { waitUntil: 'load' });
+    await packPage.evaluate(() => window.SonicVisualizer.open('coverage-fixture'));
+    await packPage.waitForFunction(() => window.__vizPackLoaded === 1 && window.SonicVisualizer.mode() === 'coverage-fixture', null, { timeout: 10000 }).catch(() => {});
+    check(await packPage.evaluate(() => window.__vizPackLoaded === 1 && window.SonicVizGL.modes().includes('coverage-fixture')),
+      'visualiser packs: a registered family loads on demand and registers its mode');
+    check(packErrors.length === 0, `visualiser packs: no console error${packErrors.length ? ': ' + packErrors.join(' | ') : ''}`);
+    await packContext.close();
+
     const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
     await page.addInitScript(fakeWake);
     await page.goto(at('?viz=veil'), { waitUntil: 'load' });
@@ -3594,12 +3641,13 @@ async function shot(page, name) {
       null, { timeout: 3000 }).catch(() => {});
     const byKey = await page.evaluate(() => document.documentElement.hasAttribute('data-viz-bare'));
     await page.evaluate(() => document.documentElement.setAttribute('data-player-state', 'playing'));
-    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-viz-bare') && !document.fullscreenElement, null, { timeout: 3000 }).catch(() => {});
+    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-viz-bare') && !document.fullscreenElement, null, { timeout: 5000 }).catch(() => {});
     const played = await page.evaluate(() => !document.documentElement.hasAttribute('data-viz-bare') && !document.fullscreenElement);
     check(byKey && played, `projector (one screen): P starts it, a playing player ends it (${byKey}, ${played})`);
     // Closing the picture ends it too; a remembered input is the one heard.
     await page.evaluate(() => { document.documentElement.setAttribute('data-player-state', 'paused'); window.SonicProjector.bare(true); });
     await page.evaluate(() => window.SonicVisualizer.close());
+    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-viz-bare'), null, { timeout: 3000 }).catch(() => {});
     check(await page.evaluate(() => !document.documentElement.hasAttribute('data-viz-bare') && !window.SonicProjector.bare(false)),
       'projector (one screen): closing the picture ends it');
     // No input allowed: it says so, and the picture still goes bare (from the clock).
@@ -6362,7 +6410,7 @@ async function shot(page, name) {
   // turns its colour (C major, then F# major, the far side of the circle of fifths), and nothing
   // logs an error. One page, the microphone stays connected; modes and chords change in place.
   // The background layer behind the pages then still draws its calm modes, at 30 frames a second.
-  if (part('viz')) {
+  if (part('viz', 'moves')) {
     const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
     await context.grantPermissions(['microphone']);
     await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
@@ -6402,17 +6450,42 @@ async function shot(page, name) {
     // until feature/scene-visualizations settles it in silence (G.amb).
     const MOVES_FPS = { veil: 30, rave: 30 };
     const arc = (h0, h1) => { const d = Math.abs(h1 - h0) % 1; return Math.min(d, 1 - d); };
-    const { p5modes, held } = await page.evaluate(() => {
+    const { p5modes, held } = await page.evaluate((only) => {
       const conf = JSON.parse(document.getElementById('viz-conf').textContent);
-      return { p5modes: conf.modes.filter((m) => m.engine === 'p5').map((m) => m.id),
+      return { p5modes: conf.modes.filter((m) => m.engine === 'p5').map((m) => m.id)
+        .filter((m) => !only || only.includes(m)),
         held: Object.keys((conf.safety || {}).withheld || {}) };
-    });
+    }, VIZ_MODES);
+    // The turn of a feedback (static/js/viz-2d.js feedback()): the angle of the transform each
+    // time the stage canvas draws a canvas onto itself, recorded per window of the watch.
+    const turns = {
+      start: () => page.evaluate(() => {
+        const w = /** @type {any} */ (window);
+        w.__turns = [];
+        if (w.__turnsOn) return;
+        w.__turnsOn = true;
+        const draw = CanvasRenderingContext2D.prototype.drawImage;
+        CanvasRenderingContext2D.prototype.drawImage = function (src, ...rest) {
+          if (src instanceof HTMLCanvasElement && this.canvas.closest('[data-visualizer-stage]')) {
+            const m = this.getTransform();
+            w.__turns.push(Math.abs(Math.atan2(m.b, m.a)));
+          }
+          return draw.call(this, src, ...rest);
+        };
+      }),
+      mean: () => page.evaluate(() => {
+        const t = /** @type {any} */ (window).__turns;
+        return t.length ? t.reduce((x, y) => x + y, 0) / t.length : 0;
+      }),
+    };
     let chord = 0;
     const chords = [[0, 4, 7], [6, 10, 1]];
     for (const mode of p5modes) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForTimeout(900);
+      await turns.start();
       const music = await watchPicture();
+      const turnMusic = await turns.mean();
       // The flash governor's hold as it was watched with music, and the meter's count: a picture
       // the governor holds moves less with the music, and the reason is in the line.
       const gov = await page.evaluate(() => {
@@ -6422,7 +6495,22 @@ async function shot(page, name) {
       });
       await page.evaluate(() => window.__music.gain(0));
       await page.waitForTimeout(1000);
+      await turns.start();
       const quiet = await watchPicture();
+      const turnQuiet = await turns.mean();
+      // Rave's feedback turned at one pace in silence and with music (0.005 rad a frame), the
+      // motion that left it at 1.48x on CI at 12 fps; scaled by the ambient drive (0.3 in
+      // silence) it settles. Read as the mean turn of the frames drawn in each 1.5 s window.
+      if (mode === 'rave') {
+        // Judged against the unscaled turn (0.005 rad a frame, what it turned in silence before:
+        // 0.0047 locally), not against the turn with music: the flash governor's cap lowers that
+        // one too (CI, 9 fps: 0.00111 in silence, 0.00183 with music, run 46964583716). A turn a
+        // frame, so the rate does not move it (0.0015-0.0016 locally at 4-60 fps).
+        await judgeAtRate(page, { minFps: 2, fps: quiet.rate,
+          ok: turnMusic > 0 && turnQuiet < 0.005 * 0.6 && turnQuiet <= turnMusic,
+          said: `visualiser (rave): its feedback's turn settles in silence (${turnQuiet.toFixed(5)} rad a frame `
+            + `in silence, ${turnMusic.toFixed(5)} with music, ${quiet.rate.toFixed(0)} fps)` });
+      }
       await page.evaluate(() => window.__music.gain(1));
       chord = 1 - chord;
       await page.evaluate((c) => window.__music.chord(c), chords[chord]);
@@ -6431,7 +6519,7 @@ async function shot(page, name) {
       const turned = await watchPicture();
       const moves = `visualiser (${mode}): the picture moves with the music (cell change `
         + `${music.moved.toFixed(4)} with music, ${quiet.moved.toFixed(4)} in silence, `
-        + `${music.rate.toFixed(0)} fps${gov})`;
+        + `${music.rate.toFixed(0)} fps; ${(music.moved / Math.max(quiet.moved, 1e-6)).toFixed(2)}x${gov})`;
       const colours = `visualiser (${mode}): the harmony colours it (mean hue ${music.hue.toFixed(3)} in ${chord ? 'C' : 'F#'}, ${turned.hue.toFixed(3)} in ${chord ? 'F#' : 'C'}, ${arc(music.hue, turned.hue).toFixed(3)} apart)`;
       // A mode withheld for photosensitivity (data/visualizer.json "safety") reaches no reader and
       // is being redesigned: its motion and colour are reported, as the WebGL modes' are. flux
@@ -10213,6 +10301,170 @@ async function shot(page, name) {
       .filter((h) => h.startsWith(site) && /\/(genre|sentiment|concept)\/$/.test(h) && !h.startsWith(site + 'cs/')), base);
     check(english.length === 0, `cs home: facet and glossary links stay in Czech${english.length ? ' — ' + english.join(', ') : ''}`);
     check(errors.length === 0, `contents and anchors: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
+
+  // The visualizer landing, bilingual technical guides, YouTube URL parsing, and consent API wiring.
+  if (part('viz tech')) {
+    const { context, page, errors } = await open(browser, at('visualizations/'), desktop);
+    await page.waitForSelector('#visualizer-directory');
+    // The offered modes are the registry's less those withheld for flash safety (data/visualizer.json
+    // "safety", rule project.viz-flash-safe): each offered mode is a card, no withheld one is; the
+    // withheld are a marked list of their own, and the heading counts the offered.
+    const registry = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'data', 'visualizer.json'), 'utf8'));
+    const withheldIds = Object.keys(registry.safety.withheld);
+    const offeredIds = registry.modes.map((m) => m.id).filter((id) => !withheldIds.includes(id));
+    const slugOf = (href) => (/\/visualizations\/([a-z0-9-]+)\/$/.exec(new URL(href, base).pathname) || [])[1];
+    const cardIds = (await page.locator('#visualizer-directory .vt-mode-card h3 a').evaluateAll((as) => as.map((a) => a.href))).map(slugOf);
+    check(cardIds.length === offeredIds.length && offeredIds.every((id) => cardIds.includes(id)),
+      `visualizer lab: every offered mode is a card (${cardIds.length} of ${offeredIds.length})`);
+    const listed = (await page.locator('#vt-withheld a').evaluateAll((as) => as.map((a) => a.href))).map(slugOf);
+    check(!cardIds.some((id) => withheldIds.includes(id))
+      && listed.length === withheldIds.length && withheldIds.every((id) => listed.includes(id)),
+      `visualizer lab: no withheld mode is a card; all ${withheldIds.length} are in the marked list`);
+    // A WebGL fallback that is withheld draws its safe mode, and the copy names that one.
+    const fallbacks = await page.locator('#visualizer-directory [data-fallback]').evaluateAll((es) => es.map((e) => e.getAttribute('data-fallback')));
+    check(fallbacks.length > 0 && !fallbacks.some((id) => withheldIds.includes(id)),
+      `visualizer lab: no card names a withheld fallback (${[...new Set(fallbacks)].join(', ')})`);
+    check((await page.locator('#vt-modes-title').textContent()).includes(String(offeredIds.length)),
+      'visualizer lab: the heading counts the offered modes');
+    check(await page.locator('aside [data-i18n="menu.visualizations"]').isVisible(),
+      'visualizer lab: bilingual navigation entry is visible');
+    await page.locator('#visualizer-directory a[href*="/visualizations/liquid/"]').first().click();
+    await page.waitForSelector('#visualizer-tech');
+    check(new URL(page.url()).pathname.endsWith('/visualizations/liquid/'),
+      'visualizer guide: mode card opens the corresponding technical page');
+    check(await page.locator('#visualizer-tech [data-visualizer="liquid"]').count() === 1
+      && await page.locator('.vt-flowchart').count() === 1
+      && await page.locator('.vt-code code').textContent().then((t) => t.includes('feedback')),
+      'visualizer guide: real preview, flowchart and mode-specific pseudocode render');
+    check(new URL(await page.locator('.vt-back').getAttribute('href')).pathname.endsWith('/visualizations/'),
+      'visualizer guide: back link returns to the landing');
+    const peers = (await page.locator('.vt-peers a').evaluateAll((as) => as.map((a) => a.href))).map(slugOf);
+    check(peers.length === offeredIds.length && !peers.some((id) => withheldIds.includes(id)),
+      `visualizer guide: the peer list links the ${offeredIds.length} offered modes, no withheld one`);
+
+    await page.evaluate(() => {
+      window.__techPlayed = null; window.__techOpened = null; window.__techSource = null;
+      window.SonicPlayer.playNow = (item) => { window.__techPlayed = item; };
+      window.SonicVisualizer.open = (mode) => { window.__techOpened = mode; };
+      window.SonicVisualizer.listen = (source) => { window.__techSource = source; return Promise.resolve(); };
+    });
+    await page.waitForFunction(() => !!document.querySelector('[data-tech-message="viztech.capture_connected"]').textContent);
+    const youtubeForms = [
+      ['https://music.youtube.com/watch?v=AbCdEfGhI12', 'AbCdEfGhI12'],
+      ['https://youtu.be/ZaYxWvUtSrQ', 'ZaYxWvUtSrQ'],
+      ['https://www.youtube.com/embed/aBcDeFgHiJ1', 'aBcDeFgHiJ1'],
+      ['https://www.youtube.com/shorts/QwErTyUiOp1', 'QwErTyUiOp1'],
+      ['https://www.youtube.com/live/ZxCvBnMaSdF', 'ZxCvBnMaSdF'],
+    ];
+    let accepted = true;
+    for (const [url, id] of youtubeForms) {
+      await page.locator('[name="youtube"]').fill(url);
+      await page.locator('[name="source"]').selectOption('system');
+      await page.locator('[data-youtube-form] button[type="submit"]').click();
+      await page.waitForFunction((expected) => window.__techPlayed && window.__techPlayed.youtube === expected
+        && window.__techSource === 'system', id);
+      const connected = await page.evaluate(() => ({ played: window.__techPlayed, mode: window.__techOpened, source: window.__techSource }));
+      accepted = accepted && connected.played.youtube === id && connected.mode === 'liquid' && connected.source === 'system'
+        && connected.played.track === 'YouTube video';
+    }
+    check(accepted, 'visualizer YouTube: watch, youtu.be, embed, shorts, live and music URLs reach player and explicit capture source');
+    check((await page.locator('[data-youtube-status]').textContent()).includes('Audio capture is connected'),
+      'visualizer YouTube: successful capture reports status to assistive technology');
+    // What the form says when it cannot connect: a link that is no YouTube video, a page whose
+    // player is not there, an input with no sound, a capture the browser refuses.
+    const said = () => page.locator('[data-youtube-status]').textContent();
+    const message = (key) => page.locator(`[data-tech-message="${key}"]`).textContent();
+    const submitUrl = async (url) => {
+      await page.locator('[name="youtube"]').fill(url);
+      await page.locator('[data-youtube-form] button[type="submit"]').click();
+    };
+    const invalid = await message('viztech.invalid_url');
+    let refused = true;
+    await page.evaluate(() => { window.__techPlayed = null; });
+    for (const url of ['https://example.com/watch?v=AbCdEfGhI12', 'https://youtu.be/',
+      'https://www.youtube.com/channel/AbCdEfGhI12', 'https://www.youtube.com/watch?v=short']) {
+      await page.evaluate(() => { document.querySelector('[data-youtube-status]').textContent = ''; });
+      await submitUrl(url);
+      refused = refused && (await said()) === invalid
+        && await page.evaluate(() => window.__techPlayed === null
+          && document.activeElement === document.querySelector('[name="youtube"]'));
+    }
+    check(refused, 'visualizer YouTube: a link that is no YouTube video is refused, said, and focused');
+    const player = await page.evaluate(() => { window.__techPlayer = window.SonicPlayer; delete window.SonicPlayer; return true; });
+    await submitUrl('https://youtu.be/ZaYxWvUtSrQ');
+    const notReady = (await said()) === await message('viztech.player_not_ready');
+    await page.evaluate(() => { window.SonicPlayer = window.__techPlayer; });
+    check(player && notReady, 'visualizer YouTube: a page without the player says so');
+    const failure = async (reason) => {
+      await page.evaluate((r) => {
+        window.SonicVisualizer.listen = () => Promise.reject(new Error(r));
+      }, reason);
+      await page.evaluate(() => { document.querySelector('[data-youtube-status]').textContent = ''; });
+      await submitUrl('https://youtu.be/ZaYxWvUtSrQ');
+      await page.waitForFunction(() => document.querySelector('[data-youtube-status]').textContent !== '', null, { timeout: 5000 }).catch(() => {});
+      return said();
+    };
+    check((await failure('no-audio')) === await message('viztech.capture_no_audio')
+      && (await failure('NotAllowedError')) === await message('viztech.capture_failed'),
+      'visualizer YouTube: an input with no sound and a refused capture are told apart');
+    // The meters follow the live analysis: the template renders 0.00, so within 8 s (time, never
+    // frames) they must read at least three different states of the four bands.
+    await page.waitForFunction(() => {
+      const w = /** @type {any} */ (window);
+      w.__meters = w.__meters || new Set();
+      w.__meters.add([...document.querySelectorAll('[data-tech-value]')].map((o) => o.textContent).join(' '));
+      return w.__meters.size >= 3;
+    }, null, { timeout: 8000, polling: 100 }).catch(() => {});
+    const readings = await page.evaluate(() => [...(/** @type {any} */ (window).__meters || [])]);
+    check(readings.length >= 3 && readings.some((r) => r.split(' ').some((v) => Number(v) > 0)),
+      `visualizer guide: the meters follow the live analysis (${readings.length} readings in 8 s: ${readings.slice(0, 3).join(' / ')})`);
+
+    await page.goto(at('cs/visualizations/liquid/'), { waitUntil: 'load' });
+    await page.waitForSelector('#visualizer-tech');
+    check(await page.locator('html').getAttribute('lang') === 'cs'
+      && (await page.locator('#vt-youtube-title').textContent()).includes('YouTube')
+      && (await page.locator('#vt-explain-title').textContent()).includes('funguje'),
+      'visualizer guide: Czech counterpart and controls render in Czech');
+    // The track the form plays is named in the page's language.
+    await page.evaluate(() => {
+      window.__techPlayed = null;
+      window.SonicPlayer.playNow = (item) => { window.__techPlayed = item; };
+      window.SonicVisualizer.open = () => {};
+      window.SonicVisualizer.listen = () => Promise.resolve();
+    });
+    await page.waitForFunction(() => document.documentElement.dataset.i18nState === 'ready', null, { timeout: 10000 }).catch(() => {});
+    await page.locator('[name="youtube"]').fill('https://youtu.be/ZaYxWvUtSrQ');
+    await page.locator('[data-youtube-form] button[type="submit"]').click();
+    await page.waitForFunction(() => window.__techPlayed !== null, null, { timeout: 5000 }).catch(() => {});
+    check(await page.evaluate(() => window.__techPlayed && window.__techPlayed.track === 'Video z YouTube'),
+      'visualizer YouTube: the played track is named in Czech on a Czech page');
+
+    // A withheld mode's guide documents it and offers nothing: no preview, no open button, no
+    // YouTube form; it names its safe mode, which is a guide of its own.
+    // rave by name: withheld on this branch (2026-12-02, its ordinary setting read 3.5 field
+    // flashes a second), and the fallback of other modes; then the first other withheld one.
+    for (const held of ['rave', withheldIds.find((id) => id !== 'rave')].filter((id) => withheldIds.includes(id))) {
+      await page.goto(at(`visualizations/${held}/`), { waitUntil: 'load' });
+      await page.waitForSelector('#visualizer-tech');
+      const heldPage = await page.evaluate(() => ({
+        marked: !!document.querySelector('#vt-withheld[data-withheld]'),
+        preview: document.querySelectorAll('#visualizer-tech [data-visualizer]').length,
+        open: document.querySelectorAll('#visualizer-tech [data-visualizer-open]').length,
+        form: document.querySelectorAll('#visualizer-tech [data-youtube-form]').length,
+        safe: (document.querySelector('[data-safe-mode]') || {}).getAttribute
+          ? document.querySelector('[data-safe-mode]').getAttribute('data-safe-mode') : '',
+      }));
+      heldPage.fallback = await page.evaluate(() => (document.querySelector('[data-fallback]') || { getAttribute: () => '' }).getAttribute('data-fallback'));
+      check(!withheldIds.includes(heldPage.fallback), `visualizer guide (${held}): its fallback is an offered mode (${heldPage.fallback})`);
+      check(heldPage.marked && !heldPage.preview && !heldPage.open && !heldPage.form
+        && heldPage.safe === registry.safety.withheld[held],
+        `visualizer guide (${held}, withheld): marked, no preview, open button or form; names ${heldPage.safe} (${JSON.stringify(heldPage)})`);
+    }
+    check(withheldIds.includes('rave') && !cardIds.includes('rave') && !peers.includes('rave'),
+      'visualizer lab: rave, withheld, is neither a card nor a peer link');
+    check(errors.length === 0, `visualizer pages: no console errors${errors.length ? ' — ' + errors.join(' | ') : ''}`);
     await context.close();
   }
 

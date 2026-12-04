@@ -16,6 +16,8 @@
 // listed with its reason, so the count is visible in every run; a marker without a reason fails.
 //
 //   node scripts/coverage.mjs --browser <file> --node <dir> --python <file>
+//   node scripts/coverage.mjs --browser <shard 1> --browser <shard 2> ...   one reading per smoke
+//                                   shard (CI): a line any shard ran is covered
 //   node scripts/coverage.mjs --no-browser ...   browser scripts left to the full gate (pre-push)
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -145,13 +147,43 @@ function arg(name) {
   return i > 0 ? process.argv[i + 1] : '';
 }
 
+/** Values following a repeatable option, up to the next option. */
+function args(name) {
+  const out = [];
+  for (let i = 1; i < process.argv.length; i++) {
+    if (process.argv[i] !== name) continue;
+    if (process.argv[i + 1] && !process.argv[i + 1].startsWith('--')) out.push(process.argv[++i]);
+  }
+  return out;
+}
+
+/** Combine browser readings from smoke shards: a changed line ran if any shard ran it. */
+export function mergeBrowser(readings) {
+  const merged = {};
+  for (const file of readings) {
+    const reading = JSON.parse(readFileSync(file, 'utf8'));
+    for (const [script, state] of Object.entries(reading)) {
+      const current = merged[script] || { covered: [], uncovered: [] };
+      const covered = new Set([...current.covered, ...(state.covered || [])]);
+      const uncovered = new Set([...current.uncovered, ...(state.uncovered || [])]);
+      merged[script] = { covered: [...covered].sort((a, b) => a - b),
+        uncovered: [...uncovered].filter((n) => !covered.has(n)).sort((a, b) => a - b) };
+    }
+  }
+  return merged;
+}
+
 function main() {
   const from = base();
   if (!from) {
     console.error('coverage: no base to measure the change from (no origin/main, no parent)');
     process.exit(1);
   }
-  const browser = arg('--browser') && existsSync(arg('--browser')) ? JSON.parse(readFileSync(arg('--browser'), 'utf8')) : null;
+  // Every reading named must be there: a shard that wrote none is no reading, never a union
+  // without it (its parts' lines would be refused, or worse, judged by the other shards alone).
+  const browserFiles = args('--browser');
+  const absent = browserFiles.filter((f) => !existsSync(f));
+  const browser = browserFiles.length && !absent.length ? mergeBrowser(browserFiles) : null;
   const node = nodeCoverage(arg('--node'));
   const python = arg('--python') && existsSync(arg('--python')) ? JSON.parse(readFileSync(arg('--python'), 'utf8')) : null;
   const changed = changedLines(from);
@@ -170,7 +202,10 @@ function main() {
     let uncovered;
     if (kind === 'browser') {
       if (process.argv.includes('--no-browser')) { skipped.add(file); continue; }
-      if (!browser) { unread.push('browser (--browser)'); continue; }
+      if (!browser) {
+        unread.push(`browser (--browser${absent.length ? ` ${absent.join(', ')} absent` : ''})`);
+        continue;
+      }
       uncovered = new Set((browser[file] || { uncovered: [] }).uncovered);
       // A script no page loaded is wholly unread: every executable changed line is uncovered.
       if (!browser[file]) text.forEach((t, i) => { if (!/^\s*(?:$|\/\/|\/\*|\*|[{}()[\];,]+\s*$)/.test(t)) uncovered.add(i + 1); });

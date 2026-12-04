@@ -43,6 +43,39 @@ printf '{"static/js/app.js": {"covered": [1, 2, 4, 5], "uncovered": []}}' > "$wo
 run > /dev/null 2>&1 || fail "fully covered change refused"
 echo "ok   new-code-tested: a change whose every line ran passes"
 
+# CI's readings, one per smoke shard (.github/workflows/ci.yml, job new-code-tested): shard 1 runs
+# the feature checks, shards 2-4 the parts of PART_SHARD (test/e2e/smoke.cjs: 'viz analysis',
+# 'viz gl-music', 'viz flashes' ...). A changed line only a part of shards 2-4 runs is covered by
+# the union; a line no shard ran is still refused, by name; a shard whose reading is absent is
+# no reading at all, never a union of the rest.
+# The change for this proof: four new lines (4-7), each run by one shard at most.
+printf 'function old() {\n  return 1;\n}\nfunction a() { return 2; }\nfunction b() { return 3; }\nfunction c() { return 4; }\nfunction d() { return 5; }\n' > static/js/app.js
+shards() {
+  COVERAGE_ROOT="$repo" node "$root/scripts/coverage.mjs" --python "$work/py.json" \
+    --browser "$work/shard-1.json" --browser "$work/shard-2.json" \
+    --browser "$work/shard-3.json" --browser "$work/shard-4.json"
+}
+printf '{"static/js/app.js": {"covered": [1, 2], "uncovered": [4, 5, 6, 7]}}' > "$work/shard-1.json"
+printf '{"static/js/app.js": {"covered": [1, 2, 4], "uncovered": [5, 6, 7]}}' > "$work/shard-2.json"
+printf '{"static/js/app.js": {"covered": [1, 2, 5], "uncovered": [4, 6, 7]}}' > "$work/shard-3.json"
+printf '{"static/js/app.js": {"covered": [1, 2, 6], "uncovered": [4, 5, 7]}}' > "$work/shard-4.json"
+out=$(shards 2>&1) && fail "a line no shard ran passed: $out"
+grep -q 'static/js/app.js:7: never ran' <<<"$out" || fail "the line no shard ran is named: $out"
+for n in 4 5 6; do
+  grep -q "static/js/app.js:$n:" <<<"$out" && fail "line $n, run only in shard $((n - 2)), was refused: $out"
+done
+grep -q '1 problem' <<<"$out" || fail "line 7 is the only problem: $out"
+echo "ok   new-code-tested: a line run only in shards 2-4 is covered; a line no shard ran is refused"
+printf '{"static/js/app.js": {"covered": [1, 2, 6, 7], "uncovered": [4, 5]}}' > "$work/shard-4.json"
+out=$(shards 2>&1) || fail "every line ran in some shard, yet refused: $out"
+# A shard that wrote no reading: refused and named, even though the others cover every line.
+printf '{"static/js/app.js": {"covered": [1, 2, 4, 5, 6, 7], "uncovered": []}}' > "$work/shard-1.json"
+rm "$work/shard-3.json"
+out=$(shards 2>&1) && fail "a gate with a shard's reading absent passed: $out"
+grep -q "no coverage reading for browser (--browser $work/shard-3.json absent)" <<<"$out" \
+  || fail "the absent shard is named: $out"
+echo "ok   new-code-tested: the shards' readings are one union, and an absent shard is refused"
+
 # Exempt with a reason: accepted and listed; a marker without a reason: refused.
 printf 'function old() {\n  return 1;\n}\nfunction added() { return 2; } // untested: only a printer reaches it\nadded();\n' > static/js/app.js
 printf '{"static/js/app.js": {"covered": [1, 2, 5], "uncovered": [4]}}' > "$work/browser.json"

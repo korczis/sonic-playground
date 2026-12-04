@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{%- block head_extra %}<link rel="stylesheet" href="{{ get_url(path='visualizer-tech.css', cachebust=true) }}">{% endblock head_extra %}
+{%- block content %}
+{% set techdata = load_data(path="data/visualizer-tech.json") %}
+{#- Offered: the registry's modes less those withheld for flash safety (data/visualizer.json
+    "safety", rule project.viz-flash-safe): only they are cards; the withheld are a marked list. -#}
+{% set vz = load_data(path="data/visualizer.json") %}
+{% set offered = techdata.modes | length - vz.safety.withheld | length %}
+<div class="{{ <layout part="body" /> }}"><section id="visualizer-directory" class="vt-shell" data-mode="veil" aria-labelledby="vt-directory-title">
+  <header class="vt-heading vt-directory-hero">
+    <p class="vt-eyebrow">Sonic Playground · {{ <tx key="viztech.landing_kicker" l={l} /> }}</p>
+    <h1 id="vt-directory-title">{{ <tx key="viztech.landing_title" l={l} /> }}</h1>
+    <p>{{ <tx key="viztech.landing_lead" l={l} /> }}</p>
+    <div class="vt-directory-preview" data-visualizer="veil" role="img" aria-label="{{ <tx key="viztech.preview_aria" l={l} /> }}"></div>
+    <div class="vt-directory-actions"><button type="button" data-visualizer-open="veil" class="vt-button">{{ <tx key="viztech.landing_open" l={l} /> }}</button><a href="#vt-connect">{{ <tx key="viztech.landing_connect" l={l} /> }} ↓</a></div>
+  </header>
+  <section class="vt-section" aria-labelledby="vt-connect-title" id="vt-connect">
+    <h2 id="vt-connect-title">{{ <tx key="viztech.landing_connect_title" l={l} /> }}</h2>
+    <p>{{ <tx key="viztech.landing_connect_help" l={l} /> }}</p>
+    <a class="vt-button" href="{{ get_url(path='@/visualizations/veil.md', lang=lang) }}">{{ <tx key="viztech.landing_connect_cta" l={l} /> }} →</a>
+  </section>
+  <section class="vt-section" aria-labelledby="vt-research-title">
+    <h2 id="vt-research-title">{{ <tx key="viztech.landing_research_title" l={l} /> }}</h2>
+    <p>{{ <tx key="viztech.landing_research_stats" l={l} /> }}</p>
+    <p>{{ <tx key="viztech.landing_pattern" l={l} /> }}</p>
+    <a href="{{ get_url(path='@/visualizations/liquid.md', lang=lang) }}">{{ <tx key="viztech.landing_guide" l={l} /> }} →</a>
+  </section>
+  <section class="vt-section" aria-labelledby="vt-modes-title">
+    <h2 id="vt-modes-title">{{ <tx key="viztech.landing_modes" l={l} vars={ {"total": offered} } /> }}</h2>
+    <div class="vt-mode-grid">{% for mode in techdata.modes %}{% if mode.id not in vz.safety.withheld %}<article class="vt-mode-card">{%- if mode.fallback in vz.safety.withheld %}{% set fallback = vz.safety.withheld[mode.fallback] %}{% else %}{% set fallback = mode.fallback %}{% endif -%}<p class="vt-eyebrow">{{ mode.engine }}{% if fallback != "none" %} · <span data-fallback="{{ fallback }}">{{ fallback }}</span>{% endif %}</p><h3><a href="{{ get_url(path='@/visualizations/' ~ mode.id ~ '.md', lang=lang) }}">{% if lang == "cs" %}{{ mode.title_cs }}{% else %}{{ mode.title }}{% endif %}</a></h3><p>{% if lang == "cs" %}{{ mode.concept_cs }}{% else %}{{ mode.concept }}{% endif %}</p><a class="vt-mode-link" href="{{ get_url(path='@/visualizations/' ~ mode.id ~ '.md', lang=lang) }}">{{ <tx key="viztech.landing_mode_link" l={l} /> }}</a></article>{% endif %}{% endfor %}</div>
+  </section>
+  <section class="vt-section" aria-labelledby="vt-withheld-title" id="vt-withheld">
+    <h2 id="vt-withheld-title">{{ <tx key="viztech.withheld_title" l={l} /> }}</h2>
+    <p>{{ <tx key="viztech.withheld_list" l={l} /> }}</p>
+    <ul class="vt-withheld-list">{% for mode in techdata.modes %}{% if mode.id in vz.safety.withheld %}<li><a href="{{ get_url(path='@/visualizations/' ~ mode.id ~ '.md', lang=lang) }}">{% if lang == "cs" %}{{ mode.title_cs }}{% else %}{{ mode.title }}{% endif %}</a></li>{% endif %}{% endfor %}</ul>
+  </section>
+</section></div>
+{%- endblock content %}
