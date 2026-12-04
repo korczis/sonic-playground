@@ -98,12 +98,14 @@ def overruns(jobs, default, before):
 # reading opens a context, a page and the microphone (about 30 s). Its governor, meter and
 # analysis checks took the remaining 3 minutes. 'viz club-sdf' ran 100-127 s locally at 60, 44,
 # 15 and 4 fps (feature/club-sdf, 2026-12-02): its windows are fixed in time, so 3 minutes on CI
-# is allowed for its slower 1080p readbacks. 'wcag' took 88 s on CI (run 46707842216).
+# is allowed for its slower 1080p readbacks. 'wcag' took 88 s on CI (run 46707842216). 'viz
+# club-sim' ran 117-150 s locally at 60, 44, 30, 15, 12, 10, 7 and 4 fps (feature/club-sim
+# 9014eada, 25 runs, 2026-12-04): its windows are fixed in time too, so 3 minutes on CI as well.
 SWEEP_SHARE_MINUTES = 7.1
 FLASH_READING_SECONDS = 8
 FLASH_KIND_SECONDS = 30
 FLASHES_FIXED_MINUTES = 3.0
-PART_MINUTES = {"viz club-sdf": 3.0, "wcag": 1.5}
+PART_MINUTES = {"viz club-sdf": 3.0, "viz club-sim": 3.0, "wcag": 1.5}
 MODELLED_SHARDS = {4}
 # A shard is within budget at nine tenths of its watchdog (rule project.ci-time-budget: within 10%
 # of the watchdog, rebalance in the same change).
@@ -120,18 +122,20 @@ def part_shards(text):
 def flash_readings(text, conf):
     """The readings 'viz flashes' takes on CI (no SMOKE_FLASH_ALL), as {kind: count}.
 
-    The fixed lists are read from its plan; 'club' is every mode of the club and demo groups and
-    'controls' every offered mode of the sdf family, both from data/visualizer.json, so a family
-    that grows grows this count.
+    The fixed lists are read from its plan (a kind listed twice counts both); 'club' is every mode
+    of the club and demo groups and 'sdf' every offered mode of the sdf family, both from
+    data/visualizer.json, so a family that grows grows this count.
     """
     out = {}
-    for kind, body in re.findall(r"\['(normal|reduced)', every \|\| \[([^\]]*)\]", text):
-        out[kind] = len(re.findall(r"'[\w-]+'", body))
+    for kind, body in re.findall(
+            r"\['(normal|reduced|ordinary|controls)', (?:every \|\| )?\[([^\]]*)\]", text):
+        out[kind] = out.get(kind, 0) + len(re.findall(r"'[\w-]+'", body))
     withheld = conf.get("safety", {}).get("withheld", {})
     if "['club', 'club', capped]" in text:
         out["club"] = sum(1 for m in conf["modes"] if m["group"] in ("club", "demo"))
-    if "['controls', every || 'sdf', controls]" in text:
-        out["controls"] = sum(1 for m in conf["modes"] if m.get("pack") == "sdf" and m["id"] not in withheld)
+    if re.search(r"\['controls', (?:every \|\| )?'sdf', controls\]", text):
+        out["controls"] = out.get("controls", 0) + sum(
+            1 for m in conf["modes"] if m.get("pack") == "sdf" and m["id"] not in withheld)
     return out
 
 
@@ -190,10 +194,14 @@ class SmokeWatchdogFits(unittest.TestCase):
     def test_the_flash_readings_follow_the_registry(self):
         text = "['normal', every || ['a', 'b'], extreme],\n['club', 'club', capped]\n" \
                "['controls', every || 'sdf', controls],"
+        both = "['ordinary', ['f'], ordinary], ['controls', 'sdf', controls],\n" \
+               "['controls', ['f', 'p'], controls], ['club', 'club', capped]"
         conf = {"safety": {"withheld": {"x": "k"}}, "modes": [
             {"id": "s", "group": "club", "pack": "sdf"}, {"id": "x", "group": "demo", "pack": "sdf"},
             {"id": "p", "group": "preset"}]}
         self.assertEqual(flash_readings(text, conf), {"normal": 2, "club": 2, "controls": 1})
+        # The plan of the merged families: a listed 'controls' and the sdf 'controls' add up.
+        self.assertEqual(flash_readings(both, conf), {"ordinary": 1, "controls": 3, "club": 2})
 
     def test_a_raised_watchdog_is_refused(self):
         # The rejected fix of 2026-12-01: a 45 minute watchdog after 12 minutes of gates.

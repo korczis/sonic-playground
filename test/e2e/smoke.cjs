@@ -27,6 +27,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { retryAfter, HOST_PAUSES_MS } = require('./retry.cjs');
 const v8lines = require('./v8lines.cjs');
+const { judgeChase } = require('./chase.cjs');
 
 let chromium;
 try {
@@ -282,10 +283,14 @@ const skipped = [];
 // moved such a check into a part of shard 1 ('viz projector race'), which still holds.
 // 'wcag' (88 s on CI) and 'social meta' (53 s) judge built pages and their head, not script
 // lines, and moved with shard 1's sweep share (run 46707842216).
+// 'viz club-sdf' and 'viz club-sim' (3 minutes each on CI, test/test_ci_budget.py) sit on shard 2:
+// on shard 4 beside 'viz flashes' they took it to 26.6 of its 22.5 budgeted minutes, and shard 2
+// was the quickest of the three (15 minutes, run 47210031001).
 const PART_SHARD = {
   'viz projector': 2, 'viz club-stage': 2, 'viz analysis': 2, 'social meta': 2,
+  'viz club-sdf': 2, 'viz club-sim': 2,
   'viz club-demo': 3, 'viz club-data': 3, 'viz gl-music': 3, 'viz hud': 3, 'viz video': 3,
-  'viz club-sdf': 4, 'viz club-sim': 4, 'viz flashes': 4, wcag: 4,
+  'viz flashes': 4, wcag: 4,
 };
 // SMOKE_TIMES=1: each part that ran prints its seconds (a labelled block lasts until the next).
 let timed = null;
@@ -6243,6 +6248,410 @@ async function shot(page, name) {
     }
     console.log(`viz club-sdf: ran in ${((Date.now() - started) / 1000).toFixed(0)} s (fps at 1920x1080: ${family.map((m) => `${m} ${drewAt[m].toFixed(0)}`).join(', ')})`);
   }
+  // The sim family (static/js/viz-sim.js: fluid, particles, inferno, vectorballs, mapping) on a
+  // projector's screen, 1920x1080, with music handed over as the microphone. At 124 bpm and react
+  // 1, each mode is drawn by its own WebGL engine, at 0.85 of 1080p or more where the page draws
+  // at 55 fps or more, without a console error; moves clearly more with the music than in
+  // silence; keeps black black (the darkest tenth of the pixels at most 4/255) and is never washed
+  // out (a mean luminance under 0.35 over three frames of the loud passage, at its brightest
+  // setting). At 175 bpm and react 2, it is coloured by the harmony (C to F# major or back, judged
+  // after 10 s as 'viz gl-music' judges it) and never cuts: no frame changes more than a fifth of
+  // the picture's cells by 0.2 in linear luminance, each pixel made linear before a cell is
+  // averaged (judged at 30 fps or more). Its flashes are read by 'viz flashes' (concurrent and
+  // field, in linear light), which reads every mode of the club and demo groups at the caps.
+  // The motion and colour samplers smooth the canvas to 480x270 before they take 32x18, so fine
+  // points and lines are read, not the gaps between them. Switching through all five and back,
+  // across resizes and rebuilt lattices, leaves no GPU memory behind; a family that cannot load is drawn
+  // by each mode's p5 fallback, and so are fluid and particles without float targets. mapping's
+  // chase steps on the kick; the particles keep drawing below 30 fps on a smaller lattice.
+  if (part('viz club-sim')) {
+    const began = Date.now();
+    const hd = { width: 1920, height: 1080 };
+    // 124 bpm, react 1: the engine, the resolution, the motion, the projector's contract.
+    const a = await open(browser, at('404.html'), hd, 'dark');
+    // The family and each mode's p5 fallback. A mode withheld for photosensitivity (data/visualizer.json
+    // safety.withheld) runs too, so its lines are. What its picture reads, and which engine or
+    // fallback draws it, is reported, never judged (see()). A console error and GPU memory left
+    // behind fail for it as for any mode: they are checked on their own, never through see().
+    const vizConf = await a.page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent));
+    const heldModes = (vizConf.safety || {}).withheld || {};
+    const family = vizConf.modes.filter((m) => m.pack === 'sim');
+    const WITHHELD = 'withheld (safety), reported, not judged';
+    const see = (mode, ok, said) => (mode in heldModes ? console.log(`note ${said}: ${WITHHELD}`) : check(ok, said));
+    const dimmed = (gain) => (gain < 0.9 ? `the flash governor dimmed it to gain ${gain.toFixed(2)} in the window, reported` : '');
+    const SIM = Object.fromEntries(family.map((m) => [m.id, m.fallback]));
+    const FLOAT = family.filter((m) => (m.needs || []).includes('float')).map((m) => m.id);
+    // Each mode at its brightest for the luminance contract, then back to its defaults.
+    const BRIGHT = { fluid: { trails: [1, 0.85], warp: [2, 1] }, particles: { density: [2, 1] }, inferno: { detail: [2, 1], speed: [3, 1] },
+      vectorballs: { density: [2, 1] }, mapping: { detail: [2, 1] } };
+    const ids = Object.keys(SIM);
+    const sel = '[data-visualizer-stage] canvas';
+    // In the page: pictureStats's reading of the canvas smoothed to 480x270 first.
+    const smooth = (s) => {
+      const c = document.querySelector(s);
+      const m = document.createElement('canvas');
+      m.width = 480; m.height = 270;
+      m.getContext('2d').drawImage(c, 0, 0, 480, 270);
+      const g = document.createElement('canvas');
+      g.width = 32; g.height = 18;
+      const x = g.getContext('2d', { willReadFrequently: true });
+      x.drawImage(m, 0, 0, 32, 18);
+      const d = x.getImageData(0, 0, 32, 18).data;
+      const cells = [];
+      let hx = 0, hy = 0, wsum = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i] / 255, gr = d[i + 1] / 255, b = d[i + 2] / 255;
+        cells.push(0.2126 * r + 0.7152 * gr + 0.0722 * b);
+        const max = Math.max(r, gr, b), min = Math.min(r, gr, b), sat = max - min;
+        if (sat > 0.05) {
+          let h = max === r ? (gr - b) / sat : max === gr ? 2 + (b - r) / sat : 4 + (r - gr) / sat;
+          h = ((h / 6) % 1 + 1) % 1;
+          hx += sat * Math.cos(h * Math.PI * 2); hy += sat * Math.sin(h * Math.PI * 2); wsum += sat;
+        }
+      }
+      return { cells, hue: wsum ? (Math.atan2(hy, hx) / (Math.PI * 2) + 1) % 1 : -1 };
+    };
+    // In the page: the darkest tenth of the full canvas (each pixel's brightest channel, 0..255)
+    // and its mean luminance (as pictureStats weighs it), and its drawing buffer's size.
+    const projector = (s) => {
+      const c = document.querySelector(s);
+      const g = document.createElement('canvas');
+      g.width = c.width; g.height = c.height;
+      const x = g.getContext('2d', { willReadFrequently: true });
+      x.drawImage(c, 0, 0);
+      const d = x.getImageData(0, 0, g.width, g.height).data;
+      const hist = new Uint32Array(256);
+      let luma = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        hist[Math.max(d[i], d[i + 1], d[i + 2])] += 1;
+        luma += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+      }
+      const n = d.length / 4;
+      let acc = 0, dark = 255;
+      for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= n * 0.1) { dark = v; break; } }
+      return { dark, luma: luma / n, w: g.width, h: g.height };
+    };
+    // In the page: for ms, the largest share of 32x18 cells one frame changed by 0.2 or more in
+    // linear luminance (a cut the frame's mean can hide). Each cell is the mean of its pixels'
+    // light, every pixel made linear first (sampled every 4th pixel each way, never averaged as
+    // bytes: a shrink before linearising read sparse bright detail at a fifth of its light, the
+    // defect project.viz-flash-safe names). Flashes themselves are read by 'viz flashes'.
+    const cuts = ({ s, ms }) => new Promise((resolve) => {
+      const g = document.createElement('canvas');
+      const x = g.getContext('2d', { willReadFrequently: true });
+      const LUT = Array.from({ length: 256 }, (_, i) => { const v = i / 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+      let prev = null, cut = 0, frames = 0;
+      const t0 = performance.now();
+      const tick = () => {
+        const src = document.querySelector(s), W = src.width, H = src.height;
+        if (g.width !== W || g.height !== H) { g.width = W; g.height = H; }
+        x.globalCompositeOperation = 'copy';
+        x.drawImage(src, 0, 0);
+        const d = x.getImageData(0, 0, W, H).data;
+        const cells = new Float32Array(576), n = new Float32Array(576);
+        for (let y = 0; y < H; y += 4) {
+          const row = Math.min(17, Math.floor(y * 18 / H)) * 32;
+          for (let xx = 0; xx < W; xx += 4) {
+            const i = (y * W + xx) * 4, k = row + Math.min(31, Math.floor(xx * 32 / W));
+            cells[k] += 0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]];
+            n[k] += 1;
+          }
+        }
+        for (let k = 0; k < 576; k++) cells[k] /= n[k] || 1;
+        if (prev) cut = Math.max(cut, cells.reduce((acc, v, k) => acc + (Math.abs(v - prev[k]) >= 0.2 ? 1 : 0), 0) / 576);
+        prev = cells;
+        frames += 1;
+        if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
+        resolve({ cut, frames });
+      };
+      requestAnimationFrame(tick);
+    });
+    const frameNo = (page) => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0));
+    // How much the picture moves, the rate the stage drew at over that window, and the flash
+    // governor's lowest gain at the samples (as 'viz gl-music' reads them).
+    const moves = async (page) => {
+      let last = null, sum = 0, gain = 1;
+      const f0 = await frameNo(page), t0 = Date.now();
+      for (let i = 0; i < 7; i++) {
+        const s = await page.evaluate(smooth, sel);
+        gain = Math.min(gain, await page.evaluate(() => window.SonicVisualizer.map().gain));
+        if (last) sum += s.cells.reduce((acc, y, k) => acc + Math.abs(y - last.cells[k]), 0) / s.cells.length;
+        last = s;
+        await page.waitForTimeout(250);
+      }
+      return { cell: sum / 6, rate: ((await frameNo(page)) - f0) / ((Date.now() - t0) / 1000), gain };
+    };
+    const listen = async (page, mode) => {
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.evaluate((m) => window.SonicVisualizer.open(m), mode);
+      await page.waitForFunction((m) => window.SonicVisualizer.shown() === m && !!window.SonicVizGL
+        && window.SonicVizGL.modes().includes(m), mode, { timeout: 15000 }).catch(() => {});
+      await showViz(page);
+      await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+      await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic', null, { timeout: 5000 }).catch(() => {});
+      await page.waitForTimeout(1500);
+      check(await page.evaluate(() => window.SonicVisualizer.source()) === 'mic', 'club-sim: the music is heard from the microphone');
+    };
+    await a.page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
+    await listen(a.page, ids[0]);
+    for (const mode of ids) {
+      const { page, errors } = a;
+      const before = errors.length;
+      await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); window.SonicVisualizer.param('react', 1); }, mode);
+      await page.waitForTimeout(600);
+      const drawn = await page.evaluate((m) => {
+        const stage = document.querySelector('[data-visualizer-stage]');
+        const c = stage.querySelector('canvas');
+        return { shown: window.SonicVisualizer.shown(), engine: stage.getAttribute('data-visualizer-engine'),
+          fallback: stage.hasAttribute('data-visualizer-fallback'), defined: window.SonicVizGL.modes().includes(m), h: c.height };
+      }, mode);
+      // How lit it is, and the flash governor's gain just before and after that reading: a picture
+      // the governor dims reads dark (at 4 fps it held inferno, vectorballs and mapping at 0.35
+      // while they were read, 2026-12-04).
+      const gainNow = () => window.SonicVisualizer.map().gain;
+      const gainBefore = await page.evaluate(gainNow);
+      const lit = await page.evaluate(litShare, sel);
+      const litGain = Math.min(gainBefore, await page.evaluate(gainNow));
+      const loudWin = await moves(page);
+      const loud = loudWin.cell, fps = Math.round(loudWin.rate);
+      // mapping's chase steps where the analysis finds a kick, once for each (chase.cjs: the bound
+      // derived, the kicks found in this very run, the negative controls in test/test_chase.py), over
+      // 8 s at 124 bpm: every frame's time, the kicks found and the steps taken.
+      if (mode === 'mapping') {
+        await page.evaluate(({ s, ms }) => new Promise((done) => {
+          const w = /** @type {any} */ (window);
+          w.__chase = { steps: [], found: new Map(), frames: [], said: [] };
+          const seen = new MutationObserver(() => w.__chase.steps.push(performance.now() / 1000));
+          seen.observe(document.querySelector(s), { attributeFilter: ['data-viz-step'] });
+          const t0 = performance.now();
+          const tick = () => {
+            w.__chase.frames.push(performance.now() / 1000);
+            const an = w.SonicVisualizer.analysis();
+            w.__chase.said.push(an.bpm);
+            an.onsets.forEach((o) => { if (o.name === 'kick') w.__chase.found.set(o.t, o.t); });
+            if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
+            seen.disconnect();
+            done(undefined);
+          };
+          requestAnimationFrame(tick);
+        }), { s: sel, ms: 8000 });
+        const got = await page.evaluate(() => {
+          const c = /** @type {any} */ (window).__chase, f = c.frames;
+          return { steps: c.steps, found: [...c.found.values()], frames: f, said: c.said, from: f[0],
+            to: f[f.length - 1], kicks: window.__music.kicks };
+        });
+        const v = judgeChase({ ...got, bpm: 124, played: got.kicks.filter((k) => k >= got.from && k <= got.to) });
+        const chaseFps = (got.frames.length - 1) / (got.to - got.from);
+        const held = mode in heldModes ? WITHHELD : '';
+        // The analysis itself: below EVERY_HIT_FPS it misses some hits, so there it is reported.
+        await judgeAtRate(page, { minFps: EVERY_HIT_FPS, fps: chaseFps, unless: held, ok: v.analysis.ok,
+          said: `club-sim: the analysis hears mapping's kicks (${v.analysis.said}; ${chaseFps.toFixed(0)} fps)` });
+        const said = `club-sim: mapping's chase steps on the kick (${v.judged ? v.said : v.why}; ${chaseFps.toFixed(0)} fps)`;
+        await judgeAtRate(page, { fps: chaseFps, unless: v.judged ? held : 'not judged', ok: !!v.ok, said });
+      }
+      see(mode, drawn.shown === mode && drawn.engine === 'gl' && !drawn.fallback && drawn.defined,
+        `club-sim: ${mode} draws on its own WebGL engine (${JSON.stringify(drawn)})`);
+      // A look reading: reported while the governor dims it (gain under 0.9), as the rule says.
+      const litSaid = `club-sim: ${mode} lights the picture (${(lit * 100).toFixed(0)}% lit, more than 2%; `
+        + `the governor's gain ${litGain.toFixed(2)} as it was read)`;
+      const litWhy = mode in heldModes ? WITHHELD : dimmed(litGain);
+      if (litWhy) console.log(`note ${litSaid}: ${litWhy}`);
+      else check(lit > 0.02, litSaid);
+      // The contract over three frames of the loud passage, the mode at its brightest.
+      await page.evaluate((b) => Object.entries(b).forEach(([k, v]) => window.SonicVisualizer.param(k, v[0])), BRIGHT[mode]);
+      await page.waitForTimeout(600);
+      let dark = 0, luma = 0, size = '';
+      for (let k = 0; k < 3; k++) {
+        const pr = await page.evaluate(projector, sel);
+        dark = Math.max(dark, pr.dark); luma = Math.max(luma, pr.luma); size = `${pr.w}x${pr.h}`;
+        await page.waitForTimeout(250);
+      }
+      await shot(page, `club-sim-${mode}-loud`);
+      await page.evaluate((b) => Object.entries(b).forEach(([k, v]) => window.SonicVisualizer.param(k, v[1])), BRIGHT[mode]);
+      await page.evaluate(() => window.__music.gain(0));
+      await page.waitForTimeout(1600);
+      const quietWin = await moves(page);
+      const quiet = quietWin.cell;
+      await shot(page, `club-sim-${mode}-silence`);
+      // The resolution as the mode settled (the first frames compile its shaders and may run long):
+      // the larger of the rows at its start and at its end.
+      const rows = Math.max(drawn.h, await page.evaluate((s) => document.querySelector(s).height, sel));
+      // viz-gl.js adapt() holds 0.85 of 1080p only where the GPU draws near 60 fps.
+      await judgeAtRate(page, { minFps: 55, fps: fps, unless: mode in heldModes ? WITHHELD : '', ok: rows >= 0.85 * 1080,
+        said: `club-sim: ${mode} draws at 0.85 of 1080p or more (${rows} rows at ${fps} fps)` });
+      // Judged at the slower of the two windows' own rates, from 15 fps: the lowest rate it has been
+      // seen to pass at (all five, 2026-12-03; 4, 7, 10 and 12 fps are not measured three times yet).
+      // At 4 fps fluid, inferno and vectorballs read near their silence (1.3, 1.1 and 1.5 times) and
+      // particles 2.3 times its silence, under the 0.012 floor alone. While the governor holds the
+      // gain under 0.9 the motion is reported (rule project.viz-flash-safe).
+      await judgeAtRate(page, { minFps: 15, fps: Math.min(loudWin.rate, quietWin.rate),
+        unless: mode in heldModes ? WITHHELD : dimmed(loudWin.gain), ok: loud > quiet * 1.5 && loud > 0.012,
+        said: `club-sim: ${mode} moves with the music at react 1, 124 bpm (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, `
+          + `${loudWin.rate.toFixed(0)} and ${quietWin.rate.toFixed(0)} fps)` });
+      see(mode, dark <= 4 && luma < 0.35,
+        `club-sim: ${mode} on a projector: black stays black, never washed out (darkest tenth ${dark}/255, the most mean luminance of three loud frames ${luma.toFixed(3)} at its brightest setting, ${size})`);
+      check(errors.length === before, `club-sim: ${mode}: no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
+    }
+    await a.context.close();
+    // 175 bpm, react 2: the harmony, the flashes, the cuts; then the GPU memory.
+    // The harmony is judged at every frame rate: it has no rate gate, and no measurement asks for one.
+    const b = await open(browser, at('404.html'), hd, 'dark');
+    const { page, errors } = b;
+    await page.addInitScript(musicMic, { bpm: 175, chord: [0, 4, 7] });
+    await listen(page, ids[0]);
+    const arc = (x, y) => Math.min(Math.abs(x - y), 1 - Math.abs(x - y));
+    const C = [0, 4, 7], FIS = [6, 10, 1];
+    for (const [i, mode] of ids.entries()) {
+      const before = errors.length;
+      await page.evaluate((m) => { window.SonicVisualizer.set(m); window.SonicVisualizer.param('react', 2); }, mode);
+      await page.waitForTimeout(300);
+      // Each hue is read once the governor gives the gain back (above 0.9, up to 6 s), else the
+      // colouring is reported (as 'viz gl-music').
+      const gainBack = () => page.waitForFunction(() => window.SonicVisualizer.map().gain > 0.9, null, { timeout: 6000 })
+        .then(() => true, () => false);
+      const freeFrom = await gainBack();
+      const from = await page.evaluate(smooth, sel);
+      const key = i % 2 ? 0 : 6;
+      await page.evaluate((c) => window.__music.chord(c), i % 2 ? C : FIS);
+      let turned = -1;
+      const poll = (async () => {
+        for (let k = 1; k <= 20; k++) {
+          await page.waitForTimeout(500);
+          if (turned < 0 && await page.evaluate((r) => window.SonicVisualizer.analysis().key === r, key)) turned = k / 2;
+        }
+      })();
+      const sec0 = await page.evaluate(() => window.SonicVisualizer.analysis().section);
+      const [fl] = await Promise.all([page.evaluate(cuts, { s: sel, ms: 10000 }), poll]);
+      const sec1 = await page.evaluate(() => window.SonicVisualizer.analysis().section);
+      const fps = Math.round(fl.frames / 10);
+      const freeTo = await gainBack();
+      const to = await page.evaluate(smooth, sel);
+      await shot(page, `club-sim-${mode}-drop`);
+      await page.evaluate(() => window.SonicVisualizer.param('react', 1));
+      const hued = `club-sim: ${mode} is coloured by the harmony (mean hue ${from.hue.toFixed(2)} -> ${to.hue.toFixed(2)}, ${arc(from.hue, to.hue).toFixed(2)} round the wheel, ${i % 2 ? 'F# to C' : 'C to F#'}, the key read after ${turned < 0 ? 'more than 10' : turned} s)`;
+      if (!(freeFrom && freeTo)) console.log(`note ${hued}: the flash governor held its gain under 0.9 for 6 s at a hue read, reported`);
+      else see(mode, from.hue >= 0 && to.hue >= 0 && arc(from.hue, to.hue) > 0.1, hued);
+      // The window holds a section change or not (the new chord often starts one): said either way.
+      const cutSaid = `club-sim: ${mode} never cuts (at most ${(fl.cut * 100).toFixed(1)}% of the cells changed by 0.2 in one frame, under 20%; `
+        + `${sec1 !== sec0 ? `a section change in the window, ${sec0} -> ${sec1}` : `no section change in the window (section ${sec0})`})`;
+      await judgeAtRate(page, { fps: fps, unless: mode in heldModes ? WITHHELD : '', ok: fl.cut < 0.2, said: cutSaid });
+      check(errors.length === before, `club-sim: ${mode} (react 2): no console error${errors.length > before ? ': ' + errors.slice(before).join(' | ') : ''}`);
+    }
+    // Through all five and back, twice; the second time each is resized to another aspect and its
+    // lattice or grid rebuilt (density, detail), and back.
+    // Settled: 300 ms passed and at least one frame drawn since (a wait in time, never in frames).
+    const settle = async () => {
+      await page.waitForTimeout(300);
+      const f = await frameNo(page);
+      await page.waitForFunction((n) => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0) > n, f, { timeout: 10000 }).catch(() => {});
+    };
+    const rebuilt = { particles: 'density', inferno: 'detail', vectorballs: 'density', mapping: 'detail' };
+    const held = [];
+    for (let round = 0; round < 2; round++) {
+      for (const m of ids) {
+        await page.evaluate((x) => window.SonicVisualizer.set(x), m);
+        await settle();
+        if (round !== 1) continue;
+        await page.setViewportSize({ width: 1440, height: 1080 });
+        await settle();
+        if (rebuilt[m]) {
+          await page.evaluate((k) => window.SonicVisualizer.param(k, 0.5), rebuilt[m]);
+          await settle();
+          await page.evaluate((k) => window.SonicVisualizer.param(k, 1), rebuilt[m]);
+          await settle();
+        }
+        await page.setViewportSize(hd);
+        await settle();
+      }
+      await page.evaluate((x) => window.SonicVisualizer.set(x), ids[0]);
+      await settle();
+      held.push(await page.evaluate(() => window.SonicVisualizer.memory()));
+    }
+    // A leak fails whichever mode it comes from, a withheld one too.
+    check(held.every((h) => h && h.textures <= held[0].textures && h.geometries <= held[0].geometries),
+      `club-sim: switching through all five and back leaves no GPU memory behind (${held.map((h) => h ? `${h.textures} textures, ${h.geometries} geometries` : 'none').join(' -> ')})`);
+    check(errors.length === 0, `club-sim: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await b.context.close();
+    // Three checks on pages of their own, side by side (light pictures: the p5 fallbacks, a
+    // phone's particles at 12 fps).
+    await Promise.all([
+      // Without float or half-float targets the two simulations of signed state (fluid, particles)
+      // are drawn by their p5 fallbacks (their "needs" in data/visualizer.json), without an error.
+      (async () => {
+        const nofloat = await open(browser, at('404.html'), desktop, 'dark');
+        await nofloat.page.addInitScript(() => {
+          const get = WebGL2RenderingContext.prototype.getExtension;
+          WebGL2RenderingContext.prototype.getExtension = function (name) {
+            return /^EXT_color_buffer_(half_)?float$/.test(name) ? null : get.call(this, name);
+          };
+        });
+        await nofloat.page.goto(at(`?viz=${FLOAT[0]}`), { waitUntil: 'load' });
+        const plain = [];
+        for (const m of FLOAT) {
+          await nofloat.page.evaluate((x) => window.SonicVisualizer.set(x), m);
+          await nofloat.page.waitForFunction((f) => window.SonicVisualizer.shown() === f, SIM[m], { timeout: 15000 }).catch(() => {});
+          plain.push(await nofloat.page.evaluate(() => `${window.SonicVisualizer.mode()}:${window.SonicVisualizer.shown()}:`
+            + `${document.querySelector('[data-visualizer-stage]').hasAttribute('data-visualizer-fallback')}`));
+        }
+        check(FLOAT.length === 2, `club-sim: two modes need float targets (${FLOAT.join(', ')})`);
+        FLOAT.forEach((m, k) => see(m, plain[k] === `${m}:${SIM[m]}:true`,
+          `club-sim: without float targets ${m} is drawn by its p5 fallback (${plain[k]})`));
+        check(nofloat.errors.length === 0, `club-sim (no float targets): no console error${nofloat.errors.length ? ': ' + nofloat.errors.join(' | ') : ''}`);
+        await nofloat.context.close();
+      })(),
+      // A link naming a mode that needs float targets, the page's first choice, draws that mode
+      // on its own engine where floats render (visualizer.js effective() probes WebGL before it
+      // reads the float capability; read first, the first choice drew the fallback).
+      (async () => {
+        const first = await open(browser, at(`?viz=${FLOAT[0]}`), desktop, 'dark');
+        await first.page.waitForFunction((f) => window.SonicVisualizer && window.SonicVisualizer.shown() === f
+          && !!window.SonicVizGL && window.SonicVizGL.modes().includes(f), FLOAT[0], { timeout: 15000 }).catch(() => {});
+        const own = await first.page.evaluate(() => `${window.SonicVisualizer.mode()}:${window.SonicVisualizer.shown()}:`
+          + `${document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-engine')}`);
+        check(own === `${FLOAT[0]}:${FLOAT[0]}:gl` && first.errors.length === 0,
+          `club-sim: a link to ${FLOAT[0]} draws it on its own engine at once (${own})`
+          + `${first.errors.length ? ': ' + first.errors.join(' | ') : ''}`);
+        await first.context.close();
+      })(),
+      // Frames under 30 a second (a software GPU, a slow phone): the particles halve their lattice
+      // and draw on, on a phone's smaller lattice.
+      (async () => {
+        const slow = await open(browser, at('404.html'), { width: 640, height: 360 }, 'dark');
+        await slow.page.addInitScript(capFrames, 12);
+        await slow.page.goto(at('?viz=particles'), { waitUntil: 'load' });
+        // The lattice halves after two seconds of slow frames: 3.5 s in, at least one frame drawn.
+        await slow.page.waitForFunction(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0) > 0, null, { timeout: 15000 }).catch(() => {});
+        await slow.page.waitForTimeout(3500);
+        const slowLit = await slow.page.evaluate(litShare, sel);
+        see('particles', slowLit > 0.01,
+          `club-sim: particles below 30 fps keep drawing on a smaller lattice (${(slowLit * 100).toFixed(0)}% lit)`);
+        check(slow.errors.length === 0, `club-sim (below 30 fps): no console error${slow.errors.length ? ': ' + slow.errors.join(' | ') : ''}`);
+        await slow.context.close();
+      })(),
+      // The family file cannot load: each mode is drawn by its p5 fallback, and nothing but the
+      // aborted request is logged.
+      (async () => {
+        const lost = await open(browser, at('404.html'), desktop, 'dark');
+        await lost.context.route('**/js/viz-sim.js*', (route) => route.abort());
+        await lost.page.goto(at(`?viz=${ids[0]}`), { waitUntil: 'load' });
+        const seen = [];
+        for (const m of ids) {
+          await lost.page.evaluate((x) => window.SonicVisualizer.set(x), m);
+          await lost.page.waitForFunction((f) => window.SonicVisualizer.shown() === f, SIM[m], { timeout: 15000 }).catch(() => {});
+          seen.push(await lost.page.evaluate(() => {
+            const stage = document.querySelector('[data-visualizer-stage]');
+            return `${window.SonicVisualizer.mode()}:${window.SonicVisualizer.shown()}:${stage.getAttribute('data-visualizer-engine')}:${stage.hasAttribute('data-visualizer-fallback')}`;
+          }));
+        }
+        ids.forEach((m, k) => see(m, seen[k] === `${m}:${SIM[m]}:p5:true`,
+          `club-sim: without its family file ${m} is drawn by its p5 fallback (${seen[k]})`));
+        const other = lost.errors.filter((e) => !/js\/viz-sim\.js/.test(e));
+        check(other.length === 0, `club-sim (no family file): no console error but the aborted request${other.length ? ': ' + other.join(' | ') : ''}`);
+        await lost.context.close();
+      })(),
+    ]);
+    console.log(`club-sim: the part ran in ${((Date.now() - began) / 1000).toFixed(0)} s${FPS ? ` at ${FPS} fps` : ''}`);
+  }
   // Every WebGL mode follows the music (static/js/viz-gl.js through the grammar of
   // static/js/viz-map.js), on one page with music handed over as the microphone: the picture
   // moves clearly more with the music than in silence, and its colours turn with the harmony (C
@@ -7676,15 +8085,24 @@ async function shot(page, name) {
     // (data/visualizer.json pack 'sdf', less the withheld) are read so in every run; under
     // SMOKE_FLASH_ALL the modes measured (an independent review, 2026-12-02: glow 2 and zoom 2
     // were set by no reading CI ran).
+    // Every control of a mode at its top (speed 3, trails 1, warp 2, detail 2 ...), react and
+    // density at their caps, 175 bpm: a speed or a trail no other setting reads. mapping's grid
+    // relit 4.4 times a second at speed 3 and 175 bpm, and particles turned with speed x tempo,
+    // uncapped (an independent review, 2026-12-02): their clocks are capped in time now.
     const controls = { mic: { bpm: 175, chord: [2, 6, 9], hats: 16 }, react: 1, density: 1, top: true };
     const plan = [
       // pocket, chrome and garden too: offered (or re-admitted later) and never in this plan
       // before, garden read 5 a second on the page's own meter (a review, 2026-12-01).
+      // fluid, the sim family's mode read closest to the limit (2.5 a second at the ordinary
+      // setting with the gamma reader, 2026-12-01), is read at the extreme and the ordinary
+      // setting; every sim mode is read at the caps (the 'club' reading) and at its controls' top.
       ['normal', every || ['flux', 'tidal', 'choir', 'starlane', 'hyperloop', 'ripple', 'swarm', 'tower',
-        'pocket', 'chrome', 'garden'], extreme],
+        'pocket', 'chrome', 'garden', 'fluid'], extreme],
       ['reduced', every || ['chrome', 'tidal', 'tower', 'pocket'], extreme],
-      ['controls', every || 'sdf', controls],
-      ...(every ? [['ordinary', every, ordinary]] : [['club', 'club', capped]])];
+      ...(every ? [['controls', every, controls], ['ordinary', every, ordinary]]
+        : [['ordinary', ['fluid'], ordinary], ['controls', 'sdf', controls],
+          ['controls', ['fluid', 'particles', 'inferno', 'vectorballs', 'mapping'], controls],
+          ['club', 'club', capped]])];
     for (const [kind, listed, at_] of plan) {
       const screen = { width: 1024, height: 768 };
       const motion = kind === 'reduced' ? { reducedMotion: 'reduce' } : {};

@@ -43,6 +43,17 @@ WHOLE_REGISTRY_EXEMPT = {
     "check(await packPage.evaluate(() => window.__vizPackLoaded === 1 && "
     "window.SonicVizGL.modes().includes('coverage-fixture')),":
         "asks whether the smoke's own fixture pack registered its one mode; judges no real mode",
+    "&& window.SonicVizGL.modes().includes(m), mode, { timeout: 15000 }).catch(() => {});":
+        "club-sim waits for one sim mode's WebGL engine to load; a withheld "
+        "mode's readings are reported, never judged",
+    "fallback: stage.hasAttribute('data-visualizer-fallback'), defined: "
+    "window.SonicVizGL.modes().includes(m), h: c.height };":
+        "club-sim asks whether the one sim mode it draws is defined; a withheld "
+        "mode's readings are reported, never judged",
+    "&& !!window.SonicVizGL && window.SonicVizGL.modes().includes(f), FLOAT[0], "
+    "{ timeout: 15000 }).catch(() => {});":
+        "club-sim waits for the first float-needing sim mode's engine; a withheld "
+        "mode's readings are reported, never judged",
 }
 WHOLE = re.compile(
     r"SonicVizGL\.modes\(\)|getElementById\('viz-conf'\)\.textContent\)\.modes|\bconf\.modes\b")
@@ -130,6 +141,28 @@ def unfiltered(text):
     return out
 
 
+
+def judged_while_dimmed(text):
+    """Lines of club-sim's part (test/e2e/smoke.cjs) where how lit a picture is is judged without the
+    governor's gain read with it. A dimmed picture reads dark: at 4 fps the governor held inferno,
+    vectorballs and mapping at gain 0.35 as their light was judged (2026-12-04), and the rule
+    (project.viz-flash-safe) reports such a look reading, never judges it, under 0.9."""
+    start = text.index("if (part('viz club-sim'))")
+    end = text.index("if (part(", start + 1)
+    lines = text[start:end].split("\n")
+    found = []
+    for n, line in enumerate(lines):
+        if not re.search(r"\b(check|see)\(.*\blit\s*>", line):
+            continue
+        before = "\n".join(lines[max(0, n - 12):n])
+        if not (re.search(r"dimmed\(litGain\)", before) and re.search(r"if \(litWhy\)", before)):
+            found.append(f"{n + 1}: {line.strip()}")
+    gained = "\n".join(lines)
+    if found == [] and not re.search(r"litGain = Math\.min\(gainBefore, await page\.evaluate\(gainNow\)\)", gained):
+        found.append("the gain is not read on both sides of the light's reading")
+    return found
+
+
 class RatesOverTheirWindow(unittest.TestCase):
     def test_no_new_check_reads_its_rate_after_its_window(self):
         found = post_window(SMOKE.read_text(encoding="utf-8"))
@@ -177,6 +210,16 @@ class WithheldModesAreNotJudged(unittest.TestCase):
             "set (SonicVisualizer.modes()), filter by data/visualizer.json safety.withheld, or name "
             "the line in WHOLE_REGISTRY_EXEMPT with why it judges no withheld mode:\n"
             + "\n".join(found))
+
+    def test_club_sim_reports_a_dimmed_picture_light(self):
+        self.assertEqual(judged_while_dimmed(SMOKE.read_text(encoding="utf-8")), [])
+
+    def test_the_light_scan_refuses_a_light_judged_without_the_gain(self):
+        bad = "\n".join(["  if (part('viz club-sim')) {",
+                         "      const lit = await page.evaluate(litShare, sel);",
+                         "      see(mode, drawn.defined && lit > 0.02, said);",
+                         "  if (part('next')) {"])
+        self.assertEqual(len(judged_while_dimmed(bad)), 1)
 
     def test_every_exemption_still_exists(self):
         text = SMOKE.read_text(encoding="utf-8")
