@@ -320,6 +320,14 @@ function useFont(family) {
 // passing at 60 fps and failing at 44, 15 or 4 is a time constant counted in frames. SMOKE_ANGLE
 // =<backend> (swiftshader, metal, gl) chooses the WebGL engine instead of the platform's default.
 const FPS = Number(process.env.SMOKE_FPS) || 0;
+// The registry as committed, and the p5 mode most withheld modes open ("safety"): what a check that only
+// needs some offered p5 picture opens, so that it follows the registry when a mode is withheld.
+const VIZ_CONF = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'data', 'visualizer.json'), 'utf8'));
+const SAFE_P5 = (() => {
+  const to = Object.values(VIZ_CONF.safety.withheld);
+  const times = (m) => to.filter((x) => x === m).length;
+  return to.reduce((most, m) => (times(m) > times(most) ? m : most));
+})();
 /** In the page: requestAnimationFrame held to fps frames a second, every callback still called. */
 function capFrames(fps) {
   const raf = window.requestAnimationFrame.bind(window);
@@ -1361,7 +1369,7 @@ async function shot(page, name) {
     };
     await settled();
     const glowGl = await glowOf();
-    await page.evaluate(() => window.SonicVisualizer.set('kaleido'));
+    await page.evaluate((m) => window.SonicVisualizer.set(m), SAFE_P5);
     await settled();
     const glow2d = await glowOf();
     check(near(glowGl) && near(glow2d) && glow2d.engine === 'p5',
@@ -1994,15 +2002,16 @@ async function shot(page, name) {
     const { context, page } = await open(browser, at('404.html'), desktop);
     await context.route('**/js/viz-gl.js*', (route) => route.abort());
     await page.goto(at('?viz=liquid'), { waitUntil: 'load' });
-    await page.waitForFunction(() => window.SonicVisualizer.shown() === 'flux', null, { timeout: 15000 }).catch(() => {});
-    check(await page.evaluate(() => window.SonicVisualizer.shown()) === 'flux', 'visualiser: a GPU mode whose code cannot load is drawn by its fallback');
+    const instead = VIZ_CONF.modes.find((m) => m.id === 'liquid').fallback;
+    await page.waitForFunction((m) => window.SonicVisualizer.shown() === m, instead, { timeout: 15000 }).catch(() => {});
+    check(await page.evaluate(() => window.SonicVisualizer.shown()) === instead, 'visualiser: a GPU mode whose code cannot load is drawn by its fallback');
     await context.close();
   }
   if (part('viz')) {
     // A fresh context, so nothing of the p5 code is in any cache.
     const { context, page } = await open(browser, at('404.html'), desktop);
     await context.route('**/js/viz-2d.js*', (route) => route.abort());
-    await page.goto(at('?viz=kaleido'), { waitUntil: 'load' });
+    await page.goto(at(`?viz=${SAFE_P5}`), { waitUntil: 'load' });
     await page.waitForFunction(() => document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-error') === 'p5', null, { timeout: 15000 }).catch(() => {});
     check(await page.evaluate(() => document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-error')) === 'p5',
       'visualiser: when no picture code can load, the stage is marked, never silently blank');
@@ -3080,9 +3089,12 @@ async function shot(page, name) {
       const steps = run.frames.slice(1).filter((f, i) => f.section !== run.frames[i].section).map((f) => f.t - T.sw);
       const before = Math.max(...run.frames.filter((f) => f.t > T.sw - 2.5 && f.t < T.sw).map((f) => f.novelty));
       const after = Math.max(...run.frames.filter((f) => f.t > T.sw && f.t < T.sw + 4).map((f) => f.novelty));
-      const lifted = run.frames.find((f) => f.t > T.sw + (steps[0] || 0) && f.t < T.sw + (steps[0] || 0) + 0.1);
-      check(steps.length === 1 && steps[0] > 0.05 && steps[0] < 4 && after > before * 2 && lifted && lifted.change > 0.8,
-        `visualiser: a new texture counts one new section, not one on every beat (${steps.map((s) => s.toFixed(2) + ' s after the switch').join(', ') || 'none'}; novelty ${before.toFixed(2)} before, ${after.toFixed(2)} after)`);
+      // The lift is read on the frame the section steps on: the analysis raises it there. The first
+      // frame within 0.1 s after that one need not exist at 12 fps (run 47201381614, attempt 2).
+      const lift = run.frames.slice(1).filter((f, i) => f.section !== run.frames[i].section).map((f) => f.change);
+      check(steps.length === 1 && steps[0] > 0.05 && steps[0] < 4 && after > before * 2 && lift[0] > 0.8,
+        `visualiser: a new texture counts one new section, not one on every beat (${steps.map((s) => s.toFixed(2) + ' s after the switch').join(', ') || 'none'}; novelty ${before.toFixed(2)} before, ${after.toFixed(2)} after; `
+        + `change ${lift.map((c) => c.toFixed(2)).join(', ') || 'none'} on the step)`);
       const dyn = run.frames.filter((f) => f.t > settled && f.t < T.sw).map((f) => f.dyn);
       const low = dyn.slice().sort((x, y) => x - y)[dyn.length >> 2];
       check(low > 5 && run.frames.every((f) => f.dynamics >= 0 && f.dynamics <= 1),
@@ -3625,16 +3637,16 @@ async function shot(page, name) {
       await view.waitForFunction(() => window.SonicVisualizer.analysis().level > 0.05, null, { timeout: 8000 }).catch(() => {});
       check(await view.evaluate(() => window.SonicVisualizer.analysis().level > 0.05), 'projector (two screens): the output hears the controller\'s music');
       // It follows the controller's mode and live controls.
-      await page.evaluate(() => { window.SonicVisualizer.set('kaleido'); window.SonicVisualizer.param('speed', 2); });
-      await view.waitForFunction(() => window.SonicVisualizer.mode() === 'kaleido' && window.SonicVisualizer.params().speed === 2, null, { timeout: 5000 }).catch(() => {});
-      const follows = await view.evaluate(() => ({ mode: window.SonicVisualizer.mode(), speed: window.SonicVisualizer.params().speed }));
-      check(follows.mode === 'kaleido' && follows.speed === 2, `projector (two screens): the output follows the mode and the controls (${JSON.stringify(follows)})`);
+      await page.evaluate((m) => { window.SonicVisualizer.set(m); window.SonicVisualizer.param('react', 0.5); }, SAFE_P5);
+      await view.waitForFunction((m) => window.SonicVisualizer.mode() === m && window.SonicVisualizer.params().react === 0.5, SAFE_P5, { timeout: 5000 }).catch(() => {});
+      const follows = await view.evaluate(() => ({ mode: window.SonicVisualizer.mode(), react: window.SonicVisualizer.params().react }));
+      check(follows.mode === SAFE_P5 && follows.react === 0.5, `projector (two screens): the output follows the mode and the controls (${JSON.stringify(follows)})`);
       // Escape there leaves fullscreen only; a key or a click fills its screen; it stays awake.
       await view.keyboard.press('Escape');
       await view.keyboard.press('x');
       await view.waitForFunction(() => document.documentElement.hasAttribute('data-viz-filled'), null, { timeout: 3000 }).catch(() => {});
       const kept = await view.evaluate(() => ({ open: window.SonicVisualizer.mode(), filled: document.documentElement.hasAttribute('data-viz-filled'), awake: document.documentElement.hasAttribute('data-viz-awake') }));
-      check(kept.open === 'kaleido' && kept.filled && kept.awake, `projector (two screens): Escape never closes it, a key fills the screen, it stays awake (${JSON.stringify(kept)})`);
+      check(kept.open === SAFE_P5 && kept.filled && kept.awake, `projector (two screens): Escape never closes it, a key fills the screen, it stays awake (${JSON.stringify(kept)})`);
       // Project again while it is open: no second window.
       let second = false;
       const onPage = () => { second = true; };
@@ -4427,17 +4439,17 @@ async function shot(page, name) {
     check(layers.pictures === 1 && layers.mode === 'silk', `viz hud: a blend started inside a blend leaves one picture (${JSON.stringify(layers)})`);
     // A fade through black stops with the picture and with the set: no late cut to its mode, no
     // transition left under way.
-    const fadeClosed = await V(() => new Promise((done) => {
+    const fadeClosed = await V((to) => new Promise((done) => {
       const S = window.SonicVisualizer;
       S.show.stop();
-      S.transition('fade', 'kaleido', {}, 2000);
+      S.transition('fade', to, {}, 2000);
       setTimeout(() => {
         S.close();
         const closed = S.transitioning();
         S.open('veil');
         setTimeout(() => done({ closed, mode: S.mode(), busy: S.transitioning() }), 1300);
       }, 300);
-    }));
+    }), SAFE_P5);
     check(!fadeClosed.closed && fadeClosed.mode === 'veil' && !fadeClosed.busy, `viz hud: a fade through black ends with the picture, never cuts to its mode after a reopen (${JSON.stringify(fadeClosed)})`);
     const fadeStopped = await V(() => new Promise((done) => {
       const S = window.SonicVisualizer;
@@ -4482,7 +4494,7 @@ async function shot(page, name) {
   if (part('viz hud')) {
     // A link with the HUD and overlays asked for; reduced motion refuses a set; the docs pages.
     safetyOn = true;
-    const { context, page, errors } = await open(browser, at('?viz=kaleido&viz.hud=1&viz.overlay=key,scope&viz.react=3'), desktop, 'light', { reducedMotion: 'reduce' });
+    const { context, page, errors } = await open(browser, at(`?viz=${SAFE_P5}&viz.hud=1&viz.overlay=key,scope&viz.react=3`), desktop, 'light', { reducedMotion: 'reduce' });
     await page.waitForFunction(() => window.SonicVizHud && !document.getElementById('visualizer-hud').hidden && window.SonicVizOverlay && window.SonicVizOverlay.drawn().length === 2, null, { timeout: 10000 }).catch(() => {});
     const linked = await page.evaluate(() => ({ hud: !document.getElementById('visualizer-hud').hidden, drawn: window.SonicVizOverlay ? window.SonicVizOverlay.drawn() : [],
       react: window.SonicVisualizer.params().react, cap: (window.SonicVisualizer.registry().conf.safety || {}).react_max }));
@@ -4524,7 +4536,7 @@ async function shot(page, name) {
   // fps; the contract and the steady 1080p (drawn at 85% of its height or more) are judged at
   // 55 fps or more, reported on CI's software GPU. The part must stay under 2 minutes at 60 fps
   // (CI's smoke deadline); it prints its runtime. A withheld mode of the family (data/visualizer.json
-  // "safety": beams since 2026-12-02) reaches no reader: its readings are reported, not judged.
+  // "safety": beams since 2026-12-02, chroma and holo since 2026-12-04) reaches no reader: its readings are reported, not judged.
   if (part('viz club-stage')) {
     const started = Date.now();
     const FAMILY = ['lasers', 'beams', 'ledwall', 'chroma', 'holo'];
@@ -4742,7 +4754,7 @@ async function shot(page, name) {
       await page.waitForTimeout(1500);
       const big = [];
       for (let k = 0; k < 4; k++) { big.push(await page.evaluate(contract, sel)); await page.waitForTimeout(350); }
-      holds('holo at glow 2 and zoom 2', big, await vizFps(page));
+      holds('holo at glow 2 and zoom 2', big, await vizFps(page), held.includes('holo'));
       // Through all five and back twice, each resized while it shows: the second round ends
       // holding what the first did (the shared spectrum's texture is uploaded by the first mode
       // that reads it, so the baseline is taken after one round).
@@ -5365,7 +5377,7 @@ async function shot(page, name) {
     await page.goto(at('?viz=liquid'), { waitUntil: 'load' });
     await page.waitForFunction(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0) > 10, null, { timeout: 15000 }).catch(() => {});
     const fb = await page.evaluate(() => ({ mode: window.SonicVisualizer.mode(), shown: window.SonicVisualizer.shown(), engine: window.SonicVisualizer.engine() }));
-    check(fb.mode === 'liquid' && fb.shown === 'flux' && fb.engine === 'p5' && await page.evaluate(litShare, '[data-visualizer-stage] canvas') > 0,
+    check(fb.mode === 'liquid' && fb.shown === VIZ_CONF.modes.find((m) => m.id === 'liquid').fallback && fb.engine === 'p5' && await page.evaluate(litShare, '[data-visualizer-stage] canvas') > 0,
       `visualiser (no WebGL 2): liquid is drawn by its fallback (${JSON.stringify(fb)})`);
     // Flux morphs through five shapes, a new one every 7 s: it runs past the last of them.
     await page.waitForTimeout(22500);
@@ -5730,7 +5742,7 @@ async function shot(page, name) {
   // liquid changed 1.02x, 1.36x and 0.91x as much 100-250 ms after a snare as 50-200 ms before it
   // (a mean of 1.10x), and about 1.4-1.6x with the snare's own impulse (above 1.25 on the mean,
   // each over at least three snares, the music heard first). Ripple, withheld since 2026-12-01
-  // for photosensitivity, gave its place to kaleido, whose snare steps the flower. starlane's streaks on a big event
+  // for photosensitivity, gave its place to kaleido, then withheld too, to moire. starlane's streaks on a big event
   // lit the field ungoverned: 4 flashes in a second at 175 bpm, density 2 and react 2 (pairs of
   // opposing swings of the mean relative luminance by 0.1 or more within three frames), and 0-2
   // with their length under the flash gain (fewer than 3); a picture that does not move passes a
@@ -5788,20 +5800,31 @@ async function shot(page, name) {
     };
     const jumps = [];
     let slowest = Infinity, mean = 0, fewest = Infinity;
-    // Offered modes only (ripple, measured here before, is withheld for photosensitivity).
-    for (const mode of ['ember', 'kaleido', 'liquid']) {
+    // A withheld mode (safety) reaches no reader: its snare is reported, and the mean is judged
+    // over the offered ones. moire stands in for kaleido, withheld on 2026-12-04 (2.08x on this
+    // reading); without it ember and liquid read a mean of 1.31-1.34x at 60 fps and 1.13x at 44
+    // (ember 0.89, liquid 1.36). moire, nearly still between the hits, reads 6.2-6.7x, so each
+    // mode counts for at most 2, as much as kaleido did: ember and liquid must still make up 1.75
+    // of the sum between them, as they did beside kaleido.
+    const held = Object.keys((await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).safety) || {}).withheld || {});
+    for (const mode of ['ember', 'moire', 'liquid']) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForTimeout(2500);
       const { jump, n } = await onSnare();
-      jumps.push(`${mode} ${jump.toFixed(2)}x (${n} snares)`);
+      const row = `${mode} ${jump.toFixed(2)}x (${n} snares)`;
+      if (held.includes(mode)) {
+        console.log(`note visualiser (snare): a snare moves the picture (${row}): withheld (safety), reported, not judged`);
+        continue;
+      }
+      jumps.push(row);
       fewest = Math.min(fewest, n);
       slowest = Math.min(slowest, await vizFps(page));
-      mean += jump / 3;
+      mean += (Math.min(jump, 2) - mean) / jumps.length;
     }
     check(fewest >= 3,
       `visualiser (snare): each mode is measured over at least three snares (${jumps.join(', ')})`);
     const said = `visualiser (snare): a snare moves the picture (cell change 100-250 ms after a `
-      + `snare against 50-200 ms before it, a mean of ${mean.toFixed(2)}x over `
+      + `snare against 50-200 ms before it, a mean of ${mean.toFixed(2)}x, each at most 2, over `
       + `${jumps.join(', ')}; above 1.25)`;
     await judgeAtRate(page, { fps: slowest, ok: mean > 1.25, said });
     check(errors.length === 0,
@@ -6362,14 +6385,14 @@ async function shot(page, name) {
       await judgeAtRate(page, { ok: moved.blind && moved.most <= 0.36,
         said: `visualiser (flash meter): a change of mode while blind keeps the cut (blind ${moved.blind} on every frame, `
           + `the gain at most ${moved.most.toFixed(2)} over 0.4 s from the change)` });
-      // From the first deliberate loss to kaleido's first frame, WebGL warns once for each object
+      // From the first deliberate loss to the p5 picture's first frame, WebGL warns once for each object
       // three.js deletes that was made before a loss: after the restore (4 at a capped 30 fps),
-      // or as the changes to patchbay and kaleido dispose the WebGL pictures' targets and vertex
+      // or as the changes to patchbay and it dispose the WebGL pictures' targets and vertex
       // arrays (the counts by stretch are named in the check). Those exact lines are the test's
       // own; any other line, or one outside that span, still fails it.
-      await page.evaluate(() => window.SonicVisualizer.set('kaleido'));
-      await page.waitForFunction(() => window.SonicVisualizer.shown() === 'kaleido' && !!window.SonicVisualizer.eye(),
-        null, { timeout: 15000 }).catch(() => {});
+      await page.evaluate((m) => window.SonicVisualizer.set(m), SAFE_P5);
+      await page.waitForFunction((m) => window.SonicVisualizer.shown() === m && !!window.SonicVisualizer.eye(),
+        SAFE_P5, { timeout: 15000 }).catch(() => {});
       const switched = errors.length;
       const BELONG = /^console warning: WebGL: INVALID_OPERATION: \w+: object does not belong to this context$/;
       const ofLoss = errors.slice(firstLoss, switched).filter((e) => BELONG.test(e.trim()));
@@ -6552,8 +6575,8 @@ async function shot(page, name) {
       const { context, page, errors } = await open(browser, 'about:blank', { width: 1024, height: 768 }, 'dark');
       await page.addInitScript(() => { window.__vizEyeBreak = true; window.__vizStrobe = true; });
       await page.goto(at(''), { waitUntil: 'load' });
-      await page.evaluate(() => window.SonicVisualizer.open('kaleido'));
-      await page.waitForFunction(() => window.SonicVisualizer.shown() === 'kaleido', null, { timeout: 15000 }).catch(() => {});
+      await page.evaluate((m) => window.SonicVisualizer.open(m), SAFE_P5);
+      await page.waitForFunction((m) => window.SonicVisualizer.shown() === m, SAFE_P5, { timeout: 15000 }).catch(() => {});
       await page.waitForTimeout(1500);
       const p5 = await page.evaluate(() => Object.assign({ eye: window.SonicVisualizer.eye() }, window.SonicVisualizer.flashes()));
       await page.evaluate(() => window.SonicVisualizer.set('liquid'));
@@ -6737,9 +6760,9 @@ async function shot(page, name) {
   // The governor at work, on both engines, made to act rather than left to a picture that
   // happens to flash: the full screen's meter is fed a field flashing ten times a second for
   // 1.5 s (on a timer, so a capped frame rate feeds it as fast). The depth falls, the output gain
-  // dims the picture drawn (p5's kaleido, which draws on its own last frame, and WebGL's liquid),
-  // and once the feed stops the depth comes back within 3 s. kaleido stands in for starlane,
-  // withheld on 2026-12-02: the safe mode of the withheld, it is offered whatever is withheld.
+  // dims the picture drawn (the p5 mode the withheld ones open, SAFE_P5, and WebGL's liquid), and
+  // once the feed stops the depth comes back within 3 s. kaleido, the p5 picture that draws on its
+  // own last frame, is withheld (2026-12-04): its reading is reported, not judged.
   // Two readers of the analysis in one frame each get the frame's whole step and every beat (one
   // step shared by every reader halved it for the second, and the first used the beat up).
   if (part('viz flashes')) {
@@ -6747,7 +6770,7 @@ async function shot(page, name) {
     await context.grantPermissions(['microphone']);
     await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
     await page.goto(at(''), { waitUntil: 'load' });
-    await page.evaluate(() => window.SonicVisualizer.open('kaleido'));
+    await page.evaluate((m) => window.SonicVisualizer.open(m), SAFE_P5);
     await showViz(page);
     await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
     await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic'
@@ -6813,7 +6836,8 @@ async function shot(page, name) {
     // governor's, not the rate's.
     const drawn = () => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]')
       .getAttribute('data-visualizer-frame') || 0));
-    for (const mode of ['kaleido', 'liquid']) {
+    const heldModes = Object.keys((await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).safety) || {}).withheld || {});
+    for (const mode of [SAFE_P5, 'kaleido', 'liquid']) {
       await page.evaluate((m) => window.SonicVisualizer.set(m), mode);
       await page.waitForFunction((m) => window.SonicVisualizer.shown() === m, mode,
         { timeout: 10000 }).catch(() => {});
@@ -6846,14 +6870,17 @@ async function shot(page, name) {
       await page.evaluate(() => clearInterval(window.__feed));
       await page.waitForTimeout(3000);
       const freed = await page.evaluate(() => window.SonicVisualizer.flashes().depth);
-      await judgeAtRate(page, { minFps: 15, fps: rate,
-        ok: free.n === 7 && held.depth < 0.2 && held.gain < 0.8 && dimmed < 0.9 * free.luma && freed > 0.9,
-        said: `visualiser (flash governor, ${mode}): a picture metered flashing loses its fast `
-          + `swing and is dimmed (depth ${held.depth.toFixed(2)}, gain ${held.gain.toFixed(2)}; `
-          + `median luminance ${free.luma.toFixed(3)} over ${free.n} of 7 readings at full gain in `
-          + `${freeFor.toFixed(1)} s, the least gain read ${free.least.toFixed(2)} -> ${dimmed.toFixed(3)}), `
-          + `and comes back once it `
-          + `stops (depth ${freed.toFixed(2)} 3 s on; ${frames} frames drawn while fed)` });
+      const said = `visualiser (flash governor, ${mode}): a picture metered flashing loses its fast `
+        + `swing and is dimmed (depth ${held.depth.toFixed(2)}, gain ${held.gain.toFixed(2)}; `
+        + `median luminance ${free.luma.toFixed(3)} over ${free.n} of 7 readings at full gain in `
+        + `${freeFor.toFixed(1)} s, the least gain read ${free.least.toFixed(2)} -> ${dimmed.toFixed(3)}), `
+        + `and comes back once it `
+        + `stops (depth ${freed.toFixed(2)} 3 s on; ${frames} frames drawn while fed)`;
+      if (heldModes.includes(mode)) console.log(`note ${said}: withheld (safety), reported, not judged`);
+      else {
+        await judgeAtRate(page, { minFps: 15, fps: rate, said,
+          ok: free.n === 7 && held.depth < 0.2 && held.gain < 0.8 && dimmed < 0.9 * free.luma && freed > 0.9 });
+      }
     }
     // A held arrow steps the mode once: its repeats (about ten a second) switched the mode and
     // snapped the black veil over the picture at that rate, a flash of its own.
@@ -6884,7 +6911,7 @@ async function shot(page, name) {
     await context.grantPermissions(['microphone']);
     await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
     await page.goto(at(''), { waitUntil: 'load' });
-    await page.evaluate(() => window.SonicVisualizer.open('kaleido'));
+    await page.evaluate((m) => window.SonicVisualizer.open(m), SAFE_P5);
     await showViz(page);
     await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
     await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic'
