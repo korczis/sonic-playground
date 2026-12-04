@@ -11,8 +11,10 @@ scope:
   - "test/e2e/smoke.cjs"
 depends_on: []
 acceptance_criteria:
-  - "A browser check holds the frame loop for 0.3 s with a calm picture: the gain is cut at once and back over 0.9 within 1.5 s; a picture read flashing still keeps the wary state (the existing governor checks pass unchanged)."
-  - "Agreed with the owner of the flash governor work (sonic-playground-51, feature/governor-strobe-aware) before it starts: same file, same rule viz-flash-safe."
+  - "Starts only after sonic-playground-51's feature/governor-strobe-aware has landed or been dropped (their request, 2026-12-04: the trial is mid-measurement)."
+  - "One fix for both paths to the same dimming: a hitch read as blind, and restart() setting st.watch = -1 on every mode change (candidate st.watch = st.drawnAt; ~/.cache/sonic-cfef4139-logs/exposure-2026-12-04/LATER.md and REPORT.md question 3)."
+  - "A faster recovery is a loosening: before it lands, a strobe at 3-13 Hz run through a 0.25 s hitch and through a mode change reads at most 3 flashes a second at 60, 44, 30, 24, 12 and 8 fps, by both the probe and the page meter."
+  - "A browser check holds the frame loop for 0.3 s with a calm picture: the gain is cut at once and back over 0.9 within 1.5 s; the existing governor checks pass unchanged."
   - "Every changed line is run by the tests (scripts/coverage.mjs)."
 validation:
   - "bash scripts/verify.sh"
