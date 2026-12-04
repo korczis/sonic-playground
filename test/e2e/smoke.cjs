@@ -887,7 +887,27 @@ function flashCount({ sel, ms, smooth = false }) {
 // control first, which shows the controls again (they fade 2.6 s after the last move and then let
 // clicks through to the picture), then clicks there. A plain page.click on a slow runner met them
 // faded and retried until its timeout, ending the gate (2026-11-25).
-async function vizClick(page, selector) {
+// A chip (a radio: it carries aria-checked) is clicked until it is checked, once more at most: at a
+// capped 16 fps the click on a device chip was lost, nothing was saved, and the next check threw on
+// the missing preference, ending the run (I0006, 2026-12-04). A click the page may refuse names
+// what shows it took instead (`took`, a page predicate given the selector). A retry is said.
+async function vizClick(page, selector, { took } = {}) {
+  const radio = !took && await page.locator(selector).first()
+    .getAttribute('aria-checked', { timeout: 5000 }).catch(() => null) !== null;
+  const until = took || (radio ? (s) => {
+    const el = document.querySelector(s);
+    return !!el && el.getAttribute('aria-checked') === 'true';
+  } : null);
+  for (let attempt = 1; ; attempt++) {
+    await vizPress(page, selector);
+    if (!until) return;
+    if (await page.waitForFunction(until, selector, { timeout: 5000 }).then(() => true, () => false)) return;
+    if (attempt === 2) return console.log(`note vizClick: ${selector} did not take after two clicks`);
+    console.log(`note vizClick: ${selector} did not take within 5 s, clicked once more`);
+  }
+}
+
+async function vizPress(page, selector) {
   // Into view first, as page.click would: a device chip can sit below the fold of the settings sheet.
   await page.locator(selector).first().scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {});
   // Where it rests: a sheet still sliding in moves its chips, and at a capped 44 fps the click
@@ -1833,6 +1853,11 @@ async function shot(page, name) {
       };
     }, [perm, labels]);
     const asked = (page) => page.evaluate(() => /** @type {any} */ (window).__asked);
+    // The remembered device, null when nothing was saved (a lost click must fail its check, not throw).
+    const saved = (page) => page.evaluate(() => {
+      const prefs = JSON.parse(localStorage.getItem('sonic.visualizer') || 'null');
+      return prefs ? prefs.device : null;
+    });
     const raw = (a) => a.echoCancellation === false && a.noiseSuppression === false && a.autoGainControl === false;
     const status = (page) => page.evaluate(() => {
       const el = document.querySelector('#visualizer-full [data-viz-status]');
@@ -1873,7 +1898,7 @@ async function shot(page, name) {
     check(said.key === 'viz.status_device' && said.text.includes('BlackHole 2ch')
       && await page.getAttribute('#visualizer-full [data-viz-device="bh-2ch"]', 'aria-checked') === 'true',
       `visualiser sources: the status names the device heard ("${said.text}")`);
-    check(await page.evaluate(() => JSON.parse(localStorage.getItem('sonic.visualizer')).device) === 'bh-2ch',
+    check(await saved(page) === 'bh-2ch',
       'visualiser sources: the chosen device is remembered');
 
     await page.reload({ waitUntil: 'load' });
@@ -1894,7 +1919,7 @@ async function shot(page, name) {
     said = await status(page);
     check(ask && ask.how === 'display' && ask.c.systemAudio === 'include' && ask.c.video.displaySurface === 'monitor'
       && raw(ask.c.audio) && said.key === 'viz.status_system'
-      && await page.evaluate(() => JSON.parse(localStorage.getItem('sonic.visualizer')).device) === '',
+      && await saved(page) === '',
       `visualiser sources: the whole computer is asked with its sound, said, and replaces the remembered device (${JSON.stringify(ask)})`);
     await sheet(page);
     await vizClick(page, '#visualizer-full [data-viz-source="tab"]');
@@ -1923,14 +1948,16 @@ async function shot(page, name) {
     await page.focus('#visualizer-full [data-viz-device="bh-2ch"]');
     await page.keyboard.press('ArrowRight');
     await page.waitForTimeout(1500);
-    check(await page.evaluate(() => JSON.parse(localStorage.getItem('sonic.visualizer')).device) === 'mic-1'
+    check(await saved(page) === 'mic-1'
       && (await asked(page)).length === 0 && await page.evaluate(() => window.SonicVisualizer.source()) === 'clock'
       && await page.evaluate(() => document.activeElement.getAttribute('data-viz-device')) === 'mic-1',
       'visualiser sources: a remembered plain microphone never starts by itself, nor does an arrow key');
-    await vizClick(page, '#visualizer-full [data-viz-device="usb-9"]');
+    // Unplugged: the chip stays unchecked, so the click took when the device was asked for.
+    await vizClick(page, '#visualizer-full [data-viz-device="usb-9"]', { took: () => /** @type {any} */ (window).__asked
+      .some((a) => a.c.audio && a.c.audio.deviceId && a.c.audio.deviceId.exact === 'usb-9') });
     await page.waitForFunction(() => document.querySelector('#visualizer-full [data-viz-status]').getAttribute('data-i18n') === 'viz.denied', null, { timeout: 5000 }).catch(() => {});
     check((await status(page)).key === 'viz.denied' && await page.evaluate(() => window.SonicVisualizer.source()) === 'clock'
-      && await page.evaluate(() => JSON.parse(localStorage.getItem('sonic.visualizer')).device) === 'mic-1',
+      && await saved(page) === 'mic-1',
       'visualiser sources: a device that cannot start is said beside the buttons, and not remembered');
     check(errors.length === 0, `visualiser sources: no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -2047,9 +2074,10 @@ async function shot(page, name) {
     check(s.shareable && s.display === 0 && s.user.join() === 'mic' && s.source === 'mic' && /^viz\.status_mic/.test(s.key),
       `tab capture: "Follow the music" asks the microphone, never the tab, where the browser could share one (${JSON.stringify(s)})`);
 
-    // The reader picks the tab; the first share is refused in the browser's dialog.
+    // The reader picks the tab; the first share is refused in the browser's dialog (the chip stays
+    // unchecked: the click took when the share was asked for, and is never clicked twice).
     await sheet(page);
-    await vizClick(page, '#visualizer-full [data-viz-source="tab"]');
+    await vizClick(page, '#visualizer-full [data-viz-source="tab"]', { took: () => /** @type {any} */ (window).__display >= 1 });
     await page.waitForFunction(() => document.querySelector('#visualizer-full [data-viz-status]').getAttribute('data-i18n') === 'viz.denied', null, { timeout: 5000 }).catch(() => {});
     s = await state(page);
     check(s.display === 1 && s.key === 'viz.denied',
