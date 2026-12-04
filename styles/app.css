@@ -11,15 +11,17 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Inter 4.1, self-hosted: the variable woff2 of the official release (rsms/inter v4.1,
-   web/InterVariable.woff2, SIL OFL 1.1, licence beside it in static/fonts/). templates/base.html
-   preloads the same URL, so it is fetched once. */
+/* Inter 4.1, self-hosted (SIL OFL 1.1, licence beside it in static/fonts/). The file is the
+   official release's web/InterVariable.woff2 (rsms/inter v4.1), subset with fontTools'
+   pyftsubset to Basic Latin, Latin-1, Latin Extended-A, General Punctuation, currency, arrows
+   and every other Inter character a built page shows, with both axes and the number features:
+   352 kB -> 114 kB. templates/base.html preloads the same URL, so it is fetched once. */
 @font-face {
   font-family: 'Inter';
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
-  src: url('../fonts/InterVariable.woff2') format('woff2');
+  src: url('../fonts/InterVariable-latin.woff2') format('woff2');
 }
 
 /* The face shown until Inter arrives: Arial scaled to Inter's metrics, so the swap does not move
