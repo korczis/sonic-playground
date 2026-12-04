@@ -5111,18 +5111,21 @@ async function shot(page, name) {
     };
     // How much more a cell changes from frame to frame just after a kick than between kicks. A kick
     // is played into a stream of its own audio context and reaches the analysis later, by a delay
-    // settled when the stream starts: 128-213 ms over 20 runs on one machine, about the same for
-    // every kick of a run. Counted from where a kick was played (0-150 ms after it against 200-400
-    // ms), a kick that arrived 165 or 213 ms late jumped outside its window and inside the calm one:
-    // 0.88x and 0.67x, where the same picture read 1.33-1.48x at 128-132 ms (2026-12-04). So the
-    // delay is measured, not assumed (the median from a kick played to the kick the analysis found),
-    // and the windows start at the kick's arrival. No kick found reads 0: a deaf analysis is no jump.
+    // settled when the stream starts: 129-165 ms over 16 runs on one machine (no other browser
+    // open), about the same for every kick of a run. Counted from where a kick was played (0-150 ms
+    // after it against 200-400 ms), a kick that arrived 144 ms late or more jumped mostly outside its
+    // window: 0.88-1.14x in 6 runs, where 129-141 ms read 1.16-1.48x in 10 and the same pictures
+    // counted from the arrival read 1.47-1.81x. With the music held back another 90 ms (heard 229 ms
+    // late) it read 0.59x and 0.63x, where this reads 2.32x and 2.37x (2026-12-04). So the delay
+    // is measured, not assumed (the median from a kick played to the kick the analysis found), and
+    // the windows start at the kick's arrival. No kick found reads 0: a deaf analysis is no jump.
     // The first window is 60 ms, the jump itself, over 8 s (about 16 kicks). A tower whose bars never
-    // jump (no pump, no rise at once) read 1.48-1.66x at 60 fps, 1.42-1.70x at 44 and 1.26-2.03x at
-    // 30; the real one 2.26-2.43x, 2.44-2.79x and 2.38-2.81x (6 runs each, 2026-12-04). Over 4 s a
-    // broken run at 44 read 1.97x, and over 150 ms the two were 1.27-1.36x and 1.44-1.81x. `off` is
-    // the same frames read half a beat late, the negative control: its first window holds no
-    // kick's arrival.
+    // jump (no pump, no rise at once) read 1.48-1.66x at 60 fps (6 runs), 1.44-1.70x at 44 (3) and
+    // 1.36-1.77x at 30 (4); the real one 2.26-2.43x (5), 2.44-2.79x (3) and 2.55-2.75x (3), no other
+    // browser open when they started. One broken run at 30 beside another browser read 2.03x. Over
+    // 4 s a broken run at 44 read 1.97x, and over 150 ms the broken tower's 1.23-1.37x sat above the
+    // old limit of 1.18. `off` is the same frames read half a beat late, the negative control: its
+    // first window holds no kick's arrival.
     const onKick = (from = stage, ms = 8000) => page.evaluate(({ src, sel, ms }) => new Promise((done) => {
       const stats = (0, eval)('(' + src + ')');
       const rows = [];
@@ -5157,7 +5160,7 @@ async function shot(page, name) {
     // Loud music moves the bars no less (0.85 of their change at the usual gain), but tower's safe
     // bank (bars up at once only on a kick, down over 0.35 s; owner-answers-2026-11-30-safe-modes)
     // holds near its top when loud: 0.71 and 0.97 in two runs (0.0435 against 0.0610, 0.0502
-    // against 0.0515; 2026-11-30), so its floor is 0.6. Its jump on the kick (2.26-2.81x) and
+    // against 0.0515; 2026-11-30), so its floor is 0.6. Its jump on the kick (2.26-2.79x) and
     // the frozen copy's no-jump (0.00x) keep the check meaningful.
     const loudFloor = { tower: 0.6 };
     for (const [mode, jump] of [['tower', 2.1], ['pocket', 1.05], ['moire', 0]]) {
