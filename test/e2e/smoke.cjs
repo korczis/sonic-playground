@@ -4755,7 +4755,9 @@ async function shot(page, name) {
     }
     // With the safety on, what a reader gets: a withheld mode of the family is offered nowhere
     // and a link to it opens its safe mode; an offered one has its chip under the group's
-    // heading, and a group of nothing but withheld modes has none.
+    // heading, and a group of nothing but withheld modes has none. The 'demo' group holds more
+    // than this pack (the sdf and sim packs put modes in it too), so the heading is expected
+    // when any mode of the group is offered, not only one of this family.
     {
       safetyOn = true;
       const { context: ctx3, page: p3, errors: errs3 } = await open(browser, at(`?viz=${family[0].id}`), projector, 'dark');
@@ -4764,7 +4766,9 @@ async function shot(page, name) {
       const safe = await p3.evaluate((ids) => {
         const held = (JSON.parse(document.getElementById('viz-conf').textContent).safety || {}).withheld || {};
         const offered = window.SonicVisualizer.modes();
-        return { mode: window.SonicVisualizer.mode(), want: held[ids[0]] || ids[0], heading: !!document.getElementById('viz-group-demo'),
+        const conf = JSON.parse(document.getElementById('viz-conf').textContent);
+        const group = conf.modes.filter((m) => m.group === 'demo' && !held[m.id]).map((m) => m.id);
+        return { mode: window.SonicVisualizer.mode(), want: held[ids[0]] || ids[0], heading: !!document.getElementById('viz-group-demo'), group,
           held: ids.filter((id) => held[id]), wrong: ids.filter((id) => !!held[id] === (offered.includes(id) || !!document.querySelector(`[data-viz-mode="${id}"]`))) };
       }, family.map((m) => m.id));
       // Every withheld name resolves to its safe mode, as a link or a saved choice does.
@@ -4774,7 +4778,7 @@ async function shot(page, name) {
       }, family.map((m) => m.id));
       check(resolved.every(([, got, want]) => got === want),
         `club (demo, safety on): each withheld name opens its safe mode (${resolved.map(([id, got]) => `${id} -> ${got}`).join(', ') || 'none withheld'})`);
-      check(safe.mode === safe.want && !safe.wrong.length && safe.heading === (safe.held.length < family.length),
+      check(safe.mode === safe.want && !safe.wrong.length && safe.heading === (safe.group.length > 0),
         `club (demo, safety on): withheld ${safe.held.join(', ') || 'none'} offered nowhere, the rest offered under the group's heading, a link opens ${safe.want} (${JSON.stringify(safe)})`);
       check(errs3.length === 0, `club (demo, safety on): no console error${errs3.length ? ': ' + errs3.join(' | ') : ''}`);
       await ctx3.close();
