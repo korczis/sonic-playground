@@ -927,11 +927,16 @@
     }
     var x = audio.long, pw = g.power;
     /** @type {AnalyserNode} */ (audio.span).getFloatTimeDomainData(x);
-    // At most 16 windows, at least 11 ms apart, spread over the gap: the cost of a slow device's
-    // frame stays bounded (a 4 fps frame reads 16 windows, not 24).
-    var gap = Math.min(x.length - n, Math.floor(dt * rate));
-    var reads = 1 + Math.min(15, Math.floor(gap / (n / 4)));
-    var hop = reads > 1 ? Math.floor(gap / (reads - 1)) : 0;
+    // Windows exactly half a window (21 ms) apart, newest first, back over the gap; the oldest
+    // overlaps the last frame's newest by at least half. Half a window apart, the Blackman
+    // windows weigh every sample at least 0.68 of its peak. A quarter apart, a 16 fps frame read
+    // 6 windows and CI's analysis took 2.34 ms a frame (run 47352817291), over the 2 ms bar; now
+    // it reads 3. Past 16 windows (a frame slower than 3 a second) the 16 spread over the whole
+    // gap instead, so the cost of a slow device's frame stays bounded.
+    var gap = Math.max(0, Math.min(x.length - n, Math.floor(dt * rate) || 0));
+    var steps = Math.floor(gap / (n / 2));
+    var reads = 1 + Math.min(15, steps);
+    var hop = steps > 15 ? Math.floor(gap / 15) : n / 2;
     pw.fill(0);
     for (var r = 0; r < reads; r++) {
       var from = x.length - n - r * hop;
