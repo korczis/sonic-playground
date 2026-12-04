@@ -16,7 +16,7 @@
       "id": "peak",
       "loop": true,
       "cues": [
-        { "mode": "holo",      "params": { "glow": 1.4 },   "length": { "until": "drop", "bars": 32 },    "transition": { "kind": "crossfade", "bars": 2 } },
+        { "mode": "kaleido", "length": { "until": "drop", "bars": 32 },    "transition": { "kind": "crossfade", "bars": 2 } },
         { "mode": "cathedral",                              "length": { "bars": 8 },                   "transition": { "kind": "cut-free" } },
         { "mode": "ember",     "params": { "speed": 1.4 },  "length": { "bars": 8 },                   "transition": { "kind": "fade", "bars": 1 } },
         { "mode": "reef",                                   "length": { "seconds": 30 },               "transition": { "kind": "crossfade", "bars": 4 } }

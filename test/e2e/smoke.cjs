@@ -4523,7 +4523,7 @@ async function shot(page, name) {
   // fps; the contract and the steady 1080p (drawn at 85% of its height or more) are judged at
   // 55 fps or more, reported on CI's software GPU. The part must stay under 2 minutes at 60 fps
   // (CI's smoke deadline); it prints its runtime. A withheld mode of the family (data/visualizer.json
-  // "safety": beams since 2026-12-02, chroma since 2026-12-04) reaches no reader: its readings are reported, not judged.
+  // "safety": beams since 2026-12-02, chroma and holo since 2026-12-04) reaches no reader: its readings are reported, not judged.
   if (part('viz club-stage')) {
     const started = Date.now();
     const FAMILY = ['lasers', 'beams', 'ledwall', 'chroma', 'holo'];
@@ -4741,7 +4741,7 @@ async function shot(page, name) {
       await page.waitForTimeout(1500);
       const big = [];
       for (let k = 0; k < 4; k++) { big.push(await page.evaluate(contract, sel)); await page.waitForTimeout(350); }
-      holds('holo at glow 2 and zoom 2', big, await vizFps(page));
+      holds('holo at glow 2 and zoom 2', big, await vizFps(page), held.includes('holo'));
       // Through all five and back twice, each resized while it shows: the second round ends
       // holding what the first did (the shared spectrum's texture is uploaded by the first mode
       // that reads it, so the baseline is taken after one round).

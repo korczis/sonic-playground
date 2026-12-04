@@ -42,7 +42,7 @@ Each an original picture in homage to one visualisation of the Winamp era. A Web
 | Moving Heads | `beams` | Club | WebGL (three.js) (`viz-stage.js`) | Withheld (it flashes): plays Northern Veil | `density`, `speed`, `react`, `hue` | Moving-head beams from an overhead truss in haze, after the lighting rigs of festival main stages |
 | LED Wall | `ledwall` | Club | WebGL (three.js) (`viz-stage.js`) | Signal Tower | `detail`, `speed`, `react`, `hue` | An LED wall whose pixels show, after the LED pyramid of Daft Punk's Alive 2006/2007 tour |
 | Colour Fields | `chroma` | Club | WebGL (three.js) (`viz-stage.js`) | Withheld (it flashes): plays Kaleido | `symmetry`, `speed`, `react`, `hue` | Hard-edged colour fields recomposed on the bar, after the colour-blocked visuals of Bicep's live shows |
-| Hologram Stage | `holo` | Club | WebGL (three.js) (`viz-stage.js`) | Kaleido | `zoom`, `glow`, `react`, `hue` | Three layers in depth: an LED wall, a wireframe on gauze, an LED mesh, after holographic festival productions |
+| Hologram Stage | `holo` | Club | WebGL (three.js) (`viz-stage.js`) | Withheld (it flashes): plays Kaleido | `zoom`, `glow`, `react`, `hue` | Three layers in depth: an LED wall, a wireframe on gauze, an LED mesh, after holographic festival productions |
 | Wormhole | `wormhole` | Demoscene | WebGL (three.js) (`viz-demo.js`) | Withheld (it flashes): plays Kaleido | `speed`, `warp`, `react`, `hue` | After the texture-mapped tunnels of the 90s PC demos |
 | Rotozoom | `rotozoom` | Demoscene | WebGL (three.js) (`viz-demo.js`) | Withheld (it flashes): plays Kaleido | `zoom`, `speed`, `react`, `hue` | After the rotozoomers of the Amiga and PC demos |
 | Copper Rasters | `rasters` | Demoscene | WebGL (three.js) (`viz-demo.js`) | Withheld (it flashes): plays Northern Veil | `density`, `speed`, `react`, `hue` | After the Amiga's copper bars |
@@ -151,7 +151,7 @@ Starts again after its last cue.
 
 | # | Mode | Parameters | Length | Transition |
 |---|---|---|---|---|
-| 1 | Hologram Stage | glow=1.4 | Until: a drop (at most 32 bars) | Crossfade (2 bars) |
+| 1 | Kaleido |  | Until: a drop (at most 32 bars) | Crossfade (2 bars) |
 | 2 | Fractal Cathedral |  | 8 bars | Cut |
 | 3 | Ember Drift | speed=1.4 | 8 bars | Fade (1 bar) |
 | 4 | Turing Reef |  | 30 seconds | Crossfade (4 bars) |
