@@ -11623,7 +11623,11 @@ async function shot(page, name) {
     const label = (lang, kind, term) => i18n.locales[lang].strings[`term.${kind}.${term}`] || term;
     const fams = catalog.genre_families || [];
     const genres = catalog.facets.genre;
-    const ready = (page) => page.waitForFunction(() => !!document.querySelector('[data-facet-views]')?.dataset.fvState, null, { timeout: 15000 });
+    // Ready: the explorer has rendered and the language's strings have arrived (or failed). The
+    // explorer renders again when they arrive; read before that, its status still says its raw
+    // key, as Verify production did once (run 47355829511, "facet.status").
+    const ready = (page) => page.waitForFunction(() => !!document.querySelector('[data-facet-views]')?.dataset.fvState
+      && ['ready', 'failed'].includes(document.documentElement.dataset.i18nState), null, { timeout: 15000 });
     // The state the page shows: the view, the holder on screen and each visible term in order.
     const shown = (page) => page.evaluate(() => {
       const root = document.querySelector('[data-facet-views]');
@@ -11956,6 +11960,25 @@ async function shot(page, name) {
       await page.click('[data-explorer-reset]');
       check((await param(page, 'artist')) === null, 'facets: the explorer\'s reset lifts the artist filter too');
       check(errors.length === 0, `facets: desktop run without console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+
+    // A slow language bundle: the explorer renders before the strings arrive, and renders again when
+    // they do (Sonic.on('sonic:locale')), so its status does not stay on the raw key.
+    {
+      const context = await browser.newContext({ viewport: desktop, colorScheme: 'dark' });
+      if (root) await context.route(`${base}**`, fromArtifact);
+      await context.route('**/data/i18n*.json*', async (route) => {
+        await new Promise((done) => setTimeout(done, 1500));
+        await route.fallback();
+      });
+      const page = await context.newPage();
+      await page.goto(at('cs/genre/?view=table'), { waitUntil: 'load' });
+      await page.waitForFunction(() => document.documentElement.dataset.i18nState === 'ready', null, { timeout: 15000 }).catch(() => {});
+      await page.waitForTimeout(200);
+      const late = await page.$$eval('[data-fv-status], [data-fv-showing]', (els) => els.map((e) => e.textContent.trim()));
+      check(late.length === 2 && late.every((t) => t && !/^facet\./.test(t)) && /z \d+ pojm/.test(late[0]),
+        `facets: a language bundle arriving 1.5 s late still translates the status (${JSON.stringify(late)})`);
       await context.close();
     }
 
