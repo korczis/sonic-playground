@@ -1116,20 +1116,26 @@
       var a = null, b = null;
       // A resize (the render scale stepping with the frame rate) carries the last frame over,
       // stretched to the new size. New buffers start black, and a feedback mode builds its light
-      // over seconds of trails: liquid at a capped 44 fps stepped down three times in its first
-      // 4 s and lost about 0.095 of its light at each step, in one frame (2026-12-04).
+      // over seconds of trails: at a capped 44 fps liquid's scale stepped down three to seven
+      // times in its first 4 s, and each step lost 0.035-0.17 of its light in one frame
+      // (2026-12-04). The older buffer goes first and the newest is freed right after the copy,
+      // so no more than three buffers are alive at once, and only for the copy.
       function make(W, H) {
         var last = a;
         if (b) b.dispose();
         a = target(ctx, W, H, false, true);
-        b = target(ctx, W, H, false, true);
         if (last) {
           copy.u.uTex.value = last.texture;
           copy.render(a);
           last.dispose();
         }
+        b = target(ctx, W, H, false, true);
       }
       make(ctx.w, ctx.h);
+      // Draw the copy once now, so its shader is compiled here and not on the first scale step,
+      // when frames are already slow. b is overwritten by the first frame.
+      copy.u.uTex.value = a.texture;
+      copy.render(b);
       return {
         frame: function () {
           w.u.uPrev.value = a.texture;

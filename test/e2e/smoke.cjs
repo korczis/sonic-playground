@@ -262,7 +262,7 @@ const SWEEP_ONLY = process.env.SMOKE_SWEEP === 'only';
 // SMOKE_ONLY=<regex>: only the feature checks whose part's label it matches run (each top-level
 // block is labelled: 'site', 'first listen', 'viz', 'viz projector', 'viz projector race',
 // 'viz hud', 'viz video', 'viz club-stage', 'viz club-data', 'viz gl-music', 'viz flashes',
-// 'viz analysis', 'viz scale', 'viz safety', 'viz tab capture', 'player viz-reset', 'viz tech',
+// 'viz analysis', 'viz scale', 'viz start', 'viz safety', 'viz tab capture', 'player viz-reset', 'viz tech',
 // 'pages welcome-author', 'facets', 'social meta', 'constellation', 'wcag',
 // 'sweep'), to iterate on one block in minutes instead of the whole run's half hour. A run that
 // skipped parts says how many and never reads as a full pass.
@@ -8532,17 +8532,20 @@ async function shot(page, name) {
     await context.close();
   }
   // A feedback mode keeps its light when the render scale steps. At a capped 44 fps liquid's
-  // scale stepped down three times in its first 4 s, and each step started its buffers black:
-  // its light fell about 0.095 in one frame, then built back over seconds (main 24f9f4d7,
+  // scale stepped down three to seven times in its first 4 s, and each step started its buffers
+  // black: its light fell 0.035-0.17 in one frame, then built back over seconds (main 24f9f4d7,
   // 2026-12-04). Here liquid follows the music for its first 6 s at 44 fps (the run's own cap
   // when SMOKE_FPS sets one), its mean light read every frame; no frame may lose more than 0.05.
+  // It is judged only when the scale did step (the fix runs only then), and it fails when the
+  // page has WebGL 2 but no frame of liquid was read (a withheld mode or a wrong selector).
   if (part('viz start')) {
     const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
     await context.grantPermissions(['microphone']);
     if (!FPS) await context.addInitScript(capFrames, 44);
     await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
     await page.goto(at(''), { waitUntil: 'load' });
-    await page.evaluate(() => window.SonicVisualizer.open('prism'));
+    // veil, an offered p5 mode, first: liquid then mounts its own GL runner from cold.
+    await page.evaluate(() => window.SonicVisualizer.open('veil'));
     await page.waitForFunction(() => !!window.SonicVizGL, null, { timeout: 15000 }).catch(() => {});
     await showViz(page);
     await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
@@ -8579,8 +8582,11 @@ async function shot(page, name) {
     const steps = run.filter((r, i) => i > 0 && r.scale !== run[i - 1].scale).map((r) => `${r.scale} at ${r.t.toFixed(1)} s`);
     // The rate over the window itself: its frames over its span.
     const rate = run.length > 1 ? (run.length - 1) / (run[run.length - 1].t - run[0].t) : 0;
-    const gl = run.some((r) => r.scale > 0);
-    await judgeAtRate(page, { minFps: 40, fps: rate, unless: gl ? '' : 'no WebGL 2 here, liquid drawn by its fallback',
+    const gl = await page.evaluate(() => !!(window.SonicVizGL && window.SonicVizGL.supported()));
+    if (gl) check(run.length > 0, `visualiser (liquid's start): liquid was drawn and read (${run.length} frames)`);
+    const unless = !gl ? 'no WebGL 2 here, liquid drawn by its fallback'
+      : steps.length ? '' : 'the render scale never stepped, so the carried-over frame was not exercised';
+    await judgeAtRate(page, { minFps: 40, fps: rate, unless,
       ok: run.length > 0 && worst.drop <= 0.05,
       said: `visualiser (liquid's start): no frame of its first 6 s loses more than 0.05 of its light (the most `
         + `${worst.drop.toFixed(3)} at ${worst.t.toFixed(1)} s; ${run.length} frames at ${rate.toFixed(0)} fps; `
