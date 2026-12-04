@@ -1056,6 +1056,17 @@ async function shot(page, name) {
     check(response.status() === 404 && (await page.locator('h1').textContent()).includes('skipped'), '404 page served for an unknown path');
     await context.close();
   }
+  // Inter is served (plan issue I0007): the home page in both languages loads the self-hosted face.
+  // document.fonts.check() alone is true when no Inter face exists at all, so the face's own status
+  // is read. Not judged under SMOKE_FONT, which replaces the site's fonts on purpose.
+  if (part('site') && !FONT) for (const rel of ['', 'cs/']) {
+    const { context, page } = await open(browser, at(rel), desktop);
+    await page.evaluate(() => document.fonts.ready);
+    const inter = await page.evaluate(() => [...document.fonts]
+      .filter((f) => f.family.replace(/["']/g, '') === 'Inter').map((f) => f.status));
+    check(inter.includes('loaded'), `site: Inter is served and loaded on /${rel} (faces: ${inter.join(', ') || 'none'})`);
+    await context.close();
+  }
 
   // The first listen (the owner's orders of 2026-11-30; scripts/catalog.py first_listen): one
   // track in the first screen on desktop and phone, in both languages, chosen by the catalogue's
