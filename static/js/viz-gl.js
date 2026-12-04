@@ -218,6 +218,11 @@
     '  gl_FragColor = vec4(finish(c, vUv), 1.0);',
     '}',
   ]);
+  // A feedback buffer copied as it is into one of another size (feedback(), on a resize).
+  var COPY = [
+    'uniform sampler2D uTex;',
+    'void main() { gl_FragColor = vec4(texture2D(uTex, vUv).rgb, 1.0); }',
+  ];
 
   // ---- Feedback modes: the warp pass of each (reads uPrev, writes the next frame). -------------
 
@@ -1107,11 +1112,22 @@
     return function (ctx) {
       var w = pass(ctx, FEED.concat(warp).join('\n'), { uPrev: { value: null } });
       var c = pass(ctx, (composite || COMPOSITE).join('\n'), { uTex: { value: null } });
+      var copy = pass(ctx, COPY.join('\n'), { uTex: { value: null } });
       var a = null, b = null;
+      // A resize (the render scale stepping with the frame rate) carries the last frame over,
+      // stretched to the new size. New buffers start black, and a feedback mode builds its light
+      // over seconds of trails: liquid at a capped 44 fps stepped down three times in its first
+      // 4 s and lost about 0.095 of its light at each step, in one frame (2026-12-04).
       function make(W, H) {
-        if (a) { a.dispose(); b.dispose(); }
+        var last = a;
+        if (b) b.dispose();
         a = target(ctx, W, H, false, true);
         b = target(ctx, W, H, false, true);
+        if (last) {
+          copy.u.uTex.value = last.texture;
+          copy.render(a);
+          last.dispose();
+        }
       }
       make(ctx.w, ctx.h);
       return {
@@ -1123,7 +1139,7 @@
           var t = a; a = b; b = t;
         },
         resize: make,
-        dispose: function () { a.dispose(); b.dispose(); w.dispose(); c.dispose(); },
+        dispose: function () { a.dispose(); b.dispose(); w.dispose(); c.dispose(); copy.dispose(); },
       };
     };
   }

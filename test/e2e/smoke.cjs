@@ -8531,6 +8531,63 @@ async function shot(page, name) {
     check(errors.length === 0, `visualiser (GL scale): no console error${errs}`);
     await context.close();
   }
+  // A feedback mode keeps its light when the render scale steps. At a capped 44 fps liquid's
+  // scale stepped down three times in its first 4 s, and each step started its buffers black:
+  // its light fell about 0.095 in one frame, then built back over seconds (main 24f9f4d7,
+  // 2026-12-04). Here liquid follows the music for its first 6 s at 44 fps (the run's own cap
+  // when SMOKE_FPS sets one), its mean light read every frame; no frame may lose more than 0.05.
+  if (part('viz start')) {
+    const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
+    await context.grantPermissions(['microphone']);
+    if (!FPS) await context.addInitScript(capFrames, 44);
+    await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
+    await page.goto(at(''), { waitUntil: 'load' });
+    await page.evaluate(() => window.SonicVisualizer.open('prism'));
+    await page.waitForFunction(() => !!window.SonicVizGL, null, { timeout: 15000 }).catch(() => {});
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic', null, { timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(2500);
+    // In the page: liquid set, then its mean light (the encoded luminance of a 64x36 sample) and
+    // its render scale on every frame for `ms`.
+    const run = await page.evaluate((ms) => new Promise((done) => {
+      const g = document.createElement('canvas');
+      g.width = 64; g.height = 36;
+      const x = g.getContext('2d', { willReadFrequently: true });
+      const rows = [];
+      window.SonicVisualizer.set('liquid');
+      const t0 = performance.now();
+      const tick = () => {
+        const c = document.querySelector('[data-visualizer-stage] canvas');
+        if (c && window.SonicVisualizer.shown() === 'liquid') {
+          x.drawImage(c, 0, 0, 64, 36);
+          const d = x.getImageData(0, 0, 64, 36).data;
+          let y = 0;
+          for (let i = 0; i < d.length; i += 4) y += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+          const mem = window.SonicVisualizer.memory();
+          rows.push({ t: (performance.now() - t0) / 1000, light: y / 255 / (d.length / 4), scale: mem ? mem.scale : -1 });
+        }
+        if (performance.now() - t0 < ms) requestAnimationFrame(tick); else done(rows);
+      };
+      requestAnimationFrame(tick);
+    }), 6000);
+    let worst = { drop: 0, t: 0 };
+    for (let i = 1; i < run.length; i++) {
+      const drop = run[i - 1].light - run[i].light;
+      if (drop > worst.drop) worst = { drop, t: run[i].t };
+    }
+    const steps = run.filter((r, i) => i > 0 && r.scale !== run[i - 1].scale).map((r) => `${r.scale} at ${r.t.toFixed(1)} s`);
+    // The rate over the window itself: its frames over its span.
+    const rate = run.length > 1 ? (run.length - 1) / (run[run.length - 1].t - run[0].t) : 0;
+    const gl = run.some((r) => r.scale > 0);
+    await judgeAtRate(page, { minFps: 40, fps: rate, unless: gl ? '' : 'no WebGL 2 here, liquid drawn by its fallback',
+      ok: run.length > 0 && worst.drop <= 0.05,
+      said: `visualiser (liquid's start): no frame of its first 6 s loses more than 0.05 of its light (the most `
+        + `${worst.drop.toFixed(3)} at ${worst.t.toFixed(1)} s; ${run.length} frames at ${rate.toFixed(0)} fps; `
+        + `the scale stepped ${steps.length ? steps.join(', ') : 'never'})` });
+    check(errors.length === 0, `visualiser (liquid's start): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
   // A negative control for litShare: a blank canvas is not a picture.
   if (part('viz')) {
     const { context, page } = await open(browser, at(''), desktop);
