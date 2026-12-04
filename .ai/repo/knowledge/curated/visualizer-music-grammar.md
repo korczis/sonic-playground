@@ -96,6 +96,12 @@ swing jazz, drum and bass, solo piano, Beethoven, Vivaldi), against librosa refe
   (`kernels/stochastic/page-hinkley.ts`), on six z-scored features. Offline F1 0.49-0.53 against
   0.34 for the old 3 s / 6 s contrast. Live, a spread floor of 0.03, lambda 10, 3 s to learn and
   6 s between sections keep it at 1-4 a minute.
+  - The spectrum's window is 43 ms. Frames further apart leave sound unheard between them, and an
+    uneven 8-18 fps counted sections in a steady groove. The structure then reads every window
+    since the last frame, up to 680 ms (`between`, `test/viz_sections.cjs`, 2026-12-04). At 4 fps
+    some false sections remain (5 of 36 groove runs in node, 31 before). In node, on 8 Wikimedia
+    Commons recordings, a threshold raised with the frame step found 124, 90 and 36 of 201 sections
+    at 16, 12 and 8 fps where main found 177, 176 and 170: do not raise the threshold.
 - **Picture.**
   - The relative levels warm up with the sound (a quiet opening read 2-3x its normal).
   - The exposure reads loudness against the song's recent peak, held at -10 LUFS for the first
