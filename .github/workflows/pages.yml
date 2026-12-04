@@ -123,3 +123,13 @@ jobs:
         run: |
           npx playwright-core install chromium
           node test/e2e/smoke.cjs --url "$BASE_URL"
+      # The served safety equals this commit's data/visualizer.json, every offered mode opens
+      # itself, every withheld one its safe target (plan issue I0003). Runs even when the smoke
+      # failed, so a safety regression is always named.
+      - name: Production checks of the visualiser's safety
+        if: ${{ !cancelled() && matrix.shard == 1 }}
+        env:
+          REVISION: ${{ github.sha }}
+        run: |
+          npx playwright-core install chromium
+          node test/e2e/production.cjs --url "$BASE_URL"
