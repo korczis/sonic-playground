@@ -703,7 +703,11 @@
     glowRaf = requestAnimationFrame(glow);
     var target = document.getElementById('player-panel');
     if (!target) return;
-    target.style.setProperty('--viz-kick', A.kick.toFixed(2));
+    // The kick's pulse is light, as the picture's own kick light is: the flash governor's share
+    // (none under reduced motion or while it cuts) and its output gain hold both alike, and with
+    // no picture to govern it there is no pulse (fail closed; plan issue I0001).
+    var m = full ? full.map() : null;
+    target.style.setProperty('--viz-kick', (m ? A.kick * m.flashGain * m.gain : 0).toFixed(2));
     if (now - glowAt < 125 || !full) return;
     glowAt = now;
     // The picture's palette, as every mode builds it (static/js/viz-map.js: the key's hue turned
