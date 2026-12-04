@@ -11,6 +11,30 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Inter 4.1, self-hosted: the variable woff2 of the official release (rsms/inter v4.1,
+   web/InterVariable.woff2, SIL OFL 1.1, licence beside it in static/fonts/). templates/base.html
+   preloads the same URL, so it is fetched once. */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../fonts/InterVariable.woff2') format('woff2');
+}
+
+/* The face shown until Inter arrives: Arial scaled to Inter's metrics, so the swap does not move
+   the text. Derived with fontTools from the two files: Inter's advance width over Arial's on the
+   site's own text (content/**.md) is 106.71%; Inter's hhea ascent 1984 and descent 494 of
+   2048 units, divided by that scale, give the overrides; Inter has no line gap. */
+@font-face {
+  font-family: 'Inter Fallback';
+  src: local('Arial'), local('ArialMT');
+  size-adjust: 106.71%;
+  ascent-override: 90.78%;
+  descent-override: 22.6%;
+  line-gap-override: 0%;
+}
+
 @theme {
   /* One primary accent (violet), in the Pro tailwind.config.js shape. */
   --color-primary-50: #f5f3ff;
@@ -24,8 +48,12 @@
   --color-primary-800: #5b21b6;
   --color-primary-900: #4c1d95;
 
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-body: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-sans:
+    'Inter', 'Inter Fallback', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+    sans-serif;
+  --font-body:
+    'Inter', 'Inter Fallback', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+    sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 }
 
