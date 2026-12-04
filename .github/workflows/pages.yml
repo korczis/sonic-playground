@@ -105,6 +105,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Production serves this commit
+        id: served
         run: |
           for attempt in $(seq 1 40); do
             if curl -fsS "${BASE_URL}revision.txt?nocache=${GITHUB_SHA}" | grep -qx "$GITHUB_SHA"; then
@@ -125,9 +126,9 @@ jobs:
           node test/e2e/smoke.cjs --url "$BASE_URL"
       # The served safety equals this commit's data/visualizer.json, every offered mode opens
       # itself, every withheld one its safe target (plan issue I0003). Runs even when the smoke
-      # failed, so a safety regression is always named.
+      # failed, so a safety regression is always named; not when production serves another commit.
       - name: Production checks of the visualiser's safety
-        if: ${{ !cancelled() && matrix.shard == 1 }}
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.served.outcome == 'success' }}
         env:
           REVISION: ${{ github.sha }}
         run: |

@@ -98,7 +98,8 @@ async function opens(page, url) {
       const from = (x.location() || {}).url || '';
       if (!from || from.startsWith(origin)) errors.push(`console: ${x.text()}`);
     });
-
+    // A view that throws (a timeout, a missing API) is one failure, and the next view still runs.
+    try {
     const bad = [];
     for (const id of offered) {
       const g = await opens(page, at(view.pre, { viz: id }));
@@ -119,6 +120,16 @@ async function opens(page, url) {
     }
     check(wrong.length === 0, `${view.name}: all ${ids.length + viaAlias.length} withheld modes and their old `
       + `names open their safe target and are offered nowhere${wrong.length ? ': ' + wrong.join(', ') : ''}`);
+
+    // An old name of an offered mode opens that mode.
+    const toOffered = Object.keys(aliases).filter((a) => offered.includes(aliases[a]));
+    const lost = [];
+    for (const id of toOffered) {
+      const g = await opens(page, at(view.pre, { viz: id }));
+      if (!(g.mode === aliases[id] && g.shown === aliases[id])) lost.push(`${id}->${g.mode} (want ${aliases[id]})`);
+    }
+    check(lost.length === 0, `${view.name}: all ${toOffered.length} old names of offered modes open them`
+      + `${lost.length ? ': ' + lost.join(', ') : ''}`);
 
     const heads = await page.evaluate((gs) => gs.map((g) => !!document.getElementById('viz-group-' + g)), conf.groups);
     const headless = conf.groups.filter((g, i) => heads[i] === empty.includes(g));
@@ -151,6 +162,9 @@ async function opens(page, url) {
     `${view.name}: H opens the HUD on /${view.pre}visualizer/ and H closes it (${JSON.stringify([before, shown, hidden])})`);
     check(errors.length === 0, `${view.name}: zero console errors`
       + `${errors.length ? ': ' + [...new Set(errors)].slice(0, 5).join(' | ') : ''}`);
+    } catch (e) {
+      check(false, `${view.name}: the checks stopped: ${String(e && e.message || e).split('\n')[0]}`);
+    }
     await ctx.close();
   }
   await browser.close();
