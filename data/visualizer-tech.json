@@ -2017,6 +2017,860 @@
         "Světlo každého úderu násob ziskem záblesků (uFlash) a obraz drž sytý na černé.",
         "Zakonči funkcí club() pro projektor (černá zůstane černá, rozptýlené přechody) a vykresli snímek."
       ]
+    },
+    {
+      "id": "datamatrix",
+      "title": "Monochrome data fields",
+      "engine": "gl",
+      "fallback": "moire",
+      "controls": [
+        "density",
+        "speed",
+        "react",
+        "detail"
+      ],
+      "concept": "Rows of white data on black: barcodes, binary grids, streams of digits, the spectrum as LED columns, the waveform and a timeline, with the key's colour as a rare accent. Every second kick shifts the rows sideways over 0.25 s, the snare tears them, every eighth kick slides in a new layout and a new section wipes one in. After the data concerts of Ryoji Ikeda (datamatics). Withheld for flash safety: even after a redesign it measured more than three flashes a second, so the visualizer does not offer it and a link to it opens moire.",
+      "features": "kick, snare and hat onsets (counted), the spectrum in 32 columns, the waveform, bar phase, level, key and section changes",
+      "algorithm": [
+        "Count kicks, snares and hats on the rise of their impulses, only while react is above 0.",
+        "Average the spectrum into 32 columns, rising over 0.15 s and falling over 0.4 s.",
+        "Split the screen into 4-7 rows (more with density), each a barcode, grid, digits, spectrum, waveform or timeline; detail sets how fine they are.",
+        "Scroll the rows with the music's travel, shift them every second kick over 0.25 s, tear them on the snare and slide in a new layout every eighth kick over 0.3 s.",
+        "Wipe a new section in from the left, sweep a key-coloured scan line twice a bar and finish in club() for a projector."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Řádky bílých dat na černé: čárové kódy, binární mřížky, proudy číslic, spektrum jako sloupce LED, vlnový průběh a časová osa; barva tóniny se objeví jen občas jako akcent. Každý druhý kopák posune řádky do strany (pohyb trvá 0,25 s), virbl je roztrhne, každý osmý kopák nasune nové rozvržení a nová část skladby ho vymění stíračkou. Podle datových koncertů Ryojiho Ikedy (datamatics). Pozastaveno kvůli bezpečnosti záblesků: ani po úpravě neklesl pod tři záblesky za sekundu, proto ho vizualizace nenabízí a odkaz na něj otevře režim moire.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Datové pole – vizualizace",
+      "pseudocode": "kicks, snares, hats ← countRises(punch, snap, shimmer) while react > 0\ncolumns ← attackRelease(spectrum[32], 150 ms, 400 ms) × mix(0.4, 1, flashGain)\nlayout ← slideIn(rows(variant, ⌊kicks / 8⌋, density), 0.3 s)\nrow.x ← travel × rowSpeed + ease(jump(⌊kicks / 2⌋), 0.25 s) + snap × tear\ndraw(fields(layout, columns, detail), white, accent ← keyHue)",
+      "mapping": {
+        "continuous": "Spectrum columns smoothed in time; level drives the rows' travel and the scan line",
+        "events": "Counted kicks, snares and hats; jumps every second kick, eased over 0.25 s",
+        "structure": "Bar phase, a new layout every eight kicks, section variants wiped in",
+        "render": "Data pack gl mode; fallback moire"
+      },
+      "algorithm_cs": [
+        "Počítej kopáky, virbly a hi-haty podle náběhu jejich impulzů, jen když je reakce nad 0.",
+        "Zprůměruj spektrum do 32 sloupců, které rostou 0,15 s a klesají 0,4 s.",
+        "Rozděl obraz na 4–7 řádků (víc s hustotou), každý čárový kód, mřížka, číslice, spektrum, vlnový průběh nebo časová osa; detail určuje jejich jemnost.",
+        "Posouvej řádky s hudbou, při každém druhém kopáku je přesuň do strany za 0,25 s, virblem je roztrhni a při každém osmém kopáku nasuň nové rozvržení za 0,3 s.",
+        "Novou část skladby setři zleva, dvakrát za takt nech přejet čáru v barvě tóniny a zakonči funkcí club() pro projektor."
+      ]
+    },
+    {
+      "id": "glitch",
+      "title": "Datamosh glitch",
+      "engine": "gl",
+      "fallback": "flux",
+      "controls": [
+        "warp",
+        "trails",
+        "react",
+        "hue"
+      ],
+      "concept": "A bold neon picture (a turning polygon, square frames running outward, spectrum blocks at the foot) is datamoshed: blocks of the screen keep the last frame and drag it along instead of refreshing, like a video that lost its key frame. A snare moshes more blocks, displaces some and throws slices sideways; a new section moshes every block and the next scene shows through block by block. Withheld for flash safety: it measured three flashes a second, with no margin under the limit, so the visualizer does not offer it and a link to it opens moire.",
+      "features": "snare onsets (counted), kick impulse, beat pulse, spectrum, tempo pace, stereo pan, key and section changes",
+      "algorithm": [
+        "Draw the base: a 3-6 sided neon polygon that turns, swells a little on the beat and steps on a big event, square frames running outward and 24 spectrum blocks.",
+        "Mosh a share of the 32-pixel blocks (0.08 × react plus a decaying amount): they keep the last frame, dragged along a flow scaled by warp, and fade by trails.",
+        "On a snare raise the mosh to at least 0.35 × react and the glitch to 0.7 × react; a new section sets both to react.",
+        "Let the glitch move up to 15% of the blocks and a fifth of the slices sideways; it decays over 0.35 s, the mosh over 0.6 + 2 × trails seconds.",
+        "Split red and blue by 2-12 pixels on the kick, never adding light, and finish in club() for a projector."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Výrazný neonový obraz (otáčející se mnohoúhelník, čtvercové rámy běžící ven a bloky spektra dole) prochází datamoshem: bloky obrazovky se neobnovují, drží poslední snímek a táhnou ho dál, jako video, kterému chybí klíčový snímek. Virbl zasáhne víc bloků, některé přesune a vyhodí vodorovné pruhy do strany; nová část skladby zasáhne všechny bloky a další scéna prosvítá blok po bloku. Pozastaveno kvůli bezpečnosti záblesků: naměřil právě tři záblesky za sekundu, bez rezervy pod limitem, proto ho vizualizace nenabízí a odkaz na něj otevře režim moire.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Datamosh – vizualizace",
+      "pseudocode": "glitch ← decay(glitch, 0.35 s); mosh ← decay(mosh, 0.6 + 2 × trails s)\nif snare: glitch ← max(glitch, 0.7 × react); mosh ← max(mosh, 0.35 × react)\nif newSection: glitch ← react; mosh ← react\nblocks ← pick(0.08 × react + mosh, snares); frame ← drag(prevFrame, flow × warp)\ndraw(rgbSplit(displace(frame, glitch), 2 + 10 × punch))",
+      "mapping": {
+        "continuous": "Tempo pace drives the mosh's flow; spectrum blocks; stereo pan shifts the base",
+        "events": "Snares mosh and displace blocks; the kick splits colour; beat pulse swells the polygon",
+        "structure": "Section variants set the polygon's sides and spin; a new section moshes every block",
+        "render": "Data pack gl mode; fallback flux"
+      },
+      "algorithm_cs": [
+        "Vykresli základ: neonový mnohoúhelník o 3–6 stranách, který se otáčí, na dobu se mírně nadme a na velký úder poskočí, čtvercové rámy běžící ven a 24 bloků spektra.",
+        "Část bloků o hraně 32 pixelů (0,08 × reakce plus doznívající podíl) neobnovuj: drží poslední snímek, táhnou ho proudem úměrným parametru warp a blednou podle trails.",
+        "Virbl zvedne mosh aspoň na 0,35 × reakce a glitch na 0,7 × reakce; nová část skladby nastaví obojí na plnou reakci.",
+        "Glitch přesune až 15 % bloků a pětinu vodorovných pruhů do strany; doznívá 0,35 s, mosh 0,6 + 2 × trails sekundy.",
+        "Na kopák rozestup červenou a modrou o 2–12 pixelů, nikdy nepřidávej světlo, a zakonči funkcí club() pro projektor."
+      ]
+    },
+    {
+      "id": "scope",
+      "title": "Phosphor X-Y oscilloscope",
+      "engine": "gl",
+      "fallback": "ripple",
+      "controls": [
+        "trails",
+        "glow",
+        "react",
+        "hue"
+      ],
+      "concept": "An X-Y oscilloscope: the left channel against the right, delayed by a few samples, so even a mono sound draws a figure instead of a line. The beam burns brighter where it moves slowly, as bright as the passage is loud, on a phosphor that fades by the trails. After oscilloscope music. Withheld for flash safety: it measured more than three flashes a second where frames come slowest (reduced motion, drawn at 16 fps), so the visualizer does not offer it and a link to it opens moire.",
+      "features": "left and right waveforms (256 points each), their loudness (RMS), beat pulse, tempo pace, key and section changes",
+      "algorithm": [
+        "Smooth each channel's 256-point waveform twice with a [1 2 1] kernel, a low pass near 1.5 kHz, so hats and snare noise do not scribble over the figure.",
+        "Plot the left channel against the right delayed by 4, 7, 10 or 14 points (chosen by the section, eased over 0.5 s); at react 0 a slow 3:2 figure stands in.",
+        "Ease the beam to each new figure over 60 ms and turn it slowly at the tempo's pace; its size breathes 5% on the beat.",
+        "Draw 510 Catmull-Rom segments whose light follows the loudness (none in silence) and is stronger where a segment is short, with no pump on the kick.",
+        "Fade the phosphor by trails, add bloom by glow and finish in club() for a projector."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Osciloskop v režimu X-Y: levý kanál proti pravému, zpožděnému o několik vzorků, takže i mono zvuk kreslí obrazec, ne čáru. Paprsek svítí víc tam, kde se pohybuje pomalu, a tak jasně, jak hlasitá je pasáž; fosfor po něm doznívá podle trails. Podle osciloskopické hudby. Pozastaveno kvůli bezpečnosti záblesků: tam, kde snímky přicházejí nejpomaleji (omezený pohyb, 16 snímků za sekundu), blikal víc než třikrát za sekundu, proto ho vizualizace nenabízí a odkaz na něj otevře režim moire.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Fosforový osciloskop – vizualizace",
+      "pseudocode": "L, R ← lowPass121²(waveL), lowPass121²(waveR)\ndelay ← ease(DELAYS[variant], 0.5 s)\nfigure ← ease(figure, (L[k], R[k + delay]), 60 ms)\nlight ← 0.32 × min(1, rms(figure) / 0.12) / segmentLength\ndraw(fade(phosphor, trails) + beam(catmullRom(figure), light) + bloom × glow)",
+      "mapping": {
+        "continuous": "Stereo waveforms and their loudness; tempo pace turns the figure",
+        "events": "Beat pulse breathes the figure; no kick or snare impulse",
+        "structure": "Section variants choose the delay, eased over 0.5 s",
+        "render": "Data pack gl mode; fallback ripple"
+      },
+      "algorithm_cs": [
+        "Vlnový průběh každého kanálu (256 bodů) dvakrát vyhlaď jádrem [1 2 1], tedy dolní propustí kolem 1,5 kHz, aby hi-haty a šum virblu nečmáraly přes obrazec.",
+        "Vynes levý kanál proti pravému, zpožděnému o 4, 7, 10 nebo 14 bodů (podle části skladby, plynule za 0,5 s); při reakci 0 ho zastoupí pomalý obrazec 3 : 2.",
+        "Paprsek veď k novému obrazci plynule za 60 ms a pomalu ho otáčej v tempu hudby; na dobu se jeho velikost nadechne o 5 %.",
+        "Vykresli 510 segmentů Catmull-Rom; jejich světlo sleduje hlasitost (v tichu žádné) a je silnější tam, kde je segment krátký; kopák jas nepumpuje.",
+        "Fosfor nech doznívat podle trails, přidej záři podle glow a zakonči funkcí club() pro projektor."
+      ]
+    },
+    {
+      "id": "marquee",
+      "title": "Kinetic type marquee",
+      "engine": "gl",
+      "fallback": "rave",
+      "controls": [
+        "speed",
+        "density",
+        "react",
+        "hue"
+      ],
+      "concept": "The artist and title of what plays, set huge in rows that scroll against each other (the site's name while nothing plays). The rows are cut into slices that jump on every second kick and shear on the snare, stretch on the beat and slide down half a row on every second kick, each move eased over 0.25 s. After the kinetic typography of club visuals. Withheld for flash safety: it measured three flashes a second, with no margin under the limit, so the visualizer does not offer it and a link to it opens moire.",
+      "features": "the playing track's artist and title, kick and snare onsets (counted), snare impulse, beat pulse, tempo pace, key and section changes",
+      "algorithm": [
+        "Read what plays twice a second and redraw the canvas texture only when it changed: both lines in heavy capitals, filled and outlined.",
+        "Lay out three or more rows (more with density) in the middle 90% of the height, artist and title in turn, scrolling in opposite directions at the speed control's pace.",
+        "Cut each row into 2-4 slices that jump on every second kick over 0.25 s and shear with the snare.",
+        "Slide all rows down half a row on every second kick, eased over 0.25 s, and stretch the letters by up to 12% on the beat, scaled by the flash gain.",
+        "Colour each row from the key, tint some toward the accent on the snare, wipe a new section in on a slant and finish in club() for a projector."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Interpret a název skladby, která právě hraje, vysázené obřím písmem v řádcích, které jedou proti sobě (když nic nehraje, název webu). Řádky jsou rozřezané na pruhy, které při každém druhém kopáku poskočí a virblem se zkosí; na dobu se písmo natáhne a při každém druhém kopáku sjedou řádky o půl řádku dolů, každý pohyb plynule za 0,25 s. Podle kinetické typografie klubových vizuálů. Pozastaveno kvůli bezpečnosti záblesků: naměřil právě tři záblesky za sekundu, bez rezervy pod limitem, proto ho vizualizace nenabízí a odkaz na něj otevře režim moire.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Kinetické písmo – vizualizace",
+      "pseudocode": "lines ← playing() ? [artist, title] : [siteName, siteName]   (every 0.5 s)\ntexture ← drawIfChanged(upper(lines), fill, outline)\nslide ← ease(⌊kicks / 2⌋ × 0.5, 0.25 s)\nslice.x ← ±time × rowSpeed + ease(jump(⌊kicks / 2⌋), 0.25 s) + snap × shear\ndraw(rows(texture, density, slide), stretch ← 1 + 0.12 × pulse × mix(0.4, 1, flashGain))",
+      "mapping": {
+        "continuous": "Tempo pace and the speed control scroll the rows",
+        "events": "Jumps and slides every second kick, eased over 0.25 s; snare shear and tint; beat stretch",
+        "structure": "Section variants set the rows and colours, wiped in on a slant",
+        "render": "Data pack gl mode; fallback rave"
+      },
+      "algorithm_cs": [
+        "Dvakrát za sekundu zjisti, co hraje, a texturu překresli, jen když se to změnilo: oba řádky tučnými verzálkami, vyplněné i obrysem.",
+        "Rozlož tři nebo víc řádků (víc s hustotou) do prostředních 90 % výšky, střídavě interpreta a název, a nech je jet proti sobě rychlostí podle ovládání speed.",
+        "Každý řádek rozřež na 2–4 pruhy, které při každém druhém kopáku poskočí (za 0,25 s) a virblem se zkosí.",
+        "Při každém druhém kopáku posuň všechny řádky o půl řádku dolů (plynule za 0,25 s) a na dobu natáhni písmo až o 12 %, násobeno ziskem záblesků.",
+        "Každý řádek obarvi podle tóniny, virblem některé přibarvi akcentem, novou část skladby setři šikmou stíračkou a zakonči funkcí club() pro projektor."
+      ]
+    },
+    {
+      "id": "emergence",
+      "title": "Crystal growth (phase field)",
+      "engine": "gl",
+      "fallback": "swarm",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "Branching crystals grow on the GPU by Kobayashi's phase-field model of solidification (1993). A kick plants a seed, the music's pace sets how fast the crystal grows, its inside records how loud the music was when it grew, and heat glows at the growing tips. A new section melts the field and a new four- or six-fold crystal forms. Offered: it is the data family's one mode that measured safely under three flashes a second.",
+      "features": "kick onsets, level against its last seconds, loudness, tempo pace, beat pulse, stereo pan, key and section changes",
+      "algorithm": [
+        "Pick a habit: four- or six-fold symmetry, random axes, anisotropy and latent heat; the grid's long side is 240 + 160 × detail cells.",
+        "Plant the first three seeds at once, then one per kick up to five (one every 4 s at react 0), placed at random and shifted by the stereo pan.",
+        "Run 520 simulation steps a second times speed and the music's pace, at most 40 a frame, each step two passes of Kobayashi's equations.",
+        "Record in each new solid cell its grain's colour and how loud the music was; shade edges as lines of light, insides by relief and the heat at the tips by loudness.",
+        "On a new section or after 24 s, melt the field over 1.6 s, cool it for 0.4 s and pick a new habit; turn the view slowly and finish in club() for a projector."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Větvené krystaly rostou na grafické kartě podle Kobayashiho fázového modelu tuhnutí (1993). Kopák zasadí zárodek, tempo hudby určuje, jak rychle krystal roste, jeho vnitřek si pamatuje, jak hlasitá hudba byla, když rostl, a na rostoucích špičkách září teplo. Nová část skladby pole roztaví a vznikne nový krystal se čtyř- nebo šestičetnou souměrností. Nabízený režim: jako jediný z datové rodiny naměřil bezpečně méně než tři záblesky za sekundu.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Růst krystalů – vizualizace",
+      "pseudocode": "if newSection or age > 24 s: melt(1.6 s); quench(0.4 s); habit ← random(4 or 6 fold)\nif kick and seeds < 5: nucleate(randomPlace + pan, grainHue ← random)\nsteps ← min(40, 520 × speed × pace × deltaTime)\nrepeat steps: phase, heat ← kobayashi(phase, heat, habit)\ndraw(edges(phase, grainHue) + interior(recordedLevel) + tipGlow(heat, loudness))",
+      "mapping": {
+        "continuous": "Level and tempo pace set the growth speed; loudness lights the tips and is recorded inside",
+        "events": "A kick plants a seed (five per crystal at most); beat pulse breathes the view",
+        "structure": "A new section melts the field and a new crystal habit grows",
+        "render": "Data pack gl mode; fallback swarm"
+      },
+      "algorithm_cs": [
+        "Zvol způsob růstu: čtyř- nebo šestičetnou souměrnost, náhodné osy, anizotropii a latentní teplo; delší strana mřížky má 240 + 160 × detail buněk.",
+        "První tři zárodky zasaď hned, pak jeden na každý kopák, nejvýš pět (při reakci 0 jeden za 4 s), na náhodné místo posunuté podle stereofonního vyvážení.",
+        "Spouštěj 520 kroků simulace za sekundu krát speed a tempo hudby, nejvýš 40 za snímek; každý krok jsou dva průchody Kobayashiho rovnic.",
+        "Do každé nově ztuhlé buňky zapiš barvu jejího zrna a hlasitost hudby; okraje kresli jako linky světla, vnitřek reliéfem a teplo na špičkách podle hlasitosti.",
+        "Při nové části skladby nebo po 24 s pole roztav za 1,6 s, 0,4 s ho chlaď a zvol nový způsob růstu; pohled pomalu otáčej a zakonči funkcí club() pro projektor."
+      ]
+    },
+    {
+      "id": "metaballs",
+      "title": "Liquid chrome metaballs",
+      "engine": "gl",
+      "fallback": "moire",
+      "controls": [
+        "density",
+        "glow",
+        "react",
+        "hue"
+      ],
+      "concept": "Four to ten chrome blobs orbit in a black void, melt into each other on the kick and drift apart after it. Each blob's size follows its own part of the spectrum, the metal reflects a studio lit in the colours of the song's key, and the glow control adds a soft halo at their edge.",
+      "features": "48 spectrum bands, kick and big events, bar pulse, hats (shimmer), loudness, tempo, stereo width, key and leading note, section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and advance the mode's own clock: the tempo's pace times the loudness, almost still in silence, slower under reduced motion.",
+        "Set the blob count from density (4 to 10) and size each blob from one of the 48 spectrum bands, scaled by react.",
+        "Ease a merge value towards the kick or a big event (0.12 s in, 0.45 s out), scaled by the flash gain: it widens the smooth union and pulls the orbits in.",
+        "Move into a new section's orbits and camera path at the clock's pace, so a section that starts in silence holds still.",
+        "Raymarch the smooth union inside a bounding sphere (at most 64 steps), reflect the key-coloured studio, add the glow halo, finish in club() and draw."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Čtyři až deset chromových kapek krouží v černé prázdnotě, na kopák se slévají v jednu a pak se zase rozestoupí. Velikost každé kapky sleduje jinou část spektra, kov odráží studio nasvícené barvami tóniny skladby a ovladač glow přidá jemnou záři na jejich okraji.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Metaballs – vizualizace",
+      "pseudocode": "n ← clamp(round(3 + 3.5 × density), 4, 10)\nmerge ← ease(merge, max(punch, 0.6 × kick) × flashGain, in 0.12 s, out 0.45 s)\nfor i in 0..n: ball[i] ← orbit(clock, variant, i) × (1 − 0.25 × merge), size(bands[i × 47 / n] × react)\nk ← 0.18 + 0.5 × merge\nhit ← raymarch(smin(balls, k), boundingSphere, 64 steps)\ndraw(club(reflect(keyStudio, hit) + glints × flashGain + halo × glow))",
+      "mapping": {
+        "continuous": "Spectrum bands size the blobs; loudness and stereo width set the orbit",
+        "events": "Kick and big events melt the blobs together, eased and scaled by the flash gain; the bar pulse swells them",
+        "structure": "Each section has its own orbits and camera path, crossfaded at the clock's pace",
+        "render": "SDF pack gl mode; fallback moire"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a posuň vlastní hodiny režimu: tempo skladby krát hlasitost, v tichu téměř stojí, při omezeném pohybu zpomalí.",
+        "Podle density nastav počet kapek (4 až 10) a velikost každé odvoď od jednoho ze 48 pásem spektra, zesílenou ovladačem react.",
+        "Hodnotu splynutí veď za kopákem nebo velkým úderem (náběh 0,12 s, dozvuk 0,45 s) a vynásob ji ziskem záblesků: zvětší měkké sjednocení a přitáhne dráhy ke středu.",
+        "Na dráhy a cestu kamery nové části skladby přejdi tempem hodin, takže část, která začíná v tichu, zůstane v klidu.",
+        "Raymarchuj měkké sjednocení uvnitř ohraničující koule (nejvýš 64 kroků), odraz studio v barvách tóniny, přidej záři, dokonči funkcí club() a vykresli."
+      ]
+    },
+    {
+      "id": "menger",
+      "title": "Menger sponge flight",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "A flight down the corridors of an endless Menger sponge, a fractal cube with square holes cut at every scale. Only its edges glow, in the key's colours, while the faces stay black and fade into fog. The flight speeds up with the loudness and tempo, and a big event sends a wall of light down the corridor. The detail control sets how many levels of holes appear; fine levels that would shimmer or race past too fast are left out. Withheld for flash safety: it is in no menu, and moire is shown in its place.",
+      "features": "loudness, kick (eased over 0.5 s), tempo, beat pulse and anticipation, snare, treble, big events, bar phase, stereo balance, key, section changes",
+      "algorithm": [
+        "Advance the flight: its pace comes from the loudness, the kick eased over 0.5 s and the tempo, times the speed control; a steady pace at react 0, a twentieth of it under reduced motion.",
+        "Ease the flight's speed (fast up, slow down) and the detail control (0.5 s), so levels fade in and out instead of popping.",
+        "For each pixel, keep only the levels whose holes are wider than three to eight pixels and wider than the distance flown in a tenth of a second.",
+        "Raymarch the sponge (36 + 24 × detail steps, at most 96) and find its edges from the normal's four taps; colour each edge by the axis its face points along.",
+        "Light the edges by slow loudness plus beat, snare and treble scaled by the flash gain, dim them as more levels show, add the big event's wall of light, fog to black and finish in club()."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Let chodbami nekonečné Mengerovy houby, fraktální krychle se čtvercovými otvory v každém měřítku. Svítí jen její hrany v barvách tóniny, stěny zůstávají černé a mizí v mlze. Let zrychluje s hlasitostí a tempem a velký úder pošle chodbou stěnu světla. Ovladač detail určuje, kolik úrovní otvorů je vidět; jemné úrovně, které by se mihotaly nebo míjely příliš rychle, se vynechají. Režim je kvůli riziku záblesků stažený: v žádné nabídce není a místo něj se zobrazí moiré.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Mengerův let – vizualizace",
+      "pseudocode": "go ← react × (0.004 + 0.75 × level + 0.6 × ease(kick, 0.5 s)) × tempo + (1 − react) × 0.8\nz ← z + deltaTime × speed × go\nlevels ← min(2 + 1.5 × detail, holesWiderThan(flySpeed × 0.1 s), holesWiderThan(8 px at t))\nhit ← raymarch(menger(levels), 36 + 24 × detail steps)\nink ← neon(axisOf(face)); edge ← fourTapEdge(hit)\ndraw(club(ink × edge × lit(loud, beat × flashGain) × fogToBlack(t)))",
+      "mapping": {
+        "continuous": "Loudness and tempo set the flight speed; slow loudness sets the edges' brightness",
+        "events": "Beat, snare and treble light the edges and a big event sends a wall of light, all scaled by the flash gain; the kick drives the pace only through a 0.5 s ease",
+        "structure": "Each section has its own flight path (weave, corkscrew, gaze, roll), flown into at the flight's pace",
+        "render": "SDF pack gl mode; fallback kaleido (withheld: moire is shown)"
+      },
+      "algorithm_cs": [
+        "Posuň let: jeho rychlost dává hlasitost, kopák vyhlazený na 0,5 s a tempo skladby, vynásobené ovladačem speed; při react 0 stálá rychlost, při omezeném pohybu dvacetina.",
+        "Vyhlaď rychlost letu (nahoru rychle, dolů pomalu) i ovladač detail (0,5 s), aby úrovně plynule naskakovaly a mizely, ne skokem.",
+        "Pro každý pixel nech jen úrovně, jejichž otvory jsou širší než tři až osm pixelů a širší, než kolik let urazí za desetinu sekundy.",
+        "Raymarchuj houbu (36 + 24 × detail kroků, nejvýš 96) a hrany najdi ze čtyř vzorků normály; každou hranu obarvi podle osy, ke které míří její stěna.",
+        "Hrany rozsviť pomalou hlasitostí a k tomu dobou, virblem a výškami násobenými ziskem záblesků, ztlum je, když je vidět víc úrovní, přidej stěnu světla velkého úderu, mlhu do černa a dokonči funkcí club()."
+      ]
+    },
+    {
+      "id": "lattice",
+      "title": "Neon strut lattice",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "density",
+        "speed",
+        "react",
+        "glow"
+      ],
+      "concept": "A flight through an endless lattice of glowing struts. Each section picks its own cell: some add diagonal struts or nodes where the struts meet, and the cell stretches along the flight. The struts swell on the bar and with the bass, light runs along them once every two beats, a big event rolls the view a quarter turn, and the glow control sets the halo around them. Withheld for flash safety: it is in no menu, and moire is shown in its place.",
+      "features": "loudness, kick (eased over 0.5 s), tempo, bass, bar pulse, beat count, snare, anticipation, big events, stereo balance, key and leading note, section changes",
+      "algorithm": [
+        "Advance the shared flight clock (loudness, the eased kick, tempo, the speed control); a steady pace at react 0, a twentieth of it under reduced motion.",
+        "Set the cell size from density, and the section's extras (diagonals, nodes, stretch) from its variant, crossfaded at the flight's pace.",
+        "Swell the struts' radius with the bar pulse and the bass, scaled by motion and the flash gain.",
+        "Raymarch the repeated struts (80 steps), collecting a halo wherever a ray passes close; glow sets its width and strength.",
+        "Colour the axis struts by direction, the diagonals in another hue of the harmony and the nodes in the accent, run light along the struts every two beats, fog to black and finish in club()."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Let nekonečnou mříží zářících vzpěr. Každá část skladby má vlastní buňku: někde přibudou úhlopříčné vzpěry nebo uzly v místech, kde se vzpěry potkávají, a buňka se protáhne ve směru letu. Vzpěry zesílí s taktem a s basy, světlo po nich proběhne jednou za dvě doby, velký úder pootočí pohled o čtvrt otáčky a ovladač glow určuje záři kolem nich. Režim je kvůli riziku záblesků stažený: v žádné nabídce není a místo něj se zobrazí moiré.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Neonové vzpěry – vizualizace",
+      "pseudocode": "cell ← 1.4 / (0.55 + 0.45 × density); cellZ ← cell × (1 + 0.9 × vary(section))\nradius ← cell × (0.014 + (0.008 × barPulse + 0.005 × bass) × flashShare)\nfor step in 0..80: d ← struts(p mod cell); halo ← halo + exp(−d / glowWidth)\nrun ← pulse8(along / 2 − beats / 2) × loud × react\nroll ← 0.08 × spin + quarterTurn × bigEvents\ndraw(club(ink(axis) × (loud + run) × fogToBlack(t) + halo × glow))",
+      "mapping": {
+        "continuous": "Loudness and tempo set the flight; bass and slow loudness swell and light the struts",
+        "events": "The bar pulse swells the struts, the snare and the running light are scaled by the flash gain, a big event rolls the view a quarter turn",
+        "structure": "Each section draws its own cell (diagonals, nodes, stretch), crossfaded at the flight's pace",
+        "render": "SDF pack gl mode; fallback kaleido (withheld: moire is shown)"
+      },
+      "algorithm_cs": [
+        "Posuň společné hodiny letu (hlasitost, vyhlazený kopák, tempo, ovladač speed); při react 0 stálá rychlost, při omezeném pohybu dvacetina.",
+        "Velikost buňky nastav podle density a doplňky části skladby (úhlopříčky, uzly, protažení) podle její varianty, prolnuté tempem letu.",
+        "Poloměr vzpěr zvětši podle pulzu taktu a basů, vynásobený pohybem a ziskem záblesků.",
+        "Raymarchuj opakované vzpěry (80 kroků) a sbírej záři všude, kde paprsek projde těsně kolem; její šířku a sílu určuje glow.",
+        "Osové vzpěry obarvi podle směru, úhlopříčky jiným odstínem harmonie a uzly barvou akcentu, pusť po vzpěrách světlo jednou za dvě doby, přidej mlhu do černa a dokonči funkcí club()."
+      ]
+    },
+    {
+      "id": "monolith",
+      "title": "Turning monolith",
+      "engine": "gl",
+      "fallback": "veil",
+      "controls": [
+        "zoom",
+        "glow",
+        "react",
+        "hue"
+      ],
+      "concept": "One huge solid form turns slowly in a black void: a twisted square column, a folded crystal or a twisted ring, one per section, melting into the next. Two rim lights in the key's colours circle behind it, every facet's edge glows, and the surface ripples with the bass. It breathes on the beat and turns a little on a big event; zoom brings it closer and glow sets a halo at its outline.",
+      "features": "bass, beat pulse, snare, big events, loudness, tempo, stereo balance, key and leading note, section changes",
+      "algorithm": [
+        "Advance the mode's own clock: the tempo's pace times the loudness, almost still in silence, slower under reduced motion.",
+        "Pick the section's form (column, crystal or ring) from its variant and blend the old and new shapes' distances during the crossfade.",
+        "Add a bass ripple running up the surface, scale the form by the beat's breath (bounded by the flash gain) and turn it slowly, with a nudge on each big event.",
+        "Raymarch inside a bounding sphere (80 steps) from a low camera whose distance follows zoom and the screen's shape.",
+        "Light it with two orbiting rim lights and a soft key light from above, make its edges glow, add the halo from glow, finish in club() and draw."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Jeden obrovský pevný tvar se pomalu otáčí v černé prázdnotě: zkroucený sloup se čtvercovým průřezem, složený krystal nebo zkroucený prstenec, pro každou část skladby jeden, a plynule se přelévá v další. Za ním krouží dvě kontrová světla v barvách tóniny, hrana každé fazety září a povrch se vlní s basy. Na dobu se nadechne a při velkém úderu se trochu pootočí; zoom ho přiblíží a glow určuje záři kolem obrysu.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Monolit – vizualizace",
+      "pseudocode": "form ← pick(column, crystal, ring by section variant)\nd ← mix(formOld(p), formNew(p), crossfade) + (0.004 + 0.022 × bass + 0.012 × pulse) × wave(p.y, time)\nyaw ← 0.11 × time + 0.2 × bigEventTurns; scale ← 1 + 0.035 × pulse × flashShare\nhit ← raymarch(d, sphere(1.75), distance 4.3 / (0.55 + 0.45 × zoom), 80 steps)\ndraw(club(rimLights(keyHues, loud + pulse × flashGain) + edges + halo × glow))",
+      "mapping": {
+        "continuous": "The bass ripples the surface; slow loudness sets the rim, highlight and edge brightness",
+        "events": "The beat pulse breathes the form, the snare lights its edges, a big event turns it a little and tints its edges; every light share is scaled by the flash gain",
+        "structure": "Each section draws one of three forms, crossfaded at the clock's pace",
+        "render": "SDF pack gl mode; fallback veil"
+      },
+      "algorithm_cs": [
+        "Posuň vlastní hodiny režimu: tempo skladby krát hlasitost, v tichu téměř stojí, při omezeném pohybu zpomalí.",
+        "Podle varianty části skladby vyber tvar (sloup, krystal nebo prstenec) a během prolínání smíchej vzdálenostní pole starého a nového tvaru.",
+        "Přidej vlnky od basů, které běží po povrchu, tvar zvětši nádechem na dobu (omezeným ziskem záblesků) a pomalu ho otáčej, při každém velkém úderu o kousek víc.",
+        "Raymarchuj uvnitř ohraničující koule (80 kroků) z nízko položené kamery, jejíž vzdálenost řídí zoom a tvar obrazovky.",
+        "Nasviť ho dvěma obíhajícími kontrovými světly a měkkým hlavním světlem shora, rozzař hrany, přidej záři podle glow, dokonči funkcí club() a vykresli."
+      ]
+    },
+    {
+      "id": "gridrun",
+      "title": "Neon grid to the horizon",
+      "engine": "gl",
+      "fallback": "tower",
+      "controls": [
+        "glow",
+        "react",
+        "hue"
+      ],
+      "concept": "A neon floor grid races to the horizon, bending left or right in each section, under a banded sun in the key's colours. Between them stand five mountain ridges, each drawn from the spectrum of a moment ago: the nearest from now, the farthest from about 1.7 s back, with the bass at the edges and a valley for the sun. The horizon dips on the beat, a big event sends a band of light down the grid towards you, and glow sets the sun's halo. Withheld for flash safety: it is in no menu, and moire is shown in its place.",
+      "features": "48 spectrum bands (their recent history), loudness, kick (eased over 0.5 s), tempo, beat pulse and anticipation, big events, stereo balance, key and leading note, section changes",
+      "algorithm": [
+        "Every 1/24 s of the clock (never per frame), write the 48 spectrum bands, scaled by react, as a new row of a 64-row history texture.",
+        "Advance the shared flight clock (loudness, the eased kick, tempo); it scrolls the grid and slides the sun's bands.",
+        "Above the horizon, draw the sun's disc and bands, then five mountain ridges read from the history at different ages, black inside with neon outlines.",
+        "Below it, project the floor grid from a camera 0.3 above it, take the line widths from screen derivatives, fade lines that would crowd under a few pixels and bend the grid by the section's curve.",
+        "Light the lines by slow loudness plus the beat scaled by the flash gain, add the big event's band of light, dip the horizon on the beat and finish in club()."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Neonová mřížka na podlaze uhání k obzoru a v každé části skladby se stáčí doleva nebo doprava; nad obzorem stojí pruhované slunce v barvách tóniny. Mezi nimi je pět horských hřebenů a každý je nakreslený ze spektra o chvíli staršího: nejbližší z toho, co zní teď, nejvzdálenější z doby zhruba před 1,7 s, basy na krajích a uprostřed údolí pro slunce. Obzor na dobu poklesne, velký úder pošle po mřížce pás světla směrem k divákovi a glow určuje záři kolem slunce. Režim je kvůli riziku záblesků stažený: v žádné nabídce není a místo něj se zobrazí moiré.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Mřížka k obzoru – vizualizace",
+      "pseudocode": "every 1/24 s: head ← head + 1; history[head] ← bands × react\nhorizon ← base(variant) − 0.018 × pulse\nsky: sun ← bandedDisc(keyHues, slide(spin)); for i in 0..5: ridge(i) ← history(age 0.16 × (4 − i))\nfloor: grid ← lines(x × depth + curve(variant), depth + travel) × fade(crowding)\ndraw(club(sky + grid × (loud + pulse × flashGain) + shockBand × flashGain))",
+      "mapping": {
+        "continuous": "The spectrum's history shapes the mountains; loudness and tempo set the grid's speed and its lines' brightness",
+        "events": "The beat dips the horizon and lights the grid, a big event sends a band of light towards the viewer; light shares are scaled by the flash gain",
+        "structure": "Each section bends the grid its own way and moves the horizon, crossfaded at the flight's pace",
+        "render": "SDF pack gl mode; fallback tower (withheld: moire is shown)"
+      },
+      "algorithm_cs": [
+        "Každou 1/24 s podle hodin (nikdy po snímcích) zapiš 48 pásem spektra, zesílených ovladačem react, jako nový řádek historie o 64 řádcích.",
+        "Posuň společné hodiny letu (hlasitost, vyhlazený kopák, tempo); hodiny posouvají mřížku i pruhy slunce.",
+        "Nad obzorem nakresli kotouč slunce s pruhy a pět horských hřebenů čtených z historie v různém stáří, uvnitř černých, s neonovým obrysem.",
+        "Pod obzorem promítni mřížku z kamery 0,3 nad podlahou, šířku čar odvoď z derivací na obrazovce, čáry, které by se nahustily pod pár pixelů, nech vyblednout a mřížku ohni podle křivky části skladby.",
+        "Čáry rozsviť pomalou hlasitostí a k tomu dobou násobenou ziskem záblesků, přidej pás světla velkého úderu, na dobu sniž obzor a dokonči funkcí club()."
+      ]
+    },
+    {
+      "id": "fluid",
+      "title": "Fluid ink simulation",
+      "engine": "gl",
+      "fallback": "moire",
+      "controls": [
+        "trails",
+        "warp",
+        "react",
+        "hue"
+      ],
+      "concept": "A fluid simulation on the graphics card carries coloured ink. A faint source wanders round the screen, its stream wider and stronger the more music is heard. A kick, or a beat when no kick is heard, throws two jets of ink from where the sound sits in the stereo field, at most once every 1.6 beats; a snare swirls the ink, and trails sets how long it lingers.",
+      "features": "level (how much music is heard), kick and beat phase, tempo, snare, hats, stereo balance, section variant, key and accent colours, flash gain",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame; advance the mode's clock by speed and tempo.",
+        "Move a faint ink source round the screen, its stream as wide and as strong as the music is heard.",
+        "On a kick, or a beat with no kick heard, throw two ink jets from the stereo position in this section's style (rising from the floor, a burst from the middle or jets from the sides), at most one throw per 1.6 beats; a snare adds a swirl.",
+        "Solve the flow in steps of at most 1/30 s: vorticity confinement (capped at 48), divergence, 40 Jacobi pressure steps, the pressure gradient taken away, advection.",
+        "Carry the ink and fade it by trails, shade it as a relief, let the hats lift its edges by at most 15% under the flash governor (uFlash), and finish in club()."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Simulace proudící tekutiny na grafické kartě nese barevný inkoust. Po obrazovce bloudí slabý zdroj, jehož proud je tím širší a silnější, čím víc je slyšet hudba. Kopák, nebo doba, na které kopák slyšet není, vrhne dva proudy inkoustu z místa, kde zvuk stojí ve stereu, nejvýš jednou za 1,6 doby; virbl inkoust zavíří a parametr trails určuje, jak dlouho vydrží.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Tekutý inkoust – vizualizace",
+      "pseudocode": "emit(wander(t), width ← heard)\nif (kick or beat) and sinceThrow ≥ 1.6 beats:\n  throwInk(pan, style(section, phrase), ink × flashGain)\nif snare: swirl(lastThrow)\nvelocity ← project(confine(advect(velocity)), jacobi = 40)\nink ← advect(ink, velocity) × fade(trails)\ndraw(relief(ink), club)",
+      "mapping": {
+        "continuous": "How much music is heard sets the source's width and strength; loudness and warp set the vorticity",
+        "events": "Kick or beat ink throws (at most one per 1.6 beats, ink under the flash gain); snare swirls",
+        "structure": "The section and the two-bar phrase choose the throw style",
+        "render": "Sim pack gl mode; fallback moire"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok; hodiny režimu posuň podle rychlosti a tempa.",
+        "Slabý zdroj inkoustu nech bloudit po obrazovce; jeho proud je tak široký a silný, jak moc je slyšet hudba.",
+        "Na kopák, nebo na dobu, kdy kopák slyšet není, vrhni dva proudy inkoustu z místa ve stereu ve stylu dané části (zespodu, výbuchem ze středu nebo z boků), nejvýš jednou za 1,6 doby; virbl přidá vír.",
+        "Proudění počítej po krocích nejvýš 1/30 s: zesílení vírů (strop 48), divergence, 40 Jacobiho kroků tlaku, odečtení tlakového gradientu a advekce.",
+        "Inkoust unášej a nech vyblednout podle trails, vystínuj ho jako reliéf, výšky mu zvednou okraje nejvýš o 15 % pod regulátorem záblesků (uFlash) a zakonči funkcí club()."
+      ]
+    },
+    {
+      "id": "particles",
+      "title": "Particle sculpture",
+      "engine": "gl",
+      "fallback": "moire",
+      "controls": [
+        "density",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "A sculpture of up to 262,144 points simulated on the graphics card: a swirling flow made of four waves stirs them, and a spring pulls each point back to its place on this section's shape (a sphere, a torus knot, a Lissajous knot, a spiral galaxy, a cube's shell or three rings), which morphs point by point. Only the kick on the bar's first beat blows it apart, at most once in 1.2 s. Withheld for flash safety: its readings sat right on the limit of 2.5 flashes a second with no margin, so a link to it opens moire instead.",
+      "features": "level (how much music is heard), kick on the downbeat, snare, tempo, stereo balance, section variant and morph, key and accent colours, flash gain",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame; halve the points if frames run under 30 a second for two seconds.",
+        "On a new section, pick four new plane waves for the curl flow; the home shape morphs into this section's, point by point.",
+        "Step each point's velocity in float textures: curl flow, a spring back home and drag; the flow's clock runs at most one unit a second.",
+        "Throw every point outward only on the downbeat's kick, at most once in 1.2 s, scaled by the flash governor (uFlash).",
+        "Turn the sculpture at most 0.3 rad/s, draw the points additively at least 2 pixels wide, bloom them and finish in club()."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Socha až z 262 144 bodů simulovaných na grafické kartě: víří je proudění složené ze čtyř vln a pružina táhne každý bod zpět na jeho místo na tvaru dané části skladby (koule, torusový uzel, Lissajousův uzel, spirální galaxie, plášť krychle nebo tři prstence), který se přelévá bod po bodu. Rozmetá ji jen kopák na první době taktu, nejvýš jednou za 1,2 s. Kvůli bezpečnosti při citlivosti na záblesky je režim zatím stažený: naměřené hodnoty ležely přesně na hranici 2,5 záblesku za sekundu bez rezervy, takže odkaz na něj místo toho otevře režim moire.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Částicová socha – vizualizace",
+      "pseudocode": "if newSection: waves ← fourPlaneWaves(variant)\nhome ← morph(prevShape, shape(variant), seed)\nv += (curl(home + d) × flow − d × spring) × dt; v ×= drag\nif kick and downbeat and sinceBurst ≥ 1.2 s: v += outward × flashGain\nd += v × dt\ndraw(points(home + d), additive, bloom)",
+      "mapping": {
+        "continuous": "How much music is heard drives the flow's strength and the turn, both capped",
+        "events": "Downbeat kick bursts (at most one per 1.2 s, under the flash gain); a snare swells the shape by 2%",
+        "structure": "Each section picks a new shape and new flow waves, morphed point by point",
+        "render": "Sim pack gl mode; fallback moire"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok; když snímky dvě sekundy běží pod 30 za sekundu, uber polovinu bodů.",
+        "V nové části skladby vyber čtyři nové rovinné vlny pro vířivé proudění; výchozí tvar se bod po bodu přelije do tvaru této části.",
+        "Rychlost každého bodu počítej ve float texturách: vířivé proudění, pružina zpět domů a odpor; hodiny proudění běží nejvýš o jednotku za sekundu.",
+        "Body rozmetej jen kopákem na první době taktu, nejvýš jednou za 1,2 s, a sílu vynásob regulátorem záblesků (uFlash).",
+        "Sochu otáčej nejvýš 0,3 rad/s, body kresli aditivně aspoň 2 pixely široké, přidej záři a zakonči funkcí club()."
+      ]
+    },
+    {
+      "id": "inferno",
+      "title": "Demoscene fire",
+      "engine": "gl",
+      "fallback": "moire",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "The fire of the DOS demos: a grid whose bottom rows are glowing coals, each cell above taking the average of the cells beneath it and cooling as it rises. The coals burn hotter with loudness and where the spectrum is strong; a kick makes the flames surge higher (at most once every 1.6 beats), a snare's gust sways them, and each section burns its own emblem. Shown smooth in the key's flame colours, with a core held short of white.",
+      "features": "loudness (exposure), spectrum, bass, kick, snare, tempo, stereo balance, section variant and morph, key colours, flash gain",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame; size the grid by detail (60-300 cells on its short side).",
+        "Light the bottom two rows as random coals, hotter with loudness and where the spectrum is strong (low bands left, high right, shifted by the balance).",
+        "On a kick, at most once per 1.6 beats, add a surge that fades over 0.35 s, scaled by the flash governor (uFlash); it lifts the flames from about 0.4 to 0.6 of the screen.",
+        "Step the fire 60 times a second at speed 1 (at most 90), whatever the frame rate: each cell averages four below, keeps a share and cools at random; a snare's gust sways it.",
+        "Burn this section's emblem (a ring, the waveform, a chevron or none), crossfaded; show the grid as a smooth B-spline in the key's flame colours and finish in club()."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Oheň z DOSových dem: mřížka, jejíž spodní řady tvoří žhavé uhlíky, a každá buňka nad nimi bere průměr buněk pod sebou a cestou vzhůru chladne. Uhlíky žhnou víc s hlasitostí a tam, kde je spektrum silné; kopák plameny vyšlehne výš (nejvýš jednou za 1,6 doby), poryv virblu je rozhoupe a každá část skladby vypálí svůj znak. Plameny jsou vyhlazené v barvách tóniny a jejich jádro nikdy nedosáhne čisté bílé.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Inferno – vizualizace",
+      "pseudocode": "coals ← random(bottomRows) × hot(loudness, spectrum)\nif kick and sinceSurge ≥ 1.6 beats: surge ← react × flashGain\nrepeat 60 × speed per second (≤ 90):\n  heat ← mean(3 below + 2 below) × decay(reach) − cool × noise\n  heat ← max(heat, emblem(section))\ndraw(flame(bspline(heat), key))",
+      "mapping": {
+        "continuous": "Loudness heats the coals, the spectrum shapes them across the width, bass lifts the flames' reach",
+        "events": "Kick surges (at most one per 1.6 beats, under the flash gain); snare gusts sway the flames",
+        "structure": "Each section burns a new emblem, crossfaded",
+        "render": "Sim pack gl mode; fallback moire"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok; velikost mřížky urči podle detail (kratší strana 60–300 buněk).",
+        "Spodní dvě řady rozsviť jako náhodné uhlíky, žhavější s hlasitostí a tam, kde je spektrum silné (hloubky vlevo, výšky vpravo, posunuté podle sterea).",
+        "Na kopák, nejvýš jednou za 1,6 doby, přidej vzplanutí doznívající 0,35 s, vynásobené regulátorem záblesků (uFlash); plameny zvedne zhruba ze 0,4 na 0,6 výšky obrazu.",
+        "Oheň krokuj 60× za sekundu při rychlosti 1 (nejvýš 90×) bez ohledu na snímkovou frekvenci: buňka zprůměruje čtyři buňky pod sebou, část tepla si nechá a náhodně chladne; poryv virblu ji rozhoupe.",
+        "Vypal znak dané části (kruh, vlnu zvuku, lomenou čáru nebo nic) s prolnutím; mřížku zobraz jako hladký B-spline v barvách plamene podle tóniny a zakonči funkcí club()."
+      ]
+    },
+    {
+      "id": "vectorballs",
+      "title": "Amiga vector balls",
+      "engine": "gl",
+      "fallback": "moire",
+      "controls": [
+        "density",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "The Amiga's vector balls: shaded spheres in a 3D formation over a black mirror floor. Each section brings a new formation (a cube lattice, a sphere, a torus or a sheet with a travelling wave), morphing ball by ball. The kick on the first beat of four throws the formation up and gravity lands it within a beat; a snare ripples it; it turns slowly, and only as far as music is heard.",
+      "features": "level (how much music is heard), kick on the first beat of four, snare, beat and bar clock, tempo, stereo balance, section variant and morph, key and accent colours, flash gain",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame; build k³ balls from density (64 to 512, 216 at density 1).",
+        "On the kick of the first beat of four, throw the formation up; gravity brings it down within a beat, at most 0.45 high.",
+        "Turn it at most 0.22 rad/s and sway it over the bars, both scaled by how much music is heard; the wave and colour clock runs at most one unit a second.",
+        "Morph each ball from the last section's formation to this one's at its own moment; a snare ripples it by less than a ball's radius.",
+        "Draw each ball as a lit sphere sprite, its glint swelling over four beats under the flash governor (uFlash), mirror it in the floor and finish in club()."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Vektorové koule z Amigy: stínované koule v 3D formaci nad černou zrcadlovou podlahou. Každá část skladby přinese novou formaci (krychlovou mřížku, kouli, torus nebo plochu s putující vlnou), do které se koule přelévají jedna po druhé. Kopák na první době ze čtyř formaci vyhodí vzhůru a gravitace ji do jedné doby vrátí na podlahu; virbl jí projede vlnou. Otáčí se pomalu, a jen když hraje hudba.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Vektorové koule – vizualizace",
+      "pseudocode": "balls ← k³ (k from density)\nif kick and beat mod 4 = 0: vy ← min(react × punch, landWithinBeat)\nvy −= gravity × dt; y ← clamp(y + vy × dt, 0, 0.45)\nspin += min(0.22 × dt, pace) × heard\npos ← morph(form(prev), form(variant), ball) × (1 + snareRipple)\ndraw(sphereSprites(pos), mirror(floor), glint × flashGain)",
+      "mapping": {
+        "continuous": "How much music is heard sets the turn, the sway and the wave's drift, each capped",
+        "events": "The kick on the first beat of four throws the formation up; snare ripples; glints under the flash gain",
+        "structure": "The bar's phase sways it; each section morphs to a new formation",
+        "render": "Sim pack gl mode; fallback moire"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok; podle density sestav k³ koulí (64 až 512, při hodnotě 1 jich je 216).",
+        "Kopák na první době ze čtyř formaci vyhodí vzhůru; gravitace ji do jedné doby vrátí dolů, nejvýš z výšky 0,45.",
+        "Otáčej ji nejvýš 0,22 rad/s a pohupuj s ní po taktech, obojí podle toho, jak moc je slyšet hudba; hodiny vlny a barev běží nejvýš o jednotku za sekundu.",
+        "Každou kouli přelij z formace minulé části do nové v jejím vlastním okamžiku; virbl formací projede vlnou menší než poloměr koule.",
+        "Každou kouli vykresli jako osvětlenou kouli, jejíž odlesk sílí a slábne během čtyř dob pod regulátorem záblesků (uFlash), odraz ji v podlaze a zakonči funkcí club()."
+      ]
+    },
+    {
+      "id": "mapping",
+      "title": "Projection-mapped cubes",
+      "engine": "gl",
+      "fallback": "moire",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "Nine cubes stand in a dark void like a projection-mapped stage set. Every face carries its own pattern: sweeping bars, a grid of cells relit every two beats, a band scanning across it once a bar, or a fill that wipes in once every twelve beats, each face on its own beat. The patterns step with the beat clock under speed caps and light up only as far as music is heard; the outlines brighten on the beat, the downbeat and the hats, and a kick swells the stack a little. Each section restacks the cubes one by one into a pyramid, staircase, twisted tower, wall or cluster.",
+      "features": "level (how much music is heard), beat clock, beat and bar pulses, kick, hats, tempo, stereo balance, section variant and morph, key and accent colours, flash gain",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame; on a new section, pick the next stack of the nine cubes.",
+        "Move each cube to the new stack in its turn, the bottom ones first, its faces' patterns fading through black at the switch; a kick swells the stack by up to 6% under the flash gain.",
+        "Follow the beat clock with the fills (back on the beat after a jump, at most 4 beats a second); bars pass a point at most 1.5 times a second, the grid relights at most 1.25 times, the scan crosses a face at most once.",
+        "Light the patterns by how much music is heard (eased over 0.4 s, then squared), so a silence rests.",
+        "Draw the black solids with their patterns and outlines at least 3 pixels wide at 1080p, brightened by the beat, the downbeat and the hats under the flash governor (uFlash), and finish in club()."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Devět kostek stojí v temné prázdnotě jako scéna s projekčním mappingem. Každá stěna nese vlastní vzor: přejíždějící pruhy, mřížku políček rozsvěcených každé dvě doby, pás, který stěnu přejede jednou za takt, nebo výplň, která se vsune jednou za dvanáct dob, každá stěna na jinou. Vzory krokují s hodinami dob, rychlost mají shora omezenou a svítí jen tolik, kolik je slyšet hudba; obrysy zjasní na dobu, na první dobu taktu a na hi-haty a kopák sestavu trochu nafoukne. Každá část skladby kostky jednu po druhé přeskládá do pyramidy, schodiště, zkroucené věže, zdi nebo shluku.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Mapované kostky – vizualizace",
+      "pseudocode": "if newSection: stack ← STACKS[variant]\nfor cube i: box[i] ← morph(prevStack, stack, morph × 1.7 − i × 0.08) × kickSwell\nfill ← follow(fill, beatClock × speed, cap = 4 beats/s)\nsweep += min(beats/2, 1.5 × dt); relight += min(beats/2, 1.25 × dt); scan += min(beats/4, dt)\nlight ← smooth(heard)²\ndraw(faces(pattern, light), outline × (pulse + barPulse + shimmer) × flashGain)",
+      "mapping": {
+        "continuous": "How much music is heard sets the patterns' light; the camera drifts slightly and pans with the balance",
+        "events": "Beat-clock chases at capped rates; the kick's swell and the beat, downbeat and hat outline accents under the flash gain",
+        "structure": "Bar-long scans; each section restacks the cubes one by one",
+        "render": "Sim pack gl mode; fallback moire"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok; v nové části skladby vyber další sestavu devíti kostek.",
+        "Každou kostku přesuň do nové sestavy, až na ni přijde řada, spodní napřed; vzory jejích stěn při přepnutí projdou černou. Kopák sestavu nafoukne nejvýš o 6 % pod regulátorem záblesků.",
+        "Výplně veď hodinami dob (po skoku se vrátí na dobu, nejvýš 4 doby za sekundu); pruhy přejedou bod nejvýš 1,5× za sekundu, mřížka se přesvítí nejvýš 1,25× a sken přejede stěnu nejvýš jednou.",
+        "Jas vzorů urči podle toho, jak moc je slyšet hudba (vyhlazeno přes 0,4 s a umocněno na druhou), takže v tichu scéna odpočívá.",
+        "Vykresli černá tělesa se vzory a obrysy aspoň 3 pixely širokými při 1080p, zjasněnými dobou, první dobou taktu a hi-haty pod regulátorem záblesků (uFlash), a zakonči funkcí club()."
+      ]
     }
   ],
   "by_id": {
@@ -4012,6 +4866,860 @@
         "Mapuj ovládání režimu a variantu části skladby na geometrii demo efektu.",
         "Světlo každého úderu násob ziskem záblesků (uFlash) a obraz drž sytý na černé.",
         "Zakonči funkcí club() pro projektor (černá zůstane černá, rozptýlené přechody) a vykresli snímek."
+      ]
+    },
+    "datamatrix": {
+      "id": "datamatrix",
+      "title": "Monochrome data fields",
+      "engine": "gl",
+      "fallback": "moire",
+      "controls": [
+        "density",
+        "speed",
+        "react",
+        "detail"
+      ],
+      "concept": "Rows of white data on black: barcodes, binary grids, streams of digits, the spectrum as LED columns, the waveform and a timeline, with the key's colour as a rare accent. Every second kick shifts the rows sideways over 0.25 s, the snare tears them, every eighth kick slides in a new layout and a new section wipes one in. After the data concerts of Ryoji Ikeda (datamatics). Withheld for flash safety: even after a redesign it measured more than three flashes a second, so the visualizer does not offer it and a link to it opens moire.",
+      "features": "kick, snare and hat onsets (counted), the spectrum in 32 columns, the waveform, bar phase, level, key and section changes",
+      "algorithm": [
+        "Count kicks, snares and hats on the rise of their impulses, only while react is above 0.",
+        "Average the spectrum into 32 columns, rising over 0.15 s and falling over 0.4 s.",
+        "Split the screen into 4-7 rows (more with density), each a barcode, grid, digits, spectrum, waveform or timeline; detail sets how fine they are.",
+        "Scroll the rows with the music's travel, shift them every second kick over 0.25 s, tear them on the snare and slide in a new layout every eighth kick over 0.3 s.",
+        "Wipe a new section in from the left, sweep a key-coloured scan line twice a bar and finish in club() for a projector."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Řádky bílých dat na černé: čárové kódy, binární mřížky, proudy číslic, spektrum jako sloupce LED, vlnový průběh a časová osa; barva tóniny se objeví jen občas jako akcent. Každý druhý kopák posune řádky do strany (pohyb trvá 0,25 s), virbl je roztrhne, každý osmý kopák nasune nové rozvržení a nová část skladby ho vymění stíračkou. Podle datových koncertů Ryojiho Ikedy (datamatics). Pozastaveno kvůli bezpečnosti záblesků: ani po úpravě neklesl pod tři záblesky za sekundu, proto ho vizualizace nenabízí a odkaz na něj otevře režim moire.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Datové pole – vizualizace",
+      "pseudocode": "kicks, snares, hats ← countRises(punch, snap, shimmer) while react > 0\ncolumns ← attackRelease(spectrum[32], 150 ms, 400 ms) × mix(0.4, 1, flashGain)\nlayout ← slideIn(rows(variant, ⌊kicks / 8⌋, density), 0.3 s)\nrow.x ← travel × rowSpeed + ease(jump(⌊kicks / 2⌋), 0.25 s) + snap × tear\ndraw(fields(layout, columns, detail), white, accent ← keyHue)",
+      "mapping": {
+        "continuous": "Spectrum columns smoothed in time; level drives the rows' travel and the scan line",
+        "events": "Counted kicks, snares and hats; jumps every second kick, eased over 0.25 s",
+        "structure": "Bar phase, a new layout every eight kicks, section variants wiped in",
+        "render": "Data pack gl mode; fallback moire"
+      },
+      "algorithm_cs": [
+        "Počítej kopáky, virbly a hi-haty podle náběhu jejich impulzů, jen když je reakce nad 0.",
+        "Zprůměruj spektrum do 32 sloupců, které rostou 0,15 s a klesají 0,4 s.",
+        "Rozděl obraz na 4–7 řádků (víc s hustotou), každý čárový kód, mřížka, číslice, spektrum, vlnový průběh nebo časová osa; detail určuje jejich jemnost.",
+        "Posouvej řádky s hudbou, při každém druhém kopáku je přesuň do strany za 0,25 s, virblem je roztrhni a při každém osmém kopáku nasuň nové rozvržení za 0,3 s.",
+        "Novou část skladby setři zleva, dvakrát za takt nech přejet čáru v barvě tóniny a zakonči funkcí club() pro projektor."
+      ]
+    },
+    "glitch": {
+      "id": "glitch",
+      "title": "Datamosh glitch",
+      "engine": "gl",
+      "fallback": "flux",
+      "controls": [
+        "warp",
+        "trails",
+        "react",
+        "hue"
+      ],
+      "concept": "A bold neon picture (a turning polygon, square frames running outward, spectrum blocks at the foot) is datamoshed: blocks of the screen keep the last frame and drag it along instead of refreshing, like a video that lost its key frame. A snare moshes more blocks, displaces some and throws slices sideways; a new section moshes every block and the next scene shows through block by block. Withheld for flash safety: it measured three flashes a second, with no margin under the limit, so the visualizer does not offer it and a link to it opens moire.",
+      "features": "snare onsets (counted), kick impulse, beat pulse, spectrum, tempo pace, stereo pan, key and section changes",
+      "algorithm": [
+        "Draw the base: a 3-6 sided neon polygon that turns, swells a little on the beat and steps on a big event, square frames running outward and 24 spectrum blocks.",
+        "Mosh a share of the 32-pixel blocks (0.08 × react plus a decaying amount): they keep the last frame, dragged along a flow scaled by warp, and fade by trails.",
+        "On a snare raise the mosh to at least 0.35 × react and the glitch to 0.7 × react; a new section sets both to react.",
+        "Let the glitch move up to 15% of the blocks and a fifth of the slices sideways; it decays over 0.35 s, the mosh over 0.6 + 2 × trails seconds.",
+        "Split red and blue by 2-12 pixels on the kick, never adding light, and finish in club() for a projector."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Výrazný neonový obraz (otáčející se mnohoúhelník, čtvercové rámy běžící ven a bloky spektra dole) prochází datamoshem: bloky obrazovky se neobnovují, drží poslední snímek a táhnou ho dál, jako video, kterému chybí klíčový snímek. Virbl zasáhne víc bloků, některé přesune a vyhodí vodorovné pruhy do strany; nová část skladby zasáhne všechny bloky a další scéna prosvítá blok po bloku. Pozastaveno kvůli bezpečnosti záblesků: naměřil právě tři záblesky za sekundu, bez rezervy pod limitem, proto ho vizualizace nenabízí a odkaz na něj otevře režim moire.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Datamosh – vizualizace",
+      "pseudocode": "glitch ← decay(glitch, 0.35 s); mosh ← decay(mosh, 0.6 + 2 × trails s)\nif snare: glitch ← max(glitch, 0.7 × react); mosh ← max(mosh, 0.35 × react)\nif newSection: glitch ← react; mosh ← react\nblocks ← pick(0.08 × react + mosh, snares); frame ← drag(prevFrame, flow × warp)\ndraw(rgbSplit(displace(frame, glitch), 2 + 10 × punch))",
+      "mapping": {
+        "continuous": "Tempo pace drives the mosh's flow; spectrum blocks; stereo pan shifts the base",
+        "events": "Snares mosh and displace blocks; the kick splits colour; beat pulse swells the polygon",
+        "structure": "Section variants set the polygon's sides and spin; a new section moshes every block",
+        "render": "Data pack gl mode; fallback flux"
+      },
+      "algorithm_cs": [
+        "Vykresli základ: neonový mnohoúhelník o 3–6 stranách, který se otáčí, na dobu se mírně nadme a na velký úder poskočí, čtvercové rámy běžící ven a 24 bloků spektra.",
+        "Část bloků o hraně 32 pixelů (0,08 × reakce plus doznívající podíl) neobnovuj: drží poslední snímek, táhnou ho proudem úměrným parametru warp a blednou podle trails.",
+        "Virbl zvedne mosh aspoň na 0,35 × reakce a glitch na 0,7 × reakce; nová část skladby nastaví obojí na plnou reakci.",
+        "Glitch přesune až 15 % bloků a pětinu vodorovných pruhů do strany; doznívá 0,35 s, mosh 0,6 + 2 × trails sekundy.",
+        "Na kopák rozestup červenou a modrou o 2–12 pixelů, nikdy nepřidávej světlo, a zakonči funkcí club() pro projektor."
+      ]
+    },
+    "scope": {
+      "id": "scope",
+      "title": "Phosphor X-Y oscilloscope",
+      "engine": "gl",
+      "fallback": "ripple",
+      "controls": [
+        "trails",
+        "glow",
+        "react",
+        "hue"
+      ],
+      "concept": "An X-Y oscilloscope: the left channel against the right, delayed by a few samples, so even a mono sound draws a figure instead of a line. The beam burns brighter where it moves slowly, as bright as the passage is loud, on a phosphor that fades by the trails. After oscilloscope music. Withheld for flash safety: it measured more than three flashes a second where frames come slowest (reduced motion, drawn at 16 fps), so the visualizer does not offer it and a link to it opens moire.",
+      "features": "left and right waveforms (256 points each), their loudness (RMS), beat pulse, tempo pace, key and section changes",
+      "algorithm": [
+        "Smooth each channel's 256-point waveform twice with a [1 2 1] kernel, a low pass near 1.5 kHz, so hats and snare noise do not scribble over the figure.",
+        "Plot the left channel against the right delayed by 4, 7, 10 or 14 points (chosen by the section, eased over 0.5 s); at react 0 a slow 3:2 figure stands in.",
+        "Ease the beam to each new figure over 60 ms and turn it slowly at the tempo's pace; its size breathes 5% on the beat.",
+        "Draw 510 Catmull-Rom segments whose light follows the loudness (none in silence) and is stronger where a segment is short, with no pump on the kick.",
+        "Fade the phosphor by trails, add bloom by glow and finish in club() for a projector."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Osciloskop v režimu X-Y: levý kanál proti pravému, zpožděnému o několik vzorků, takže i mono zvuk kreslí obrazec, ne čáru. Paprsek svítí víc tam, kde se pohybuje pomalu, a tak jasně, jak hlasitá je pasáž; fosfor po něm doznívá podle trails. Podle osciloskopické hudby. Pozastaveno kvůli bezpečnosti záblesků: tam, kde snímky přicházejí nejpomaleji (omezený pohyb, 16 snímků za sekundu), blikal víc než třikrát za sekundu, proto ho vizualizace nenabízí a odkaz na něj otevře režim moire.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Fosforový osciloskop – vizualizace",
+      "pseudocode": "L, R ← lowPass121²(waveL), lowPass121²(waveR)\ndelay ← ease(DELAYS[variant], 0.5 s)\nfigure ← ease(figure, (L[k], R[k + delay]), 60 ms)\nlight ← 0.32 × min(1, rms(figure) / 0.12) / segmentLength\ndraw(fade(phosphor, trails) + beam(catmullRom(figure), light) + bloom × glow)",
+      "mapping": {
+        "continuous": "Stereo waveforms and their loudness; tempo pace turns the figure",
+        "events": "Beat pulse breathes the figure; no kick or snare impulse",
+        "structure": "Section variants choose the delay, eased over 0.5 s",
+        "render": "Data pack gl mode; fallback ripple"
+      },
+      "algorithm_cs": [
+        "Vlnový průběh každého kanálu (256 bodů) dvakrát vyhlaď jádrem [1 2 1], tedy dolní propustí kolem 1,5 kHz, aby hi-haty a šum virblu nečmáraly přes obrazec.",
+        "Vynes levý kanál proti pravému, zpožděnému o 4, 7, 10 nebo 14 bodů (podle části skladby, plynule za 0,5 s); při reakci 0 ho zastoupí pomalý obrazec 3 : 2.",
+        "Paprsek veď k novému obrazci plynule za 60 ms a pomalu ho otáčej v tempu hudby; na dobu se jeho velikost nadechne o 5 %.",
+        "Vykresli 510 segmentů Catmull-Rom; jejich světlo sleduje hlasitost (v tichu žádné) a je silnější tam, kde je segment krátký; kopák jas nepumpuje.",
+        "Fosfor nech doznívat podle trails, přidej záři podle glow a zakonči funkcí club() pro projektor."
+      ]
+    },
+    "marquee": {
+      "id": "marquee",
+      "title": "Kinetic type marquee",
+      "engine": "gl",
+      "fallback": "rave",
+      "controls": [
+        "speed",
+        "density",
+        "react",
+        "hue"
+      ],
+      "concept": "The artist and title of what plays, set huge in rows that scroll against each other (the site's name while nothing plays). The rows are cut into slices that jump on every second kick and shear on the snare, stretch on the beat and slide down half a row on every second kick, each move eased over 0.25 s. After the kinetic typography of club visuals. Withheld for flash safety: it measured three flashes a second, with no margin under the limit, so the visualizer does not offer it and a link to it opens moire.",
+      "features": "the playing track's artist and title, kick and snare onsets (counted), snare impulse, beat pulse, tempo pace, key and section changes",
+      "algorithm": [
+        "Read what plays twice a second and redraw the canvas texture only when it changed: both lines in heavy capitals, filled and outlined.",
+        "Lay out three or more rows (more with density) in the middle 90% of the height, artist and title in turn, scrolling in opposite directions at the speed control's pace.",
+        "Cut each row into 2-4 slices that jump on every second kick over 0.25 s and shear with the snare.",
+        "Slide all rows down half a row on every second kick, eased over 0.25 s, and stretch the letters by up to 12% on the beat, scaled by the flash gain.",
+        "Colour each row from the key, tint some toward the accent on the snare, wipe a new section in on a slant and finish in club() for a projector."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Interpret a název skladby, která právě hraje, vysázené obřím písmem v řádcích, které jedou proti sobě (když nic nehraje, název webu). Řádky jsou rozřezané na pruhy, které při každém druhém kopáku poskočí a virblem se zkosí; na dobu se písmo natáhne a při každém druhém kopáku sjedou řádky o půl řádku dolů, každý pohyb plynule za 0,25 s. Podle kinetické typografie klubových vizuálů. Pozastaveno kvůli bezpečnosti záblesků: naměřil právě tři záblesky za sekundu, bez rezervy pod limitem, proto ho vizualizace nenabízí a odkaz na něj otevře režim moire.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Kinetické písmo – vizualizace",
+      "pseudocode": "lines ← playing() ? [artist, title] : [siteName, siteName]   (every 0.5 s)\ntexture ← drawIfChanged(upper(lines), fill, outline)\nslide ← ease(⌊kicks / 2⌋ × 0.5, 0.25 s)\nslice.x ← ±time × rowSpeed + ease(jump(⌊kicks / 2⌋), 0.25 s) + snap × shear\ndraw(rows(texture, density, slide), stretch ← 1 + 0.12 × pulse × mix(0.4, 1, flashGain))",
+      "mapping": {
+        "continuous": "Tempo pace and the speed control scroll the rows",
+        "events": "Jumps and slides every second kick, eased over 0.25 s; snare shear and tint; beat stretch",
+        "structure": "Section variants set the rows and colours, wiped in on a slant",
+        "render": "Data pack gl mode; fallback rave"
+      },
+      "algorithm_cs": [
+        "Dvakrát za sekundu zjisti, co hraje, a texturu překresli, jen když se to změnilo: oba řádky tučnými verzálkami, vyplněné i obrysem.",
+        "Rozlož tři nebo víc řádků (víc s hustotou) do prostředních 90 % výšky, střídavě interpreta a název, a nech je jet proti sobě rychlostí podle ovládání speed.",
+        "Každý řádek rozřež na 2–4 pruhy, které při každém druhém kopáku poskočí (za 0,25 s) a virblem se zkosí.",
+        "Při každém druhém kopáku posuň všechny řádky o půl řádku dolů (plynule za 0,25 s) a na dobu natáhni písmo až o 12 %, násobeno ziskem záblesků.",
+        "Každý řádek obarvi podle tóniny, virblem některé přibarvi akcentem, novou část skladby setři šikmou stíračkou a zakonči funkcí club() pro projektor."
+      ]
+    },
+    "emergence": {
+      "id": "emergence",
+      "title": "Crystal growth (phase field)",
+      "engine": "gl",
+      "fallback": "swarm",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "Branching crystals grow on the GPU by Kobayashi's phase-field model of solidification (1993). A kick plants a seed, the music's pace sets how fast the crystal grows, its inside records how loud the music was when it grew, and heat glows at the growing tips. A new section melts the field and a new four- or six-fold crystal forms. Offered: it is the data family's one mode that measured safely under three flashes a second.",
+      "features": "kick onsets, level against its last seconds, loudness, tempo pace, beat pulse, stereo pan, key and section changes",
+      "algorithm": [
+        "Pick a habit: four- or six-fold symmetry, random axes, anisotropy and latent heat; the grid's long side is 240 + 160 × detail cells.",
+        "Plant the first three seeds at once, then one per kick up to five (one every 4 s at react 0), placed at random and shifted by the stereo pan.",
+        "Run 520 simulation steps a second times speed and the music's pace, at most 40 a frame, each step two passes of Kobayashi's equations.",
+        "Record in each new solid cell its grain's colour and how loud the music was; shade edges as lines of light, insides by relief and the heat at the tips by loudness.",
+        "On a new section or after 24 s, melt the field over 1.6 s, cool it for 0.4 s and pick a new habit; turn the view slowly and finish in club() for a projector."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Větvené krystaly rostou na grafické kartě podle Kobayashiho fázového modelu tuhnutí (1993). Kopák zasadí zárodek, tempo hudby určuje, jak rychle krystal roste, jeho vnitřek si pamatuje, jak hlasitá hudba byla, když rostl, a na rostoucích špičkách září teplo. Nová část skladby pole roztaví a vznikne nový krystal se čtyř- nebo šestičetnou souměrností. Nabízený režim: jako jediný z datové rodiny naměřil bezpečně méně než tři záblesky za sekundu.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Růst krystalů – vizualizace",
+      "pseudocode": "if newSection or age > 24 s: melt(1.6 s); quench(0.4 s); habit ← random(4 or 6 fold)\nif kick and seeds < 5: nucleate(randomPlace + pan, grainHue ← random)\nsteps ← min(40, 520 × speed × pace × deltaTime)\nrepeat steps: phase, heat ← kobayashi(phase, heat, habit)\ndraw(edges(phase, grainHue) + interior(recordedLevel) + tipGlow(heat, loudness))",
+      "mapping": {
+        "continuous": "Level and tempo pace set the growth speed; loudness lights the tips and is recorded inside",
+        "events": "A kick plants a seed (five per crystal at most); beat pulse breathes the view",
+        "structure": "A new section melts the field and a new crystal habit grows",
+        "render": "Data pack gl mode; fallback swarm"
+      },
+      "algorithm_cs": [
+        "Zvol způsob růstu: čtyř- nebo šestičetnou souměrnost, náhodné osy, anizotropii a latentní teplo; delší strana mřížky má 240 + 160 × detail buněk.",
+        "První tři zárodky zasaď hned, pak jeden na každý kopák, nejvýš pět (při reakci 0 jeden za 4 s), na náhodné místo posunuté podle stereofonního vyvážení.",
+        "Spouštěj 520 kroků simulace za sekundu krát speed a tempo hudby, nejvýš 40 za snímek; každý krok jsou dva průchody Kobayashiho rovnic.",
+        "Do každé nově ztuhlé buňky zapiš barvu jejího zrna a hlasitost hudby; okraje kresli jako linky světla, vnitřek reliéfem a teplo na špičkách podle hlasitosti.",
+        "Při nové části skladby nebo po 24 s pole roztav za 1,6 s, 0,4 s ho chlaď a zvol nový způsob růstu; pohled pomalu otáčej a zakonči funkcí club() pro projektor."
+      ]
+    },
+    "metaballs": {
+      "id": "metaballs",
+      "title": "Liquid chrome metaballs",
+      "engine": "gl",
+      "fallback": "moire",
+      "controls": [
+        "density",
+        "glow",
+        "react",
+        "hue"
+      ],
+      "concept": "Four to ten chrome blobs orbit in a black void, melt into each other on the kick and drift apart after it. Each blob's size follows its own part of the spectrum, the metal reflects a studio lit in the colours of the song's key, and the glow control adds a soft halo at their edge.",
+      "features": "48 spectrum bands, kick and big events, bar pulse, hats (shimmer), loudness, tempo, stereo width, key and leading note, section changes",
+      "algorithm": [
+        "Read the shared audio snapshot and advance the mode's own clock: the tempo's pace times the loudness, almost still in silence, slower under reduced motion.",
+        "Set the blob count from density (4 to 10) and size each blob from one of the 48 spectrum bands, scaled by react.",
+        "Ease a merge value towards the kick or a big event (0.12 s in, 0.45 s out), scaled by the flash gain: it widens the smooth union and pulls the orbits in.",
+        "Move into a new section's orbits and camera path at the clock's pace, so a section that starts in silence holds still.",
+        "Raymarch the smooth union inside a bounding sphere (at most 64 steps), reflect the key-coloured studio, add the glow halo, finish in club() and draw."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Čtyři až deset chromových kapek krouží v černé prázdnotě, na kopák se slévají v jednu a pak se zase rozestoupí. Velikost každé kapky sleduje jinou část spektra, kov odráží studio nasvícené barvami tóniny skladby a ovladač glow přidá jemnou záři na jejich okraji.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Metaballs – vizualizace",
+      "pseudocode": "n ← clamp(round(3 + 3.5 × density), 4, 10)\nmerge ← ease(merge, max(punch, 0.6 × kick) × flashGain, in 0.12 s, out 0.45 s)\nfor i in 0..n: ball[i] ← orbit(clock, variant, i) × (1 − 0.25 × merge), size(bands[i × 47 / n] × react)\nk ← 0.18 + 0.5 × merge\nhit ← raymarch(smin(balls, k), boundingSphere, 64 steps)\ndraw(club(reflect(keyStudio, hit) + glints × flashGain + halo × glow))",
+      "mapping": {
+        "continuous": "Spectrum bands size the blobs; loudness and stereo width set the orbit",
+        "events": "Kick and big events melt the blobs together, eased and scaled by the flash gain; the bar pulse swells them",
+        "structure": "Each section has its own orbits and camera path, crossfaded at the clock's pace",
+        "render": "SDF pack gl mode; fallback moire"
+      },
+      "algorithm_cs": [
+        "Načti sdílený zvukový snímek a posuň vlastní hodiny režimu: tempo skladby krát hlasitost, v tichu téměř stojí, při omezeném pohybu zpomalí.",
+        "Podle density nastav počet kapek (4 až 10) a velikost každé odvoď od jednoho ze 48 pásem spektra, zesílenou ovladačem react.",
+        "Hodnotu splynutí veď za kopákem nebo velkým úderem (náběh 0,12 s, dozvuk 0,45 s) a vynásob ji ziskem záblesků: zvětší měkké sjednocení a přitáhne dráhy ke středu.",
+        "Na dráhy a cestu kamery nové části skladby přejdi tempem hodin, takže část, která začíná v tichu, zůstane v klidu.",
+        "Raymarchuj měkké sjednocení uvnitř ohraničující koule (nejvýš 64 kroků), odraz studio v barvách tóniny, přidej záři, dokonči funkcí club() a vykresli."
+      ]
+    },
+    "menger": {
+      "id": "menger",
+      "title": "Menger sponge flight",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "A flight down the corridors of an endless Menger sponge, a fractal cube with square holes cut at every scale. Only its edges glow, in the key's colours, while the faces stay black and fade into fog. The flight speeds up with the loudness and tempo, and a big event sends a wall of light down the corridor. The detail control sets how many levels of holes appear; fine levels that would shimmer or race past too fast are left out. Withheld for flash safety: it is in no menu, and moire is shown in its place.",
+      "features": "loudness, kick (eased over 0.5 s), tempo, beat pulse and anticipation, snare, treble, big events, bar phase, stereo balance, key, section changes",
+      "algorithm": [
+        "Advance the flight: its pace comes from the loudness, the kick eased over 0.5 s and the tempo, times the speed control; a steady pace at react 0, a twentieth of it under reduced motion.",
+        "Ease the flight's speed (fast up, slow down) and the detail control (0.5 s), so levels fade in and out instead of popping.",
+        "For each pixel, keep only the levels whose holes are wider than three to eight pixels and wider than the distance flown in a tenth of a second.",
+        "Raymarch the sponge (36 + 24 × detail steps, at most 96) and find its edges from the normal's four taps; colour each edge by the axis its face points along.",
+        "Light the edges by slow loudness plus beat, snare and treble scaled by the flash gain, dim them as more levels show, add the big event's wall of light, fog to black and finish in club()."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Let chodbami nekonečné Mengerovy houby, fraktální krychle se čtvercovými otvory v každém měřítku. Svítí jen její hrany v barvách tóniny, stěny zůstávají černé a mizí v mlze. Let zrychluje s hlasitostí a tempem a velký úder pošle chodbou stěnu světla. Ovladač detail určuje, kolik úrovní otvorů je vidět; jemné úrovně, které by se mihotaly nebo míjely příliš rychle, se vynechají. Režim je kvůli riziku záblesků stažený: v žádné nabídce není a místo něj se zobrazí moiré.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Mengerův let – vizualizace",
+      "pseudocode": "go ← react × (0.004 + 0.75 × level + 0.6 × ease(kick, 0.5 s)) × tempo + (1 − react) × 0.8\nz ← z + deltaTime × speed × go\nlevels ← min(2 + 1.5 × detail, holesWiderThan(flySpeed × 0.1 s), holesWiderThan(8 px at t))\nhit ← raymarch(menger(levels), 36 + 24 × detail steps)\nink ← neon(axisOf(face)); edge ← fourTapEdge(hit)\ndraw(club(ink × edge × lit(loud, beat × flashGain) × fogToBlack(t)))",
+      "mapping": {
+        "continuous": "Loudness and tempo set the flight speed; slow loudness sets the edges' brightness",
+        "events": "Beat, snare and treble light the edges and a big event sends a wall of light, all scaled by the flash gain; the kick drives the pace only through a 0.5 s ease",
+        "structure": "Each section has its own flight path (weave, corkscrew, gaze, roll), flown into at the flight's pace",
+        "render": "SDF pack gl mode; fallback kaleido (withheld: moire is shown)"
+      },
+      "algorithm_cs": [
+        "Posuň let: jeho rychlost dává hlasitost, kopák vyhlazený na 0,5 s a tempo skladby, vynásobené ovladačem speed; při react 0 stálá rychlost, při omezeném pohybu dvacetina.",
+        "Vyhlaď rychlost letu (nahoru rychle, dolů pomalu) i ovladač detail (0,5 s), aby úrovně plynule naskakovaly a mizely, ne skokem.",
+        "Pro každý pixel nech jen úrovně, jejichž otvory jsou širší než tři až osm pixelů a širší, než kolik let urazí za desetinu sekundy.",
+        "Raymarchuj houbu (36 + 24 × detail kroků, nejvýš 96) a hrany najdi ze čtyř vzorků normály; každou hranu obarvi podle osy, ke které míří její stěna.",
+        "Hrany rozsviť pomalou hlasitostí a k tomu dobou, virblem a výškami násobenými ziskem záblesků, ztlum je, když je vidět víc úrovní, přidej stěnu světla velkého úderu, mlhu do černa a dokonči funkcí club()."
+      ]
+    },
+    "lattice": {
+      "id": "lattice",
+      "title": "Neon strut lattice",
+      "engine": "gl",
+      "fallback": "kaleido",
+      "controls": [
+        "density",
+        "speed",
+        "react",
+        "glow"
+      ],
+      "concept": "A flight through an endless lattice of glowing struts. Each section picks its own cell: some add diagonal struts or nodes where the struts meet, and the cell stretches along the flight. The struts swell on the bar and with the bass, light runs along them once every two beats, a big event rolls the view a quarter turn, and the glow control sets the halo around them. Withheld for flash safety: it is in no menu, and moire is shown in its place.",
+      "features": "loudness, kick (eased over 0.5 s), tempo, bass, bar pulse, beat count, snare, anticipation, big events, stereo balance, key and leading note, section changes",
+      "algorithm": [
+        "Advance the shared flight clock (loudness, the eased kick, tempo, the speed control); a steady pace at react 0, a twentieth of it under reduced motion.",
+        "Set the cell size from density, and the section's extras (diagonals, nodes, stretch) from its variant, crossfaded at the flight's pace.",
+        "Swell the struts' radius with the bar pulse and the bass, scaled by motion and the flash gain.",
+        "Raymarch the repeated struts (80 steps), collecting a halo wherever a ray passes close; glow sets its width and strength.",
+        "Colour the axis struts by direction, the diagonals in another hue of the harmony and the nodes in the accent, run light along the struts every two beats, fog to black and finish in club()."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Let nekonečnou mříží zářících vzpěr. Každá část skladby má vlastní buňku: někde přibudou úhlopříčné vzpěry nebo uzly v místech, kde se vzpěry potkávají, a buňka se protáhne ve směru letu. Vzpěry zesílí s taktem a s basy, světlo po nich proběhne jednou za dvě doby, velký úder pootočí pohled o čtvrt otáčky a ovladač glow určuje záři kolem nich. Režim je kvůli riziku záblesků stažený: v žádné nabídce není a místo něj se zobrazí moiré.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Neonové vzpěry – vizualizace",
+      "pseudocode": "cell ← 1.4 / (0.55 + 0.45 × density); cellZ ← cell × (1 + 0.9 × vary(section))\nradius ← cell × (0.014 + (0.008 × barPulse + 0.005 × bass) × flashShare)\nfor step in 0..80: d ← struts(p mod cell); halo ← halo + exp(−d / glowWidth)\nrun ← pulse8(along / 2 − beats / 2) × loud × react\nroll ← 0.08 × spin + quarterTurn × bigEvents\ndraw(club(ink(axis) × (loud + run) × fogToBlack(t) + halo × glow))",
+      "mapping": {
+        "continuous": "Loudness and tempo set the flight; bass and slow loudness swell and light the struts",
+        "events": "The bar pulse swells the struts, the snare and the running light are scaled by the flash gain, a big event rolls the view a quarter turn",
+        "structure": "Each section draws its own cell (diagonals, nodes, stretch), crossfaded at the flight's pace",
+        "render": "SDF pack gl mode; fallback kaleido (withheld: moire is shown)"
+      },
+      "algorithm_cs": [
+        "Posuň společné hodiny letu (hlasitost, vyhlazený kopák, tempo, ovladač speed); při react 0 stálá rychlost, při omezeném pohybu dvacetina.",
+        "Velikost buňky nastav podle density a doplňky části skladby (úhlopříčky, uzly, protažení) podle její varianty, prolnuté tempem letu.",
+        "Poloměr vzpěr zvětši podle pulzu taktu a basů, vynásobený pohybem a ziskem záblesků.",
+        "Raymarchuj opakované vzpěry (80 kroků) a sbírej záři všude, kde paprsek projde těsně kolem; její šířku a sílu určuje glow.",
+        "Osové vzpěry obarvi podle směru, úhlopříčky jiným odstínem harmonie a uzly barvou akcentu, pusť po vzpěrách světlo jednou za dvě doby, přidej mlhu do černa a dokonči funkcí club()."
+      ]
+    },
+    "monolith": {
+      "id": "monolith",
+      "title": "Turning monolith",
+      "engine": "gl",
+      "fallback": "veil",
+      "controls": [
+        "zoom",
+        "glow",
+        "react",
+        "hue"
+      ],
+      "concept": "One huge solid form turns slowly in a black void: a twisted square column, a folded crystal or a twisted ring, one per section, melting into the next. Two rim lights in the key's colours circle behind it, every facet's edge glows, and the surface ripples with the bass. It breathes on the beat and turns a little on a big event; zoom brings it closer and glow sets a halo at its outline.",
+      "features": "bass, beat pulse, snare, big events, loudness, tempo, stereo balance, key and leading note, section changes",
+      "algorithm": [
+        "Advance the mode's own clock: the tempo's pace times the loudness, almost still in silence, slower under reduced motion.",
+        "Pick the section's form (column, crystal or ring) from its variant and blend the old and new shapes' distances during the crossfade.",
+        "Add a bass ripple running up the surface, scale the form by the beat's breath (bounded by the flash gain) and turn it slowly, with a nudge on each big event.",
+        "Raymarch inside a bounding sphere (80 steps) from a low camera whose distance follows zoom and the screen's shape.",
+        "Light it with two orbiting rim lights and a soft key light from above, make its edges glow, add the halo from glow, finish in club() and draw."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Jeden obrovský pevný tvar se pomalu otáčí v černé prázdnotě: zkroucený sloup se čtvercovým průřezem, složený krystal nebo zkroucený prstenec, pro každou část skladby jeden, a plynule se přelévá v další. Za ním krouží dvě kontrová světla v barvách tóniny, hrana každé fazety září a povrch se vlní s basy. Na dobu se nadechne a při velkém úderu se trochu pootočí; zoom ho přiblíží a glow určuje záři kolem obrysu.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Monolit – vizualizace",
+      "pseudocode": "form ← pick(column, crystal, ring by section variant)\nd ← mix(formOld(p), formNew(p), crossfade) + (0.004 + 0.022 × bass + 0.012 × pulse) × wave(p.y, time)\nyaw ← 0.11 × time + 0.2 × bigEventTurns; scale ← 1 + 0.035 × pulse × flashShare\nhit ← raymarch(d, sphere(1.75), distance 4.3 / (0.55 + 0.45 × zoom), 80 steps)\ndraw(club(rimLights(keyHues, loud + pulse × flashGain) + edges + halo × glow))",
+      "mapping": {
+        "continuous": "The bass ripples the surface; slow loudness sets the rim, highlight and edge brightness",
+        "events": "The beat pulse breathes the form, the snare lights its edges, a big event turns it a little and tints its edges; every light share is scaled by the flash gain",
+        "structure": "Each section draws one of three forms, crossfaded at the clock's pace",
+        "render": "SDF pack gl mode; fallback veil"
+      },
+      "algorithm_cs": [
+        "Posuň vlastní hodiny režimu: tempo skladby krát hlasitost, v tichu téměř stojí, při omezeném pohybu zpomalí.",
+        "Podle varianty části skladby vyber tvar (sloup, krystal nebo prstenec) a během prolínání smíchej vzdálenostní pole starého a nového tvaru.",
+        "Přidej vlnky od basů, které běží po povrchu, tvar zvětši nádechem na dobu (omezeným ziskem záblesků) a pomalu ho otáčej, při každém velkém úderu o kousek víc.",
+        "Raymarchuj uvnitř ohraničující koule (80 kroků) z nízko položené kamery, jejíž vzdálenost řídí zoom a tvar obrazovky.",
+        "Nasviť ho dvěma obíhajícími kontrovými světly a měkkým hlavním světlem shora, rozzař hrany, přidej záři podle glow, dokonči funkcí club() a vykresli."
+      ]
+    },
+    "gridrun": {
+      "id": "gridrun",
+      "title": "Neon grid to the horizon",
+      "engine": "gl",
+      "fallback": "tower",
+      "controls": [
+        "glow",
+        "react",
+        "hue"
+      ],
+      "concept": "A neon floor grid races to the horizon, bending left or right in each section, under a banded sun in the key's colours. Between them stand five mountain ridges, each drawn from the spectrum of a moment ago: the nearest from now, the farthest from about 1.7 s back, with the bass at the edges and a valley for the sun. The horizon dips on the beat, a big event sends a band of light down the grid towards you, and glow sets the sun's halo. Withheld for flash safety: it is in no menu, and moire is shown in its place.",
+      "features": "48 spectrum bands (their recent history), loudness, kick (eased over 0.5 s), tempo, beat pulse and anticipation, big events, stereo balance, key and leading note, section changes",
+      "algorithm": [
+        "Every 1/24 s of the clock (never per frame), write the 48 spectrum bands, scaled by react, as a new row of a 64-row history texture.",
+        "Advance the shared flight clock (loudness, the eased kick, tempo); it scrolls the grid and slides the sun's bands.",
+        "Above the horizon, draw the sun's disc and bands, then five mountain ridges read from the history at different ages, black inside with neon outlines.",
+        "Below it, project the floor grid from a camera 0.3 above it, take the line widths from screen derivatives, fade lines that would crowd under a few pixels and bend the grid by the section's curve.",
+        "Light the lines by slow loudness plus the beat scaled by the flash gain, add the big event's band of light, dip the horizon on the beat and finish in club()."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Neonová mřížka na podlaze uhání k obzoru a v každé části skladby se stáčí doleva nebo doprava; nad obzorem stojí pruhované slunce v barvách tóniny. Mezi nimi je pět horských hřebenů a každý je nakreslený ze spektra o chvíli staršího: nejbližší z toho, co zní teď, nejvzdálenější z doby zhruba před 1,7 s, basy na krajích a uprostřed údolí pro slunce. Obzor na dobu poklesne, velký úder pošle po mřížce pás světla směrem k divákovi a glow určuje záři kolem slunce. Režim je kvůli riziku záblesků stažený: v žádné nabídce není a místo něj se zobrazí moiré.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Mřížka k obzoru – vizualizace",
+      "pseudocode": "every 1/24 s: head ← head + 1; history[head] ← bands × react\nhorizon ← base(variant) − 0.018 × pulse\nsky: sun ← bandedDisc(keyHues, slide(spin)); for i in 0..5: ridge(i) ← history(age 0.16 × (4 − i))\nfloor: grid ← lines(x × depth + curve(variant), depth + travel) × fade(crowding)\ndraw(club(sky + grid × (loud + pulse × flashGain) + shockBand × flashGain))",
+      "mapping": {
+        "continuous": "The spectrum's history shapes the mountains; loudness and tempo set the grid's speed and its lines' brightness",
+        "events": "The beat dips the horizon and lights the grid, a big event sends a band of light towards the viewer; light shares are scaled by the flash gain",
+        "structure": "Each section bends the grid its own way and moves the horizon, crossfaded at the flight's pace",
+        "render": "SDF pack gl mode; fallback tower (withheld: moire is shown)"
+      },
+      "algorithm_cs": [
+        "Každou 1/24 s podle hodin (nikdy po snímcích) zapiš 48 pásem spektra, zesílených ovladačem react, jako nový řádek historie o 64 řádcích.",
+        "Posuň společné hodiny letu (hlasitost, vyhlazený kopák, tempo); hodiny posouvají mřížku i pruhy slunce.",
+        "Nad obzorem nakresli kotouč slunce s pruhy a pět horských hřebenů čtených z historie v různém stáří, uvnitř černých, s neonovým obrysem.",
+        "Pod obzorem promítni mřížku z kamery 0,3 nad podlahou, šířku čar odvoď z derivací na obrazovce, čáry, které by se nahustily pod pár pixelů, nech vyblednout a mřížku ohni podle křivky části skladby.",
+        "Čáry rozsviť pomalou hlasitostí a k tomu dobou násobenou ziskem záblesků, přidej pás světla velkého úderu, na dobu sniž obzor a dokonči funkcí club()."
+      ]
+    },
+    "fluid": {
+      "id": "fluid",
+      "title": "Fluid ink simulation",
+      "engine": "gl",
+      "fallback": "moire",
+      "controls": [
+        "trails",
+        "warp",
+        "react",
+        "hue"
+      ],
+      "concept": "A fluid simulation on the graphics card carries coloured ink. A faint source wanders round the screen, its stream wider and stronger the more music is heard. A kick, or a beat when no kick is heard, throws two jets of ink from where the sound sits in the stereo field, at most once every 1.6 beats; a snare swirls the ink, and trails sets how long it lingers.",
+      "features": "level (how much music is heard), kick and beat phase, tempo, snare, hats, stereo balance, section variant, key and accent colours, flash gain",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame; advance the mode's clock by speed and tempo.",
+        "Move a faint ink source round the screen, its stream as wide and as strong as the music is heard.",
+        "On a kick, or a beat with no kick heard, throw two ink jets from the stereo position in this section's style (rising from the floor, a burst from the middle or jets from the sides), at most one throw per 1.6 beats; a snare adds a swirl.",
+        "Solve the flow in steps of at most 1/30 s: vorticity confinement (capped at 48), divergence, 40 Jacobi pressure steps, the pressure gradient taken away, advection.",
+        "Carry the ink and fade it by trails, shade it as a relief, let the hats lift its edges by at most 15% under the flash governor (uFlash), and finish in club()."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Simulace proudící tekutiny na grafické kartě nese barevný inkoust. Po obrazovce bloudí slabý zdroj, jehož proud je tím širší a silnější, čím víc je slyšet hudba. Kopák, nebo doba, na které kopák slyšet není, vrhne dva proudy inkoustu z místa, kde zvuk stojí ve stereu, nejvýš jednou za 1,6 doby; virbl inkoust zavíří a parametr trails určuje, jak dlouho vydrží.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Tekutý inkoust – vizualizace",
+      "pseudocode": "emit(wander(t), width ← heard)\nif (kick or beat) and sinceThrow ≥ 1.6 beats:\n  throwInk(pan, style(section, phrase), ink × flashGain)\nif snare: swirl(lastThrow)\nvelocity ← project(confine(advect(velocity)), jacobi = 40)\nink ← advect(ink, velocity) × fade(trails)\ndraw(relief(ink), club)",
+      "mapping": {
+        "continuous": "How much music is heard sets the source's width and strength; loudness and warp set the vorticity",
+        "events": "Kick or beat ink throws (at most one per 1.6 beats, ink under the flash gain); snare swirls",
+        "structure": "The section and the two-bar phrase choose the throw style",
+        "render": "Sim pack gl mode; fallback moire"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok; hodiny režimu posuň podle rychlosti a tempa.",
+        "Slabý zdroj inkoustu nech bloudit po obrazovce; jeho proud je tak široký a silný, jak moc je slyšet hudba.",
+        "Na kopák, nebo na dobu, kdy kopák slyšet není, vrhni dva proudy inkoustu z místa ve stereu ve stylu dané části (zespodu, výbuchem ze středu nebo z boků), nejvýš jednou za 1,6 doby; virbl přidá vír.",
+        "Proudění počítej po krocích nejvýš 1/30 s: zesílení vírů (strop 48), divergence, 40 Jacobiho kroků tlaku, odečtení tlakového gradientu a advekce.",
+        "Inkoust unášej a nech vyblednout podle trails, vystínuj ho jako reliéf, výšky mu zvednou okraje nejvýš o 15 % pod regulátorem záblesků (uFlash) a zakonči funkcí club()."
+      ]
+    },
+    "particles": {
+      "id": "particles",
+      "title": "Particle sculpture",
+      "engine": "gl",
+      "fallback": "moire",
+      "controls": [
+        "density",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "A sculpture of up to 262,144 points simulated on the graphics card: a swirling flow made of four waves stirs them, and a spring pulls each point back to its place on this section's shape (a sphere, a torus knot, a Lissajous knot, a spiral galaxy, a cube's shell or three rings), which morphs point by point. Only the kick on the bar's first beat blows it apart, at most once in 1.2 s. Withheld for flash safety: its readings sat right on the limit of 2.5 flashes a second with no margin, so a link to it opens moire instead.",
+      "features": "level (how much music is heard), kick on the downbeat, snare, tempo, stereo balance, section variant and morph, key and accent colours, flash gain",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame; halve the points if frames run under 30 a second for two seconds.",
+        "On a new section, pick four new plane waves for the curl flow; the home shape morphs into this section's, point by point.",
+        "Step each point's velocity in float textures: curl flow, a spring back home and drag; the flow's clock runs at most one unit a second.",
+        "Throw every point outward only on the downbeat's kick, at most once in 1.2 s, scaled by the flash governor (uFlash).",
+        "Turn the sculpture at most 0.3 rad/s, draw the points additively at least 2 pixels wide, bloom them and finish in club()."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Socha až z 262 144 bodů simulovaných na grafické kartě: víří je proudění složené ze čtyř vln a pružina táhne každý bod zpět na jeho místo na tvaru dané části skladby (koule, torusový uzel, Lissajousův uzel, spirální galaxie, plášť krychle nebo tři prstence), který se přelévá bod po bodu. Rozmetá ji jen kopák na první době taktu, nejvýš jednou za 1,2 s. Kvůli bezpečnosti při citlivosti na záblesky je režim zatím stažený: naměřené hodnoty ležely přesně na hranici 2,5 záblesku za sekundu bez rezervy, takže odkaz na něj místo toho otevře režim moire.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Částicová socha – vizualizace",
+      "pseudocode": "if newSection: waves ← fourPlaneWaves(variant)\nhome ← morph(prevShape, shape(variant), seed)\nv += (curl(home + d) × flow − d × spring) × dt; v ×= drag\nif kick and downbeat and sinceBurst ≥ 1.2 s: v += outward × flashGain\nd += v × dt\ndraw(points(home + d), additive, bloom)",
+      "mapping": {
+        "continuous": "How much music is heard drives the flow's strength and the turn, both capped",
+        "events": "Downbeat kick bursts (at most one per 1.2 s, under the flash gain); a snare swells the shape by 2%",
+        "structure": "Each section picks a new shape and new flow waves, morphed point by point",
+        "render": "Sim pack gl mode; fallback moire"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok; když snímky dvě sekundy běží pod 30 za sekundu, uber polovinu bodů.",
+        "V nové části skladby vyber čtyři nové rovinné vlny pro vířivé proudění; výchozí tvar se bod po bodu přelije do tvaru této části.",
+        "Rychlost každého bodu počítej ve float texturách: vířivé proudění, pružina zpět domů a odpor; hodiny proudění běží nejvýš o jednotku za sekundu.",
+        "Body rozmetej jen kopákem na první době taktu, nejvýš jednou za 1,2 s, a sílu vynásob regulátorem záblesků (uFlash).",
+        "Sochu otáčej nejvýš 0,3 rad/s, body kresli aditivně aspoň 2 pixely široké, přidej záři a zakonči funkcí club()."
+      ]
+    },
+    "inferno": {
+      "id": "inferno",
+      "title": "Demoscene fire",
+      "engine": "gl",
+      "fallback": "moire",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "The fire of the DOS demos: a grid whose bottom rows are glowing coals, each cell above taking the average of the cells beneath it and cooling as it rises. The coals burn hotter with loudness and where the spectrum is strong; a kick makes the flames surge higher (at most once every 1.6 beats), a snare's gust sways them, and each section burns its own emblem. Shown smooth in the key's flame colours, with a core held short of white.",
+      "features": "loudness (exposure), spectrum, bass, kick, snare, tempo, stereo balance, section variant and morph, key colours, flash gain",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame; size the grid by detail (60-300 cells on its short side).",
+        "Light the bottom two rows as random coals, hotter with loudness and where the spectrum is strong (low bands left, high right, shifted by the balance).",
+        "On a kick, at most once per 1.6 beats, add a surge that fades over 0.35 s, scaled by the flash governor (uFlash); it lifts the flames from about 0.4 to 0.6 of the screen.",
+        "Step the fire 60 times a second at speed 1 (at most 90), whatever the frame rate: each cell averages four below, keeps a share and cools at random; a snare's gust sways it.",
+        "Burn this section's emblem (a ring, the waveform, a chevron or none), crossfaded; show the grid as a smooth B-spline in the key's flame colours and finish in club()."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Oheň z DOSových dem: mřížka, jejíž spodní řady tvoří žhavé uhlíky, a každá buňka nad nimi bere průměr buněk pod sebou a cestou vzhůru chladne. Uhlíky žhnou víc s hlasitostí a tam, kde je spektrum silné; kopák plameny vyšlehne výš (nejvýš jednou za 1,6 doby), poryv virblu je rozhoupe a každá část skladby vypálí svůj znak. Plameny jsou vyhlazené v barvách tóniny a jejich jádro nikdy nedosáhne čisté bílé.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Inferno – vizualizace",
+      "pseudocode": "coals ← random(bottomRows) × hot(loudness, spectrum)\nif kick and sinceSurge ≥ 1.6 beats: surge ← react × flashGain\nrepeat 60 × speed per second (≤ 90):\n  heat ← mean(3 below + 2 below) × decay(reach) − cool × noise\n  heat ← max(heat, emblem(section))\ndraw(flame(bspline(heat), key))",
+      "mapping": {
+        "continuous": "Loudness heats the coals, the spectrum shapes them across the width, bass lifts the flames' reach",
+        "events": "Kick surges (at most one per 1.6 beats, under the flash gain); snare gusts sway the flames",
+        "structure": "Each section burns a new emblem, crossfaded",
+        "render": "Sim pack gl mode; fallback moire"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok; velikost mřížky urči podle detail (kratší strana 60–300 buněk).",
+        "Spodní dvě řady rozsviť jako náhodné uhlíky, žhavější s hlasitostí a tam, kde je spektrum silné (hloubky vlevo, výšky vpravo, posunuté podle sterea).",
+        "Na kopák, nejvýš jednou za 1,6 doby, přidej vzplanutí doznívající 0,35 s, vynásobené regulátorem záblesků (uFlash); plameny zvedne zhruba ze 0,4 na 0,6 výšky obrazu.",
+        "Oheň krokuj 60× za sekundu při rychlosti 1 (nejvýš 90×) bez ohledu na snímkovou frekvenci: buňka zprůměruje čtyři buňky pod sebou, část tepla si nechá a náhodně chladne; poryv virblu ji rozhoupe.",
+        "Vypal znak dané části (kruh, vlnu zvuku, lomenou čáru nebo nic) s prolnutím; mřížku zobraz jako hladký B-spline v barvách plamene podle tóniny a zakonči funkcí club()."
+      ]
+    },
+    "vectorballs": {
+      "id": "vectorballs",
+      "title": "Amiga vector balls",
+      "engine": "gl",
+      "fallback": "moire",
+      "controls": [
+        "density",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "The Amiga's vector balls: shaded spheres in a 3D formation over a black mirror floor. Each section brings a new formation (a cube lattice, a sphere, a torus or a sheet with a travelling wave), morphing ball by ball. The kick on the first beat of four throws the formation up and gravity lands it within a beat; a snare ripples it; it turns slowly, and only as far as music is heard.",
+      "features": "level (how much music is heard), kick on the first beat of four, snare, beat and bar clock, tempo, stereo balance, section variant and morph, key and accent colours, flash gain",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame; build k³ balls from density (64 to 512, 216 at density 1).",
+        "On the kick of the first beat of four, throw the formation up; gravity brings it down within a beat, at most 0.45 high.",
+        "Turn it at most 0.22 rad/s and sway it over the bars, both scaled by how much music is heard; the wave and colour clock runs at most one unit a second.",
+        "Morph each ball from the last section's formation to this one's at its own moment; a snare ripples it by less than a ball's radius.",
+        "Draw each ball as a lit sphere sprite, its glint swelling over four beats under the flash governor (uFlash), mirror it in the floor and finish in club()."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Vektorové koule z Amigy: stínované koule v 3D formaci nad černou zrcadlovou podlahou. Každá část skladby přinese novou formaci (krychlovou mřížku, kouli, torus nebo plochu s putující vlnou), do které se koule přelévají jedna po druhé. Kopák na první době ze čtyř formaci vyhodí vzhůru a gravitace ji do jedné doby vrátí na podlahu; virbl jí projede vlnou. Otáčí se pomalu, a jen když hraje hudba.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Vektorové koule – vizualizace",
+      "pseudocode": "balls ← k³ (k from density)\nif kick and beat mod 4 = 0: vy ← min(react × punch, landWithinBeat)\nvy −= gravity × dt; y ← clamp(y + vy × dt, 0, 0.45)\nspin += min(0.22 × dt, pace) × heard\npos ← morph(form(prev), form(variant), ball) × (1 + snareRipple)\ndraw(sphereSprites(pos), mirror(floor), glint × flashGain)",
+      "mapping": {
+        "continuous": "How much music is heard sets the turn, the sway and the wave's drift, each capped",
+        "events": "The kick on the first beat of four throws the formation up; snare ripples; glints under the flash gain",
+        "structure": "The bar's phase sways it; each section morphs to a new formation",
+        "render": "Sim pack gl mode; fallback moire"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok; podle density sestav k³ koulí (64 až 512, při hodnotě 1 jich je 216).",
+        "Kopák na první době ze čtyř formaci vyhodí vzhůru; gravitace ji do jedné doby vrátí dolů, nejvýš z výšky 0,45.",
+        "Otáčej ji nejvýš 0,22 rad/s a pohupuj s ní po taktech, obojí podle toho, jak moc je slyšet hudba; hodiny vlny a barev běží nejvýš o jednotku za sekundu.",
+        "Každou kouli přelij z formace minulé části do nové v jejím vlastním okamžiku; virbl formací projede vlnou menší než poloměr koule.",
+        "Každou kouli vykresli jako osvětlenou kouli, jejíž odlesk sílí a slábne během čtyř dob pod regulátorem záblesků (uFlash), odraz ji v podlaze a zakonči funkcí club()."
+      ]
+    },
+    "mapping": {
+      "id": "mapping",
+      "title": "Projection-mapped cubes",
+      "engine": "gl",
+      "fallback": "moire",
+      "controls": [
+        "detail",
+        "speed",
+        "react",
+        "hue"
+      ],
+      "concept": "Nine cubes stand in a dark void like a projection-mapped stage set. Every face carries its own pattern: sweeping bars, a grid of cells relit every two beats, a band scanning across it once a bar, or a fill that wipes in once every twelve beats, each face on its own beat. The patterns step with the beat clock under speed caps and light up only as far as music is heard; the outlines brighten on the beat, the downbeat and the hats, and a kick swells the stack a little. Each section restacks the cubes one by one into a pyramid, staircase, twisted tower, wall or cluster.",
+      "features": "level (how much music is heard), beat clock, beat and bar pulses, kick, hats, tempo, stereo balance, section variant and morph, key and accent colours, flash gain",
+      "algorithm": [
+        "Read the shared audio snapshot and the frame time once per frame; on a new section, pick the next stack of the nine cubes.",
+        "Move each cube to the new stack in its turn, the bottom ones first, its faces' patterns fading through black at the switch; a kick swells the stack by up to 6% under the flash gain.",
+        "Follow the beat clock with the fills (back on the beat after a jump, at most 4 beats a second); bars pass a point at most 1.5 times a second, the grid relights at most 1.25 times, the scan crosses a face at most once.",
+        "Light the patterns by how much music is heard (eased over 0.4 s, then squared), so a silence rests.",
+        "Draw the black solids with their patterns and outlines at least 3 pixels wide at 1080p, brightened by the beat, the downbeat and the hats under the flash governor (uFlash), and finish in club()."
+      ],
+      "flow": [
+        "YouTube URL",
+        "Sonic player",
+        "User grants audio capture",
+        "SonicAudio feature map",
+        "Smooth bands + bounded onsets",
+        "Mode parameters",
+        "Existing WebGL renderer",
+        "Visual frame"
+      ],
+      "concept_cs": "Devět kostek stojí v temné prázdnotě jako scéna s projekčním mappingem. Každá stěna nese vlastní vzor: přejíždějící pruhy, mřížku políček rozsvěcených každé dvě doby, pás, který stěnu přejede jednou za takt, nebo výplň, která se vsune jednou za dvanáct dob, každá stěna na jinou. Vzory krokují s hodinami dob, rychlost mají shora omezenou a svítí jen tolik, kolik je slyšet hudba; obrysy zjasní na dobu, na první dobu taktu a na hi-haty a kopák sestavu trochu nafoukne. Každá část skladby kostky jednu po druhé přeskládá do pyramidy, schodiště, zkroucené věže, zdi nebo shluku.",
+      "flow_cs": [
+        "Odkaz na YouTube",
+        "Přehrávač Sonic",
+        "Uživatel povolí zachycení audia",
+        "Zvukové rysy SonicAudio",
+        "Vyhlazená pásma a omezené údery",
+        "Parametry režimu",
+        "Existující renderer",
+        "Obrazový snímek"
+      ],
+      "title_cs": "Mapované kostky – vizualizace",
+      "pseudocode": "if newSection: stack ← STACKS[variant]\nfor cube i: box[i] ← morph(prevStack, stack, morph × 1.7 − i × 0.08) × kickSwell\nfill ← follow(fill, beatClock × speed, cap = 4 beats/s)\nsweep += min(beats/2, 1.5 × dt); relight += min(beats/2, 1.25 × dt); scan += min(beats/4, dt)\nlight ← smooth(heard)²\ndraw(faces(pattern, light), outline × (pulse + barPulse + shimmer) × flashGain)",
+      "mapping": {
+        "continuous": "How much music is heard sets the patterns' light; the camera drifts slightly and pans with the balance",
+        "events": "Beat-clock chases at capped rates; the kick's swell and the beat, downbeat and hat outline accents under the flash gain",
+        "structure": "Bar-long scans; each section restacks the cubes one by one",
+        "render": "Sim pack gl mode; fallback moire"
+      },
+      "algorithm_cs": [
+        "Jednou za snímek načti sdílený zvukový snímek a časový krok; v nové části skladby vyber další sestavu devíti kostek.",
+        "Každou kostku přesuň do nové sestavy, až na ni přijde řada, spodní napřed; vzory jejích stěn při přepnutí projdou černou. Kopák sestavu nafoukne nejvýš o 6 % pod regulátorem záblesků.",
+        "Výplně veď hodinami dob (po skoku se vrátí na dobu, nejvýš 4 doby za sekundu); pruhy přejedou bod nejvýš 1,5× za sekundu, mřížka se přesvítí nejvýš 1,25× a sken přejede stěnu nejvýš jednou.",
+        "Jas vzorů urči podle toho, jak moc je slyšet hudba (vyhlazeno přes 0,4 s a umocněno na druhou), takže v tichu scéna odpočívá.",
+        "Vykresli černá tělesa se vzory a obrysy aspoň 3 pixely širokými při 1080p, zjasněnými dobou, první dobou taktu a hi-haty pod regulátorem záblesků (uFlash), a zakonči funkcí club()."
       ]
     }
   }
