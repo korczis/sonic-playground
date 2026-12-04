@@ -4968,7 +4968,13 @@ async function shot(page, name) {
         return { shown: window.SonicVisualizer.shown(), engine: stage.getAttribute('data-visualizer-engine'),
           fallback: stage.hasAttribute('data-visualizer-fallback'), defined: window.SonicVizGL.modes().includes(m), h: c.height };
       }, mode);
+      // How lit it is, and the flash governor's gain just before and after that reading: a picture
+      // the governor dims reads dark (at 4 fps it held inferno, vectorballs and mapping at 0.35
+      // while they were read, 2026-12-04).
+      const gainNow = () => window.SonicVisualizer.map().gain;
+      const gainBefore = await page.evaluate(gainNow);
       const lit = await page.evaluate(litShare, sel);
+      const litGain = Math.min(gainBefore, await page.evaluate(gainNow));
       const loudWin = await moves(page);
       const loud = loudWin.cell, fps = Math.round(loudWin.rate);
       // mapping's chase steps where the analysis finds a kick, once for each (chase.cjs: the bound
@@ -5006,8 +5012,14 @@ async function shot(page, name) {
         const said = `club-sim: mapping's chase steps on the kick (${v.judged ? v.said : v.why}; ${chaseFps.toFixed(0)} fps)`;
         await judgeAtRate(page, { fps: chaseFps, unless: v.judged ? held : 'not judged', ok: !!v.ok, said });
       }
-      see(mode, drawn.shown === mode && drawn.engine === 'gl' && !drawn.fallback && drawn.defined && lit > 0.02,
-        `club-sim: ${mode} draws on its own WebGL engine (${JSON.stringify(drawn)}, ${(lit * 100).toFixed(0)}% lit)`);
+      see(mode, drawn.shown === mode && drawn.engine === 'gl' && !drawn.fallback && drawn.defined,
+        `club-sim: ${mode} draws on its own WebGL engine (${JSON.stringify(drawn)})`);
+      // A look reading: reported while the governor dims it (gain under 0.9), as the rule says.
+      const litSaid = `club-sim: ${mode} lights the picture (${(lit * 100).toFixed(0)}% lit, more than 2%; `
+        + `the governor's gain ${litGain.toFixed(2)} as it was read)`;
+      const litWhy = mode in heldModes ? WITHHELD : dimmed(litGain);
+      if (litWhy) console.log(`note ${litSaid}: ${litWhy}`);
+      else check(lit > 0.02, litSaid);
       // The contract over three frames of the loud passage, the mode at its brightest.
       await page.evaluate((b) => Object.entries(b).forEach(([k, v]) => window.SonicVisualizer.param(k, v[0])), BRIGHT[mode]);
       await page.waitForTimeout(600);
