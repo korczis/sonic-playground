@@ -209,8 +209,13 @@ interface SonicFlashReading {
   /** Frames an eye drew and could not read (its readback ring full at its cap), and the time
    *  of the last (s): each reads as at the limit. */
   missed: number; missAt: number;
-  /** The most transitions of swings of 0.08 in the last second (the wary governor's quiet). */
-  low: number;
+  /** The bare picture (each frame with the governor's gain taken back off): the most transitions
+   *  in the last second of any field window, the brightest window's mean over the last 0.3 s,
+   *  and each window with four or more changes (count, times under six, KEEP a window, their
+   *  largest swing, the newest and the mean gap). */
+  bare: number; level: number;
+  threats: { count: number; n: Int32Array; z: Float32Array; tl: Float64Array; dT: Float64Array;
+    ts: Float64Array } | null;
   /** The eye's coverage over the second up to the last read: frames drawn and fed to swing(),
    *  the longest time between two reads and between two frames drawn (s), the ring's slots. */
   cover: { drawn: number; fed: number; gap: number; drawnGap: number; slots: number };
@@ -223,7 +228,7 @@ interface SonicFlashMeter {
    *  pixel made linear, then box-filtered): from column x0 of an image stride pixels wide (two
    *  frames side by side); by default the grid alone. */
   feed(px: Uint8Array | Uint8ClampedArray, t: number, x0?: number, stride?: number,
-    cell?: number): void;
+    cell?: number, gain?: number): void;
   /** One whole frame of W x H RGBA bytes, read at its own pixels (each made linear). */
   feedImage(px: Uint8Array | Uint8ClampedArray, t: number, W: number, H: number): void;
   reading: SonicFlashReading;
@@ -237,6 +242,10 @@ interface SonicFlashMeter {
   late(now: number, t: number): void;
   /** The picture is watched afresh from time t. */
   watch(t: number): void;
+  /** The governor's gain for the frame about to be drawn. */
+  gain(g: number): void;
+  /** The gain of the frame on the canvas now. */
+  shown(): number;
   /** Forgets the peaks. */
   reset(): void;
   /** Forgets every signal: a new picture is metered afresh. */

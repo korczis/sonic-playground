@@ -79,14 +79,38 @@
     LIN[li] = cv <= 0.04045 ? cv / 12.92 : Math.pow((cv + 0.055) / 1.055, 2.4);
   }
   var SWING = 0.1, DARK = 0.8, SPAN = 0.05, KEEP = 16;
-  // The quiet reading the governor's wary return asks of a dimmed picture (create() frame()).
-  var LOW = 0.08;
+  /** sRGB-encodes light (LIN's inverse, unrounded). */
+  function enc(l) { return l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055; }
+  /** Light of an sRGB-encoded value in [0, 1]. */
+  function lin(e) { return e <= 0.04045 ? e / 12.92 : Math.pow((e + 0.055) / 1.055, 2.4); }
+  // The governor's cut is sized by the swing it holds: the highest gain under which a swing of z
+  // keeps at most SHOWN of light, never under FLOOR (0.35 encoded is 0.0999 in light, under
+  // WCAG's 0.1). A gain scales the encoded colour, and sRGB's toe keeps more of a dim tone than
+  // of white, so a swing keeps the most it can at any of a few levels. CUT[i] is that gain for a
+  // swing of i / 1000, rounded up (the smaller gain).
+  var SHOWN = 0.08, FLOOR = 0.35, CUT = new Float32Array(1001);
+  (function () {
+    /** @type {number[][]} */
+    var keeps = [];
+    for (var g = 35; g <= 100; g++) {
+      var most = 0;
+      [0.03, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7, 1].forEach(function (l) { most = Math.max(most, lin(enc(l) * g / 100) / l); });
+      keeps.push([g / 100, most]);
+    }
+    for (var i = 0; i <= 1000; i++) {
+      var best = FLOOR;
+      for (var k = 0; k < keeps.length; k++) if (i / 1000 * keeps[k][1] <= SHOWN) best = keeps[k][0];
+      CUT[i] = best;
+    }
+  })();
 
   /** The transitions of many signals at one swing (th): per signal its direction (0 before the
-   *  first swing, 1 rising with ext the peak, -1 falling with ext the trough). */
+   *  first swing, 1 rising with ext the peak, -1 falling with ext the trough), and the size of
+   *  the swing under way (run, from base, the extreme it left). */
   function signals(n, th) {
     return { th: th, dir: new Int8Array(n), ext: new Float32Array(n),
-      lo: new Float32Array(n).fill(9), hi: new Float32Array(n).fill(-9) };
+      lo: new Float32Array(n).fill(9), hi: new Float32Array(n).fill(-9),
+      base: new Float32Array(n), run: new Float32Array(n) };
   }
   /** One step of signal i: +1 a counted rise, -1 a counted fall, 0 none (a rise counts when
    *  the trough it leaves is below DARK, a fall when it ends below DARK). */
@@ -97,35 +121,43 @@
       if (v > q.hi[i]) q.hi[i] = v;
       if (q.hi[i] - q.lo[i] < th) return 0;
       q.ext[i] = v;
-      if (v >= q.hi[i]) { q.dir[i] = 1; return q.lo[i] < DARK ? 1 : 0; }
-      q.dir[i] = -1;
+      if (v >= q.hi[i]) { q.dir[i] = 1; q.base[i] = q.lo[i]; q.run[i] = v - q.lo[i]; return q.lo[i] < DARK ? 1 : 0; }
+      q.dir[i] = -1; q.base[i] = q.hi[i]; q.run[i] = q.hi[i] - v;
       return v < DARK ? -1 : 0;
     }
     if (d === 1) {
-      if (v > q.ext[i]) { q.ext[i] = v; return 0; }
+      if (v > q.ext[i]) { q.ext[i] = v; q.run[i] = v - q.base[i]; return 0; }
       if (q.ext[i] - v < th) return 0;
-      q.dir[i] = -1; q.ext[i] = v;
+      q.dir[i] = -1; q.base[i] = q.ext[i]; q.ext[i] = v; q.run[i] = q.base[i] - v;
       return v < DARK ? -1 : 0;
     }
-    if (v < q.ext[i]) { q.ext[i] = v; return 0; }
+    if (v < q.ext[i]) { q.ext[i] = v; q.run[i] = q.base[i] - v; return 0; }
     if (v - q.ext[i] < th) return 0;
     var dark = q.ext[i];
-    q.dir[i] = 1; q.ext[i] = v;
+    q.dir[i] = 1; q.base[i] = dark; q.ext[i] = v; q.run[i] = v - dark;
     return dark < DARK ? 1 : 0;
   }
 
   /** The flash meter of one picture. layout() says the grid a renderer reads, feed() takes it.
    *  It reads at WCAG's swing of 0.1 (a second reading at 0.08, the margin round 2 pass 2
-   *  governed on, made ordinary music trip it: see the governor in frame()). */
+   *  governed on, made ordinary music trip it: see the governor in frame()). Two readings of
+   *  each frame: the screen's (what was shown: field, concurrent, n and their peaks) and the bare
+   *  picture's (the frame with the governor's gain taken back off, so the governor never counts
+   *  its own dimming: bare, the threats and the level the gain is cut by). */
   function meter() {
     var gw = 0, gh = 0, fw = 0, fh = 0, need = 0, nx = 0, ny = 0, cssKey = '', last = 0;
     /** @type {any[]} */
     var reads = [];
     /** @type {any} */
-    var S, lum;
+    var S, lum, T;
+    // The gain of the frame on the canvas now (shown) and of the one about to be drawn.
+    var gShown = 1, gNext = 1;
+    // The brightest field window's mean of the bare frames read in the last 0.3 s.
+    var LV = 128, lvT = new Float64Array(LV), lvV = new Float32Array(LV), lvN = 0;
     var R = {
       field: 0, concurrent: 0, n: 0, peakField: 0, peakConcurrent: 0, samples: 0, ms: 0, at: 0,
-      lag: 0, since: -Infinity, grid: [0, 0], window: [0, 0], need: 0, missed: 0, missAt: 0, low: 0,
+      lag: 0, since: -Infinity, grid: [0, 0], window: [0, 0], need: 0, missed: 0, missAt: 0,
+      bare: 0, level: 0, threats: /** @type {any} */ (null),
       cover: { drawn: 0, fed: 0, gap: 0, drawnGap: 0, slots: 0 },
     };
     // The eye's coverage: the times of the frames drawn and of the frames read, newest last, so
@@ -169,20 +201,47 @@
       nx = gw - fw + 1; ny = gh - fh + 1;
       var N = gw * gh, nw = nx * ny, ns = (gw + 1) * (gh + 1);
       S = new Float64Array(ns); lum = new Float32Array(N);
-      reads = [SWING, LOW].map(function (th) {
+      reads = [false, true].map(function (sized) {
         return {
-          cells: signals(N, th), up: new Float64Array(N).fill(-9), dn: new Float64Array(N).fill(-9),
-          SU: new Float64Array(ns), SD: new Float64Array(ns), fields: signals(nw, th),
+          sized: sized,
+          cells: signals(N, SWING), up: new Float64Array(N).fill(-9), dn: new Float64Array(N).fill(-9),
+          SU: new Float64Array(ns), SD: new Float64Array(ns), RU: new Float64Array(ns),
+          RD: new Float64Array(ns), fields: signals(nw, SWING),
           sign: new Int8Array(nw), wT: new Float64Array(nw * KEEP).fill(-9),
           sT: new Float64Array(nw * KEEP).fill(-9),
+          wZ: new Float32Array(nw * KEEP), sZ: new Float32Array(nw * KEEP),
+          wCur: new Int32Array(nw).fill(-1), sCur: new Int32Array(nw).fill(-1),
           wAt: new Uint8Array(nw), sAt: new Uint8Array(nw),
           field: 0, concurrent: 0,
         };
       });
-      last = 0;
+      // A window's changes in its last second, for each window with four or more (by either
+      // reading): their count, largest swing, newest time, mean gap and (under six) times.
+      T = { count: 0, n: new Int32Array(2 * nw), z: new Float32Array(2 * nw), tl: new Float64Array(2 * nw),
+        dT: new Float64Array(2 * nw), ts: new Float64Array(2 * nw * KEEP) };
+      last = 0; lvN = 0;
       R.grid = [gw, gh]; R.window = [fw, fh]; R.need = need;
-      R.field = R.concurrent = R.n = 0;
+      R.field = R.concurrent = R.n = R.bare = R.level = 0; R.threats = T;
       return R.grid;
+    }
+    /** Window w's changes in the second up to t (ring of times, zr their swings), as threat
+     *  T.count when there are four or more (three never cut: governed()); their count. The
+     *  times are kept only under six (six cut whenever they come). */
+    function threat(ring, zr, w, t) {
+      var c = T.count, n = 0, z = 0, first = Infinity, newest = -Infinity, from = t - 1;
+      for (var j = w * KEEP, e = j + KEEP; j < e; j++) {
+        var v = ring[j];
+        if (v <= from) continue;
+        if (v < first) first = v;
+        if (v > newest) newest = v;
+        if (zr[j] > z) z = zr[j];
+        if (n < 6) T.ts[c * KEEP + n] = v;
+        n++;
+      }
+      if (n < 4) return n;
+      T.n[c] = n; T.z[c] = z; T.tl[c] = newest; T.dT[c] = (newest - first) / (n - 1);
+      T.count = c + 1;
+      return n;
     }
     /** The transitions of window w within the second up to t (a ring of the last KEEP). */
     function within(ring, w, t) {
@@ -194,41 +253,70 @@
       var s = gw + 1;
       return T[(y + fh) * s + x + fw] - T[y * s + x + fw] - T[(y + fh) * s + x] + T[y * s + x];
     }
-    /** One reading of the frame in lum (its summed areas in S) at time t. */
+    /** One reading of the frame in lum (its summed areas in S) at time t. A sized reading keeps
+     *  each change's swing (a field's grows while it goes on; a concurrent change's is its cells'
+     *  mean), the windows of four changes or more (T) and the brightest window's level. */
     function count(q, t) {
-      var s = gw + 1, k = 0;
+      var s = gw + 1, k = 0, sized = q.sized, run = q.cells.run;
       for (var y = 0; y < gh; y++) {
-        var ru = 0, rd = 0;
+        var ru = 0, rd = 0, au = 0, ad = 0;
         for (var x = 0; x < gw; x++, k++) {
           var sw = swing(q.cells, k, lum[k]);
           if (sw > 0) q.up[k] = t; else if (sw < 0) q.dn[k] = t;
-          ru += t - q.up[k] <= SPAN ? 1 : 0; rd += t - q.dn[k] <= SPAN ? 1 : 0;
+          if (t - q.up[k] <= SPAN) { ru++; au += run[k]; }
+          if (t - q.dn[k] <= SPAN) { rd++; ad += run[k]; }
           var o = (y + 1) * s + x + 1;
           q.SU[o] = q.SU[o - s] + ru; q.SD[o] = q.SD[o - s] + rd;
+          if (sized) { q.RU[o] = q.RU[o - s] + au; q.RD[o] = q.RD[o - s] + ad; }
         }
       }
-      var most = 0, mostS = 0, area = fw * fh;
+      var most = 0, mostS = 0, area = fw * fh, lev = 0, F = q.fields;
+      if (sized) T.count = 0;
       for (var wy = 0, w = 0; wy < ny; wy++) {
         for (var wx = 0; wx < nx; wx++, w++) {
-          if (swing(q.fields, w, box(S, wx, wy) / area)) {
-            q.wT[w * KEEP + q.wAt[w]] = t; q.wAt[w] = (q.wAt[w] + 1) % KEEP;
-          }
-          var sg = box(q.SU, wx, wy) >= need ? 1 : box(q.SD, wx, wy) >= need ? -1 : 0;
+          var m = box(S, wx, wy) / area, d0 = F.dir[w];
+          if (swing(F, w, m)) {
+            var j = w * KEEP + q.wAt[w];
+            q.wT[j] = t; q.wZ[j] = F.run[w]; q.wCur[w] = j;
+            q.wAt[w] = (q.wAt[w] + 1) % KEEP;
+          } else if (F.dir[w] !== d0) q.wCur[w] = -1;
+          else if (q.wCur[w] >= 0) q.wZ[q.wCur[w]] = Math.max(q.wZ[q.wCur[w]], F.run[w]);
+          var nu = box(q.SU, wx, wy), nd = box(q.SD, wx, wy);
+          var sg = nu >= need ? 1 : nd >= need ? -1 : 0;
+          var z = !sized || !sg ? 0 : sg > 0 ? box(q.RU, wx, wy) / nu : box(q.RD, wx, wy) / nd;
           if (sg && sg !== q.sign[w]) {
             q.sign[w] = sg;
-            q.sT[w * KEEP + q.sAt[w]] = t; q.sAt[w] = (q.sAt[w] + 1) % KEEP;
+            var i = w * KEEP + q.sAt[w];
+            q.sT[i] = t; q.sZ[i] = z; q.sCur[w] = i;
+            q.sAt[w] = (q.sAt[w] + 1) % KEEP;
+          } else if (sg && q.sCur[w] >= 0) q.sZ[q.sCur[w]] = Math.max(q.sZ[q.sCur[w]], z);
+          if (sized) {
+            if (m > lev) lev = m;
+            most = Math.max(most, threat(q.wT, q.wZ, w, t));
+            mostS = Math.max(mostS, threat(q.sT, q.sZ, w, t));
+          } else {
+            most = Math.max(most, within(q.wT, w, t));
+            mostS = Math.max(mostS, within(q.sT, w, t));
           }
-          most = Math.max(most, within(q.wT, w, t));
-          mostS = Math.max(mostS, within(q.sT, w, t));
         }
       }
       q.field = most; q.concurrent = mostS;
+      if (!sized) return;
+      lvT[lvN % LV] = t; lvV[lvN % LV] = lev; lvN++;
+      var top = 0;
+      for (var b = 1; b <= Math.min(lvN, LV); b++) {
+        var e = (lvN - b) % LV;
+        if (lvT[e] < t - 0.3) break;
+        top = Math.max(top, lvV[e]);
+      }
+      R.level = top;
     }
     /** One frame drawn at time t (s), as sRGB-encoded RGBA bytes, rows in either order: `cell` x
      *  `cell` pixels a cell (each pixel made linear, then averaged: a box filter of light, as
      *  eye() below draws a cell), from column x0 of an image `stride` pixels wide (two frames
-     *  side by side); by default the grid alone. */
-    function feed(px, t, x0, stride, cell) {
+     *  side by side); by default the grid alone. `gain` is the governor's gain the frame was drawn
+     *  with (an eye keeps it beside its read); by default the gain of the frame on the canvas. */
+    function feed(px, t, x0, stride, cell, gain) {
       var from = x0 || 0, wide = stride || gw, c = cell || 1, cc = c * c;
       // A frame smaller than the grid is refused, never read past its end (a 32x24 frame fed to
       // the 64x48 grid left two thirds of it NaN, and the field reading never counted).
@@ -244,7 +332,7 @@
           lum[k] = (0.2126 * r + 0.7152 * g + 0.0722 * b) / cc;
         }
       }
-      commit(t);
+      commit(t, gain === undefined ? gShown : gain);
     }
     /** The first source pixel of each of n cells along a side of size pixels (cell c covers
      *  floor(c * size / n) up to the next cell's first): the partition eye()'s pass reads. */
@@ -271,12 +359,11 @@
           lum[k] = (0.2126 * r + 0.7152 * g + 0.0722 * b) / n;
         }
       }
-      commit(t);
+      commit(t, gShown);
     }
-    /** The frame in lum, read at time t: its signals stepped and the reading updated. */
-    function commit(t) {
+    /** lum's summed areas, into S. */
+    function sums() {
       var s = gw + 1;
-      last = t;
       for (var y = 0, k = 0; y < gh; y++) {
         var row = 0;
         for (var x = 0; x < gw; x++, k++) {
@@ -284,11 +371,23 @@
           S[(y + 1) * s + x + 1] = S[y * s + x + 1] + row;
         }
       }
+    }
+    /** The frame in lum, drawn with gain g and read at time t: its signals stepped and the
+     *  reading updated. */
+    function commit(t, g) {
+      last = t;
+      sums();
       count(reads[0], t);
       R.field = reads[0].field / 2; R.concurrent = reads[0].concurrent / 2;
       R.n = Math.max(reads[0].field, reads[0].concurrent);
+      // The bare picture: a gain scales a frame's encoded colour, so each cell's encoded light
+      // over the gain is the light it had before (exact for a cell of one colour; 8 bits a cell).
+      if (g < 0.999) {
+        for (var k = 0; k < lum.length; k++) lum[k] = lin(Math.min(1, enc(lum[k]) / g));
+        sums();
+      }
       count(reads[1], t);
-      R.low = Math.max(reads[1].field, reads[1].concurrent);
+      R.bare = Math.max(reads[1].field, reads[1].concurrent);
       R.peakField = Math.max(R.peakField, R.field);
       R.peakConcurrent = Math.max(R.peakConcurrent, R.concurrent);
       R.samples += 1; R.at = t;
@@ -320,6 +419,11 @@
       watch: function (/** @type {number} */ t) { R.since = t; R.lag = 0; },
       /** A reader's cost of one sample in ms (the read back and feed()), averaged. */
       cost: function (/** @type {number} */ ms) { R.ms = R.ms ? R.ms * 0.95 + ms * 0.05 : ms; },
+      /** The governor's gain for the frame about to be drawn: the one on the canvas now was drawn
+       *  with the gain given before it. */
+      gain: function (/** @type {number} */ g) { gShown = gNext; gNext = g; },
+      /** The gain of the frame on the canvas now (an eye keeps it beside its read). */
+      shown: function () { return gShown; },
       /** Forgets the peaks (a test reads the most since it last asked). */
       reset: function () { R.peakField = R.peakConcurrent = 0; },
       /** Forgets every signal and transition: the next layout() lays the grid out afresh, and
@@ -328,8 +432,42 @@
     };
   }
 
-  // The governor's gains of the last frames, 1 s and more at 240 fps.
-  var GAINS = 512;
+  /**
+   * The output gain the governor needs before its next frame is drawn (now, dt in s; gain the
+   * present one), from the bare picture's windows of four changes or more (G.threats): a window
+   * cuts when its count one frame from now reaches six (three flashes), and always at six read.
+   * One frame from now it holds the changes read that are still inside that second, the ones its
+   * pace (the mean gap from its first change to its newest) puts on screen since the newest frame
+   * read (at most one a frame), and one more if the cut itself would darken the brightest recent
+   * frame by WCAG's swing. The cut is sized by the window's largest swing (CUT). 1 when nothing
+   * cuts.
+   */
+  function governed(/** @type {any} */ G, /** @type {number} */ now, /** @type {number} */ dt,
+    /** @type {number} */ gain) {
+    var T = G.threats, target = 1, until = now + 1.5 * dt;
+    if (!T) return 1;
+    for (var i = 0; i < T.count && target > FLOOR; i++) {
+      var n = T.n[i], kept = n, ahead = 0, dT = T.dT[i];
+      if (n < 6 && dT > 0) {
+        kept = 0;
+        for (var j = 0; j < n; j++) if (T.ts[i * KEEP + j] > until - 1) kept++;
+        for (var k = 1; k < 20; k++) {
+          var x = T.tl[i] + k * dT;
+          if (x > until) break;
+          if (x > G.at) ahead++;
+        }
+        ahead = Math.min(ahead, Math.ceil((until - G.at) / dt));
+      }
+      if (n < 6 && kept + ahead + 1 < 6) continue;
+      var g = CUT[Math.min(1000, Math.ceil(T.z[i] * 1000))];
+      if (g >= target) continue;
+      var L = enc(Math.min(1, Math.max(G.level, T.z[i])));
+      var step = lin(L * gain) - lin(L * g) >= SWING ? 1 : 0;
+      if (n >= 6 || kept + ahead + step >= 6) target = g;
+    }
+    return target;
+  }
+
   function create() {
     var st = {
       fast: /** @type {Record<string, number>} */ ({}), long: /** @type {Record<string, number>} */ ({}),
@@ -337,20 +475,11 @@
       dyn: 0, punch: 0, latched: -10, snap: 0, snapAt: -10, shimmer: 0, shimAt: -10,
       section: -1, variant: 0, prevVariant: 0,
       glints: /** @type {number[]} */ ([]), shimGain: 1, rate: 1, lastPunch: 0,
-      heard: 0, silent: 0, peak: 0, depth: 1, shown: 0.4, easing: false, gain: 1, cutFor: 0, low: 0, share: 1,
-      watch: -1, drawnAt: -1, blind: false, wary: 0, missSeen: 0,
-      gains: new Float32Array(GAINS), gainT: new Float64Array(GAINS), gainN: 0,
+      heard: 0, silent: 0, peak: 0, depth: 1, shown: 0.4, easing: false, gain: 1, share: 1,
+      watch: -1, drawnAt: -1, blind: false, missSeen: 0,
       bands: /** @type {Float32Array | null} */ (null),
     };
     var gauge = meter();
-    /** The gain the frame drawn at t was dimmed by (the newest drawn at or before it). */
-    function gainAt(/** @type {number} */ t) {
-      for (var k = 1; k <= Math.min(st.gainN, GAINS); k++) {
-        var j = (st.gainN - k) % GAINS;
-        if (st.gainT[j] <= t) return st.gains[j];
-      }
-      return st.gainN ? st.gains[(st.gainN - Math.min(st.gainN, GAINS)) % GAINS] : st.gain;
-    }
     REL.forEach(function (r) { st.fast[r[0]] = 0; st.long[r[0]] = 0; });
     /** @type {SonicVizMap} */
     var M = {
@@ -427,49 +556,17 @@
       else if (n <= 4) st.depth = Math.min(1, st.depth + dt / 2);
       // What still flashes once the depth is down is the mode's own light and motion (choir's
       // cloud, chrome's highlights, tidal's terrain): there the output gain dims the whole
-      // picture, 0.6 a second at most (a swing of 0.1 in 167 ms), to 0.35 at the least, and
-      // comes back at 0.15 a second. Dimmed only once the depth was at 0, choir and chrome
-      // still flashed 4 and 3.5 times a second (the depth came back between the cuts).
-      // "Still" is a transition counted after the cut (the count rose above its least since), or
-      // six within a second that lies wholly after it: dimmed on the count alone, the second of
-      // transitions that made the cut dimmed every governed picture, and prism, which only
-      // flashed until its swing was cut, was darker when loud than when quiet (0.08-0.16 against
-      // 0.05-0.10 of median luminance; 0.24-0.42 against 0.09-0.12 on main, 2026-11-29).
-      if (st.depth < 0.5) {
-        st.low = st.cutFor > 0 ? Math.min(st.low, n) : n;
-        st.cutFor += dt;
-      } else st.cutFor = 0;
-      var still = st.cutFor > 0 && n >= 6 && (n > st.low || st.cutFor > 1);
-      // At the limit the gain is cut at once, as blind cuts it: waited for until the depth's cut
-      // proved not enough (`still`, 0.75 s) and then lowered at 0.6 a second, a strobe the eye
-      // saw was safe only after 1.85 s, and about five full flashes a second got through at its
-      // onset and after every change of mode (a review, 2026-12-01).
-      // Wary (below), the cut comes a transition earlier: a strobe going on through a change of
-      // mode reached the next picture at full gain, and at a capped 30 fps, the eye's reads a
-      // frame or two behind, 3.5 flashes got through in its first second.
-      if (n >= (st.wary > 0 ? 5 : 6) && st.gain > 0.35) { st.gain = 0.35; still = true; }
-      // Wary for 10 s after a picture flashed at the limit: its gain comes back only after a
-      // second with no transition at all, and the first two transitions on the way back dim it
-      // again. Coming back as soon as four or fewer remained, a strobing picture dimmed to 0.35
-      // climbed straight back over WCAG's swing and the canvas read 4 flashes a second at a gain
-      // of 0.35-0.4 (liquid with a 5 Hz strobe, 2026-12-01). A change of mode keeps it.
-      // Wary, the gain returns through a late meter (CI's software GPU reads a frame 0.67 s after
-      // it was drawn) only as far as the meter has seen: a strobe dimmed under WCAG's swing reads
-      // nothing at 0.1, so a second later the gain came back, crossed the swing, and flashed 4
-      // times in the second the meter took to learn it (a 6.5 Hz strobe, 2026-12-03). So, wary:
-      // the picture is still held while its dimmed frames swing 0.08 or more six times a second
-      // (the swing it would have 10% brighter, 0.08 x 1.1^2.2 = 0.098), the gain returns only
-      // after a second with no such swing, and to at most 1.1 times the gain of the newest frame
-      // the meter has read. With a meter a frame behind that bound is never reached.
-      var low = st.blind || missed ? 6 : G.low;
-      if (still || (st.wary > 0 && low >= 6)) st.wary = 10;
-      else st.wary = Math.max(0, st.wary - dt);
-      var again = st.wary > 0 && st.gain < 1 && n >= 2;
-      if (still || again) st.gain = Math.max(0.35, st.gain - 0.6 * dt);
-      else if (st.wary > 0 ? low <= 0 : n <= 4) {
-        st.gain = Math.max(st.gain, Math.min(1, st.gain + 0.15 * dt, st.wary > 0 ? 1.1 * gainAt(G.at) : 1));
-      }
-      st.gains[st.gainN % GAINS] = st.gain; st.gainT[st.gainN % GAINS] = a.t || 0; st.gainN++;
+      // picture. It reads the bare picture (each frame read with the gain it was drawn with taken
+      // back off), so it never counts its own dimming and needs no wary hold to keep from coming
+      // back into a strobe it has dimmed below the swing. It cuts a frame early, by each window's
+      // pace (governed() above), and only as deep as the window's swing needs. Main's cut at six
+      // counted on the screen acted a change late: chroma, holo, kaleido and tower read 3.5-4
+      // flashes a second at 44 fps; cut at five instead, calm pictures were dimmed under 0.5 for
+      // 24-46% of the time (2026-12-04). It comes back at 0.15 a second once nothing cuts.
+      var target = st.blind || missed ? FLOOR : governed(G, typeof a.t === 'number' ? a.t : G.at, dt, st.gain);
+      if (target < st.gain) st.gain = target;
+      else if (target >= 1) st.gain = Math.min(1, st.gain + 0.15 * dt);
+      gauge.gain(st.gain);
       M.gain = st.gain;
       var D = st.depth;
       REL.forEach(function (r) {
@@ -642,9 +739,8 @@
         // A blind picture keeps its cut through a change of mode (the auto-cycle's too) until
         // reads come again.
         if (st.blind) return;
-        // wary (a picture flashed at the limit within the last 10 s) is kept: the next picture
-        // starts at full gain and is cut at once if it reaches the limit too.
-        st.depth = 1; st.gain = 1; st.cutFor = 0; st.share = 1; st.watch = -1;
+        // The next picture starts at full gain and is cut as soon as its own pace says so.
+        st.depth = 1; st.gain = 1; st.share = 1; st.watch = -1;
       },
     };
   }
@@ -734,7 +830,7 @@
       flip: gl.getUniformLocation(prog, 'uFlip') };
     var MAX = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
     /** @type {any} */
-    var E = { w: 0, h: 0, sw: 0, sh: 0, half: 0, t: [0, 0], src: null, srcFb: null,
+    var E = { w: 0, h: 0, sw: 0, sh: 0, half: 0, t: [0, 0], g: [1, 1], src: null, srcFb: null,
       pair: null, two: null, queue: [], free: [], gridOk: false, srcOk: false };
     /** Whether the framebuffer bound to FRAMEBUFFER is complete. */
     function complete() { return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; }
@@ -754,7 +850,7 @@
     }
     /** A new slot of the readback ring: a pixel pack buffer and its bytes, a pair of frames. */
     function slot() {
-      return { buf: gl.createBuffer(), fence: null, t: [0, 0], px: new Uint8Array(E.w * E.h * 8) };
+      return { buf: gl.createBuffer(), fence: null, t: [0, 0], g: [1, 1], px: new Uint8Array(E.w * E.h * 8) };
     }
     /** @param {number} w @param {number} h the source's pixels */
     function source(w, h) {
@@ -804,8 +900,8 @@
         gl.deleteSync(done.fence);
         done.fence = null;
         E.free.push(done);
-        meter.feed(done.px, done.t[0], 0, w * 2);
-        meter.feed(done.px, done.t[1], w, w * 2);
+        meter.feed(done.px, done.t[0], 0, w * 2, 1, done.g[0]);
+        meter.feed(done.px, done.t[1], w, w * 2, 1, done.g[1]);
         meter.late(now, done.t[0]);
       }
       gl.bindBuffer(PACK, null);
@@ -825,7 +921,9 @@
       gl.uniform1i(U.x0, E.half * w);
       gl.uniform1i(U.flip, flip ? 1 : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      E.t[E.half] = now;
+      // The frame read is the one on the canvas, drawn with the gain shown(): kept with it, so a
+      // read that comes back late is still read with its own gain.
+      E.t[E.half] = now; E.g[E.half] = meter.shown();
       meter.drew(now, E.queue.length + E.free.length);
       E.half ^= 1;
       if (E.half === 0) {
@@ -840,7 +938,7 @@
           gl.bufferData(PACK, w * h * 8, gl.STREAM_READ);
           gl.readPixels(0, 0, w * 2, h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
           sl.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-          sl.t[0] = E.t[0]; sl.t[1] = E.t[1];
+          sl.t[0] = E.t[0]; sl.t[1] = E.t[1]; sl.g[0] = E.g[0]; sl.g[1] = E.g[1];
           E.queue.push(sl);
           gl.bindBuffer(PACK, null);
         } else {
