@@ -1130,12 +1130,14 @@
           last.dispose();
         }
         b = target(ctx, W, H, false, true);
+        // On the first make, draw the copy once (black into b, which the first frame overwrites),
+        // so its shader is compiled now and not on the first scale step, when frames are slow.
+        if (!last) {
+          copy.u.uTex.value = a.texture;
+          copy.render(b);
+        }
       }
       make(ctx.w, ctx.h);
-      // Draw the copy once now, so its shader is compiled here and not on the first scale step,
-      // when frames are already slow. b is overwritten by the first frame.
-      copy.u.uTex.value = a.texture;
-      copy.render(b);
       return {
         frame: function () {
           w.u.uPrev.value = a.texture;
