@@ -1,0 +1,20 @@
+id: "I0001"
+milestone: the-visualiser-is-safe-and-checked-on-every-device
+title: "The cinema glow follows the flash governor"
+slug: "cinema-glow-follows-the-flash-governor"
+priority: "p1"
+profile: "implementation"
+objective: "static/js/visualizer.js glow() sets --viz-kick from the raw A.kick, so the glow around the video pulses on every kick even while the flash governor holds the picture down. Scale it by the governor's gain (or hold it at 0 while the governor cuts), and add a smoke check that the glow's pulse falls when the governor cuts."
+why: "Flash safety is block first (owner order 2026-11-30): a light on the page that bypasses the governor can flash where the picture cannot."
+scope:
+  - "static/js/visualizer.js"
+  - "test/e2e/smoke.cjs"
+depends_on: []
+acceptance_criteria:
+  - "With the governor cutting (gain under 1), --viz-kick on #player-panel is scaled by that gain; a smoke check proves it and fails on the old code."
+  - "Every changed line is run by the tests (scripts/coverage.mjs)."
+validation:
+  - "bash scripts/verify.sh"
+evidence_required:
+  - "verified"
+created_at: "2026-12-04"

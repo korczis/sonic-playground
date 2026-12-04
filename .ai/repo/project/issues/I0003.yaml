@@ -1,0 +1,19 @@
+id: "I0003"
+milestone: the-visualiser-is-safe-and-checked-on-every-device
+title: "The production checks live in the repository"
+slug: "production-checks-live-in-the-repository"
+priority: "p2"
+profile: "implementation"
+objective: "The checks run against production after each safety deploy (final.cjs: the served withheld map equals the commit's, every offered mode opens itself, every withheld one its safe target, the HUD opens and closes; safety.cjs; firstconn.cjs) exist only in a session's temporary folder. Move them into test/e2e and run them in the Verify production job."
+why: "A check that lives in a temporary folder is lost when the folder is wiped (2026-12-03) and is run only when a session remembers it."
+scope:
+  - "test/e2e/production.cjs"
+  - ".github/workflows"
+depends_on: []
+acceptance_criteria:
+  - "Verify production runs the production checks on every deploy and fails when the served withheld map differs from the deployed commit's data/visualizer.json."
+validation:
+  - "bash scripts/verify.sh"
+evidence_required:
+  - "verified"
+created_at: "2026-12-04"
