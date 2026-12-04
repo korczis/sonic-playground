@@ -3858,7 +3858,8 @@ async function shot(page, name) {
       let y = 0;
       for (let i = 0; i < d.length; i += 4) y += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
       const st = document.querySelector('[data-viz-video-status]');
-      out.push({ t: performance.now() - t0, op: v[0] || '', a: Number(v[1] || 0), y: y / (d.length / 4),
+      const m = window.SonicVisualizer.map();
+      out.push({ t: performance.now() - t0, op: v[0] || '', a: Number(v[1] || 0), y: y / (d.length / 4), g: m ? m.gain : 1,
         clip: Number(JSON.parse(st.getAttribute('data-i18n-vars') || '{}').index || 0) });
       if (performance.now() - t0 < span) requestAnimationFrame(tick); else done(out);
     };
@@ -3869,14 +3870,25 @@ async function shot(page, name) {
   // than 50 ms apart cannot tell a cut from the slew (a cut of 0.2 fits the slew of 250 ms at
   // 4 fps), so a reading with such a gap is a note, never a pass; within 50 ms the allowance is
   // at most 0.125 and a cut of 0.2 fails.
+  // The light is judged before the flash governor: its gain scales the whole picture, the video
+  // with it, and it cuts at once by design (block first), so a cut inside the window would step
+  // the light with the clip's fade smooth. The light over the gain is the picture's own; a step in
+  // which the gain moved is the governor's, counted on every run here and not judged. The cut itself is tracked
+  // elsewhere: its own darkening adds half a flash (exposure-2026-12-04 REPORT.md, "Why it goes
+  // over"), and a ramped cut is on the governor design's list for its browser trial.
   const lightJudge = (rs) => {
-    const pairs = rs.slice(1).map((r, i) => ({ t: Math.round(r.t), a: r.a, dt: r.t - rs[i].t, dy: Math.abs(r.y - rs[i].y) }));
+    const own = (r) => r.y / Math.max(0.05, r.g == null ? 1 : r.g);
+    const steps = rs.slice(1).map((r, i) => ({ t: Math.round(r.t), a: r.a, dt: r.t - rs[i].t, dy: Math.abs(own(r) - own(rs[i])),
+      cut: r.g != null && Math.abs(r.g - rs[i].g) > 0.02 }));
+    const pairs = steps.filter((q) => !q.cut);
     const worst = pairs.reduce((m, q) => (q.dy - 1.5 * q.dt / 1000 > m.x ? { ...q, x: q.dy - 1.5 * q.dt / 1000 } : m),
       { x: -1, dy: 0, dt: 0, t: 0, a: 0 });
-    const gap = Math.max(0, ...pairs.map((q) => q.dt));
+    const gap = Math.max(0, ...steps.map((q) => q.dt));
+    const cuts = steps.length - pairs.length;
     return { worst, n: pairs.length, ok: pairs.length > 0 && worst.x < 0.05,
       unless: gap > 50 ? `a sample gap of ${Math.round(gap)} ms is too long to tell a cut from the slew` : '',
-      says: `${worst.dy.toFixed(3)} in ${Math.round(worst.dt)} ms at ${worst.t} ms, amount ${worst.a}, ${pairs.length} steps` };
+      says: `${worst.dy.toFixed(3)} in ${Math.round(worst.dt)} ms at ${worst.t} ms, amount ${worst.a}, ${pairs.length} steps`
+        + `, ${cuts} step(s) with the governor's gain moving not judged` };
   };
   /** The brightest channel of the whole picture, at its full resolution (0 is no light at all). */
   const brightest = (page) => page.evaluate(() => {
@@ -3921,6 +3933,7 @@ async function shot(page, name) {
     await page.goto(at(''), { waitUntil: 'load' });
     const sel = '[data-visualizer-stage] canvas';
     await page.evaluate(() => { window.SonicVisualizer.open('liquid'); window.SonicVisualizer.cycle(false); });
+    const openedAt = Date.now();
     await page.waitForFunction(() => !!window.SonicVizGL && window.SonicVisualizer.engine() === 'gl', null, { timeout: 15000 }).catch(() => {});
     await page.waitForTimeout(1200);
     const none = await page.evaluate(() => ({ kind: window.SonicVizVideo.kind(), layer: window.SonicVizVideo.layer(), overlay: window.SonicVizVideo.overlay(),
@@ -3946,6 +3959,9 @@ async function shot(page, name) {
     // 4 s long: picked again, the white one has just started.
     await page.mouse.move(70, 70);
     await page.evaluate(() => { window.SonicVizVideo.music(0); window.SonicVizVideo.amount(1); });
+    // Judged on liquid settled, 6 s after it opened: its first 4 s or so step its own light down
+    // about 0.09 in one frame every half second at 44 fps (see the camera's change below).
+    await page.waitForTimeout(Math.max(0, 6000 - (Date.now() - openedAt)));
     await pickClips(page, [CLIP.white, CLIP.black]);
     await blendAt(page, 'screen', 1);
     const fading = rampOf(page, 2500);
@@ -4075,6 +4091,7 @@ async function shot(page, name) {
     });
     check(atOnce, 'viz video: on a p5 picture the next clip comes at once');
     await page.evaluate(() => window.SonicVisualizer.set('liquid'));
+    const liquidAt = Date.now();
     // A camera (Chrome's fake device): asked on a click, chosen among the cameras the browser names.
     await showViz(page);
     await vizClick(page, '#visualizer-full [data-viz-video-input="camera"]');
@@ -4094,15 +4111,27 @@ async function shot(page, name) {
     await pickClips(page, [CLIP.white]);
     await page.evaluate(() => { window.SonicVizVideo.blend('screen'); window.SonicVizVideo.music(0); window.SonicVizVideo.amount(1); });
     await blendAt(page, 'screen', 1);
+    // liquid's own light drops about 0.09 in one frame every half second for its first 4 s or so
+    // at 44 fps (alone, no video: steps at 3.0, 3.5 and 4.0 s after it opened, none after;
+    // feature/club-integration, 2026-12-04). The handoff is judged on the settled picture, 6 s in,
+    // so a drop of the picture is not read as a cut of the clip.
+    await page.waitForTimeout(Math.max(0, 6000 - (Date.now() - liquidAt)));
     const across = rampOf(page, 2500);
     await page.evaluate(() => { window.SonicVizVideo.stop(); document.querySelector('[data-viz-camera]').click(); });
     const handed = await across;
     const handedFps = handed.length / 2.5;
     const handedLight = lightJudge(handed);
     const gone = handed.findIndex((r) => r.a <= 0.002);
-    console.log(`viz video: the light from "No video" to a camera, every sixth sample: ${handed.filter((r, i) => i % 6 === 0).map((r) => `${Math.round(r.t)}ms a${r.a.toFixed(2)} y${r.y.toFixed(3)}`).join(', ')}`);
+    console.log(`viz video: the light from "No video" to a camera, every sixth sample: ${handed.filter((r, i) => i % 6 === 0).map((r) => `${Math.round(r.t)}ms a${r.a.toFixed(2)} y${r.y.toFixed(3)} g${r.g.toFixed(2)}`).join(', ')}`);
     check(gone > 0 && handed.slice(0, gone).every((r, i) => i === 0 || r.a <= handed[i - 1].a + 0.002) && handed.slice(gone).some((r) => r.a > 0.5),
       `viz video: from "No video" to a camera the old frame fades out before the camera comes in (${handed.filter((r, i) => i % 6 === 0).map((r) => r.a.toFixed(2)).join(' ')})`);
+    // Every sample within 120 ms of the worst step, when it is too steep: the amount column tells
+    // the clip's fade (smooth at the slew) from a frame swapped under it or the picture's own light.
+    if (!handedLight.ok) {
+      console.log(`viz video: the light from "No video" to a camera around ${handedLight.worst.t} ms: ${handed
+        .filter((r) => Math.abs(r.t - handedLight.worst.t) <= 120)
+        .map((r) => `${Math.round(r.t)}ms a${r.a.toFixed(3)} y${r.y.toFixed(3)} g${r.g.toFixed(2)}`).join(', ')}`);
+    }
     await judgeAtRate(page, { fps: handedFps, unless: handedLight.unless, ok: handedLight.ok,
       said: `viz video: from "No video" to a camera no sample jumps in light (${handedLight.says}, ${Math.round(handedFps)} fps)` });
     await page.waitForFunction(() => window.SonicVizVideo.kind() === 'camera' && !!window.SonicVizVideo.layer(), null, { timeout: 8000 }).catch(() => {});
@@ -4278,7 +4307,14 @@ async function shot(page, name) {
         saved: JSON.parse(localStorage.getItem('sonic.visualizer.video')).overlay, url: [...new URL(location.href).searchParams.keys()],
         said: document.querySelector('#visualizer-full [data-viz-live]').textContent === window.Sonic.t('viz.video.overlay_on') };
     });
-    const lit = await page.evaluate(litShare, '#viz-player-overlay canvas');
+    // liquid opened 0.6 s before: its first seconds can be dark all over at 44 fps (lit 0 in 3 of
+    // about 20 runs, feature/club-integration 2026-12-04). The overlay shows the picture once the
+    // picture has light; one that never lights within 6 s still fails.
+    let lit = 0;
+    for (const until = Date.now() + 6000; !(lit > 0) && Date.now() < until;) {
+      lit = await page.evaluate(litShare, '#viz-player-overlay canvas');
+      if (!(lit > 0)) await page.waitForTimeout(200);
+    }
     check(on.on && on.attr === 'on' && on.fits && on.pointer === 'none' && on.blend === 'screen' && on.opacity > 0 && on.usable && lit > 0 && on.said,
       `viz overlay: Y lays the picture over the playing video, the player still usable (${JSON.stringify(on)}, lit ${lit})`);
     check(on.saved === true && !on.url.some((k) => /overlay/.test(k)), `viz overlay: remembered, never written into the link (${JSON.stringify(on.url)})`);
