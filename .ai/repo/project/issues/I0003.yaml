@@ -17,3 +17,8 @@ validation:
 evidence_required:
   - "verified"
 created_at: "2026-12-04"
+started_at: 2026-12-04T15:31:29Z
+started_event: sha256:839e36d0c136ad8ed18439589bbbd7b50392ee384a2e3128b2620672cfa193fc
+updated_at: 2026-12-04T15:31:30Z
+verified_at: 2026-12-04T15:31:30Z
+verified_event: sha256:6a3fbe668dad97dfaf79b9078bcf4597b02fdd90655becd6c14bbfc3962e208f

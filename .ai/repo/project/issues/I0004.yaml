@@ -4,6 +4,8 @@ title: "The analysis' cost per frame is checked on CI"
 slug: "analysis-cost-is-checked-on-ci"
 priority: "p3"
 profile: "implementation"
+cancelled: true
+current_state: "Cancelled on 2026-12-04 by the session that wrote it: its premise was wrong. test/e2e/smoke.cjs already judges the analysis' median cost per frame against a 2 ms bar (check 'a frame's analysis costs little'), and that check failed the Pages run of 45317561 (47352817291, 2.344 ms at about 16 fps). The cost is fixed at its source on fix/analysis-cost. Undo: remove cancelled and current_state."
 objective: "Since 24f9f4d7 the section analysis reads every window between slow frames: about 1.0-1.5 ms a frame on CI, 2.4-3.2 ms at CPU/6. The smoke records the cost (a.cost) and judges nothing. Report it per frame rate and fail when the median at CI's rate passes a declared bar."
 why: "Fix B's commit named the risk that a slower runner crosses 2 ms; nothing would notice."
 scope:
