@@ -1,0 +1,21 @@
+id: "I0007"
+milestone: the-visualiser-is-safe-and-checked-on-every-device
+title: "Inter is served, and its fallback does not shift the layout"
+slug: "inter-is-served-without-layout-shift"
+priority: "p3"
+profile: "implementation"
+objective: "styles/app.css:27-28 names 'Inter' first, but no @font-face, no woff2 file and no size-adjust or ascent-override exist, so every reader sees a system fallback and the text reflows if Inter is ever installed locally. Self-host Inter as woff2 (OFL) with font-display swap and a preload, and add a metric-matched fallback face (size-adjust, ascent-override over a local Arial) so the swap does not shift the layout."
+why: "Handover follow-up of 2026-12-03 (Verdana CLS and Inter woff2): the design names a font the site never serves."
+scope:
+  - "styles/app.css"
+  - "static/fonts"
+  - "templates/base.html"
+  - "static/css/app.css"
+depends_on: []
+acceptance_criteria:
+  - "A browser check reads document.fonts: Inter is loaded on the home page in en and cs; the cumulative layout shift of the home page stays under 0.1."
+validation:
+  - "bash scripts/verify.sh"
+evidence_required:
+  - "verified"
+created_at: "2026-12-04"

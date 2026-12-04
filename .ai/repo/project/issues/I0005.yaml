@@ -1,0 +1,21 @@
+id: "I0005"
+milestone: the-visualiser-is-safe-and-checked-on-every-device
+title: "A short hitch dims the picture for a moment, not for 4 s"
+slug: "short-hitch-recovers-fast"
+priority: "p2"
+profile: "implementation"
+objective: "static/js/viz-map.js:412 reads any gap over 0.25 s past the lag as blind: depth 0, gain 0.35, the 10 s wary state, then the gain climbs back at 0.15 a second, about 4.3 s of dim picture after a single garbage-collection hitch or a mode switch on a slow device (comment at 416-417: accepted as the price of failing closed). Keep the cut at once, but when reads resume with no missed frame and no flash read, let the gain come back within about 1 s instead of entering the wary state."
+why: "Handover follow-up of 2026-12-03 (governor blind cut on slow devices; a 0.25 s GC hitch dims the picture for about 4.3 s): the picture stops answering the music after every switch at low frame rates. Flash safety stays block first: the cut itself does not change."
+scope:
+  - "static/js/viz-map.js"
+  - "test/e2e/smoke.cjs"
+depends_on: []
+acceptance_criteria:
+  - "A browser check holds the frame loop for 0.3 s with a calm picture: the gain is cut at once and back over 0.9 within 1.5 s; a picture read flashing still keeps the wary state (the existing governor checks pass unchanged)."
+  - "Agreed with the owner of the flash governor work (sonic-playground-51, feature/governor-strobe-aware) before it starts: same file, same rule viz-flash-safe."
+  - "Every changed line is run by the tests (scripts/coverage.mjs)."
+validation:
+  - "bash scripts/verify.sh"
+evidence_required:
+  - "verified"
+created_at: "2026-12-04"

@@ -1,0 +1,19 @@
+id: "I0006"
+milestone: the-visualiser-is-safe-and-checked-on-every-device
+title: "The source and tab-capture checks hold at low frame rates"
+slug: "source-checks-hold-at-low-frame-rates"
+priority: "p2"
+profile: "implementation"
+objective: "test/e2e/smoke.cjs: at SMOKE_FPS 20, 15 and 4 the 'visualiser sources' and 'tab capture' checks (around 1751-1995) fail on main: vizClick (798-816) does not confirm the device chip took, and JSON.parse(localStorage.getItem('sonic.visualizer')).device (1776, 1797, 1826) throws a TypeError when nothing was saved. Make vizClick wait for the chip's aria-checked and retry once, read the saved device null-safely, and judge what depends on the frame rate with judgeAtRate."
+why: "CI runners draw at 12-44 fps; a check that throws at a low rate fails a deploy for the test's sake, not the site's (handover follow-up of 2026-12-03)."
+scope:
+  - "test/e2e/smoke.cjs"
+depends_on: []
+acceptance_criteria:
+  - "SMOKE_FPS=20 and SMOKE_FPS=4 runs of the 'visualiser sources' and 'tab capture' parts throw no TypeError; each check passes or is reported under its rate, never thrown."
+  - "At full rate every one of those checks is judged as before (no check loosened at full rate)."
+validation:
+  - "bash scripts/verify.sh"
+evidence_required:
+  - "verified"
+created_at: "2026-12-04"
