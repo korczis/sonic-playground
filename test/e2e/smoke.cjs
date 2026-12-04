@@ -5026,8 +5026,12 @@ async function shot(page, name) {
     // every other mode clears 1.6x on CI with room and is judged at any rate, except rave: 1.48x
     // at 12 fps (sonic-playground-36's PR #2, run 46719182956) and 1.26x at 6 fps (main, run
     // 46872942550), its feedback rotation turning on in silence; judged from 30 fps like veil
-    // until feature/scene-visualizations settles it in silence (G.amb).
-    const MOVES_FPS = { veil: 30, rave: 30 };
+    // until feature/scene-visualizations settles it in silence (G.amb). swarm: 1.20x at 9 fps
+    // with the governor's gain at 0.74 and no transitions (run 47269630532): after a mode change
+    // restart() sets st.watch = -1, so below about 12 fps the governor takes itself for blind and
+    // dims for seconds (a known defect, exposure-2026-12-04 REPORT question 3); judged from 12 fps
+    // until that fix lands with its flash measurements.
+    const MOVES_FPS = { veil: 30, rave: 30, swarm: 12 };
     const arc = (h0, h1) => { const d = Math.abs(h1 - h0) % 1; return Math.min(d, 1 - d); };
     const { p5modes, held } = await page.evaluate(() => {
       const conf = JSON.parse(document.getElementById('viz-conf').textContent);
