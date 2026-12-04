@@ -71,7 +71,8 @@
     power: new Float32Array(0),
     // The pitch: a longer window, its bins from 80 Hz to 5 kHz (ca..cz) and their width in Hz.
     pitch: /** @type {AnalyserNode | null} */ (null),
-    cfreq: new Float32Array(0), ca: 1, cz: 2, chz: 1,
+    span: /** @type {AnalyserNode | null} */ (null),
+    long: new Float32Array(0), cfreq: new Float32Array(0), ca: 1, cz: 2, chz: 1,
     // The two channels, K-weighted: balance, width and loudness.
     left: /** @type {AnalyserNode | null} */ (null),
     right: /** @type {AnalyserNode | null} */ (null),
@@ -166,6 +167,10 @@
     // The structure: the rows, the row being summed, the novelty's usual level, the last section.
     st: { ring: new Float32Array(ROW * ROWS), sum: new Float32Array(ROW), n: 0, at: -10, i: 0,
       filled: 0, sectionAt: -10 },
+    // The structure's spectrum between slow frames (between).
+    gap: { on: false, bands: new Float32Array(BANDS), brightness: 0, ceil: -30,
+      db: new Float32Array(BANDS), power: new Float64Array(1024), re: new Float64Array(2048),
+      im: new Float64Array(2048) },
     phRow: new Float64Array(6),
     ph: { n: 0, since: -10, mean: new Float64Array(6), m2: new Float64Array(6), up: new Float64Array(6),
       upMin: new Float64Array(6), down: new Float64Array(6), downMax: new Float64Array(6) },
@@ -199,7 +204,7 @@
     audio.src = null;
     if (audio.ctx && audio.ctx.state === 'running') audio.ctx.suspend();
     audio.stream = null;
-    audio.analyser = audio.pitch = audio.left = audio.right = null;
+    audio.analyser = audio.pitch = audio.span = audio.left = audio.right = null;
     audio.kind = 'clock';
     audio.device = null;
     dsp.steady = 0;
@@ -282,6 +287,13 @@
       pa.smoothingTimeConstant = 0;
       src.connect(pa);
       audio.pitch = pa;
+      // The last 680 ms as they are (the most an analyser keeps), for the structure's windows
+      // between slow frames.
+      var span = ctx.createAnalyser();
+      span.fftSize = 32768;
+      src.connect(span);
+      audio.span = span;
+      audio.long = new Float32Array(span.fftSize);
       audio.chz = ctx.sampleRate / pa.fftSize;
       audio.ca = Math.round(80 / audio.chz);
       audio.cz = Math.round(5000 / audio.chz);
@@ -882,6 +894,86 @@
     if (dsp.beatN === dsp.down && A.bpm) { A.downbeat = reduced ? 0.35 : 1; dsp.downLast = t; }
   }
 
+  // The bands and the brightness the structure reads. Frames further apart than the spectrum's
+  // window (43 ms at 48 kHz) leave sound unheard between them, and which beats a row hears is
+  // chance: an uneven 8-18 fps counted sections in a steady groove. There the spectrum is the mean
+  // of windows spread over all the sound since the last frame (up to 680 ms); at a faster
+  // rate it is the frame's own.
+  /** @param {number} dt */
+  function between(dt) {
+    var g = dsp.gap, rate = /** @type {AudioContext} */ (audio.ctx).sampleRate;
+    var n = audio.time.length, half = n / 2, k, i;
+    if (dsp.step <= n / rate) { g.on = false; return A; }
+    if (!g.on) {
+      g.bands.set(A.bands); g.brightness = A.brightness; g.ceil = dsp.ceil; g.on = true;
+    }
+    var x = audio.long, pw = g.power;
+    /** @type {AnalyserNode} */ (audio.span).getFloatTimeDomainData(x);
+    // At most 16 windows, at least 11 ms apart, spread over the gap: the cost of a slow device's
+    // frame stays bounded (a 4 fps frame reads 16 windows, not 24).
+    var gap = Math.min(x.length - n, Math.floor(dt * rate));
+    var reads = 1 + Math.min(15, Math.floor(gap / (n / 4)));
+    var hop = reads > 1 ? Math.floor(gap / (reads - 1)) : 0;
+    pw.fill(0);
+    for (var r = 0; r < reads; r++) {
+      var from = x.length - n - r * hop;
+      for (i = 0; i < n; i++) { g.re[i] = x[from + i] * WINDOW[i]; g.im[i] = 0; }
+      fft(g.re, g.im);
+      for (k = 0; k < half; k++) pw[k] += (g.re[k] * g.re[k] + g.im[k] * g.im[k]) / n / n / reads;
+    }
+    var e = audio.edges, top = -200, sumP = 0, hiP = 0;
+    for (k = e[0]; k < e[2 * BANDS - 1]; k++) {
+      sumP += pw[k];
+      if (k >= audio.bright) hiP += pw[k];
+    }
+    for (i = 0; i < BANDS; i++) {
+      var p = 0;
+      for (k = e[2 * i]; k < e[2 * i + 1]; k++) p += pw[k];
+      g.db[i] = 10 * Math.log10(p / (e[2 * i + 1] - e[2 * i]) + 1e-20) + tilt[i];
+      top = Math.max(top, g.db[i]);
+    }
+    // The same gain, rise and fall as the picture's bands (fromAudio).
+    g.ceil = Math.max(top, g.ceil - 3 * dt, -60);
+    var fall = 1 - Math.exp(-dt / 0.12);
+    for (i = 0; i < BANDS; i++) {
+      var target = unit((g.db[i] - g.ceil + RANGE) / RANGE);
+      g.bands[i] += (target - g.bands[i]) * (target > g.bands[i] ? 0.8 : fall);
+    }
+    var bright = sumP / (e[2 * BANDS - 1] - e[0]) > 1e-12 ? hiP / sumP : 0;
+    g.brightness += (bright - g.brightness) * (1 - Math.exp(-dt / 0.1));
+    return g;
+  }
+  // The analyser's own window (Blackman) and size, for the windows between frames.
+  var WINDOW = Float64Array.from({ length: 2048 }, function (_, i) {
+    return 0.42 - 0.5 * Math.cos(2 * Math.PI * i / 2048) + 0.08 * Math.cos(4 * Math.PI * i / 2048);
+  });
+  var COS = Float64Array.from({ length: 1024 }, function (_, i) {
+    return Math.cos(2 * Math.PI * i / 2048);
+  });
+  var SIN = Float64Array.from({ length: 1024 }, function (_, i) {
+    return -Math.sin(2 * Math.PI * i / 2048);
+  });
+  /** The discrete Fourier transform in place, 2048 points.
+   *  @param {Float64Array} re @param {Float64Array} im */
+  function fft(re, im) {
+    var n = re.length, i, j, b, v;
+    for (i = 1, j = 0; i < n; i++) {
+      for (b = n >> 1; j & b; b >>= 1) j ^= b;
+      j ^= b;
+      if (i < j) { v = re[i]; re[i] = re[j]; re[j] = v; v = im[i]; im[i] = im[j]; im[j] = v; }
+    }
+    for (var len = 2; len <= n; len <<= 1) {
+      var half = len >> 1, turn = n / len;
+      for (var k = 0; k < half; k++) {
+        var wr = COS[k * turn], wi = SIN[k * turn];
+        for (i = k; i < n; i += len) {
+          var m = i + half, tr = re[m] * wr - im[m] * wi, ti = re[m] * wi + im[m] * wr;
+          re[m] = re[i] - tr; im[m] = im[i] - ti; re[i] += tr; im[i] += ti;
+        }
+      }
+    }
+  }
+
   // The structure: a row of features every 0.25 s. The novelty (for the pictures) is the mean
   // difference of the last 3 s from the 6 s before them, once 9 s are heard (0.25 being 1). A new
   // section is a change of the music's level found by a two-sided Page-Hinkley test, the test of
@@ -893,14 +985,15 @@
   // sections. Against librosa's boundaries on freely licensed recordings (pass 3, 2026-11-24)
   // the test scored F1 0.49-0.53 offline where the 3 s / 6 s contrast scored 0.34; live, a
   // tighter spread floor and threshold keep music without sections near two a minute.
-  /** @param {number} t */
-  function structure(t) {
+  /** @param {number} dt @param {number} t */
+  function structure(dt, t) {
     var st = dsp.st, sum = st.sum;
     var per = BANDS / GROUPS;
-    for (var b = 0; b < BANDS; b++) sum[Math.floor(b / per)] += A.bands[b] / per;
+    var heard = between(dt);
+    for (var b = 0; b < BANDS; b++) sum[Math.floor(b / per)] += heard.bands[b] / per;
     sum[GROUPS] += A.loudness;
     sum[GROUPS + 1] += A.flatness;
-    sum[GROUPS + 2] += A.brightness;
+    sum[GROUPS + 2] += heard.brightness;
     st.n++;
     if (t - st.at < 0.25) return;
     // Rows keep their 0.25 s cadence by the clock: restarted from each frame, a picture drawing
@@ -1293,7 +1386,7 @@
       // tempo it runs at 120 bpm, as the beat does.
       var beats = dsp.beatN - dsp.down + 4 + (t - dsp.beatAt) / dsp.period;
       A.bar = A.bpm ? (beats % 4) / 4 : (t * 0.5) % 1;
-      structure(t);
+      structure(dt, t);
     }
   }
 
