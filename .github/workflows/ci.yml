@@ -82,7 +82,7 @@ jobs:
     # 22 before: 40 minutes cancelled the job before its shard of the sweep.
     timeout-minutes: 55
     env:
-      SMOKE_SHARD: 1/4
+      SMOKE_SHARD: 1/5
       # The browser verdict waits for every shard's reading (job new-code-tested): the feature
       # parts of PART_SHARD (test/e2e/smoke.cjs) run in the sweep shards, not here.
       COVERAGE_DEFER_BROWSER: '1'
@@ -122,14 +122,14 @@ jobs:
           retention-days: 7
 
   sweep:
-    name: Sweep shard ${{ matrix.shard }} of 4
+    name: Sweep shard ${{ matrix.shard }} of 5
     needs: site
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [2, 3, 4]
+        shard: [2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -143,11 +143,12 @@ jobs:
       - name: Sweep this shard of the sitemap, served as production
         env:
           SMOKE_SWEEP: only
-          SMOKE_SHARD: ${{ matrix.shard }}/4
+          SMOKE_SHARD: ${{ matrix.shard }}/5
           SMOKE_COVERAGE: ${{ runner.temp }}/coverage/browser.json
           # The watchdog ends a stuck sweep with its last check and the pages in flight; its
-          # default 35 minutes came after this job's 30, which cancels without that line. A shard
-          # sweeps in 10-12 minutes (18-20 of 30 free, 2026-12-01; test/test_ci_budget.py).
+          # default 35 minutes came after this job's 30, which cancels without that line. Each
+          # shard's parts and sweep share are modelled within 0.9 of it (test/test_ci_budget.py):
+          # shard 3 of 4 hit it in run 47416616612, so a fifth shard took 'viz gl-music'.
           SMOKE_TIMEOUT_MS: '1500000'
         run: |
           base_url="$(python3 -c 'import tomllib; print(tomllib.load(open("config.toml", "rb"))["base_url"])')"
@@ -187,6 +188,10 @@ jobs:
         with:
           name: coverage-4
           path: coverage/shard-4
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage-5
+          path: coverage/shard-5
       - name: Judge changed code against all smoke shards
         run: >-
           node scripts/coverage.mjs
@@ -194,5 +199,6 @@ jobs:
           --browser coverage/shard-2/browser.json
           --browser coverage/shard-3/browser.json
           --browser coverage/shard-4/browser.json
+          --browser coverage/shard-5/browser.json
           --node coverage/site/node
           --python coverage/site/python.json

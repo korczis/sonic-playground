@@ -23,18 +23,18 @@ gates:
     job: site
     always: true
     runs: bash scripts/verify.sh
-    summary: the content contract and catalogue, the locales, unit tests, the skill cases (test/run.sh), types, assets, the zola build, the built-site check and the browser smoke test with the first of four shards of its sitemap sweep (SMOKE_SHARD=1/4)
+    summary: the content contract and catalogue, the locales, unit tests, the skill cases (test/run.sh), types, assets, the zola build, the built-site check and the browser smoke test as shard 1 of five: every feature check outside PART_SHARD and no share of the sitemap sweep (SMOKE_SHARD=1/5)
 
   - id: sweep
     job: sweep
     always: true
     runs: node test/e2e/smoke.cjs --artifact public --as https://korczis.github.io/sonic-playground
-    summary: shards 2-4 of the sitemap sweep (SMOKE_SWEEP=only SMOKE_SHARD=k/4) on the artefact the site gate built, every page free of console errors, warnings and failed requests
+    summary: shards 2-5 of the sitemap sweep and the feature parts PART_SHARD gives each (SMOKE_SWEEP=only SMOKE_SHARD=k/5) on the artefact the site gate built, every page free of console errors, warnings and failed requests
 
   - id: new-code-tested
     job: new-code-tested
     always: true
-    runs: node scripts/coverage.mjs --browser coverage/site/browser.json --browser coverage/shard-2/browser.json --browser coverage/shard-3/browser.json --browser coverage/shard-4/browser.json --node coverage/site/node --python coverage/site/python.json
+    runs: node scripts/coverage.mjs --browser coverage/site/browser.json --browser coverage/shard-2/browser.json --browser coverage/shard-3/browser.json --browser coverage/shard-4/browser.json --browser coverage/shard-5/browser.json --node coverage/site/node --python coverage/site/python.json
     summary: every changed browser line ran across the combined smoke-shard readings, and every changed Node and Python line ran in the site gate
 
 classes:

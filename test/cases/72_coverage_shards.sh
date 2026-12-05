@@ -64,9 +64,9 @@ check "$smoke" "$workflow" "$model"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/coverage-shards.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-# A part moved to a fifth shard, which CI never runs: refused.
-sed "s/'viz flashes': 4,/'viz flashes': 5,/" "$smoke" > "$tmp/smoke.cjs"
-grep -q "'viz flashes': 5," "$tmp/smoke.cjs" || { echo "FAIL coverage-shards: fixture edit missed" >&2; exit 1; }
+# A part moved to a sixth shard, which CI never runs: refused.
+sed "s/'viz flashes': 4,/'viz flashes': 6,/" "$smoke" > "$tmp/smoke.cjs"
+grep -q "'viz flashes': 6," "$tmp/smoke.cjs" || { echo "FAIL coverage-shards: fixture edit missed" >&2; exit 1; }
 if check "$tmp/smoke.cjs" "$workflow" "$model" 2>/dev/null; then
   echo "FAIL coverage-shards: a part on a shard CI never runs was accepted" >&2; exit 1
 fi
@@ -77,3 +77,9 @@ if check "$smoke" "$tmp/ci.yml" "$model" 2>/dev/null; then
   echo "FAIL coverage-shards: a gate that skips shard 3's reading was accepted" >&2; exit 1
 fi
 echo "ok   coverage-shards: a gate that skips a shard's reading is refused"
+# A shard added to the matrix and not to the gate (shard 5 of run 47416616612's fix): refused.
+grep -v -- '--browser coverage/shard-5/browser.json' "$workflow" > "$tmp/ci.yml"
+if check "$smoke" "$tmp/ci.yml" "$model" 2>/dev/null; then
+  echo "FAIL coverage-shards: a gate that skips the newest shard's reading was accepted" >&2; exit 1
+fi
+echo "ok   coverage-shards: a gate that skips the newest shard's reading is refused"

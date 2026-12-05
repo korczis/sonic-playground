@@ -271,7 +271,7 @@ const skipped = [];
 // The feature parts the sweep-only shards run besides their share of the sweep (SMOKE_SHARD k/n
 // with n > 1): the job of shard 1 holds every other feature check within its CI deadline (55
 // min, about 45 of them used before these parts came, run 46176620990), so these run beside the
-// sweeps of shards 2-4, which have room. Unsharded (1/1, a local run) every part runs here.
+// sweeps of shards 2-5, which have room. Unsharded (1/1, a local run) every part runs here.
 // The visualiser's heaviest parts moved there too once shard 1 outlasted the smoke watchdog
 // (35 min, run 46637982481, still in the flash checks): locally 'viz gl-music' takes 268 s,
 // 'viz flashes' about 340 and 'viz analysis' 81, two to three times that on CI; the sweep
@@ -286,11 +286,16 @@ const skipped = [];
 // 'viz club-sdf' and 'viz club-sim' (3 minutes each on CI, test/test_ci_budget.py) sit on shard 2:
 // on shard 4 beside 'viz flashes' they took it to 26.6 of its 22.5 budgeted minutes, and shard 2
 // was the quickest of the three (15 minutes, run 47210031001).
+// A fifth shard came when shard 3 ('viz video' 5.6 min on CI, 'viz club-demo' 2.9, 'viz hud' 2.8,
+// 'viz club-data' 3.9, 'viz gl-music' 6.7, then its sweep share) hit its 25 minute watchdog in
+// the sweep (run 47416616612): 'viz gl-music' left for shard 5 with 'viz hud', and four shards
+// share the sweep (test/test_ci_budget.py models each of them from that run).
 const PART_SHARD = {
   'viz projector': 2, 'viz club-stage': 2, 'viz analysis': 2, 'social meta': 2,
   'viz club-sdf': 2, 'viz club-sim': 2,
-  'viz club-demo': 3, 'viz club-data': 3, 'viz gl-music': 3, 'viz hud': 3, 'viz video': 3,
+  'viz club-demo': 3, 'viz club-data': 3, 'viz video': 3,
   'viz flashes': 4, wcag: 4,
+  'viz gl-music': 5, 'viz hud': 5,
 };
 // SMOKE_TIMES=1: each part that ran prints its seconds (a labelled block lasts until the next).
 let timed = null;
