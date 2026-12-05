@@ -1,9 +1,9 @@
 {
  "contract": "data/graph.schema.json",
  "counts": {
-  "connection": 2739,
+  "connection": 2741,
   "mention": 25,
-  "related": 5328
+  "related": 5332
  },
  "edges": [
   {
@@ -29264,6 +29264,34 @@
     "class": "explicit"
    },
    "to": "nina-simone-felix-da-housecat-sinnerman",
+   "type": "connection"
+  },
+  {
+   "attrs": {
+    "position": 2,
+    "reciprocal": false
+   },
+   "from": "nobody-serious-no-sir",
+   "id": "connection~nobody-serious-no-sir~indiana-solo-dancing",
+   "prov": {
+    "at": "content/nobody-serious-no-sir.md#extra.connections[1]",
+    "class": "explicit"
+   },
+   "to": "indiana-solo-dancing",
+   "type": "connection"
+  },
+  {
+   "attrs": {
+    "position": 1,
+    "reciprocal": false
+   },
+   "from": "nobody-serious-no-sir",
+   "id": "connection~nobody-serious-no-sir~portugal-the-man-chris-lake-dummy-chris-lake-remix",
+   "prov": {
+    "at": "content/nobody-serious-no-sir.md#extra.connections[0]",
+    "class": "explicit"
+   },
+   "to": "portugal-the-man-chris-lake-dummy-chris-lake-remix",
    "type": "connection"
   },
   {
@@ -126451,6 +126479,83 @@
     "rule": "related_to"
    },
    "to": "hugh-laurie-the-weed-smoker-s-dream",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 4,
+    "score": 0.3103,
+    "shared": [
+     "concept:remix",
+     "genre:dance",
+     "sentiment:energetic"
+    ]
+   },
+   "from": "nobody-serious-no-sir",
+   "id": "related~nobody-serious-no-sir~ely-oaks-running-around-niall-t-remix",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "ely-oaks-running-around-niall-t-remix",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 1,
+    "score": 0.36,
+    "shared": [
+     "concept:record producer",
+     "genre:dance",
+     "sentiment:energetic"
+    ]
+   },
+   "from": "nobody-serious-no-sir",
+   "id": "related~nobody-serious-no-sir~ero808-mansa-musa",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "ero808-mansa-musa",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 2,
+    "score": 0.3429,
+    "shared": [
+     "concept:record producer",
+     "concept:remix",
+     "genre:dance",
+     "sentiment:energetic"
+    ]
+   },
+   "from": "nobody-serious-no-sir",
+   "id": "related~nobody-serious-no-sir~mando-diao-dance-with-somebody-the-salazar-brothers-remix",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "mando-diao-dance-with-somebody-the-salazar-brothers-remix",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 3,
+    "score": 0.3125,
+    "shared": [
+     "concept:club culture",
+     "concept:remix",
+     "genre:dance"
+    ]
+   },
+   "from": "nobody-serious-no-sir",
+   "id": "related~nobody-serious-no-sir~shouse-david-guetta-love-tonight-david-guetta-remix-edit",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "shouse-david-guetta-love-tonight-david-guetta-remix-edit",
    "type": "related"
   },
   {
@@ -299629,6 +299734,14 @@
      "to": "indiana-solo-dancing",
      "type": "connection"
     },
+    "connection~nobody-serious-no-sir~indiana-solo-dancing": {
+     "class": "explicit",
+     "from": "nobody-serious-no-sir",
+     "position": 2,
+     "reciprocal": false,
+     "to": "indiana-solo-dancing",
+     "type": "connection"
+    },
     "connection~portugal-the-man-chris-lake-dummy-chris-lake-remix~indiana-solo-dancing": {
      "class": "explicit",
      "from": "portugal-the-man-chris-lake-dummy-chris-lake-remix",
@@ -299710,7 +299823,7 @@
    },
    "focus": "indiana-solo-dancing",
    "groups": {
-    "in": 3,
+    "in": 4,
     "mention": 0,
     "mutual": 1,
     "out": 0,
@@ -299746,6 +299859,12 @@
      "playable": true,
      "source": "michelle-gurevich-first-six-months-of-love.md",
      "track": "First Six Months of Love"
+    },
+    "nobody-serious-no-sir": {
+     "artist": "Nobody Serious",
+     "playable": true,
+     "source": "nobody-serious-no-sir.md",
+     "track": "No Sir"
     },
     "portugal-the-man-chris-lake-dummy-chris-lake-remix": {
      "artist": "Portugal. The Man, Chris Lake",
@@ -299794,6 +299913,13 @@
      ],
      "group": "in",
      "peer": "michelle-gurevich-first-six-months-of-love"
+    },
+    {
+     "edges": [
+      "connection~nobody-serious-no-sir~indiana-solo-dancing"
+     ],
+     "group": "in",
+     "peer": "nobody-serious-no-sir"
     },
     {
      "edges": [
@@ -374460,6 +374586,175 @@
     }
    ]
   },
+  "nobody-serious-no-sir": {
+   "edges": {
+    "connection~nobody-serious-no-sir~indiana-solo-dancing": {
+     "class": "explicit",
+     "from": "nobody-serious-no-sir",
+     "position": 2,
+     "reciprocal": false,
+     "to": "indiana-solo-dancing",
+     "type": "connection"
+    },
+    "connection~nobody-serious-no-sir~portugal-the-man-chris-lake-dummy-chris-lake-remix": {
+     "class": "explicit",
+     "from": "nobody-serious-no-sir",
+     "position": 1,
+     "reciprocal": false,
+     "to": "portugal-the-man-chris-lake-dummy-chris-lake-remix",
+     "type": "connection"
+    },
+    "related~nobody-serious-no-sir~ely-oaks-running-around-niall-t-remix": {
+     "class": "derived",
+     "from": "nobody-serious-no-sir",
+     "rank": 4,
+     "score": 0.3103,
+     "shared": [
+      "concept:remix",
+      "genre:dance",
+      "sentiment:energetic"
+     ],
+     "to": "ely-oaks-running-around-niall-t-remix",
+     "type": "related"
+    },
+    "related~nobody-serious-no-sir~ero808-mansa-musa": {
+     "class": "derived",
+     "from": "nobody-serious-no-sir",
+     "rank": 1,
+     "score": 0.36,
+     "shared": [
+      "concept:record producer",
+      "genre:dance",
+      "sentiment:energetic"
+     ],
+     "to": "ero808-mansa-musa",
+     "type": "related"
+    },
+    "related~nobody-serious-no-sir~mando-diao-dance-with-somebody-the-salazar-brothers-remix": {
+     "class": "derived",
+     "from": "nobody-serious-no-sir",
+     "rank": 2,
+     "score": 0.3429,
+     "shared": [
+      "concept:record producer",
+      "concept:remix",
+      "genre:dance",
+      "sentiment:energetic"
+     ],
+     "to": "mando-diao-dance-with-somebody-the-salazar-brothers-remix",
+     "type": "related"
+    },
+    "related~nobody-serious-no-sir~shouse-david-guetta-love-tonight-david-guetta-remix-edit": {
+     "class": "derived",
+     "from": "nobody-serious-no-sir",
+     "rank": 3,
+     "score": 0.3125,
+     "shared": [
+      "concept:club culture",
+      "concept:remix",
+      "genre:dance"
+     ],
+     "to": "shouse-david-guetta-love-tonight-david-guetta-remix-edit",
+     "type": "related"
+    }
+   },
+   "focus": "nobody-serious-no-sir",
+   "groups": {
+    "in": 0,
+    "mention": 0,
+    "mutual": 0,
+    "out": 2,
+    "related": 4
+   },
+   "nodes": {
+    "ely-oaks-running-around-niall-t-remix": {
+     "artist": "Ely Oaks",
+     "playable": true,
+     "source": "ely-oaks-running-around-niall-t-remix.md",
+     "track": "Running Around (Niall T Remix)"
+    },
+    "ero808-mansa-musa": {
+     "artist": "ero808",
+     "playable": true,
+     "source": "ero808-mansa-musa.md",
+     "track": "MANSA MUSA"
+    },
+    "indiana-solo-dancing": {
+     "artist": "Indiana",
+     "playable": true,
+     "source": "indiana-solo-dancing.md",
+     "track": "Solo Dancing"
+    },
+    "mando-diao-dance-with-somebody-the-salazar-brothers-remix": {
+     "artist": "Mando Diao",
+     "playable": true,
+     "source": "mando-diao-dance-with-somebody-the-salazar-brothers-remix.md",
+     "track": "Dance With Somebody (The Salazar Brothers Remix)"
+    },
+    "nobody-serious-no-sir": {
+     "artist": "Nobody Serious",
+     "playable": true,
+     "source": "nobody-serious-no-sir.md",
+     "track": "No Sir"
+    },
+    "portugal-the-man-chris-lake-dummy-chris-lake-remix": {
+     "artist": "Portugal. The Man, Chris Lake",
+     "playable": true,
+     "source": "portugal-the-man-chris-lake-dummy-chris-lake-remix.md",
+     "track": "Dummy - Chris Lake Remix"
+    },
+    "shouse-david-guetta-love-tonight-david-guetta-remix-edit": {
+     "artist": "Shouse, David Guetta",
+     "playable": true,
+     "source": "shouse-david-guetta-love-tonight-david-guetta-remix-edit.md",
+     "track": "Love Tonight (David Guetta Remix Edit)"
+    }
+   },
+   "rows": [
+    {
+     "edges": [
+      "connection~nobody-serious-no-sir~portugal-the-man-chris-lake-dummy-chris-lake-remix"
+     ],
+     "group": "out",
+     "peer": "portugal-the-man-chris-lake-dummy-chris-lake-remix"
+    },
+    {
+     "edges": [
+      "connection~nobody-serious-no-sir~indiana-solo-dancing"
+     ],
+     "group": "out",
+     "peer": "indiana-solo-dancing"
+    },
+    {
+     "edges": [
+      "related~nobody-serious-no-sir~ero808-mansa-musa"
+     ],
+     "group": "related",
+     "peer": "ero808-mansa-musa"
+    },
+    {
+     "edges": [
+      "related~nobody-serious-no-sir~mando-diao-dance-with-somebody-the-salazar-brothers-remix"
+     ],
+     "group": "related",
+     "peer": "mando-diao-dance-with-somebody-the-salazar-brothers-remix"
+    },
+    {
+     "edges": [
+      "related~nobody-serious-no-sir~shouse-david-guetta-love-tonight-david-guetta-remix-edit"
+     ],
+     "group": "related",
+     "peer": "shouse-david-guetta-love-tonight-david-guetta-remix-edit"
+    },
+    {
+     "edges": [
+      "related~nobody-serious-no-sir~ely-oaks-running-around-niall-t-remix"
+     ],
+     "group": "related",
+     "peer": "ely-oaks-running-around-niall-t-remix"
+    }
+   ]
+  },
   "noir-haze-solomun-around-solomun-vox": {
    "edges": {
     "connection~bambook-mennie-cari-golden-slip-away~noir-haze-solomun-around-solomun-vox": {
@@ -391918,6 +392213,14 @@
   },
   "portugal-the-man-chris-lake-dummy-chris-lake-remix": {
    "edges": {
+    "connection~nobody-serious-no-sir~portugal-the-man-chris-lake-dummy-chris-lake-remix": {
+     "class": "explicit",
+     "from": "nobody-serious-no-sir",
+     "position": 1,
+     "reciprocal": false,
+     "to": "portugal-the-man-chris-lake-dummy-chris-lake-remix",
+     "type": "connection"
+    },
     "connection~portugal-the-man-chris-lake-dummy-chris-lake-remix~indiana-solo-dancing": {
      "class": "explicit",
      "from": "portugal-the-man-chris-lake-dummy-chris-lake-remix",
@@ -392012,7 +392315,7 @@
    },
    "focus": "portugal-the-man-chris-lake-dummy-chris-lake-remix",
    "groups": {
-    "in": 0,
+    "in": 1,
     "mention": 0,
     "mutual": 0,
     "out": 3,
@@ -392030,6 +392333,12 @@
      "playable": true,
      "source": "indiana-solo-dancing.md",
      "track": "Solo Dancing"
+    },
+    "nobody-serious-no-sir": {
+     "artist": "Nobody Serious",
+     "playable": true,
+     "source": "nobody-serious-no-sir.md",
+     "track": "No Sir"
     },
     "portugal-the-man-chris-lake-dummy-chris-lake-remix": {
      "artist": "Portugal. The Man, Chris Lake",
@@ -392083,6 +392392,13 @@
      ],
      "group": "out",
      "peer": "indiana-solo-dancing"
+    },
+    {
+     "edges": [
+      "connection~nobody-serious-no-sir~portugal-the-man-chris-lake-dummy-chris-lake-remix"
+     ],
+     "group": "in",
+     "peer": "nobody-serious-no-sir"
     },
     {
      "edges": [
@@ -446814,6 +447130,11 @@
    "type": "recording"
   },
   {
+   "id": "nobody-serious-no-sir",
+   "ref": "nobody-serious-no-sir.md",
+   "type": "recording"
+  },
+  {
    "id": "noir-haze-solomun-around-solomun-vox",
    "ref": "noir-haze-solomun-around-solomun-vox.md",
    "type": "recording"
@@ -450491,6 +450812,8 @@
    "connection~nina-simone-felix-da-housecat-sinnerman~felix-da-house-cat-silverscreen": "Další produkce Felixe Da Housecata z alba Kittenz and Thee Glitz, k porovnání jeho vlastního zvuku s jeho remixy.",
    "connection~nina-simone-sinnerman~belako-sinnerman": "Coververze baskické post-punkové kapely, která z verze Niny Simone podrží honičku a zahodí délku.",
    "connection~nina-simone-sinnerman~nina-simone-felix-da-housecat-sinnerman": "House remix právě této nahrávky, který Felix Da Housecat v roce 2003 zkrátil na čtyři a půl minuty pro kompilaci Verve Remixed 2.",
+   "connection~nobody-serious-no-sir~indiana-solo-dancing": "Singl, mezi jehož klubovými verzemi je i remix Chrise Lakea, pro srovnání s editem, který tracklist vede jako nevydaný.",
+   "connection~nobody-serious-no-sir~portugal-the-man-chris-lake-dummy-chris-lake-remix": "Další skladba, kterou Chris Lake předělal pro klub, tentokrát jako oficiální remix vydaný u Atlantic.",
    "connection~noir-haze-solomun-around-solomun-vox-moodymann-edit-mixed~noir-haze-solomun-around-solomun-vox": "Celý Solomun Vox z roku 2011, remix o délce 6:59, který Moodymann pro tento mix editoval.",
    "connection~noir-haze-solomun-around-solomun-vox-moodymann-edit-mixed~solomun-friends": "Solomun ve vlastní produkci: deephousový zvuk, který jeho remix Around přináší do Moodymannova setu.",
    "connection~noir-haze-solomun-around-solomun-vox~bobby-nourmand-smokin-joe": "Další deephousová nahrávka, kterou nejdřív nesli DJové a teprve potom ji převzala větší platforma.",
@@ -453232,6 +453555,8 @@
    "connection~nina-simone-felix-da-housecat-sinnerman~felix-da-house-cat-silverscreen": "Another Felix Da Housecat production from Kittenz and Thee Glitz, to compare his own sound with his remix work.",
    "connection~nina-simone-sinnerman~belako-sinnerman": "A Basque post-punk band's cover of Simone's version, which keeps the chase and drops the length.",
    "connection~nina-simone-sinnerman~nina-simone-felix-da-housecat-sinnerman": "Felix Da Housecat's 2003 house remix of this very recording, cut to four and a half minutes for Verve Remixed 2.",
+   "connection~nobody-serious-no-sir~indiana-solo-dancing": "A single whose club versions include a Chris Lake remix, to compare with an edit that a tracklist marks as unreleased.",
+   "connection~nobody-serious-no-sir~portugal-the-man-chris-lake-dummy-chris-lake-remix": "Another track that Chris Lake reworked for the club, there as an official remix released by Atlantic.",
    "connection~noir-haze-solomun-around-solomun-vox-moodymann-edit-mixed~noir-haze-solomun-around-solomun-vox": "The full Solomun Vox of 2011, the 6:59 remix that Moodymann edited for this mix.",
    "connection~noir-haze-solomun-around-solomun-vox-moodymann-edit-mixed~solomun-friends": "Solomun in his own production, the deep house sound that his remix of Around carries into Moodymann's set.",
    "connection~noir-haze-solomun-around-solomun-vox~bobby-nourmand-smokin-joe": "Another deep house record carried by DJs first and then picked up by a bigger platform.",

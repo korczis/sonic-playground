@@ -126626,6 +126626,138 @@
     }
    ]
   },
+  "nobody-serious-no-sir.md": {
+   "@context": "https://schema.org",
+   "@graph": [
+    {
+     "@id": "https://korczis.github.io/sonic-playground/nobody-serious-no-sir/#recording",
+     "@type": "MusicRecording",
+     "byArtist": {
+      "@type": "MusicGroup",
+      "name": "Nobody Serious",
+      "sameAs": "https://musicbrainz.org/artist/9acd2bfc-b1b5-4353-b4e5-f27bc97c1864"
+     },
+     "datePublished": "2026",
+     "genre": [
+      "dance"
+     ],
+     "inAlbum": {
+      "@type": "MusicAlbum",
+      "name": "No Sir"
+     },
+     "name": "No Sir",
+     "sameAs": [
+      "https://musicbrainz.org/recording/929345c3-909f-47d3-89bf-fd6baa01c470",
+      "https://www.youtube.com/watch?v=MIFkkWxqMws"
+     ]
+    },
+    {
+     "@id": "https://korczis.github.io/sonic-playground/cs/nobody-serious-no-sir/#review",
+     "@type": [
+      "Article",
+      "LearningResource"
+     ],
+     "about": {
+      "@id": "https://korczis.github.io/sonic-playground/nobody-serious-no-sir/#recording"
+     },
+     "author": {
+      "@id": "https://korczis.github.io/sonic-playground/author/#person",
+      "@type": "Person",
+      "name": "korczis"
+     },
+     "citation": [
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "No Sir",
+       "publisher": "Nobody Serious - Topic (Stem Disintermedia Inc.)",
+       "url": "https://www.youtube.com/watch?v=MIFkkWxqMws"
+      },
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "No Sir - Nobody Serious",
+       "publisher": "Shazam",
+       "url": "https://www.shazam.com/song/6781278188/no-sir"
+      },
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "Nobody Serious",
+       "publisher": "Shazam",
+       "url": "https://www.shazam.com/artist/nobody-serious/6782960841"
+      },
+      {
+       "@type": "CreativeWork",
+       "name": "Chris Lake",
+       "publisher": "Wikipedia",
+       "url": "https://en.wikipedia.org/wiki/Chris_Lake"
+      },
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "No Sir - Single",
+       "publisher": "Apple Music",
+       "url": "https://music.apple.com/us/song/no-sir/6781278188"
+      },
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "Chris Lake - Omnia Skybar | Las Vegas (2026) [Tracklist]",
+       "publisher": "Hits! District",
+       "url": "https://hitsdistrict.com/tracklist/chris-lake-omnia-2026/"
+      },
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "Chris Lake Live From Omnia Skybar Las Vegas (Official Full Set)",
+       "publisher": "TracklistFinder",
+       "url": "https://tracklistfinder.com/playlist/9LroauyvyYY"
+      }
+     ],
+     "datePublished": "2026-12-05",
+     "description": "No Sir je singl Nobody Serious z roku 2026 na Boom Records LLC: dvouapůlminutová taneční skladba ve 129 BPM, kterou autor napsal i produkoval sám a kterou Chris Lake zařadil do svého setu v Las Vegas ve vlastním editu.",
+     "educationalLevel": "introductory",
+     "headline": "Nobody Serious - No Sir",
+     "image": "https://korczis.github.io/sonic-playground/og/cs-nobody-serious-no-sir.jpg?v=2",
+     "inLanguage": "cs",
+     "isPartOf": {
+      "@id": "https://korczis.github.io/sonic-playground/#website",
+      "@type": "WebSite",
+      "name": "Sonic Playground",
+      "url": "https://korczis.github.io/sonic-playground/"
+     },
+     "learningResourceType": "listening guide",
+     "publisher": {
+      "@id": "https://korczis.github.io/sonic-playground/author/#person",
+      "@type": "Person",
+      "name": "korczis"
+     },
+     "teaches": [
+      {
+       "@type": "DefinedTerm",
+       "name": "record producer",
+       "url": "https://korczis.github.io/sonic-playground/cs/concept/record-producer/"
+      },
+      {
+       "@type": "DefinedTerm",
+       "name": "remix",
+       "url": "https://korczis.github.io/sonic-playground/cs/concept/remix/"
+      },
+      {
+       "@type": "DefinedTerm",
+       "name": "club culture",
+       "url": "https://korczis.github.io/sonic-playground/cs/concept/club-culture/"
+      }
+     ],
+     "translationOfWork": {
+      "@id": "https://korczis.github.io/sonic-playground/nobody-serious-no-sir/#review"
+     },
+     "url": "https://korczis.github.io/sonic-playground/cs/nobody-serious-no-sir/",
+     "wordCount": 502
+    }
+   ]
+  },
   "noir-haze-solomun-around-solomun-vox-moodymann-edit-mixed.md": {
    "@context": "https://schema.org",
    "@graph": [
@@ -290075,6 +290207,135 @@
      ],
      "url": "https://korczis.github.io/sonic-playground/nina-simone-sinnerman/",
      "wordCount": 550
+    }
+   ]
+  },
+  "nobody-serious-no-sir.md": {
+   "@context": "https://schema.org",
+   "@graph": [
+    {
+     "@id": "https://korczis.github.io/sonic-playground/nobody-serious-no-sir/#recording",
+     "@type": "MusicRecording",
+     "byArtist": {
+      "@type": "MusicGroup",
+      "name": "Nobody Serious",
+      "sameAs": "https://musicbrainz.org/artist/9acd2bfc-b1b5-4353-b4e5-f27bc97c1864"
+     },
+     "datePublished": "2026",
+     "genre": [
+      "dance"
+     ],
+     "inAlbum": {
+      "@type": "MusicAlbum",
+      "name": "No Sir"
+     },
+     "name": "No Sir",
+     "sameAs": [
+      "https://musicbrainz.org/recording/929345c3-909f-47d3-89bf-fd6baa01c470",
+      "https://www.youtube.com/watch?v=MIFkkWxqMws"
+     ]
+    },
+    {
+     "@id": "https://korczis.github.io/sonic-playground/nobody-serious-no-sir/#review",
+     "@type": [
+      "Article",
+      "LearningResource"
+     ],
+     "about": {
+      "@id": "https://korczis.github.io/sonic-playground/nobody-serious-no-sir/#recording"
+     },
+     "author": {
+      "@id": "https://korczis.github.io/sonic-playground/author/#person",
+      "@type": "Person",
+      "name": "korczis"
+     },
+     "citation": [
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "No Sir",
+       "publisher": "Nobody Serious - Topic (Stem Disintermedia Inc.)",
+       "url": "https://www.youtube.com/watch?v=MIFkkWxqMws"
+      },
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "No Sir - Nobody Serious",
+       "publisher": "Shazam",
+       "url": "https://www.shazam.com/song/6781278188/no-sir"
+      },
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "Nobody Serious",
+       "publisher": "Shazam",
+       "url": "https://www.shazam.com/artist/nobody-serious/6782960841"
+      },
+      {
+       "@type": "CreativeWork",
+       "name": "Chris Lake",
+       "publisher": "Wikipedia",
+       "url": "https://en.wikipedia.org/wiki/Chris_Lake"
+      },
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "No Sir - Single",
+       "publisher": "Apple Music",
+       "url": "https://music.apple.com/us/song/no-sir/6781278188"
+      },
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "Chris Lake - Omnia Skybar | Las Vegas (2026) [Tracklist]",
+       "publisher": "Hits! District",
+       "url": "https://hitsdistrict.com/tracklist/chris-lake-omnia-2026/"
+      },
+      {
+       "@type": "CreativeWork",
+       "datePublished": "2026",
+       "name": "Chris Lake Live From Omnia Skybar Las Vegas (Official Full Set)",
+       "publisher": "TracklistFinder",
+       "url": "https://tracklistfinder.com/playlist/9LroauyvyYY"
+      }
+     ],
+     "datePublished": "2026-12-05",
+     "description": "No Sir is a 2026 single by Nobody Serious on Boom Records LLC: a two-and-a-half-minute dance track at 129 BPM, written and produced by the artist alone, that Chris Lake took into his Las Vegas set as an edit of his own.",
+     "educationalLevel": "introductory",
+     "headline": "Nobody Serious - No Sir",
+     "image": "https://korczis.github.io/sonic-playground/og/nobody-serious-no-sir.jpg?v=2",
+     "inLanguage": "en",
+     "isPartOf": {
+      "@id": "https://korczis.github.io/sonic-playground/#website",
+      "@type": "WebSite",
+      "name": "Sonic Playground",
+      "url": "https://korczis.github.io/sonic-playground/"
+     },
+     "learningResourceType": "listening guide",
+     "publisher": {
+      "@id": "https://korczis.github.io/sonic-playground/author/#person",
+      "@type": "Person",
+      "name": "korczis"
+     },
+     "teaches": [
+      {
+       "@type": "DefinedTerm",
+       "name": "record producer",
+       "url": "https://korczis.github.io/sonic-playground/concept/record-producer/"
+      },
+      {
+       "@type": "DefinedTerm",
+       "name": "remix",
+       "url": "https://korczis.github.io/sonic-playground/concept/remix/"
+      },
+      {
+       "@type": "DefinedTerm",
+       "name": "club culture",
+       "url": "https://korczis.github.io/sonic-playground/concept/club-culture/"
+      }
+     ],
+     "url": "https://korczis.github.io/sonic-playground/nobody-serious-no-sir/",
+     "wordCount": 574
     }
    ]
   },
