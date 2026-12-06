@@ -199,8 +199,8 @@ class SmokeWatchdogFits(unittest.TestCase):
         conf = json.loads(VISUALIZER.read_text(encoding="utf-8"))
         sweep = [j for j in smoke_jobs() if j[:2] == ("ci.yml", "sweep")]
         self.assertTrue(sweep, "ci.yml has no sweep job")
-        watchdog = sweep[0][3] or watchdog_default_minutes(text)
-        self.assertIsNotNone(watchdog)
+        watchdog = sweep[0][3] or watchdog_default_minutes(text) or 0.0
+        self.assertGreater(watchdog, 0, "no smoke watchdog in ci.yml's sweep job or smoke.cjs")
         shards = sweep_shards((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
         self.assertTrue(shards, "ci.yml's sweep job has no `shard: [...]` matrix")
         return text, conf, watchdog, shards
