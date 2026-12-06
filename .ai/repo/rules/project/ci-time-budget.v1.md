@@ -33,6 +33,11 @@ club parts had joined 'viz gl-music' there, about 29 minutes of work. A fifth sh
 'viz gl-music' and 'viz hud', four shards share the sweep, and every sweep shard is now modelled
 from measured CI minutes, not only the one that had failed before.
 
+On 2026-12-06 the site job's deadline cancelled shard 1 (run 47688088890): the gates before the
+smoke test took 20.8 minutes where this test still said 12, and the smoke was at 34.4, unfinished.
+`BEFORE_SMOKE` is now 21, the site job's watchdog 34, and a sixth shard took 'facets',
+'first listen' and 'pages welcome-author'. Shard 1 is modelled too.
+
 A job deadline is a budget every merging branch spends (evolve principle 54); the time a job takes
 is a gate in its own right, not a number to raise.
 
@@ -48,7 +53,8 @@ is a gate in its own right, not a number to raise.
   first, then feature parts move to the sweep-only shards.
 - Every shard of ci.yml's sweep matrix is modelled in `test/test_ci_budget.py`: its share of the
   sweep plus the measured CI minutes of each part `PART_SHARD` gives it stay within 0.9 of its
-  watchdog. A part with no measured minutes is refused.
+  watchdog. A part with no measured minutes is refused. Shard 1 (the site job) is held to the same
+  0.9: its measured minutes less the parts that left it.
 - A watchdog or deadline is raised only with a measured run, and only while the arithmetic above
   still holds for every job that runs it.
 
@@ -59,7 +65,8 @@ is a gate in its own right, not a number to raise.
 timeout-minutes <t>`, for every job whose watchdog comes after its deadline, every smoke job with
 no measured `BEFORE_SMOKE`, and every smoke job with no `timeout-minutes`; it names a sweep shard
 whose modelled minutes pass 0.9 of its watchdog. Its own cases prove it refuses the rejected 45
-minute watchdog, a job shorter than its watchdog and the four-shard map of run 47416616612.
+minute watchdog, a job shorter than its watchdog, the four-shard map of run 47416616612 and
+shard 1 as run 47688088890 held it.
 
 # Verification
 

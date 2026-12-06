@@ -271,7 +271,7 @@ const skipped = [];
 // The feature parts the sweep-only shards run besides their share of the sweep (SMOKE_SHARD k/n
 // with n > 1): the job of shard 1 holds every other feature check within its CI deadline (55
 // min, about 45 of them used before these parts came, run 46176620990), so these run beside the
-// sweeps of shards 2-5, which have room. Unsharded (1/1, a local run) every part runs here.
+// sweeps of shards 2-6, which have room. Unsharded (1/1, a local run) every part runs here.
 // The visualiser's heaviest parts moved there too once shard 1 outlasted the smoke watchdog
 // (35 min, run 46637982481, still in the flash checks): locally 'viz gl-music' takes 268 s,
 // 'viz flashes' about 340 and 'viz analysis' 81, two to three times that on CI; the sweep
@@ -290,12 +290,16 @@ const skipped = [];
 // 'viz club-data' 3.9, 'viz gl-music' 6.7, then its sweep share) hit its 25 minute watchdog in
 // the sweep (run 47416616612): 'viz gl-music' left for shard 5 with 'viz hud', and four shards
 // share the sweep (test/test_ci_budget.py models each of them from that run).
+// A sixth came when the site job's own deadline cancelled shard 1 (run 47688088890: 20.8 minutes
+// of gates, then 34.4 of smoke, unfinished): 'facets', 'first listen' and 'pages welcome-author'
+// left shard 1 for it, about 9 minutes.
 const PART_SHARD = {
   'viz projector': 2, 'viz club-stage': 2, 'viz analysis': 2, 'social meta': 2,
   'viz club-sdf': 2, 'viz club-sim': 2,
   'viz club-demo': 3, 'viz club-data': 3, 'viz video': 3,
   'viz flashes': 4, wcag: 4,
   'viz gl-music': 5, 'viz hud': 5,
+  facets: 6, 'first listen': 6, 'pages welcome-author': 6,
 };
 // SMOKE_TIMES=1: each part that ran prints its seconds (a labelled block lasts until the next).
 let timed = null;
@@ -3242,9 +3246,17 @@ async function shot(page, name) {
       const low = dyn.slice().sort((x, y) => x - y)[dyn.length >> 2];
       check(low > 5 && run.frames.every((f) => f.dynamics >= 0 && f.dynamics <= 1),
         `visualiser: a beat has dynamics (${low.toFixed(1)} dB peak over mean, a steady noise under 3)`);
-      const cost = run.frames.filter((f) => f.t > T.sw).map((f) => f.cost).sort((x, y) => x - y);
+      // A slow page's frame analyses all the sound since the last one, so its cost grows with the
+      // gap while the cost of a second of sound stays: 29, 27, 25 and 29 ms a second on CI at 25,
+      // 21, 16 and 13 fps (1.158, 1.305, 1.542 and 2.203 ms a frame; runs 47355829511, 47389326329,
+      // 47416616612, 47688088890). The bar is 2 ms a frame, and under 17.5 fps 35 ms a second:
+      // the analysis that read twice the windows (2.344 ms at 16 fps, 47352817291) still fails.
+      const costed = run.frames.filter((f) => f.t > T.sw);
+      const cost = costed.map((f) => f.cost).sort((x, y) => x - y);
       const median = cost[cost.length >> 1];
-      check(median < 2, `visualiser: a frame's analysis costs little (${median.toFixed(3)} ms a frame, median)`);
+      const costFps = (costed.length - 1) / (costed[costed.length - 1].t - costed[0].t);
+      const bar = Math.max(2, 35 / costFps);
+      check(median < bar, `visualiser: a frame's analysis costs little (${median.toFixed(3)} ms a frame, median, under ${bar.toFixed(2)}; ${costFps.toFixed(0)} fps)`);
     }
     check(errors.length === 0, `visualiser (bar, sections): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();

@@ -20,12 +20,13 @@ ROOT = Path(__file__).resolve().parent.parent
 SMOKE = ROOT / "test" / "e2e" / "smoke.cjs"
 WORKFLOWS = ROOT / ".github" / "workflows"
 
-# Minutes a job spends before its smoke test starts, measured on CI (2026-12-01): the site job
-# runs the catalogue, unit, case, asset, build and built-site gates of scripts/verify.sh first
-# (about 12); a sweep shard checks out, sets up, installs chromium and downloads the artefact
+# Minutes a job spends before its smoke test starts, measured on CI: the site job runs the
+# catalogue, unit, case, asset, build and built-site gates of scripts/verify.sh first (17.4, 12.7,
+# 16.6 and 20.8 in runs 47355829511, 47389326329, 47416616612 and 47688088890, 2026-12-04 to 06;
+# the last was cancelled by its deadline while this said 12); a sweep shard checks out, sets up, installs chromium and downloads the artefact
 # (about 3); production's verify waits up to 10 for revision.txt, then sets up (about 13).
 BEFORE_SMOKE = {
-    ("ci.yml", "site"): 12,
+    ("ci.yml", "site"): 21,
     ("ci.yml", "sweep"): 3,
     ("pages.yml", "verify"): 13,
 }
@@ -126,7 +127,14 @@ PART_MINUTES = {
     "viz video": 5.6, "viz club-demo": 2.9, "viz hud": 2.8, "viz club-data": 3.9,
     "viz gl-music": 6.7,
     "wcag": 1.5,
+    "facets": 4.1, "first listen": 3.8, "pages welcome-author": 1.2,
 }
+# Shard 1's smoke with the three parts of the last line still on it: run 47688088890 (2026-12-06,
+# the slowest runner of four) had run 1896 s when 'facets' began its last check, and the rest took
+# 205 s in run 47416616612: 35.0 minutes. 'facets' took 242 s and 'pages welcome-author' 64 s in
+# run 47416616612, 'first listen' 222 s in run 47688088890.
+SITE_SMOKE_MINUTES = 35.0
+LEFT_SITE = ("facets", "first listen", "pages welcome-author")
 # A shard is within budget at nine tenths of its watchdog (rule project.ci-time-budget: within 10%
 # of the watchdog, rebalance in the same change).
 HEADROOM = 0.9
@@ -217,6 +225,22 @@ class SmokeWatchdogFits(unittest.TestCase):
                                  f"sweep shard {shard} holds {total:.1f} min ({readings} readings in "
                                  f"'viz flashes') against a {watchdog:g} min watchdog: move a part")
 
+    def site_minutes(self, text):
+        """Shard 1's modelled smoke minutes: the measured whole less the parts that left it."""
+        shards = part_shards(text)
+        return SITE_SMOKE_MINUTES - sum(PART_MINUTES[p] for p in LEFT_SITE if shards.get(p, 1) != 1)
+
+    def test_the_site_jobs_smoke_fits_its_watchdog(self):
+        text = SMOKE.read_text(encoding="utf-8")
+        site = [j for j in smoke_jobs() if j[:2] == ("ci.yml", "site")]
+        watchdog = site[0][3] or watchdog_default_minutes(text) or 0.0
+        self.assertLessEqual(self.site_minutes(text), HEADROOM * watchdog,
+                             "shard 1 is within 10% of its watchdog: move a part to a sweep shard")
+        # The map of run 47688088890, every part of LEFT_SITE on shard 1, is refused.
+        old = text.replace("  facets: 6, 'first listen': 6, 'pages welcome-author': 6,\n", "")
+        self.assertNotEqual(old, text, "the fixture moved no part back to shard 1")
+        self.assertGreater(self.site_minutes(old), HEADROOM * watchdog)
+
     def test_the_map_of_run_47416616612_is_refused(self):
         # Shard 3 of 4 held 'viz gl-music' and 'viz hud' beside its other parts and a third of the
         # sweep, and hit its 25 minute watchdog (2026-12-04): the model refuses that map.
@@ -245,10 +269,12 @@ class SmokeWatchdogFits(unittest.TestCase):
         self.assertEqual(flash_readings(both, conf), {"ordinary": 1, "controls": 3, "club": 2})
 
     def test_a_raised_watchdog_is_refused(self):
-        # The rejected fix of 2026-12-01: a 45 minute watchdog after 12 minutes of gates.
+        # The rejected fix of 2026-12-01 (45 minutes), and the 35 that outlasted the job's deadline
+        # in run 47688088890.
         jobs = [("ci.yml", "site", 55, None)]
         self.assertEqual(len(overruns(jobs, 45, BEFORE_SMOKE)), 1)
-        self.assertEqual(overruns(jobs, 35, BEFORE_SMOKE), [])
+        self.assertEqual(len(overruns(jobs, 35, BEFORE_SMOKE)), 1)
+        self.assertEqual(overruns(jobs, 34, BEFORE_SMOKE), [])
 
     def test_a_job_shorter_than_the_watchdog_is_refused(self):
         self.assertEqual(len(overruns([("ci.yml", "sweep", 30, None)], 35, BEFORE_SMOKE)), 1)

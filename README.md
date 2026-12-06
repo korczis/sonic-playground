@@ -240,8 +240,8 @@ commits, `majordomus doctor`, the gate above), deploys exactly the tested artefa
 Pages, waits until production serves the commit (`revision.txt`) and runs the smoke test against
 production. After it, the `deploy-verifier` agent runs `npm run live -- <slug> --expect <sha>`
 (`test/e2e/live.cjs`) for each review the push changed, its expectations derived from the
-catalogue. The smoke test runs in five parallel jobs in both places (`SMOKE_SHARD=k/5`): shard 1
-runs the feature checks and no sweep, and shards 2-5 share the sitemap sweep, each beside the
+catalogue. The smoke test runs in six parallel jobs in both places (`SMOKE_SHARD=k/6`): shard 1
+runs the feature checks and no sweep, and shards 2-6 share the sitemap sweep, each beside the
 feature parts `PART_SHARD` gives it (`SMOKE_SWEEP=only`); `test/test_ci_budget.py` models every
 shard's minutes within its watchdog, and the job `new-code-tested` judges every shard's browser
 coverage; locally one run
