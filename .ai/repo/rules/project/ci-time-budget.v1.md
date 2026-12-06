@@ -28,6 +28,11 @@ The same arithmetic, made a test, found the sweep jobs (shards 2-4) running a 35
 inside a 30 minute job: a stuck sweep would be cancelled with nothing in its log. Their smoke step
 now sets a 25 minute watchdog (a shard sweeps in 10-12 minutes).
 
+On 2026-12-04 shard 3 of 4 hit that watchdog in its sweep (run 47416616612): 'viz video' and the
+club parts had joined 'viz gl-music' there, about 29 minutes of work. A fifth shard took
+'viz gl-music' and 'viz hud', four shards share the sweep, and every sweep shard is now modelled
+from measured CI minutes, not only the one that had failed before.
+
 A job deadline is a budget every merging branch spends (evolve principle 54); the time a job takes
 is a gate in its own right, not a number to raise.
 
@@ -41,6 +46,9 @@ is a gate in its own right, not a number to raise.
   (`gh run view <id> --json jobs`, or the job log's watchdog line). Within 10% of it, rebalance in
   the same change: work that records no coverage (the sweep, wcag, social meta) leaves shard 1
   first, then feature parts move to the sweep-only shards.
+- Every shard of ci.yml's sweep matrix is modelled in `test/test_ci_budget.py`: its share of the
+  sweep plus the measured CI minutes of each part `PART_SHARD` gives it stay within 0.9 of its
+  watchdog. A part with no measured minutes is refused.
 - A watchdog or deadline is raised only with a measured run, and only while the arithmetic above
   still holds for every job that runs it.
 
@@ -49,8 +57,9 @@ is a gate in its own right, not a number to raise.
 `python3 -m unittest discover -s test -p 'test_ci_budget.py'` fails, naming
 `<workflow> <job>: <before> min before the smoke test + a <n> min watchdog = <sum> >
 timeout-minutes <t>`, for every job whose watchdog comes after its deadline, every smoke job with
-no measured `BEFORE_SMOKE`, and every smoke job with no `timeout-minutes`. Its own cases prove it
-refuses the rejected 45 minute watchdog and a job shorter than its watchdog.
+no measured `BEFORE_SMOKE`, and every smoke job with no `timeout-minutes`; it names a sweep shard
+whose modelled minutes pass 0.9 of its watchdog. Its own cases prove it refuses the rejected 45
+minute watchdog, a job shorter than its watchdog and the four-shard map of run 47416616612.
 
 # Verification
 
