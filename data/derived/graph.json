@@ -1,9 +1,9 @@
 {
  "contract": "data/graph.schema.json",
  "counts": {
-  "connection": 2741,
+  "connection": 2744,
   "mention": 25,
-  "related": 5332
+  "related": 5336
  },
  "edges": [
   {
@@ -26198,6 +26198,48 @@
     "class": "explicit"
    },
    "to": "method-man-mary-j-blige-i-ll-be-there-for-you-you-re-all-i-need-to-get-by-puff-daddy-mix",
+   "type": "connection"
+  },
+  {
+   "attrs": {
+    "position": 2,
+    "reciprocal": false
+   },
+   "from": "mash-style-is-the-answer",
+   "id": "connection~mash-style-is-the-answer~chuck-roberts-in-the-beginning",
+   "prov": {
+    "at": "content/mash-style-is-the-answer.md#extra.connections[1]",
+    "class": "explicit"
+   },
+   "to": "chuck-roberts-in-the-beginning",
+   "type": "connection"
+  },
+  {
+   "attrs": {
+    "position": 1,
+    "reciprocal": false
+   },
+   "from": "mash-style-is-the-answer",
+   "id": "connection~mash-style-is-the-answer~klangkarussell-we-want-your-soul",
+   "prov": {
+    "at": "content/mash-style-is-the-answer.md#extra.connections[0]",
+    "class": "explicit"
+   },
+   "to": "klangkarussell-we-want-your-soul",
+   "type": "connection"
+  },
+  {
+   "attrs": {
+    "position": 3,
+    "reciprocal": false
+   },
+   "from": "mash-style-is-the-answer",
+   "id": "connection~mash-style-is-the-answer~peace-division-pleasant-gehman-blacklight-sleaze",
+   "prov": {
+    "at": "content/mash-style-is-the-answer.md#extra.connections[2]",
+    "class": "explicit"
+   },
+   "to": "peace-division-pleasant-gehman-blacklight-sleaze",
    "type": "connection"
   },
   {
@@ -59974,26 +60016,27 @@
   },
   {
    "attrs": {
-    "rank": 4,
-    "score": 0.2432,
+    "rank": 1,
+    "score": 0.3333,
     "shared": [
-     "concept:club culture",
+     "concept:sampling",
+     "concept:spoken word",
      "genre:house",
-     "sentiment:uplifting"
+     "genre:spoken word"
     ]
    },
    "from": "chuck-roberts-in-the-beginning",
-   "id": "related~chuck-roberts-in-the-beginning~daso-meine",
+   "id": "related~chuck-roberts-in-the-beginning~mash-style-is-the-answer",
    "prov": {
     "class": "derived",
     "rule": "related_to"
    },
-   "to": "daso-meine",
+   "to": "mash-style-is-the-answer",
    "type": "related"
   },
   {
    "attrs": {
-    "rank": 2,
+    "rank": 3,
     "score": 0.2558,
     "shared": [
      "concept:spoken word",
@@ -60012,7 +60055,7 @@
   },
   {
    "attrs": {
-    "rank": 3,
+    "rank": 4,
     "score": 0.25,
     "shared": [
      "concept:sampling",
@@ -60031,7 +60074,7 @@
   },
   {
    "attrs": {
-    "rank": 1,
+    "rank": 2,
     "score": 0.3158,
     "shared": [
      "concept:spoken word",
@@ -117304,6 +117347,93 @@
   },
   {
    "attrs": {
+    "rank": 1,
+    "score": 0.4211,
+    "shared": [
+     "concept:remix",
+     "concept:sampling",
+     "genre:deep house",
+     "genre:house",
+     "sentiment:groovy"
+    ]
+   },
+   "from": "mash-style-is-the-answer",
+   "id": "related~mash-style-is-the-answer~faul-wad-pnau-changes-pretty-pink-remix",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "faul-wad-pnau-changes-pretty-pink-remix",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 4,
+    "score": 0.3864,
+    "shared": [
+     "concept:bassline",
+     "concept:remix",
+     "genre:deep house",
+     "genre:house",
+     "instrument:bass",
+     "sentiment:groovy"
+    ]
+   },
+   "from": "mash-style-is-the-answer",
+   "id": "related~mash-style-is-the-answer~gorgon-city-zak-abel-dj-anna-unmissable-dj-anna-remix",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "gorgon-city-zak-abel-dj-anna-unmissable-dj-anna-remix",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 3,
+    "score": 0.4,
+    "shared": [
+     "concept:bassline",
+     "concept:remix",
+     "concept:sampling",
+     "genre:house",
+     "instrument:bass",
+     "sentiment:groovy"
+    ]
+   },
+   "from": "mash-style-is-the-answer",
+   "id": "related~mash-style-is-the-answer~jackname-trouble-kink-light-again-kink-mix",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "jackname-trouble-kink-light-again-kink-mix",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 2,
+    "score": 0.4146,
+    "shared": [
+     "concept:bassline",
+     "concept:remix",
+     "genre:deep house",
+     "genre:house",
+     "instrument:bass",
+     "sentiment:groovy"
+    ]
+   },
+   "from": "mash-style-is-the-answer",
+   "id": "related~mash-style-is-the-answer~klangkuenstler-alice-phoebe-lou-man-on-the-moon-miguel-campbell-remix",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "klangkuenstler-alice-phoebe-lou-man-on-the-moon-miguel-campbell-remix",
+   "type": "related"
+  },
+  {
+   "attrs": {
     "rank": 4,
     "score": 0.4118,
     "shared": [
@@ -129814,7 +129944,7 @@
   },
   {
    "attrs": {
-    "rank": 3,
+    "rank": 4,
     "score": 0.2609,
     "shared": [
      "concept:kick drum",
@@ -129834,26 +129964,7 @@
   },
   {
    "attrs": {
-    "rank": 4,
-    "score": 0.2558,
-    "shared": [
-     "concept:spoken word",
-     "genre:house",
-     "genre:spoken word"
-    ]
-   },
-   "from": "peace-division-pleasant-gehman-blacklight-sleaze",
-   "id": "related~peace-division-pleasant-gehman-blacklight-sleaze~chuck-roberts-in-the-beginning",
-   "prov": {
-    "class": "derived",
-    "rule": "related_to"
-   },
-   "to": "chuck-roberts-in-the-beginning",
-   "type": "related"
-  },
-  {
-   "attrs": {
-    "rank": 2,
+    "rank": 3,
     "score": 0.2766,
     "shared": [
      "concept:remix",
@@ -129890,6 +130001,26 @@
     "rule": "related_to"
    },
    "to": "maelstrom-louisahhh-rough-tender",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 2,
+    "score": 0.2917,
+    "shared": [
+     "concept:remix",
+     "concept:spoken word",
+     "genre:house",
+     "genre:spoken word"
+    ]
+   },
+   "from": "peace-division-pleasant-gehman-blacklight-sleaze",
+   "id": "related~peace-division-pleasant-gehman-blacklight-sleaze~mash-style-is-the-answer",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "mash-style-is-the-answer",
    "type": "related"
   },
   {
@@ -208719,6 +208850,14 @@
      "to": "chuck-roberts-in-the-beginning",
      "type": "connection"
     },
+    "connection~mash-style-is-the-answer~chuck-roberts-in-the-beginning": {
+     "class": "explicit",
+     "from": "mash-style-is-the-answer",
+     "position": 2,
+     "reciprocal": false,
+     "to": "chuck-roberts-in-the-beginning",
+     "type": "connection"
+    },
     "connection~peace-division-pleasant-gehman-blacklight-sleaze~chuck-roberts-in-the-beginning": {
      "class": "explicit",
      "from": "peace-division-pleasant-gehman-blacklight-sleaze",
@@ -208727,23 +208866,24 @@
      "to": "chuck-roberts-in-the-beginning",
      "type": "connection"
     },
-    "related~chuck-roberts-in-the-beginning~daso-meine": {
+    "related~chuck-roberts-in-the-beginning~mash-style-is-the-answer": {
      "class": "derived",
      "from": "chuck-roberts-in-the-beginning",
-     "rank": 4,
-     "score": 0.2432,
+     "rank": 1,
+     "score": 0.3333,
      "shared": [
-      "concept:club culture",
+      "concept:sampling",
+      "concept:spoken word",
       "genre:house",
-      "sentiment:uplifting"
+      "genre:spoken word"
      ],
-     "to": "daso-meine",
+     "to": "mash-style-is-the-answer",
      "type": "related"
     },
     "related~chuck-roberts-in-the-beginning~peace-division-pleasant-gehman-blacklight-sleaze": {
      "class": "derived",
      "from": "chuck-roberts-in-the-beginning",
-     "rank": 2,
+     "rank": 3,
      "score": 0.2558,
      "shared": [
       "concept:spoken word",
@@ -208756,7 +208896,7 @@
     "related~chuck-roberts-in-the-beginning~till-west-dj-delicious-same-man-original-mix": {
      "class": "derived",
      "from": "chuck-roberts-in-the-beginning",
-     "rank": 3,
+     "rank": 4,
      "score": 0.25,
      "shared": [
       "concept:sampling",
@@ -208769,7 +208909,7 @@
     "related~chuck-roberts-in-the-beginning~zwicker-dragon-fly-feat-billy-oden-album-version": {
      "class": "derived",
      "from": "chuck-roberts-in-the-beginning",
-     "rank": 1,
+     "rank": 2,
      "score": 0.3158,
      "shared": [
       "concept:spoken word",
@@ -208783,7 +208923,7 @@
    },
    "focus": "chuck-roberts-in-the-beginning",
    "groups": {
-    "in": 2,
+    "in": 3,
     "mention": 0,
     "mutual": 0,
     "out": 3,
@@ -208796,12 +208936,6 @@
      "source": "chuck-roberts-in-the-beginning.md",
      "track": "In the Beginning"
     },
-    "daso-meine": {
-     "artist": "Daso",
-     "playable": true,
-     "source": "daso-meine.md",
-     "track": "Meine"
-    },
     "disclosure-when-a-fire-starts-to-burn": {
      "artist": "Disclosure",
      "playable": true,
@@ -208813,6 +208947,12 @@
      "playable": true,
      "source": "klangkuenstler-jam-master-jack-original-mix.md",
      "track": "Jam Master Jack (Original Mix)"
+    },
+    "mash-style-is-the-answer": {
+     "artist": "Mash",
+     "playable": true,
+     "source": "mash-style-is-the-answer.md",
+     "track": "Style Is the Answer"
     },
     "peace-division-pleasant-gehman-blacklight-sleaze": {
      "artist": "Peace Division, Pleasant Gehman",
@@ -208870,10 +209010,24 @@
     },
     {
      "edges": [
+      "connection~mash-style-is-the-answer~chuck-roberts-in-the-beginning"
+     ],
+     "group": "in",
+     "peer": "mash-style-is-the-answer"
+    },
+    {
+     "edges": [
       "connection~peace-division-pleasant-gehman-blacklight-sleaze~chuck-roberts-in-the-beginning"
      ],
      "group": "in",
      "peer": "peace-division-pleasant-gehman-blacklight-sleaze"
+    },
+    {
+     "edges": [
+      "related~chuck-roberts-in-the-beginning~mash-style-is-the-answer"
+     ],
+     "group": "related",
+     "peer": "mash-style-is-the-answer"
     },
     {
      "edges": [
@@ -208895,13 +209049,6 @@
      ],
      "group": "related",
      "peer": "till-west-dj-delicious-same-man-original-mix"
-    },
-    {
-     "edges": [
-      "related~chuck-roberts-in-the-beginning~daso-meine"
-     ],
-     "group": "related",
-     "peer": "daso-meine"
     }
    ]
   },
@@ -322390,6 +322537,14 @@
      "to": "klangkarusell-moments",
      "type": "connection"
     },
+    "connection~mash-style-is-the-answer~klangkarussell-we-want-your-soul": {
+     "class": "explicit",
+     "from": "mash-style-is-the-answer",
+     "position": 1,
+     "reciprocal": false,
+     "to": "klangkarussell-we-want-your-soul",
+     "type": "connection"
+    },
     "related~klangkarussell-we-want-your-soul~disclosure-when-a-fire-starts-to-burn": {
      "class": "derived",
      "from": "klangkarussell-we-want-your-soul",
@@ -322453,7 +322608,7 @@
    },
    "focus": "klangkarussell-we-want-your-soul",
    "groups": {
-    "in": 0,
+    "in": 1,
     "mention": 0,
     "mutual": 1,
     "out": 2,
@@ -322489,6 +322644,12 @@
      "playable": true,
      "source": "klangkarussell-we-want-your-soul.md",
      "track": "We Want Your Soul"
+    },
+    "mash-style-is-the-answer": {
+     "artist": "Mash",
+     "playable": true,
+     "source": "mash-style-is-the-answer.md",
+     "track": "Style Is the Answer"
     },
     "nina-simone-felix-da-housecat-sinnerman": {
      "artist": "Nina Simone",
@@ -322531,6 +322692,13 @@
      ],
      "group": "out",
      "peer": "freeland-under-control"
+    },
+    {
+     "edges": [
+      "connection~mash-style-is-the-answer~klangkarussell-we-want-your-soul"
+     ],
+     "group": "in",
+     "peer": "mash-style-is-the-answer"
     },
     {
      "edges": [
@@ -351510,6 +351678,206 @@
      ],
      "group": "related",
      "peer": "the-roots-erykah-badu-you-got-me"
+    }
+   ]
+  },
+  "mash-style-is-the-answer": {
+   "edges": {
+    "connection~mash-style-is-the-answer~chuck-roberts-in-the-beginning": {
+     "class": "explicit",
+     "from": "mash-style-is-the-answer",
+     "position": 2,
+     "reciprocal": false,
+     "to": "chuck-roberts-in-the-beginning",
+     "type": "connection"
+    },
+    "connection~mash-style-is-the-answer~klangkarussell-we-want-your-soul": {
+     "class": "explicit",
+     "from": "mash-style-is-the-answer",
+     "position": 1,
+     "reciprocal": false,
+     "to": "klangkarussell-we-want-your-soul",
+     "type": "connection"
+    },
+    "connection~mash-style-is-the-answer~peace-division-pleasant-gehman-blacklight-sleaze": {
+     "class": "explicit",
+     "from": "mash-style-is-the-answer",
+     "position": 3,
+     "reciprocal": false,
+     "to": "peace-division-pleasant-gehman-blacklight-sleaze",
+     "type": "connection"
+    },
+    "related~mash-style-is-the-answer~faul-wad-pnau-changes-pretty-pink-remix": {
+     "class": "derived",
+     "from": "mash-style-is-the-answer",
+     "rank": 1,
+     "score": 0.4211,
+     "shared": [
+      "concept:remix",
+      "concept:sampling",
+      "genre:deep house",
+      "genre:house",
+      "sentiment:groovy"
+     ],
+     "to": "faul-wad-pnau-changes-pretty-pink-remix",
+     "type": "related"
+    },
+    "related~mash-style-is-the-answer~gorgon-city-zak-abel-dj-anna-unmissable-dj-anna-remix": {
+     "class": "derived",
+     "from": "mash-style-is-the-answer",
+     "rank": 4,
+     "score": 0.3864,
+     "shared": [
+      "concept:bassline",
+      "concept:remix",
+      "genre:deep house",
+      "genre:house",
+      "instrument:bass",
+      "sentiment:groovy"
+     ],
+     "to": "gorgon-city-zak-abel-dj-anna-unmissable-dj-anna-remix",
+     "type": "related"
+    },
+    "related~mash-style-is-the-answer~jackname-trouble-kink-light-again-kink-mix": {
+     "class": "derived",
+     "from": "mash-style-is-the-answer",
+     "rank": 3,
+     "score": 0.4,
+     "shared": [
+      "concept:bassline",
+      "concept:remix",
+      "concept:sampling",
+      "genre:house",
+      "instrument:bass",
+      "sentiment:groovy"
+     ],
+     "to": "jackname-trouble-kink-light-again-kink-mix",
+     "type": "related"
+    },
+    "related~mash-style-is-the-answer~klangkuenstler-alice-phoebe-lou-man-on-the-moon-miguel-campbell-remix": {
+     "class": "derived",
+     "from": "mash-style-is-the-answer",
+     "rank": 2,
+     "score": 0.4146,
+     "shared": [
+      "concept:bassline",
+      "concept:remix",
+      "genre:deep house",
+      "genre:house",
+      "instrument:bass",
+      "sentiment:groovy"
+     ],
+     "to": "klangkuenstler-alice-phoebe-lou-man-on-the-moon-miguel-campbell-remix",
+     "type": "related"
+    }
+   },
+   "focus": "mash-style-is-the-answer",
+   "groups": {
+    "in": 0,
+    "mention": 0,
+    "mutual": 0,
+    "out": 3,
+    "related": 4
+   },
+   "nodes": {
+    "chuck-roberts-in-the-beginning": {
+     "artist": "Chuck Roberts",
+     "playable": false,
+     "source": "chuck-roberts-in-the-beginning.md",
+     "track": "In the Beginning"
+    },
+    "faul-wad-pnau-changes-pretty-pink-remix": {
+     "artist": "Faul & Wad, PNAU",
+     "playable": true,
+     "source": "faul-wad-pnau-changes-pretty-pink-remix.md",
+     "track": "Changes - Pretty Pink Remix"
+    },
+    "gorgon-city-zak-abel-dj-anna-unmissable-dj-anna-remix": {
+     "artist": "Gorgon City, Zak Abel, Dj Anna",
+     "playable": true,
+     "source": "gorgon-city-zak-abel-dj-anna-unmissable-dj-anna-remix.md",
+     "track": "Unmissable (DJ Anna Remix)"
+    },
+    "jackname-trouble-kink-light-again-kink-mix": {
+     "artist": "Jackname Trouble, Kink",
+     "playable": true,
+     "source": "jackname-trouble-kink-light-again-kink-mix.md",
+     "track": "Light Again - KiNK Mix"
+    },
+    "klangkarussell-we-want-your-soul": {
+     "artist": "Klangkarussell",
+     "playable": true,
+     "source": "klangkarussell-we-want-your-soul.md",
+     "track": "We Want Your Soul"
+    },
+    "klangkuenstler-alice-phoebe-lou-man-on-the-moon-miguel-campbell-remix": {
+     "artist": "KlangKuenstler",
+     "playable": true,
+     "source": "klangkuenstler-alice-phoebe-lou-man-on-the-moon-miguel-campbell-remix.md",
+     "track": "Man On the Moon (Miguel Campbell Remix)"
+    },
+    "mash-style-is-the-answer": {
+     "artist": "Mash",
+     "playable": true,
+     "source": "mash-style-is-the-answer.md",
+     "track": "Style Is the Answer"
+    },
+    "peace-division-pleasant-gehman-blacklight-sleaze": {
+     "artist": "Peace Division, Pleasant Gehman",
+     "playable": true,
+     "source": "peace-division-pleasant-gehman-blacklight-sleaze.md",
+     "track": "Blacklight Sleaze"
+    }
+   },
+   "rows": [
+    {
+     "edges": [
+      "connection~mash-style-is-the-answer~klangkarussell-we-want-your-soul"
+     ],
+     "group": "out",
+     "peer": "klangkarussell-we-want-your-soul"
+    },
+    {
+     "edges": [
+      "connection~mash-style-is-the-answer~chuck-roberts-in-the-beginning"
+     ],
+     "group": "out",
+     "peer": "chuck-roberts-in-the-beginning"
+    },
+    {
+     "edges": [
+      "connection~mash-style-is-the-answer~peace-division-pleasant-gehman-blacklight-sleaze"
+     ],
+     "group": "out",
+     "peer": "peace-division-pleasant-gehman-blacklight-sleaze"
+    },
+    {
+     "edges": [
+      "related~mash-style-is-the-answer~faul-wad-pnau-changes-pretty-pink-remix"
+     ],
+     "group": "related",
+     "peer": "faul-wad-pnau-changes-pretty-pink-remix"
+    },
+    {
+     "edges": [
+      "related~mash-style-is-the-answer~klangkuenstler-alice-phoebe-lou-man-on-the-moon-miguel-campbell-remix"
+     ],
+     "group": "related",
+     "peer": "klangkuenstler-alice-phoebe-lou-man-on-the-moon-miguel-campbell-remix"
+    },
+    {
+     "edges": [
+      "related~mash-style-is-the-answer~jackname-trouble-kink-light-again-kink-mix"
+     ],
+     "group": "related",
+     "peer": "jackname-trouble-kink-light-again-kink-mix"
+    },
+    {
+     "edges": [
+      "related~mash-style-is-the-answer~gorgon-city-zak-abel-dj-anna-unmissable-dj-anna-remix"
+     ],
+     "group": "related",
+     "peer": "gorgon-city-zak-abel-dj-anna-unmissable-dj-anna-remix"
     }
    ]
   },
@@ -383124,6 +383492,14 @@
   },
   "peace-division-pleasant-gehman-blacklight-sleaze": {
    "edges": {
+    "connection~mash-style-is-the-answer~peace-division-pleasant-gehman-blacklight-sleaze": {
+     "class": "explicit",
+     "from": "mash-style-is-the-answer",
+     "position": 3,
+     "reciprocal": false,
+     "to": "peace-division-pleasant-gehman-blacklight-sleaze",
+     "type": "connection"
+    },
     "connection~peace-division-pleasant-gehman-blacklight-sleaze~chuck-roberts-in-the-beginning": {
      "class": "explicit",
      "from": "peace-division-pleasant-gehman-blacklight-sleaze",
@@ -383143,7 +383519,7 @@
     "related~peace-division-pleasant-gehman-blacklight-sleaze~beltran-mandragora-moonlight": {
      "class": "derived",
      "from": "peace-division-pleasant-gehman-blacklight-sleaze",
-     "rank": 3,
+     "rank": 4,
      "score": 0.2609,
      "shared": [
       "concept:kick drum",
@@ -383154,23 +383530,10 @@
      "to": "beltran-mandragora-moonlight",
      "type": "related"
     },
-    "related~peace-division-pleasant-gehman-blacklight-sleaze~chuck-roberts-in-the-beginning": {
-     "class": "derived",
-     "from": "peace-division-pleasant-gehman-blacklight-sleaze",
-     "rank": 4,
-     "score": 0.2558,
-     "shared": [
-      "concept:spoken word",
-      "genre:house",
-      "genre:spoken word"
-     ],
-     "to": "chuck-roberts-in-the-beginning",
-     "type": "related"
-    },
     "related~peace-division-pleasant-gehman-blacklight-sleaze~klangkarussell-we-want-your-soul": {
      "class": "derived",
      "from": "peace-division-pleasant-gehman-blacklight-sleaze",
-     "rank": 2,
+     "rank": 3,
      "score": 0.2766,
      "shared": [
       "concept:remix",
@@ -383195,11 +383558,25 @@
      ],
      "to": "maelstrom-louisahhh-rough-tender",
      "type": "related"
+    },
+    "related~peace-division-pleasant-gehman-blacklight-sleaze~mash-style-is-the-answer": {
+     "class": "derived",
+     "from": "peace-division-pleasant-gehman-blacklight-sleaze",
+     "rank": 2,
+     "score": 0.2917,
+     "shared": [
+      "concept:remix",
+      "concept:spoken word",
+      "genre:house",
+      "genre:spoken word"
+     ],
+     "to": "mash-style-is-the-answer",
+     "type": "related"
     }
    },
    "focus": "peace-division-pleasant-gehman-blacklight-sleaze",
    "groups": {
-    "in": 0,
+    "in": 1,
     "mention": 0,
     "mutual": 0,
     "out": 2,
@@ -383229,6 +383606,12 @@
      "playable": true,
      "source": "maelstrom-louisahhh-rough-tender.md",
      "track": "Rough & Tender"
+    },
+    "mash-style-is-the-answer": {
+     "artist": "Mash",
+     "playable": true,
+     "source": "mash-style-is-the-answer.md",
+     "track": "Style Is the Answer"
     },
     "peace-division-pleasant-gehman-blacklight-sleaze": {
      "artist": "Peace Division, Pleasant Gehman",
@@ -383260,10 +383643,24 @@
     },
     {
      "edges": [
+      "connection~mash-style-is-the-answer~peace-division-pleasant-gehman-blacklight-sleaze"
+     ],
+     "group": "in",
+     "peer": "mash-style-is-the-answer"
+    },
+    {
+     "edges": [
       "related~peace-division-pleasant-gehman-blacklight-sleaze~maelstrom-louisahhh-rough-tender"
      ],
      "group": "related",
      "peer": "maelstrom-louisahhh-rough-tender"
+    },
+    {
+     "edges": [
+      "related~peace-division-pleasant-gehman-blacklight-sleaze~mash-style-is-the-answer"
+     ],
+     "group": "related",
+     "peer": "mash-style-is-the-answer"
     },
     {
      "edges": [
@@ -383278,13 +383675,6 @@
      ],
      "group": "related",
      "peer": "beltran-mandragora-moonlight"
-    },
-    {
-     "edges": [
-      "related~peace-division-pleasant-gehman-blacklight-sleaze~chuck-roberts-in-the-beginning"
-     ],
-     "group": "related",
-     "peer": "chuck-roberts-in-the-beginning"
     }
    ]
   },
@@ -446595,6 +446985,11 @@
    "type": "recording"
   },
   {
+   "id": "mash-style-is-the-answer",
+   "ref": "mash-style-is-the-answer.md",
+   "type": "recording"
+  },
+  {
    "id": "masomenos-g-3rd-eye",
    "ref": "masomenos-g-3rd-eye.md",
    "type": "recording"
@@ -450593,6 +450988,9 @@
    "connection~maruv-boosin-drunk-groove~onuka-vidlik": "Ukrajinský elektronický pop z týchž let, který také čerpá z hudby, s níž jeho tvůrci vyrůstali, v případě skupiny ONUKA z lidových nástrojů.",
    "connection~mary-j-blige-family-affair~eve-gwen-stefani-let-me-blow-ya-mind": "Další produkce Dr. Dre z roku 2001, která přešla z hip-hopu do popu; mezi jejími autory je i Mike Elizondo, baskytarista a spoluautor Family Affair.",
    "connection~mary-j-blige-family-affair~method-man-mary-j-blige-i-ll-be-there-for-you-you-re-all-i-need-to-get-by-puff-daddy-mix": "Mary J. Blige o šest let dřív, se soulovou klasikou uvnitř rapu z Wu-Tangu: hip-hop soul, k němuž se na No More Drama vrátila.",
+   "connection~mash-style-is-the-answer~chuck-roberts-in-the-beginning": "Hlas kázání My House, zakladatelský příklad řeči, která unese celou housovou skladbu.",
+   "connection~mash-style-is-the-answer~klangkarussell-we-want-your-soul": "Další housová nahrávka postavená na vypůjčeném americkém monologu: místo Bukowského o stylu Bill Hicks o reklamě.",
+   "connection~mash-style-is-the-answer~peace-division-pleasant-gehman-blacklight-sleaze": "Britští housoví producenti, kteří o šest let dřív položili mluvený monolog americké spisovatelky na klubový groove.",
    "connection~masomenos-g-3rd-eye~dapayk-padberg-caro-island": "Německý minimal house z týchž let, ze stylu konce prvního desetiletí 21. století, ke kterému Discogs řadí The Third Eye.",
    "connection~masomenos-g-3rd-eye~gabin-doo-uap-doo-uap-doo-uap": "Nahrávka, kterou nesly kompilace Hôtel Costes; The Third Eye vyšlo pod hlavičkou Costes présente a Joan Costes je dcerou zakladatele hotelu.",
    "connection~massive-attack-gui-boratto-paradise-circus-gui-boratto-remix~david-lynch-karen-o-pinky-s-dream-trentemoller-remix-instrumental": "Resident Advisor označil Borattův remix za trentemøllerovský; tady remixuje pomalou, temnou zpívanou píseň sám Trentemøller.",
@@ -453336,6 +453734,9 @@
    "connection~maruv-boosin-drunk-groove~onuka-vidlik": "Ukrainian electronic pop of the same years that also draws on the music its makers grew up with, in ONUKA's case folk instruments.",
    "connection~mary-j-blige-family-affair~eve-gwen-stefani-let-me-blow-ya-mind": "Another Dr. Dre production of 2001 that crossed from hip-hop to pop, with Mike Elizondo, Family Affair's bassist and co-writer, among its writers.",
    "connection~mary-j-blige-family-affair~method-man-mary-j-blige-i-ll-be-there-for-you-you-re-all-i-need-to-get-by-puff-daddy-mix": "Mary J. Blige six years earlier, singing a soul classic inside a Wu-Tang rap: the hip-hop soul she returned to on No More Drama.",
+   "connection~mash-style-is-the-answer~chuck-roberts-in-the-beginning": "The voice of the My House sermon, the founding example of a speech that carries a house track.",
+   "connection~mash-style-is-the-answer~klangkarussell-we-want-your-soul": "Another house record built around a borrowed American monologue: Bill Hicks on advertising instead of Bukowski on style.",
+   "connection~mash-style-is-the-answer~peace-division-pleasant-gehman-blacklight-sleaze": "A British house act setting an American writer's spoken monologue over a club groove, six years earlier.",
    "connection~masomenos-g-3rd-eye~dapayk-padberg-caro-island": "German minimal house from the same years, the late-2000s style Discogs files The Third Eye under.",
    "connection~masomenos-g-3rd-eye~gabin-doo-uap-doo-uap-doo-uap": "A record carried by the Hôtel Costes compilations; The Third Eye came out as Costes présente, and Joan Costes is the daughter of the hotel's founder.",
    "connection~massive-attack-gui-boratto-paradise-circus-gui-boratto-remix~david-lynch-karen-o-pinky-s-dream-trentemoller-remix-instrumental": "Resident Advisor called Boratto's remix Trentemøller-esque; here is Trentemøller himself remixing a slow, dark vocal song.",
