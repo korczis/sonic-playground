@@ -80,6 +80,7 @@ og:tags, social tags, previews, text, promo, at to muzu rovnou vrznout na linked
   rewrite the headline, lead and LinkedIn post text (more personal, more punchy, English-first).
 - Consequence: the home card keeps its numbers on one line and fits its pitch to three lines
   whatever font the build machine has, one card per language; the hero gains the catalogue in
-  numbers, a floating card for the longest review, a wider tilted mosaic and motion that stops
+  numbers, a floating card for the longest review (removed by the owner on 2026-12-09,
+  [[owner-answers-2026-12-09]]), a wider tilted mosaic and motion that stops
   under reduced motion; the pitch became "Skip the algorithm. Keep the music." (cs "Vypněte
   algoritmus. Hudba zůstane."), in the first person.

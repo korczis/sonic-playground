@@ -41,6 +41,9 @@
     panel: $('#player-panel'),
     bar: $('#player'),
     title: /** @type {HTMLAnchorElement} */ ($('[data-player-title]')),
+    // The video card's caption (templates/partials/player.html): what plays, linked like the bar's.
+    captionTitle: /** @type {HTMLAnchorElement} */ ($('[data-player-caption-title]')),
+    captionArtist: $('[data-player-caption-artist]'),
     artist: $('[data-player-artist]'),
     thumb: /** @type {HTMLImageElement} */ ($('[data-player-thumb]')),
     toggle: $('[data-player-toggle]'),
@@ -210,6 +213,7 @@
     box.style.top = '';
     box.style.left = '';
     box.style.transform = '';
+    box.style.translate = '';
     if (box.dataset.shown !== 'true') return;
     var t = box.getBoundingClientRect();
     var h = t.height;
@@ -250,7 +254,9 @@
       for (var j = 0; j < xs.length; j++) {
         if (!clear(xs[j], ys[i])) continue;
         if (ys[i] !== t.top) box.style.top = ys[i] + 'px';
-        if (j > 0) { box.style.left = xs[j] + 'px'; box.style.transform = 'none'; }
+        // Tailwind's -translate-x-1/2 is the `translate` property, not `transform`: both are
+        // cleared, or a toast moved to the left edge kept half of itself off the screen.
+        if (j > 0) { box.style.left = xs[j] + 'px'; box.style.transform = 'none'; box.style.translate = 'none'; }
         return;
       }
     }
@@ -290,6 +296,11 @@
     if (t.path) { el.title.removeAttribute('target'); el.title.removeAttribute('rel'); }
     else { el.title.target = '_blank'; el.title.rel = 'noopener noreferrer'; }
     el.artist.textContent = t.artist;
+    el.captionTitle.textContent = el.title.textContent;
+    el.captionTitle.href = el.title.href;
+    if (t.path) { el.captionTitle.removeAttribute('target'); el.captionTitle.removeAttribute('rel'); }
+    else { el.captionTitle.target = '_blank'; el.captionTitle.rel = 'noopener noreferrer'; }
+    el.captionArtist.textContent = t.artist || '';
     el.thumb.src = t.thumbnail;
     el.thumb.alt = '';
     el.prev.disabled = false;

@@ -1,14 +1,27 @@
 {#- The bottom-bar player (static/js/player.js), outside #main-content so the router never swaps
     it: a docked video (YouTube requires it visible while it plays and never under 200x200 px;
-    its size and place are styles/app.css's, by --player-video-w and --player-video-h), the bar (track, transport, repeat, progress, queue, video size, minimise, close), the
+    its size and place are styles/app.css's, by --player-video-w and --player-video-h) in a card
+    whose caption holds the video's size toggle, the bar (track, transport, repeat, progress,
+    queue, minimise, close), the
     queue panel and a toast that confirms each action. Hidden until something plays. Minimised
     (html[data-player-view-state="mini"], styles/app.css) the bar is a pill with the
     [data-player-mini] controls only; [data-player-full] controls show in the full bar only. -#}
 {%- set btn = "h-10 w-10 items-center justify-center rounded-full text-gray-600 hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus:ring-4 focus:ring-gray-200 disabled:cursor-not-allowed disabled:opacity-40 data-[on=true]:text-primary-700 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white dark:focus:ring-gray-700 dark:data-[on=true]:text-primary-400" -%}
 {%- set tool = "inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-900 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-gray-200 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-600 dark:text-white dark:hover:bg-gray-700 dark:focus:ring-gray-700" -%}
-<div id="player-panel" hidden class="fixed bottom-[calc(5.5rem+1px)] z-40">
-  <div class="overflow-hidden rounded-lg bg-black shadow-2xl ring-1 ring-black/10">
+{#- The docked video is a card (Flowbite Pro media card): the video first (its first child is
+    the box every script and check measures), then a caption with what plays, a link to its
+    review and the video's size toggle. Cinema drops the card and the caption (styles/app.css). -#}
+<div id="player-panel" hidden class="fixed z-40 rounded-lg border border-gray-200 bg-white p-1.5 shadow-xl dark:border-gray-700 dark:bg-gray-800">
+  <div class="overflow-hidden rounded-md bg-black">
     <div class="aspect-video w-full"><div id="player-video" class="h-full w-full"></div></div>
+  </div>
+  <div data-player-caption class="hidden h-11 items-center gap-2.5 pl-2 pr-0.5 sm:flex">
+    <span class="flex h-4 shrink-0 items-end gap-0.5" aria-hidden="true">{% for i in range(end=4) %}<span class="eq-bar w-[3px] rounded-full bg-primary-600 dark:bg-primary-400" style="--i: {{ i * 7 }}"></span>{% endfor %}</span>
+    <p class="min-w-0 flex-1 truncate text-sm"><a data-player-caption-title href="#" class="font-semibold text-gray-900 hover:underline dark:text-white"></a> <span data-player-caption-artist class="text-gray-500 dark:text-gray-400"></span></p>
+    <button type="button" data-player-size data-on="false" class="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus:ring-4 focus:ring-gray-200 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white dark:focus:ring-gray-700 sm:inline-flex" aria-label="{{ l["player.video_small"] }}">
+      <svg data-icon-grow class="h-4 w-4" fill="none" viewBox="0 0 24 24" aria-hidden="true"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>
+      <svg data-icon-shrink class="h-4 w-4" fill="none" viewBox="0 0 24 24" aria-hidden="true"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"/></svg>
+    </button>
   </div>
 </div>
 <div id="player-toast" data-shown="false" role="status" aria-live="polite" class="fixed top-20 left-1/2 z-[60] flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg bg-gray-900 px-4 py-2.5 text-sm text-white shadow-lg dark:bg-gray-700">
@@ -51,9 +64,6 @@
         <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" aria-hidden="true"><path stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M4 6h12M4 12h12M4 18h8m8-3v6l-4-3z"/></svg>
         <span data-player-count hidden class="absolute -right-0.5 -top-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary-700 px-1 text-[10px] font-semibold text-white">0</span>
       </button>
-      <button type="button" data-player-size data-player-full data-on="false" class="{{ btn }} hidden sm:inline-flex" aria-label="{{ l["player.video_small"] }}">
-        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" aria-hidden="true"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h18v14H3zM13 12h6v5h-6z"/></svg>
-      </button>
       <button type="button" data-player-minimise data-player-full class="{{ btn }} inline-flex" aria-label="{{ l["player.minimise"] }}" title="{{ l["player.minimise"] }}" data-i18n-aria-label="player.minimise" data-i18n-title="player.minimise">
         <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" aria-hidden="true"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m19 9-7 7-7-7"/></svg>
       </button>
@@ -66,7 +76,7 @@
     </div>
   </div>
 </div>
-<div id="player-queue" hidden class="fixed bottom-[calc(5.5rem+1px)] left-0 z-40 w-full p-2 sm:left-auto sm:right-4 sm:w-96 sm:p-0">
+<div id="player-queue" hidden class="fixed bottom-[calc(5.5rem+1px)] sm:bottom-[calc(6rem+1px)] left-0 z-40 w-full p-2 sm:left-auto sm:right-4 sm:w-96 sm:p-0">
   <div class="rounded-lg border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-800">
     <div class="border-b border-gray-200 px-4 py-3 dark:border-gray-700">
       <h2 class="text-sm font-semibold text-gray-900 dark:text-white" data-i18n="player.queue">{{ l["player.queue"] }}</h2>

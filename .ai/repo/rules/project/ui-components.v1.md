@@ -26,6 +26,10 @@ this replaced repeated card and badge markup across templates.
   `author`, `archive`, `insights`, `yearbook*`, `taxonomy_*`, `404`) only compose them.
 - Each component is adapted from a Flowbite Pro block (product card, list group, stat card, page
   header, empty state, badge) and keeps Pro spacing, radius, colours and dark-mode classes.
+- Nothing that floats over the page is bare: the docked video is a card like the queue panel
+  (`templates/partials/player.html`), inset from the screen's edges and the bar, and the landing
+  hero lays no card over its mosaic (owner, 2026-12-09); the smoke parts `first listen` and
+  `site` check both.
 - Data attributes the explorer reads (`data-track`, `data-genre`, ...) are emitted only by
   `track_card`.
 
