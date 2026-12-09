@@ -650,6 +650,21 @@ function pictureStats(selector) {
     chroma: wsum / n, cells };
 }
 
+// The share of a sample's cells whose colour changed by more than 0.2 from one frame to the next
+// (a cut), each frame divided by the flash governor's gain it was drawn at: the governor lays black
+// over the frame (static/js/viz-gl.js dim()), which multiplies every encoded channel by the gain,
+// so the division gives the picture back (to 1.5/255 at 0.35, the least gain). Its dimming is no
+// change of the picture, and a cut on a dimmed frame still reads as one.
+function cutShare(prev, d, was, gain) {
+  let changed = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    let most = 0;
+    for (let c = 0; c < 3; c++) most = Math.max(most, Math.abs(d[i + c] / gain - prev[i + c] / was));
+    if (most > 51) changed++;
+  }
+  return changed / (d.length / 4);
+}
+
 // The frame rate the full screen's picture draws at, over a second: a picture's look (its light,
 // its motion) is judged at a fluent rate only. A software GPU (CI's) draws at a few frames a
 // second, where a thin stroke leaves a thinner trail; there it is reported, not judged.
@@ -5373,6 +5388,104 @@ async function shot(page, name) {
     await context.close();
     safetyOn = false;
   }
+  // Chroma recomposes by wipes, never a cut (static/js/viz-stage.js), also when a bar line comes
+  // while the last wipe is still under way: the bar's count re-elects its downbeat or restarts
+  // (static/js/viz-audio.js count()), and the bar jumps on by beats (4 of 12 probes of 'viz
+  // club-stage' at 175 bpm read a bar line with the wipe at 0.58, 0.58, 0.89 and 0.93). Here the analysis's bar is
+  // the test's own at 175 bpm, and 0.15 s after every bar line it jumps on by three beats, so a
+  // second bar line comes 0.34 s after the first, the wipe (0.62 s) half done. A new composition
+  // there swapped the wipe's half still showing the old one in a single frame. Over 6 s (four
+  // such bars) the largest share of a 32x18 sample's cells that changed colour by more than 0.2
+  // from one frame to the next is judged, as 'viz club-stage' judges it in a loud passage (from
+  // 30 fps). The governor's gain is divided out (cutShare), so its dimming is not read as a cut and
+  // a cut on a dimmed frame is. The picture must recompose, too, at any rate: the shader's own
+  // uniforms, read as WebGL is handed them, name at least two new compositions (uSeedB), each wiped
+  // to its end (uWipe at 1); a moving picture alone does not say so, its stripes also slide.
+  // Shard 1 (PART_SHARD): CI's coverage gate reads this shard's browser coverage only.
+  if (part('viz chroma wipes')) {
+    const screen = { width: 960, height: 540 };
+    const { context, page, errors } = await open(browser, at('404.html'), screen, 'dark');
+    await page.addInitScript(musicMic, { bpm: 175, chord: [0, 4, 7] });
+    await page.addInitScript(() => {
+      // What the shader is handed from window.__barFrom on: new compositions, wipes ended.
+      window.__chromaDrawn = { comps: 0, ended: 0 };
+      const names = new WeakMap(), P = WebGL2RenderingContext.prototype;
+      const locate = P.getUniformLocation, put = P.uniform1f;
+      P.getUniformLocation = function (program, name) {
+        const at = locate.call(this, program, name);
+        if (at) names.set(at, name);
+        return at;
+      };
+      P.uniform1f = function (at, v) {
+        const name = at && window.__barFrom ? names.get(at) : '';
+        if (name === 'uSeedB') window.__chromaDrawn.comps += 1;
+        if (name === 'uWipe' && v >= 1) window.__chromaDrawn.ended += 1;
+        return put.call(this, at, v);
+      };
+      // The analysis's bar replaced from window.__barFrom on (performance.now(), ms).
+      let real;
+      Object.defineProperty(window, 'SonicAudio', { configurable: true, get: () => real, set: (v) => {
+        const analyse = v.analyse;
+        v.analyse = function (who) {
+          const a = analyse.call(this, who);
+          if (a && window.__barFrom) {
+            const u = ((performance.now() - window.__barFrom) / 1000 / (4 * 60 / 175)) % 1;
+            a.bar = u < 0.11 ? u : u < 0.25 ? u + 0.75 : u - 0.25;
+          }
+          return a;
+        };
+        real = v;
+      } });
+    });
+    await page.goto(at(''), { waitUntil: 'load' });
+    await page.evaluate(() => window.SonicVisualizer.open('chroma'));
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic' && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 15000 }).catch(() => {});
+    await page.mouse.move(screen.width - 20, screen.height - 20);
+    await page.waitForFunction(() => window.SonicVisualizer.shown() === 'chroma' && window.SonicVisualizer.engine() === 'gl', null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(1500);
+    const own = await page.evaluate(() => ({ shown: window.SonicVisualizer.shown(), engine: window.SonicVisualizer.engine() }));
+    const f = await page.evaluate((src) => new Promise((done) => {
+      const share = new Function(`return (${src})`)();
+      const c = document.querySelector('[data-visualizer-stage] canvas');
+      const g = document.createElement('canvas');
+      g.width = 32; g.height = 18;
+      const x = g.getContext('2d', { willReadFrequently: true });
+      let prev = null, was = 1, cut = 0, wiped = 0, dimmed = 0, frames = 0;
+      window.__barFrom = performance.now();
+      const t0 = performance.now();
+      const tick = () => {
+        x.drawImage(c, 0, 0, 32, 18);
+        const d = x.getImageData(0, 0, 32, 18).data;
+        const gain = window.SonicVisualizer.map().gain;
+        const changed = prev ? share(prev, d, was, gain) : 0;
+        if (prev && gain < was - 0.05) dimmed++;
+        cut = Math.max(cut, changed);
+        if (changed > 0.02) wiped++;
+        prev = d; was = gain; frames++;
+        if (performance.now() - t0 < 6000) requestAnimationFrame(tick);
+        else done({ cut, wiped, dimmed, frames, ...window.__chromaDrawn });
+      };
+      requestAnimationFrame(tick);
+    }), cutShare.toString());
+    check(own.shown === 'chroma' && own.engine === 'gl' && f.wiped >= 4 && f.comps >= 2 && f.ended >= 2,
+      `chroma (bar lines mid-wipe): it draws on WebGL and recomposes (${JSON.stringify(own)}, ${f.wiped} of ${f.frames} frames changed, `
+      + `${f.comps} new compositions, ${f.ended} wipes ended)`);
+    await judgeAtRate(page, { fps: f.frames / 6, ok: f.cut < 0.35,
+      said: `chroma (bar lines mid-wipe): a bar line during a wipe never cuts (at most ${(f.cut * 100).toFixed(0)}% of the cells `
+        + `changed colour in one frame, ${f.frames} frames in 6 s${f.dimmed ? `, the governor's gain fell at once ${f.dimmed} time(s), divided out` : ''})` });
+    // Negative control of cutShare: two fields that swap sides read as a cut on a frame dimmed to
+    // 0.35; the same fields only dimmed read as none.
+    const fields = (gain, swap) => Array.from({ length: 576 * 4 }, (_, i) => (i % 4 === 3 ? 255
+      : Math.round(gain * ((Math.floor(i / 4) % 32 < 16) !== swap ? [200, 40, 20] : [20, 60, 190])[i % 4])));
+    const dimOnly = cutShare(fields(1, false), fields(0.35, false), 1, 0.35);
+    const dimCut = cutShare(fields(1, false), fields(0.35, true), 1, 0.35);
+    check(dimOnly === 0 && dimCut === 1,
+      `chroma check: dimming alone is no cut (${dimOnly}), a cut on a dimmed frame is (${dimCut}; negative control)`);
+    check(errors.length === 0, `chroma (bar lines mid-wipe): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
   // The stage family of club modes (static/js/viz-stage.js: lasers, beams, ledwall, chroma,
   // holo), on a projector's 1920x1080 with music handed over as the microphone at 175 bpm. Each
   // mode draws on its own WebGL engine without a console error and moves clearly more with the
@@ -5456,24 +5569,30 @@ async function shot(page, name) {
     // is a swing of the mean linear luminance of 0.1 or more within 50 ms, a flash a pair of
     // opposing transitions, the most in any one second: 'viz flashes'), the largest share of the
     // cells whose colour changed by more than 0.2 from one frame to the next (a cut), and the
-    // projector's contract (the function's source handed in) at 2, 4, 6, 8 and 10 s.
-    const window10 = ([s, src, shrinkSrc]) => new Promise((done) => {
+    // projector's contract (the function's source handed in) at 2, 4, 6, 8 and 10 s. The flash
+    // governor's gain is divided out of the cut (cutShare), never out of the flashes: it can cut its
+    // gain to 0.35 in one frame, and 5 of 12 probes of chroma read that dimming as a cut of 35-54%
+    // (2026-12-03, Pages run 47151684664 read 42%). The times it fell at once are counted.
+    const window10 = ([s, src, shrinkSrc, shareSrc]) => new Promise((done) => {
+      const share = new Function(`return (${shareSrc})`)();
       const measure = new Function(`return (${src})`)();
       const small = new Function(`return (${shrinkSrc})`)();
       const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
       const LUT = Array.from({ length: 256 }, (_, i) => lin(i / 255));
       const rows = [], samples = [];
-      let prev = null, cut = 0;
+      let prev = null, cut = 0, gainWas = 1, dimmed = 0;
       const t0 = performance.now();
       const tick = () => {
         const age = performance.now() - t0;
         const d = small(document.querySelector(s));
-        let sum = 0, changed = 0;
+        let sum = 0;
         for (let i = 0; i < d.length; i += 4) {
           sum += 0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]];
-          if (prev && Math.max(Math.abs(d[i] - prev[i]), Math.abs(d[i + 1] - prev[i + 1]), Math.abs(d[i + 2] - prev[i + 2])) > 51) changed++;
         }
-        if (prev) cut = Math.max(cut, changed / 576);
+        const gain = window.SonicVisualizer.map().gain;
+        if (prev && gain < gainWas - 0.05) dimmed++;
+        if (prev) cut = Math.max(cut, share(prev, d, gainWas, gain));
+        gainWas = gain;
         prev = d;
         rows.push([performance.now() / 1000, sum / 576]);
         if (age >= 2000 * (samples.length + 1) - 1 && samples.length < 4) samples.push(measure(s));
@@ -5494,7 +5613,7 @@ async function shot(page, name) {
         for (let n = 1; n < ev.length; n++) if (ev[n][1] !== ev[n - 1][1]) { pairs.push(ev[n][0]); n++; }
         let worst = 0;
         for (const p of pairs) worst = Math.max(worst, pairs.filter((q) => q >= p && q < p + 1).length);
-        done({ worst, swing, cut, frames: rows.length, samples });
+        done({ worst, swing, cut, dimmed, frames: rows.length, samples });
       };
       requestAnimationFrame(tick);
     });
@@ -5570,7 +5689,7 @@ async function shot(page, name) {
         const from = await page.evaluate(contract, sel);
         const loud = await moves();
         await page.evaluate((c) => { window.__music.chord(c); window.SonicVisualizer.param('react', 2); }, i % 2 ? C : FIS);
-        const f = await page.evaluate(window10, [sel, contract.toString(), shrink.toString()]);
+        const f = await page.evaluate(window10, [sel, contract.toString(), shrink.toString(), cutShare.toString()]);
         const fps = f.frames / 10;
         await shot(page, `club-stage-${mode}`);
         const to = f.samples[f.samples.length - 1];
@@ -5588,7 +5707,8 @@ async function shot(page, name) {
         // A wipe changes a few percent of the cells a frame; a cut, most of them. Judged for
         // chroma, whose fields recompose; the others sweep light across many cells at once, and
         // the LED wall's spectrum columns follow the music frame by frame: reported.
-        const saidCut = `club (stage): ${mode} recomposes by wipes, never a cut (at most ${(f.cut * 100).toFixed(0)}% of the cells changed colour in one frame)`;
+        const saidCut = `club (stage): ${mode} recomposes by wipes, never a cut (at most ${(f.cut * 100).toFixed(0)}% of the cells changed colour in one frame`
+          + `${f.dimmed ? `; the governor's gain fell at once ${f.dimmed} time(s), divided out` : ''})`;
         if (mode === 'chroma') judged(f.cut < 0.35, saidCut, fps);
         else console.log(`note ${saidCut}: reported, not judged (light sweeps or a spectrum)`);
         // The LED wall's palette is split-complementary, like silk's (static/js/viz-stage.js), and
