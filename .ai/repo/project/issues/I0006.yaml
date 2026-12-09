@@ -9,6 +9,7 @@ why: "CI runners draw at 12-44 fps; a check that throws at a low rate fails a de
 scope:
   - "test/e2e/smoke.cjs"
 depends_on: []
+current_state: "Read on 2026-12-10 against ae153fa7 (main), SMOKE_ONLY=^viz( tab capture)?$: at SMOKE_FPS=20 the run passed (166 ok, 0 failed, 41 reported under their rate, no TypeError); at SMOKE_FPS=4 there was no TypeError and 42 checks were reported under their rate, but four checks were still judged and failed: \"Follow the music\" (mic level 0.000), \"the bass bars jump on the kick\" (0 of 12 kicks), \"a beat has dynamics\" (0.4 dB) and \"the background draws calmly\" (cell change 0.0746 at 4 fps). Criterion 1 stays unmet until those four are judged through judgeAtRate (or their rate-dependent part is), without loosening them at full rate."
 acceptance_criteria:
   - "SMOKE_FPS=20 and SMOKE_FPS=4 runs of the 'visualiser sources' and 'tab capture' parts throw no TypeError; each check passes or is reported under its rate, never thrown."
   - "At full rate every one of those checks is judged as before (no check loosened at full rate)."
