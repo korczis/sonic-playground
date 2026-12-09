@@ -7096,9 +7096,9 @@ async function shot(page, name) {
   // starlane, swarm and prism stayed near black). With loud music (gain 1.6) the picture moves no
   // less than at gain 1 (within 15 %: the analysis gains the level away, so the two differ by
   // the sampling's noise), and keeps moving with the music: tower's and pocket's bars jump on the
-  // kick (the cell change 0-150 ms after a kick against 200-400 ms after it, per frame, above 1.18
-  // and 1.05; they read 1.05-1.13 and 0.83-0.90 before, the bars only drew the spectrum against
-  // its own loudest band, and pocket's scope moves on every frame), and moire
+  // kick (the cell change in the 60 ms after a kick arrives against 200-400 ms after it, per frame,
+  // above 2.1 for tower; pocket's 1.05 is from an older, wider window, to be measured again before
+  // pocket, withheld, is offered), and moire
   // turns as fast as the passage is loud (it read 0.064-0.074 a cell before). With the music,
   // starlane, swarm and prism keep a median luminance above 0.045, 0.06 and 0.075 (they read
   // 0.022-0.030, 0.027-0.035 and 0.031-0.070 before).
@@ -7125,8 +7125,26 @@ async function shot(page, name) {
       }
       return { moved, luma: lumas.sort((x, y) => x - y)[7] };
     };
-    // How much more a cell changes from frame to frame just after a kick than between kicks.
-    const onKick = (from = stage) => page.evaluate(({ src, sel }) => new Promise((done) => {
+    // How much more a cell changes from frame to frame just after a kick than between kicks. A kick
+    // is played into a stream of its own audio context and reaches the analysis later, by a delay
+    // settled when the stream starts: 129-165 ms over 16 runs on one machine (no other browser
+    // open), about the same for every kick of a run. Counted from where a kick was played (0-150 ms
+    // after it against 200-400 ms), a kick that arrived 144 ms late or more jumped mostly outside its
+    // window: 0.88-1.14x in 6 runs, where 129-141 ms read 1.16-1.48x in 10 and the same pictures
+    // counted from the arrival read 1.47-1.81x. With the music held back another 90 ms (heard 229 ms
+    // late) it read 0.59x and 0.63x, where this reads 2.32x and 2.37x (2026-12-04). So the delay
+    // is measured, not assumed (the median from a kick played to the kick the analysis found), and
+    // the windows start at the kick's arrival. No kick found reads 0: a deaf analysis is no jump.
+    // The first window is 60 ms, the jump itself, over 8 s (about 16 kicks). A tower whose bars never
+    // jump (no pump, no rise at once) read 1.48-1.69x at 60 fps (8 runs), 1.44-1.70x at 44 (3) and
+    // 1.36-1.77x at 30 (4); the real one 2.13-2.43x (7), 2.44-2.79x (3) and 2.55-2.75x (3), so the
+    // limit of 2.1 is close under the real one's least reading at 60 fps: measure it again before
+    // tower is judged on it as an offered mode. No other
+    // browser open when they started. One broken run at 30 beside another browser read 2.03x. Over
+    // 4 s a broken run at 44 read 1.97x, and over 150 ms the broken tower's 1.23-1.37x sat above the
+    // old limit of 1.18. `off` is the same frames read half a beat late, the negative control: its
+    // first window holds no kick's arrival.
+    const onKick = (from = stage, ms = 8000) => page.evaluate(({ src, sel, ms }) => new Promise((done) => {
       const stats = (0, eval)('(' + src + ')');
       const rows = [];
       let prev = null;
@@ -7135,25 +7153,35 @@ async function shot(page, name) {
         const s = stats(sel);
         if (prev) rows.push([performance.now() / 1000, s.cells.reduce((acc, y, c) => acc + Math.abs(y - prev.cells[c]), 0) / s.cells.length]);
         prev = s;
-        if (performance.now() - t0 < 4000) { requestAnimationFrame(tick); return; }
+        if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
         const kicks = window.__music.kicks;
-        let on = 0, no = 0, off = 0, nf = 0;
-        for (const [t, d] of rows) {
-          const k = kicks.filter((x) => x <= t).pop();
-          if (k === undefined) continue;
-          if (t - k < 0.15) { on += d; no++; } else if (t - k > 0.2 && t - k < 0.4) { off += d; nf++; }
-        }
-        done(no && nf && off > 0 ? (on / no) / (off / nf) : 0);
+        const found = window.SonicVisualizer.analysis().onsets.filter((o) => o.name === 'kick');
+        const delays = kicks.filter((k) => k > t0 / 1000)
+          .map((k) => found.map((o) => o.t - k).find((x) => x > 0 && x < 0.3))
+          .filter((x) => x !== undefined).sort((x, y) => x - y);
+        const lag = delays.length ? delays[delays.length >> 1] : 0;
+        const ratio = (late) => {
+          let on = 0, no = 0, off = 0, nf = 0;
+          for (const [t, d] of rows) {
+            const k = kicks.filter((x) => x + late <= t).pop();
+            if (k === undefined) continue;
+            const after = t - k - late;
+            if (after < 0.06) { on += d; no++; } else if (after > 0.2 && after < 0.4) { off += d; nf++; }
+          }
+          return delays.length && no && nf && off > 0 ? (on / no) / (off / nf) : 0;
+        };
+        done({ kick: ratio(lag), off: ratio(lag + (kicks[1] - kicks[0]) / 2), lag,
+          rate: rows.length / ((performance.now() - t0) / 1000) });
       };
       requestAnimationFrame(tick);
-    }), { src: pictureStats.toString(), sel: from });
+    }), { src: pictureStats.toString(), sel: from, ms });
     // Loud music moves the bars no less (0.85 of their change at the usual gain), but tower's safe
     // bank (bars up at once only on a kick, down over 0.35 s; owner-answers-2026-11-30-safe-modes)
     // holds near its top when loud: 0.71 and 0.97 in two runs (0.0435 against 0.0610, 0.0502
-    // against 0.0515; 2026-11-30), so its floor is 0.6. Its jump on the kick (1.74x, 1.72x) and
+    // against 0.0515; 2026-11-30), so its floor is 0.6. Its jump on the kick (2.13-2.79x) and
     // the frozen copy's no-jump (0.00x) keep the check meaningful.
     const loudFloor = { tower: 0.6 };
-    for (const [mode, jump] of [['tower', 1.18], ['pocket', 1.05], ['moire', 0]]) {
+    for (const [mode, jump] of [['tower', 2.1], ['pocket', 1.05], ['moire', 0]]) {
       await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); }, mode);
       await page.waitForTimeout(2500);
       const usual = await watch();
@@ -7165,12 +7193,17 @@ async function shot(page, name) {
         const said = `visualiser (moire): with loud music it turns no less, and fast (cell change ${loud.moved.toFixed(4)} at gain 1.6, ${usual.moved.toFixed(4)} at gain 1)`;
         await judgeAtRate(page, { fps, ok: loud.moved >= usual.moved * 0.85 && loud.moved > 0.085, said });
       } else {
-        const kick = await onKick();
-        const said = `visualiser (${mode}): with loud music the bars move no less and jump on the kick (cell change ${loud.moved.toFixed(4)} at gain 1.6, ${usual.moved.toFixed(4)} at gain 1; ${kick.toFixed(2)}x just after a kick)`;
+        const { kick, off, lag, rate } = await onKick();
+        const said = `visualiser (${mode}): with loud music the bars move no less and jump on the kick (cell change ${loud.moved.toFixed(4)} at gain 1.6, ${usual.moved.toFixed(4)} at gain 1; ${kick.toFixed(2)}x just after a kick, heard ${Math.round(lag * 1000)} ms after it was played)`;
         // A withheld mode (safety) reaches no reader and draws its safe mode: reported, not judged.
         const withheld = Object.keys((await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).safety) || {}).withheld || {});
         if (withheld.includes(mode)) console.log(`note ${said}: withheld (safety), reported, not judged`);
-        else await judgeAtRate(page, { fps, ok: loud.moved >= usual.moved * (loudFloor[mode] || 0.85) && kick > jump, said });
+        else {
+          await judgeAtRate(page, { fps, ok: loud.moved >= usual.moved * (loudFloor[mode] || 0.85) && kick > jump, said });
+          // The negative control of the windows: half a beat off the kicks, the same frames jump less.
+          await judgeAtRate(page, { fps: rate, ok: off < 1, said: `visualiser (${mode}): read half a beat `
+            + `late, the same picture jumps no more than between kicks (${off.toFixed(2)}x)` });
+        }
         // The negative control: the same reading of a frozen copy of the picture finds no jump,
         // so a threshold above 1 fails a picture that does not move.
         await page.evaluate((sel) => {
@@ -7181,7 +7214,7 @@ async function shot(page, name) {
           document.getElementById('frozen-copy')?.remove();
           document.body.appendChild(c);
         }, stage);
-        const still = await onKick('#frozen-copy');
+        const still = (await onKick('#frozen-copy', 4000)).kick;
         check(still <= 1, `visualiser (${mode}): a frozen copy of the picture reads no jump on the kick (${still.toFixed(2)}x)`);
       }
     }
