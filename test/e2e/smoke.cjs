@@ -8662,14 +8662,24 @@ async function shot(page, name) {
   // 5b265305); silk, held under 0.5 for 12-14% of 20 s at 44 fps and never at 60 or 30, stays
   // (b104b60e). Each mode plays the ordinary setting's music (124 bpm, react 1, density 1) and its
   // gain is read every 100 ms for 8 s of the clock, with the rate the stage drew at over that
-  // window. Judged at every rate: the governor is what is measured, at whatever rate it runs.
-  // Report-only on its first landing (GOVERNOR_SHARE_BLOCKING false, 2026-12-02: production had
-  // been red all day); SMOKE_GOVERNOR_BLOCKING=1 judges, SMOKE_GOVERNOR_MODES=<a,b> narrows.
-  const GOVERNOR_SHARE_BLOCKING = process.env.SMOKE_GOVERNOR_BLOCKING === '1';
+  // window. Judged through judgeAtRate at the rule's rates (60, 44, 30); reported below them. The
+  // floor is 29: a page capped at 30 draws a shade under it, and a floor of 30 judged 1 of 15 modes
+  // there (14 read 29.5 to 30, SMOKE_FPS=30, 2026-12-03). CI's software GPU seldom draws that
+  // fast: over three CI and three production reads (Pages runs 47024288300, 47079919111,
+  // 47134883572) it did for cathedral twice, veil once, kaleido perhaps once (printed 29) and no other, so
+  // for the rest CI only reports, and the proof is a local run at SMOKE_FPS 44, 30 and uncapped.
+  // Below 30 fps those reads were over the line for reef (100%, 2-3 fps, every CI read), chroma
+  // (56% at 16 fps, once), ember (83% at 8 fps, once) and lasers (64% at 5 fps, once). Blocking
+  // since 2026-12-03 (reported only from 2026-12-02); SMOKE_GOVERNOR_BLOCKING=0 reports only,
+  // SMOKE_GOVERNOR_MODES=<a,b> narrows. SMOKE_GOVERNOR_STROBE=1 is the negative control: every
+  // WebGL picture strobes five times a second (window.__vizStrobe), and the run must fail.
+  const GOVERNOR_MIN_FPS = 29;
+  const GOVERNOR_SHARE_BLOCKING = process.env.SMOKE_GOVERNOR_BLOCKING !== '0';
   const governorShares = async () => {
     const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
     await context.grantPermissions(['microphone']);
     await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
+    if (process.env.SMOKE_GOVERNOR_STROBE) await page.addInitScript(() => { window.__vizStrobe = true; });
     await page.goto(at(''), { waitUntil: 'load' });
     await page.evaluate((m) => window.SonicVisualizer.open(m), SAFE_P5);
     await showViz(page);
@@ -8712,13 +8722,13 @@ async function shot(page, name) {
       if (unread > 0.5) {
         const said = `visualiser (governor): ${mode} is read by the meter for at least half of `
           + `${r.s.toFixed(1)} s at ${r.fps.toFixed(0)} fps ${tail}`;
-        if (GOVERNOR_SHARE_BLOCKING && r.fps >= 30) check(false, said);
+        if (GOVERNOR_SHARE_BLOCKING && r.fps >= GOVERNOR_MIN_FPS) check(false, said);
         else console.log(`REPORT unread at ${r.fps.toFixed(0)} fps: ${said}`);
         continue;
       }
       const said = `visualiser (governor): ${mode} is held under gain 0.5 for ${(low * 100).toFixed(0)}% `
         + `of its read ${r.s.toFixed(1)} s, at most 50% ${tail}`;
-      if (GOVERNOR_SHARE_BLOCKING) check(low <= 0.5, said);
+      if (GOVERNOR_SHARE_BLOCKING) await judgeAtRate(page, { minFps: GOVERNOR_MIN_FPS, fps: r.fps, ok: low <= 0.5, said });
       else console.log(`REPORT ${said}`);
     }
     console.log(`visualiser (governor): ${modes.length} offered modes read in ${((Date.now() - started) / 1000).toFixed(0)} s`);

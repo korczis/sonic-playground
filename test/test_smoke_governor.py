@@ -8,6 +8,10 @@ music) only showed it by accident. The decision of that day (agreed by sonic-pla
 -44): a mode held below gain 0.5 for more than half the time at 60, 44 or 30 fps is withheld. The
 measurement is the 'viz flashes' function governorShares in test/e2e/smoke.cjs; this test keeps it
 from being deleted or loosened without a trace.
+
+Blocking by default since 2026-12-03 (feature/readmit-governor-blocking), judged through judgeAtRate
+at 29 fps or more over the window (a page capped at 30 draws a shade under 30). CI's software GPU
+draws most modes slower, so there the gate reports them: the proof is a local run at the rates.
 """
 
 import re
@@ -18,7 +22,9 @@ SMOKE = Path(__file__).resolve().parent / "e2e" / "smoke.cjs"
 
 # What the measurement must keep, each with why.
 NEEDS = [
-    (r"const GOVERNOR_SHARE_BLOCKING = ", "the one switch between reporting and judging"),
+    (r"const GOVERNOR_SHARE_BLOCKING = process\.env\.SMOKE_GOVERNOR_BLOCKING !== '0';",
+     "the one switch between reporting and judging, judging unless turned off"),
+    (r"const GOVERNOR_MIN_FPS = 29;", "the floor a page capped at 30 fps still reaches"),
     (r"if \(part\('viz flashes'\)\) await governorShares\(\);", "the call, in the 'viz flashes' part"),
     (r"window\.SonicVisualizer\.modes\(\)", "the offered modes"),
     (r"\.safety \|\| \{\}\)\.withheld", "the withheld list read beside them"),
@@ -28,10 +34,13 @@ NEEDS = [
     (r"x\.g < 0\.5\)", "the gain line, half"),
     (r"filter\(\(x\) => !x\.blind\)", "a blind meter's cut left out of the share"),
     (r"unread > 0\.5", "a mode blind for most of the window is unread, never a pass"),
-    (r"r\.fps >= 30\) check\(false", "unread at a rule rate fails"),
+    (r"r\.fps >= GOVERNOR_MIN_FPS\) check\(false", "unread at a rule rate fails"),
     (r"low <= 0\.5", "the time line, at most half the window"),
     (r"fps over the window", "the rate the stage drew at over the window, in the verdict"),
-    (r"check\(low <= 0\.5, said\)", "the blocking path"),
+    (r"await judgeAtRate\(page, \{ minFps: GOVERNOR_MIN_FPS, fps: r\.fps, ok: low <= 0\.5, said \}\)",
+     "the blocking path, judged at the rule's rates on the window's own rate"),
+    (r"SMOKE_GOVERNOR_STROBE\) await page\.addInitScript\(\(\) => \{ window\.__vizStrobe = true; \}\)",
+     "the negative control: a strobing picture the gate must fail"),
     (r"console\.log\(`REPORT \$\{said\}`\)", "the report path"),
 ]
 
@@ -47,7 +56,7 @@ def problems(text):
     fn = body(text)
     out = [] if fn else ["the function governorShares is missing"]
     for pattern, why in NEEDS:
-        where = text if "governorShares\\(\\)" in pattern or "BLOCKING" in pattern else fn
+        where = text if "governorShares\\(\\)" in pattern or pattern.startswith("const GOVERNOR") else fn
         if not re.search(pattern, where):
             out.append(f"{why} ({pattern})")
     return out
@@ -69,9 +78,23 @@ class GovernorShareMeasured(unittest.TestCase):
         self.assertTrue(any("no withheld mode" in p for p in problems(text)))
 
     def test_it_refuses_a_looser_line(self):
-        text = SMOKE.read_text(encoding="utf-8").replace("check(low <= 0.5, said)",
-                                                         "check(low <= 0.8, said)")
+        text = SMOKE.read_text(encoding="utf-8").replace("ok: low <= 0.5, said",
+                                                         "ok: low <= 0.8, said")
         self.assertTrue(any("blocking path" in p for p in problems(text)))
+
+    def test_it_refuses_a_gate_that_only_reports_by_default(self):
+        text = SMOKE.read_text(encoding="utf-8").replace(
+            "process.env.SMOKE_GOVERNOR_BLOCKING !== '0'", "process.env.SMOKE_GOVERNOR_BLOCKING === '1'")
+        self.assertTrue(any("judging unless turned off" in p for p in problems(text)))
+
+    def test_it_refuses_a_floor_a_page_capped_at_30_misses(self):
+        text = SMOKE.read_text(encoding="utf-8").replace("GOVERNOR_MIN_FPS = 29", "GOVERNOR_MIN_FPS = 30")
+        self.assertTrue(any("capped at 30" in p for p in problems(text)))
+
+    def test_it_refuses_a_lost_negative_control(self):
+        text = re.sub(r"if \(process\.env\.SMOKE_GOVERNOR_STROBE\).*\n", "",
+                      SMOKE.read_text(encoding="utf-8"))
+        self.assertTrue(any("negative control" in p for p in problems(text)))
 
     def test_it_refuses_counting_blind_reads_as_a_pass(self):
         text = SMOKE.read_text(encoding="utf-8").replace("if (unread > 0.5) {", "if (false) {")
