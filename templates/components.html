@@ -531,7 +531,7 @@ src="{{ get_url(path=t.thumbnail) }}"
     to action (play the newest tracks now; explore), an equaliser that moves only for readers who
     allow motion, and a mosaic of the newest stills that play on a click. Nothing is written here:
     every value is a prop from the catalogue or an interface string. -#}
-{% component site_hero(l, eyebrow_vars, lead_vars, stats, primary_href, secondary_href, tracks, deep, first, first_rule, first_read) %}
+{% component site_hero(l, eyebrow_vars, lead_vars, stats, primary_href, secondary_href, tracks, first, first_rule, first_read) %}
 <header class="@container relative isolate overflow-hidden bg-gray-950">
   <div class="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top_left,var(--color-primary-700),transparent_55%),radial-gradient(ellipse_at_bottom_right,var(--color-pink-800),transparent_50%)] opacity-90" aria-hidden="true"></div>
   <div class="hero-blob absolute -right-24 -top-32 -z-10 h-[28rem] w-[28rem] rounded-full bg-pink-500/25 blur-3xl" aria-hidden="true"></div>
@@ -590,22 +590,6 @@ src="{{ get_url(path=t.thumbnail) }}"
         {%- endif %}
         {%- endfor %}
       </template>
-      {%- if deep %}
-      {#- The longest review: a glass card over the mosaic that plays it and links to it. -#}
-      {%- if l.lang in deep.langs %}{% set deep_href = get_url(path="@/" ~ deep.source, lang=l.lang) %}{% else %}{% set deep_href = get_url(path="@/" ~ deep.source, lang=deep.langs | first) %}{% endif %}
-      <div class="relative z-10 mx-auto -mt-6 flex max-w-sm items-center gap-3 rounded-2xl bg-gray-900/70 p-3 shadow-2xl shadow-black/50 ring-1 ring-white/15 backdrop-blur-md sm:-mt-10 lg:absolute lg:-bottom-10 lg:-left-10 lg:mt-0" data-track data-source="{{ deep.source }}" data-playlist>
-        <button type="button" data-play="{{ deep.source }}" class="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg focus:outline-none focus:ring-4 focus:ring-primary-500" aria-label="{{ <tr key="card.play" l={l} vars={ {"label": deep.artist ~ " – " ~ deep.track} } /> }}" data-i18n-aria-label="card.play" data-i18n-vars="{{ {"label": deep.artist ~ " – " ~ deep.track} | json_encode }}">
-          <img {{ <still t={deep} sizes="56px" /> }} alt="" loading="lazy" width="320" height="180" class="h-full w-full object-cover">
-          <span class="absolute inset-0 flex items-center justify-center bg-gray-950/40 text-white">{{ <icon name="play" cls="ml-0.5 h-5 w-5" /> }}</span>
-        </button>
-        <div class="min-w-0 flex-1">
-          <p class="text-[11px] font-semibold uppercase tracking-wider text-pink-300">{{ <tx key="home.deepest" l={l} /> }}</p>
-          <a href="{{ deep_href }}" class="block truncate text-sm font-semibold text-white hover:underline">{{ deep.artist }} – {{ deep.track }}</a>
-          <p class="truncate text-xs text-gray-400">{{ <tx key="home.deepest_meta" l={l} vars={ {"n": deep.words} } /> }}</p>
-        </div>
-        <span class="flex h-8 items-end gap-0.5 pr-1" aria-hidden="true">{% for i in range(end=5) %}<span class="eq-bar w-1 rounded-t bg-gradient-to-t from-primary-400 to-pink-300" style="--i: {{ i * 7 }}"></span>{% endfor %}</span>
-      </div>
-      {%- endif %}
     </div>
   </div>
 </header>

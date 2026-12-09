@@ -1358,6 +1358,34 @@ async function shot(page, name) {
       const measure = async (state) => {
         sizes[state] = await frameBox(page);
         await videoSeen(page, `first listen video (${name}, ${state})`);
+        // The video is a card like every other (templates/partials/player.html): inset from the
+        // screen's edges, below the navbar, off the bar, and its caption says what plays and
+        // links where the bar's title links (2026-12-09: "glued to the edge, not a component").
+        const dock = await page.evaluate(() => {
+          const panel = document.getElementById('player-panel');
+          const p = panel.getBoundingClientRect();
+          const nav = document.querySelector('body > nav, nav.fixed').getBoundingClientRect();
+          const bar = document.getElementById('player');
+          const b = bar.hidden ? null : bar.getBoundingClientRect();
+          const cap = panel.querySelector('[data-player-caption]');
+          const title = panel.querySelector('[data-player-caption-title]');
+          const barTitle = document.querySelector('[data-player-title]');
+          const toast = document.getElementById('player-toast');
+          const t = toast.dataset.shown === 'true' ? toast.getBoundingClientRect() : null;
+          const s = getComputedStyle(panel);
+          return { l: p.left, r: innerWidth - p.right, t: p.top, nav: nav.bottom,
+            apart: !b || p.bottom <= b.top - 4 || p.right <= b.left || p.top >= b.bottom,
+            card: parseFloat(s.borderTopWidth) > 0 && parseFloat(s.borderTopLeftRadius) >= 8 && parseFloat(s.paddingTop) > 0,
+            caption: !!cap && getComputedStyle(cap).display !== 'none',
+            said: !!title && title.textContent === barTitle.textContent && title.getAttribute('href') === barTitle.getAttribute('href'),
+            toast: !t || (t.left >= 0 && t.right <= innerWidth && t.top >= 0) };
+        });
+        check(dock.card && dock.l >= 4 && dock.r >= 4 && dock.t >= dock.nav && dock.apart,
+          `first listen video (${name}, ${state}): the video is a card, inset from the screen's edges, below the navbar and off the bar (${JSON.stringify(dock)})`);
+        check(dock.toast, `first listen video (${name}, ${state}): the toast is wholly on screen`);
+        if (vp.width >= 640 && vp.height >= 432 && state === 'playing') {
+          check(dock.caption && dock.said, `first listen video (${name}): the card's caption names what plays and links like the bar's title`);
+        }
         await shot(page, `first-listen-video-${name}-${state.replace(/[ ,]+/g, '-')}`);
       };
       await measure('playing');
@@ -8685,6 +8713,11 @@ async function shot(page, name) {
     const tiles = [...mosaic.matchAll(/data-source="([^"]+)"/g)].map((m) => m[1]);
     const nine = catalog.tracks.filter((t) => t.youtube).slice(0, 9).map((t) => t.source);
     check(tiles.join() === nine.join(), 'the hero mosaic shows the nine newest reviews with a video, newest first');
+    // Nothing floats over the mosaic (the owner removed the "deepest dive" card, 2026-12-09): the
+    // tiles are the only tracks between the mosaic and the end of the hero.
+    const hero = served.slice(served.indexOf('id="hero-mosaic"'), served.indexOf('</header>', served.indexOf('id="hero-mosaic"')));
+    check(!/class="[^"]*\babsolute\b[^"]*"[^>]*data-track|data-track[^>]*class="[^"]*\babsolute\b/.test(hero),
+      'the hero lays no card over its mosaic');
     const kinds = catalog.facet_names.filter((k) => catalog.facets[k].length > 2);
     const sound = await page.locator('section[aria-labelledby="home-sound"] a[href]').count();
     check(sound >= kinds.length * 2, `home explores by sound over ${kinds.join(', ')}`);
@@ -10034,7 +10067,9 @@ async function shot(page, name) {
     await cards.nth(0).locator('[data-play]').click();
     await cards.nth(1).locator('[data-queue]').click();
     await page.waitForSelector('#player-panel iframe', { timeout: 30000 }).catch(() => {});
-    if (await page.evaluate(() => document.documentElement.dataset.playerVideoState !== 'large')) await page.click('[data-player-size]');
+    // The size toggle is in the video card's caption, which a screen under 27rem tall leaves out:
+    // there a large video would be no larger than the default.
+    if (await page.isVisible('[data-player-size]') && await page.evaluate(() => document.documentElement.dataset.playerVideoState !== 'large')) await page.click('[data-player-size]');
     await page.evaluate(() => window.SonicPlayer.notify('A toast over a large video'));
     await videoSeen(page, `player (${name}, large video, toast shown)`);
     await page.click('[data-player-queue]');
