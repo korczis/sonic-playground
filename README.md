@@ -150,8 +150,11 @@ that track now, **Play next** puts it after the current one, the **queue** butto
 takes it out again, **Radio** and **Play all** replace the queue and say so; the "⋯" menu on
 every card lists them all, labelled. When the queue runs out, autoplay (on by default) plays a
 random track. The bar: previous,
-play/pause, next, repeat, the queue (reorder, remove, shuffle, clear), a small or large video,
-minimise, close. The queue survives navigation and reloads. The address bar always names what is
+play/pause, next, repeat, the queue (reorder, remove, shuffle, clear), minimise, close. The
+video docks above the bar's right end as a card like the site's other panels: the YouTube
+player (never covered, at least 200x200) and, on screens wide and tall enough, a caption with
+the playing track's title and artist and the small/large video toggle. The queue survives
+navigation and reloads. The address bar always names what is
 playing (`?play=<track>&t=<seconds>`), so any page's URL is a link to this song at this moment; a
 shared link cues it at that time, paused, ahead of the reader's own queue. A locked phone stops any embedded
 video; "Open in the YouTube app" hands the queue to an app that keeps playing. Details:
