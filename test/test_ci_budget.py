@@ -168,8 +168,10 @@ PART_MINUTES = {
 # Shard 1's smoke with the three parts of the last line still on it: run 47688088890 (2026-12-06,
 # the slowest runner of four) had run 1896 s when 'facets' began its last check, and the rest took
 # 205 s in run 47416616612: 35.0 minutes. 'facets' took 242 s and 'pages welcome-author' 64 s in
-# run 47416616612, 'first listen' 222 s in run 47688088890.
-SITE_SMOKE_MINUTES = 35.0
+# run 47416616612, 'first listen' 222 s in run 47688088890. 'viz harmony' (shard 1) then played a
+# I-IV-V-I cadence in C instead of a lone 5 s triad (I0014, 2026-12-10): 4 s more of music on the
+# audio clock (locally the part went from 21.0-25.7 s to 25.1-28.9 s, ten runs each), 0.1 minutes.
+SITE_SMOKE_MINUTES = 35.1
 LEFT_SITE = ("facets", "first listen", "pages welcome-author")
 # A shard is within budget at nine tenths of its watchdog (rule project.ci-time-budget: within 10%
 # of the watchdog, rebalance in the same change).

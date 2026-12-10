@@ -3096,13 +3096,20 @@ async function shot(page, name) {
     check(errors.length === 0, `visualiser (stereo, timbre, loudness): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
-  // The analysis hears the harmony: a C major chord (C4, E4, G4, each with five harmonics) for
-  // 5 s, an A minor chord (A3, C4, E4) for 5 s, then a cadence in F# major, I-IV-V (F#, B, C#,
-  // 3 s each). The chroma peaks at C, E and G, then at A, C and E. The key (Krumhansl-Schmuckler
-  // profiles over about 8 s) reads C major, keeps to C major or its relative A minor through the
-  // A minor chord (the vi of C), and reads F# major at the end of the cadence, changing at most
-  // three times in all (a lone triad is ambiguous between keys; a cadence is not).
-  if (part('viz')) {
+  // The analysis hears the harmony: a cadence in C major, I-IV-V7-I (C4 E4 G4, C4 F4 A4,
+  // B3 D4 F4 G4 for 2 s each, each note with five harmonics, then C4 E4 G4 for 3 s), an A minor
+  // chord (A3, C4, E4) for 5 s, then a cadence in F# major, I-IV-V (F#, B, C#, 3 s each). The
+  // chroma peaks at C, E and G, then at A, C and E. The key (Krumhansl-Schmuckler profiles over
+  // about 8 s) reads C major at the end of the C cadence, keeps to C major or its relative A minor
+  // through the A minor chord (the vi of C), and reads F# major at the end of the F# cadence,
+  // changing at most three times from the last C chord on. A lone triad is ambiguous between keys;
+  // a cadence is not (I0014, SMOKE_FPS 60 and 30, ten runs each, 2026-12-10): a lone C triad fit
+  // E minor 0.008-0.017 better than C major, so it read C only because the key starts at C and E
+  // minor's lead stayed under 0.05 for 2 s, and on CI it read E minor (run 48568644216). With a
+  // plain V (B3 D4 G4) C major led G major by only 0.005-0.009: the IV's F, the one note that
+  // tells C from G, had faded from the 8 s window. The seventh of V7 (F) brings back the tritone
+  // B-F that only C major holds. The message says by how much the key read leads its nearest rival.
+  if (part('viz harmony')) {
     const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
     await page.addInitScript(() => {
       const md = navigator.mediaDevices;
@@ -3125,12 +3132,15 @@ async function shot(page, name) {
           o.start(from);
           o.stop(to);
         };
-        [261.63, 329.63, 392].forEach((hz) => note(hz, t0, t0 + 5));
-        [220, 261.63, 329.63].forEach((hz) => note(hz, t0 + 5, t0 + 10));
-        [369.99, 466.16, 554.37].forEach((hz) => note(hz, t0 + 10, t0 + 13));
-        [246.94, 311.13, 369.99].forEach((hz) => note(hz, t0 + 13, t0 + 16));
-        [277.18, 349.23, 415.3].forEach((hz) => note(hz, t0 + 16, t0 + 19));
-        window.__ends = [t0 + 5, t0 + 10, t0 + 19].map((t) => t + offset);
+        [261.63, 329.63, 392].forEach((hz) => note(hz, t0, t0 + 2));
+        [261.63, 349.23, 440].forEach((hz) => note(hz, t0 + 2, t0 + 4));
+        [246.94, 293.66, 349.23, 392].forEach((hz) => note(hz, t0 + 4, t0 + 6));
+        [261.63, 329.63, 392].forEach((hz) => note(hz, t0 + 6, t0 + 9));
+        [220, 261.63, 329.63].forEach((hz) => note(hz, t0 + 9, t0 + 14));
+        [369.99, 466.16, 554.37].forEach((hz) => note(hz, t0 + 14, t0 + 17));
+        [246.94, 311.13, 369.99].forEach((hz) => note(hz, t0 + 17, t0 + 20));
+        [277.18, 349.23, 415.3].forEach((hz) => note(hz, t0 + 20, t0 + 23));
+        window.__ends = [t0 + 9, t0 + 14, t0 + 23].map((t) => t + offset);
         return out.stream;
       };
     });
@@ -3144,7 +3154,7 @@ async function shot(page, name) {
       w.__frames = [];
       const tick = () => {
         const a = w.SonicVisualizer.analysis();
-        w.__frames.push({ t: performance.now() / 1000, chroma: a.chroma, pitch: a.pitch, key: a.key, minor: a.minor, strength: a.keyStrength });
+        w.__frames.push({ t: performance.now() / 1000, chroma: a.chroma, pitch: a.pitch, key: a.key, minor: a.minor, strength: a.keyStrength, fits: a.keyFits });
         if (w.__frames.length < 4000) requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
@@ -3159,18 +3169,26 @@ async function shot(page, name) {
         const fs = run.frames.filter((f) => f.t > end - 0.8 && f.t < end - 0.1);
         const mean = names.map((_, i) => fs.reduce((s, f) => s + f.chroma[i], 0) / Math.max(1, fs.length));
         const top = mean.map((v, i) => [v, i]).sort((x, y) => y[0] - x[0]).slice(0, 3).map(([, i]) => i).sort((x, y) => x - y);
-        const last = fs[fs.length - 1] || { key: -1, minor: -1, pitch: -1, strength: 0 };
-        return { top, third: mean.slice().sort((x, y) => y - x)[3], key: last.key, minor: last.minor, pitch: last.pitch, strength: last.strength };
+        const last = fs[fs.length - 1] || { key: -1, minor: -1, pitch: -1, strength: 0, fits: [] };
+        // The key read against the best of the other 23 (keyFits: 0-11 major, 12-23 minor).
+        const read = last.key + 12 * last.minor;
+        const rival = (last.fits || []).map((r, k) => [r, k]).filter(([, k]) => k !== read).sort((x, y) => y[0] - x[0])[0] || [NaN, -1];
+        const lead = (last.fits || [])[read] - rival[0];
+        return { top, third: mean.slice().sort((x, y) => y - x)[3], key: last.key, minor: last.minor, pitch: last.pitch, strength: last.strength, lead, rival: rival[1] };
       };
       const [cmaj, amin, fis] = run.ends.map(chord);
-      const said = (c) => `${c.top.map((i) => names[i]).join(' ')}, key ${names[c.key] || '?'}${c.minor ? 'm' : ''} (${c.strength.toFixed(2)}), the next class ${c.third.toFixed(2)}`;
+      const keyName = (k) => (k >= 0 ? names[k % 12] + (k >= 12 ? 'm' : '') : '?');
+      const said = (c) => `${c.top.map((i) => names[i]).join(' ')}, key ${names[c.key] || '?'}${c.minor ? 'm' : ''} (${c.strength.toFixed(2)}, ${c.lead >= 0 ? '+' : ''}${c.lead.toFixed(3)} over ${keyName(c.rival)}), the next class ${c.third.toFixed(2)}`;
       check(cmaj.top.join() === '0,4,7' && cmaj.third < 0.5 && [0, 4, 7].includes(cmaj.pitch),
         `visualiser: a C major chord's chroma peaks at C, E and G (${said(cmaj)})`);
       check(amin.top.join() === '0,4,9' && amin.third < 0.5 && [0, 4, 9].includes(amin.pitch),
         `visualiser: an A minor chord's chroma peaks at A, C and E, distinct from C major (${said(amin)})`);
       const cOrA = (c) => (c.key === 0 && c.minor === 0) || (c.key === 9 && c.minor === 1);
-      check(cmaj.key === 0 && cmaj.minor === 0 && cOrA(amin) && fis.key === 6 && fis.minor === 0 && cmaj.strength > 0.6 && fis.strength > 0.6,
-        `visualiser: the key reads C major, keeps to it (or A minor) through its vi, then F# major (${said(cmaj)}; ${said(amin)}; ${said(fis)})`);
+      // After its cadence C major is the best fit, by the 0.05 a key needs to take over (it led G
+      // major by 0.157-0.161 in ten runs), not a key only held from the start; the A minor and
+      // F# readings are held keys, a little behind A minor and C# major.
+      check(cmaj.key === 0 && cmaj.minor === 0 && cmaj.lead > 0.05 && cOrA(amin) && fis.key === 6 && fis.minor === 0 && cmaj.strength > 0.6 && fis.strength > 0.6,
+        `visualiser: the key reads C major after its cadence, keeps to it (or A minor) through its vi, then F# major (${said(cmaj)}; ${said(amin)}; ${said(fis)})`);
       const keyed = run.frames.filter((f) => f.t > run.ends[0] - 3 && f.t < run.ends[2]);
       const changes = keyed.slice(1).filter((f, i) => f.key * 2 + f.minor !== keyed[i].key * 2 + keyed[i].minor).map((f) => ({ at: f.t, key: f.key, minor: f.minor }));
       const toFis = changes.filter((c) => c.key === 6 && c.minor === 0).map((c) => c.at - run.ends[1]);

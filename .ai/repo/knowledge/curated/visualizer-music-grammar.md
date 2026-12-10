@@ -92,6 +92,12 @@ swing jazz, drum and bass, solo piano, Beethoven, Vivaldi), against librosa refe
 - **Key.** Krumhansl-Schmuckler profiles over about 8 s, with a 0.05 / 2 s hold: 1-9 changes a
   minute instead of 9-26, and rock 85% right. A lone major triad is ambiguous between keys (F#
   read A# minor); a cadence is not. The palette's hue follows the key's root.
+  - Measured (I0014, 2026-12-10, 20 runs at 60 and 30 fps): a lone C triad with its harmonics
+    fits E minor 0.008-0.017 better than C major, so the key reads C there only because it
+    starts at C. A plain I-IV-V-I leaves C major 0.005-0.009 ahead of G major: the IV's F, the
+    only note that tells C from G, fades from the 8 s window. I-IV-V7-I puts C major 0.157-0.161
+    ahead. The seventh restores the B-F tritone, which only C major holds. `snapshot().keyFits`
+    gives the 24 fits a test reads its margin from.
 - **Sections.** A two-sided Page-Hinkley test, algoglyph's page-hinkley plate
   (`kernels/stochastic/page-hinkley.ts`), on six z-scored features. Offline F1 0.49-0.53 against
   0.34 for the old 3 s / 6 s contrast. Live, a spread floor of 0.03, lambda 10, 3 s to learn and

@@ -808,6 +808,13 @@
     }
     return sxx > 1e-9 ? sxy / Math.sqrt(sxx * syy) : 0;
   }
+  /** What the key is chosen from, for a test to read its margin: the fit of the key chroma to each
+   *  of the 24 keys (0-11 major, 12-23 minor, by root). */
+  function keyFits() {
+    var out = [];
+    for (var k = 0; k < 24; k++) out.push(keyFit(dsp.keyChroma, k < 12 ? KS_MAJOR : KS_MINOR, k % 12));
+    return out;
+  }
   /** @param {number} dt @param {number} norm the slow chroma's length (0 in silence) */
   function key(dt, norm) {
     var lc = dsp.keyChroma, a = 1 - Math.exp(-dt / 4);
@@ -1458,7 +1465,7 @@
         rolloff: A.rolloff, brightness: A.brightness, loudness: A.loudness, lufs: dsp.lufs, dynamics: A.dynamics,
         dynamicsDb: dsp.dynDb, bar: A.bar, downbeat: A.downbeat, phase: A.phase, novelty: A.novelty,
         section: A.section, change: A.change, cost: dsp.cost,
-        frames: dsp.frames, windows: dsp.windows };
+        frames: dsp.frames, windows: dsp.windows, keyFits: keyFits() };
     },
   };
 })();
