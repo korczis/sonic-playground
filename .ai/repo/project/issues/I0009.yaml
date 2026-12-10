@@ -1,0 +1,22 @@
+id: "I0009"
+milestone: the-visualiser-is-safe-and-checked-on-every-device
+title: "The viz video blend check reads the blend at full gain"
+slug: "viz-video-blend-gain"
+priority: "p1"
+profile: "implementation"
+current_state: "Pages run 48455800907 (e315ad73, a records-only change) failed CI sweep shard 3 on 'viz video: every blend changes the picture against no video (none 0.17: screen 0.601, add 0.349, luma 0.349, mix 0.349, difference 0.289)'. The check (test/e2e/smoke.cjs, the 'viz video' block) requires screen, add, luma and mix above the picture without video plus 0.3, and difference at least 0.2 from it. add, luma and mix read exactly 0.3490 = 89/255 with the white clip at full: white under the flash governor's least gain (0.35: 255 x 0.35 = 89; static/js/viz-map.js, the blind cut and the cut at the limit). The check read the blend without asking the governor's gain, and on CI's software GL (7-10 fps in that part) the governor had cut it."
+objective: "test/e2e/smoke.cjs reads each blend's light only once the flash governor gives the gain back (window.SonicVisualizer.map().gain above 0.9, bounded), as 'viz club-stage', 'viz club-sim' and 'viz gl-music' do, and reports rather than judges a reading taken while the gain is under 0.9 (rule project.viz-flash-safe). The margins (0.3 and 0.2) stay."
+why: "A check that fails on a records-only change keeps every deploy unverified (global rule: merged, deployed, verified), and a check that judges a picture the governor dimmed measures the governor, not the blend."
+scope:
+  - "test/e2e/smoke.cjs"
+depends_on: []
+acceptance_criteria:
+  - "The gain is read at each blend reading, and the dimmed reading is reproduced (or shown absent) locally at a low SMOKE_FPS, with the gains written into this record."
+  - "Each blend's light is read after the gain is back above 0.9 (bounded wait); a reading under 0.9 is reported, never judged; the 0.3 and 0.2 margins are unchanged."
+  - "With the fix reverted the check misjudges a dimmed reading (fails or judges it), with the fix it passes or reports; SMOKE_ONLY='^viz video$' passes at SMOKE_FPS 60, 15 and 4."
+  - "Every changed line is run by the tests (scripts/coverage.mjs)."
+validation:
+  - "bash scripts/verify.sh"
+evidence_required:
+  - "verified"
+created_at: "2026-12-10"
