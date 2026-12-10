@@ -7567,7 +7567,9 @@ async function shot(page, name) {
   // 6000 frames at 60, 44 and 30 fps of grey, red, part red, cool and noisy pictures, a crossfade
   // red strobe, light falling through a state not dark, a one-frame pink peak at a saturated
   // plateau's start and at its end, a red ramp to a pink plateau (whose fall counts only by the
-  // ramp's saturated extreme, which the inline steps must carry), and one red frame then black (a window's
+  // ramp's saturated extreme, which the inline steps must carry), bright jitter over 0.8 and pink
+  // flicker that is no saturated red (pending transitions that cannot count take the inline steps;
+  // those that can are asked), and one red frame then black (a window's
   // concurrent sign comes up to 50 ms after the cell transitions that make it, and a skip timed
   // from those transitions alone lost it; an independent review, 2026-12-10).
   function prunedSame(src, vmod) {
@@ -7615,6 +7617,16 @@ async function shot(page, name) {
         [140, 70, 70], [140, 70, 70], [140, 70, 70]][i % 10].concat(255)),
       (i) => paint(() => [[0, 0, 0], [0, 0, 0], [0, 0, 0], [110, 0, 0], [255, 120, 120], [200, 0, 0], [200, 0, 0],
         [140, 70, 70], [140, 70, 70], [140, 70, 70]][i % 10].concat(255)),
+      // Bright light jittering over 0.8 (pending falls of light that cannot count, and some that
+      // can: a dip to 188 now and then), and pink that is no saturated red flickering with a frame
+      // of saturated red among it (pending red transitions that can count only on that frame).
+      (i) => paint(() => { const v = i % 17 === 16 ? 188 : 235 + Math.floor(rnd() * 21); return [v, v, v, 255]; }),
+      (i) => paint(() => { const v = 120 + Math.floor(rnd() * 136); return i % 11 === 10 ? [v, 0, 0, 255]
+        : [v, Math.round(v * 0.55), Math.round(v * 0.55), 255]; }),
+      // A red plateau (100, 0, 0), a pink peak, then 104, 50, 50 (23.8 of 320, no saturated red): the
+      // fall is pending from the peak and counts on the grey after it, by the plateau left behind.
+      (i) => paint(() => (i % 12 < 5 ? [60, 60, 60, 255] : i % 12 < 10 ? [100, 0, 0, 255]
+        : i % 12 === 10 ? [140, 70, 70, 255] : [104, 50, 50, 255])),
       () => paint(() => [Math.floor(rnd() * 256), Math.floor(rnd() * 120), Math.floor(rnd() * 120), 255]),
     ];
     const keys = ['field', 'concurrent', 'redField', 'redConcurrent', 'n', 'nRed', 'low'];

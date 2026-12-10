@@ -128,10 +128,12 @@
    *  pending. A new phase begins at v. A one-frame state that was no saturated red at the end of
    *  a saturated plateau (a pink frame after red 100, 0, 0) hid the plateau from the fall, and a
    *  red strobe so drawn read 0.5/2.5 a second (an independent review, round 2, 2026-12-10). */
+  // A rise of light that does not count never will: its darker state is the valley it left (of
+  // 0.8 or more), whatever the peak; so it is not left pending, and costs no frame after it.
   function judge(q, i, d, from, fs, hx, sx, v, s) {
     var c = counts(q, from, fs, v, s) || (q.red && hx && Math.abs(sx - v) >= q.th);
     q.hx[i] = s; q.sx[i] = v;
-    if (c) { q.pend[i] = 0; return d; }
+    if (c || (!q.red && d === 1)) { q.pend[i] = 0; return c ? d : 0; }
     q.pend[i] = 1; q.pv[i] = from; q.ps[i] = fs; q.phx[i] = hx; q.psx[i] = sx;
     return 0;
   }
@@ -300,17 +302,23 @@
       var s = gw + 1, k = 0, C = q.cells, V = q.red ? redV : lum, th = C.th;
       for (k = 0; k < gw * gh; k++) {
         // Most signals of most frames only pass their extreme or stay within th of it: swing()'s
-        // own first steps (carry() with nothing pending), taken here without asking it: a new
-        // extreme, or a frame within th of it, each carrying a saturated extreme (sx). A signal
-        // with a transition pending is asked.
+        // own first steps (carry() where it cannot count), taken here without asking it: a new
+        // extreme, or a frame within th of it, each carrying a saturated extreme (sx). A pending
+        // transition can count only on a frame that is a saturated red, or with a saturated
+        // extreme left behind (phx), for red (its state left is never saturated: ps is 0), and
+        // only on a new, darker extreme for light (a fall; a rise is never left pending): such
+        // frames are asked; a pending signal that cannot count on this frame takes the step.
         var v = V[k], d = C.dir[k], e = C.ext[k], sat = q.red ? redS[k] : 0;
-        if (d !== 0 && !C.pend[k]) {
+        var hold = C.pend[k] && (q.red ? sat || C.phx[k] : 0);
+        if (d !== 0 && !hold) {
           if (d === 1 ? v > e : v < e) {
-            C.ext[k] = v; C.xs[k] = sat;
-            if (sat) { C.hx[k] = 1; C.sx[k] = v; }
-            continue;
-          }
-          if (d === 1 ? e - v < th : v - e < th) {
+            // A darker extreme of a pending fall of light is asked.
+            if (q.red || !C.pend[k]) {
+              C.ext[k] = v; C.xs[k] = sat;
+              if (sat) { C.hx[k] = 1; C.sx[k] = v; }
+              continue;
+            }
+          } else if (d === 1 ? e - v < th : v - e < th) {
             if (sat && (!C.hx[k] || (d === 1 ? v > C.sx[k] : v < C.sx[k]))) { C.hx[k] = 1; C.sx[k] = v; }
             continue;
           }
@@ -332,10 +340,13 @@
       for (var wy = 0, w = 0; wy < ny; wy++) {
         for (var wx = 0; wx < nx; wx++, w++) {
           var fv = FV[w], fd = F.dir[w], fe = F.ext[w], fs = q.red ? fieldS[w] : 0, still = false;
-          if (fd !== 0 && !F.pend[w]) {
+          var fp = F.pend[w];
+          if (fd !== 0 && !(fp && (q.red ? fs || F.phx[w] : 0))) {
             if (fd === 1 ? fv > fe : fv < fe) {
-              F.ext[w] = fv; F.xs[w] = fs; still = true;
-              if (fs) { F.hx[w] = 1; F.sx[w] = fv; }
+              if (q.red || !fp) {
+                F.ext[w] = fv; F.xs[w] = fs; still = true;
+                if (fs) { F.hx[w] = 1; F.sx[w] = fv; }
+              }
             } else if (fd === 1 ? fe - fv < th : fv - fe < th) {
               still = true;
               if (fs && (!F.hx[w] || (fd === 1 ? fv > F.sx[w] : fv < F.sx[w]))) { F.hx[w] = 1; F.sx[w] = fv; }
