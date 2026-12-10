@@ -1,9 +1,9 @@
 {
  "contract": "data/graph.schema.json",
  "counts": {
-  "connection": 2739,
+  "connection": 2744,
   "mention": 25,
-  "related": 5328
+  "related": 5336
  },
  "edges": [
   {
@@ -26205,6 +26205,48 @@
     "position": 2,
     "reciprocal": false
    },
+   "from": "mash-style-is-the-answer",
+   "id": "connection~mash-style-is-the-answer~chuck-roberts-in-the-beginning",
+   "prov": {
+    "at": "content/mash-style-is-the-answer.md#extra.connections[1]",
+    "class": "explicit"
+   },
+   "to": "chuck-roberts-in-the-beginning",
+   "type": "connection"
+  },
+  {
+   "attrs": {
+    "position": 1,
+    "reciprocal": false
+   },
+   "from": "mash-style-is-the-answer",
+   "id": "connection~mash-style-is-the-answer~klangkarussell-we-want-your-soul",
+   "prov": {
+    "at": "content/mash-style-is-the-answer.md#extra.connections[0]",
+    "class": "explicit"
+   },
+   "to": "klangkarussell-we-want-your-soul",
+   "type": "connection"
+  },
+  {
+   "attrs": {
+    "position": 3,
+    "reciprocal": false
+   },
+   "from": "mash-style-is-the-answer",
+   "id": "connection~mash-style-is-the-answer~peace-division-pleasant-gehman-blacklight-sleaze",
+   "prov": {
+    "at": "content/mash-style-is-the-answer.md#extra.connections[2]",
+    "class": "explicit"
+   },
+   "to": "peace-division-pleasant-gehman-blacklight-sleaze",
+   "type": "connection"
+  },
+  {
+   "attrs": {
+    "position": 2,
+    "reciprocal": false
+   },
    "from": "masomenos-g-3rd-eye",
    "id": "connection~masomenos-g-3rd-eye~dapayk-padberg-caro-island",
    "prov": {
@@ -29264,6 +29306,34 @@
     "class": "explicit"
    },
    "to": "nina-simone-felix-da-housecat-sinnerman",
+   "type": "connection"
+  },
+  {
+   "attrs": {
+    "position": 2,
+    "reciprocal": false
+   },
+   "from": "nobody-serious-no-sir",
+   "id": "connection~nobody-serious-no-sir~indiana-solo-dancing",
+   "prov": {
+    "at": "content/nobody-serious-no-sir.md#extra.connections[1]",
+    "class": "explicit"
+   },
+   "to": "indiana-solo-dancing",
+   "type": "connection"
+  },
+  {
+   "attrs": {
+    "position": 1,
+    "reciprocal": false
+   },
+   "from": "nobody-serious-no-sir",
+   "id": "connection~nobody-serious-no-sir~portugal-the-man-chris-lake-dummy-chris-lake-remix",
+   "prov": {
+    "at": "content/nobody-serious-no-sir.md#extra.connections[0]",
+    "class": "explicit"
+   },
+   "to": "portugal-the-man-chris-lake-dummy-chris-lake-remix",
    "type": "connection"
   },
   {
@@ -59946,26 +60016,27 @@
   },
   {
    "attrs": {
-    "rank": 4,
-    "score": 0.2432,
+    "rank": 1,
+    "score": 0.3333,
     "shared": [
-     "concept:club culture",
+     "concept:sampling",
+     "concept:spoken word",
      "genre:house",
-     "sentiment:uplifting"
+     "genre:spoken word"
     ]
    },
    "from": "chuck-roberts-in-the-beginning",
-   "id": "related~chuck-roberts-in-the-beginning~daso-meine",
+   "id": "related~chuck-roberts-in-the-beginning~mash-style-is-the-answer",
    "prov": {
     "class": "derived",
     "rule": "related_to"
    },
-   "to": "daso-meine",
+   "to": "mash-style-is-the-answer",
    "type": "related"
   },
   {
    "attrs": {
-    "rank": 2,
+    "rank": 3,
     "score": 0.2558,
     "shared": [
      "concept:spoken word",
@@ -59984,7 +60055,7 @@
   },
   {
    "attrs": {
-    "rank": 3,
+    "rank": 4,
     "score": 0.25,
     "shared": [
      "concept:sampling",
@@ -60003,7 +60074,7 @@
   },
   {
    "attrs": {
-    "rank": 1,
+    "rank": 2,
     "score": 0.3158,
     "shared": [
      "concept:spoken word",
@@ -117276,6 +117347,93 @@
   },
   {
    "attrs": {
+    "rank": 1,
+    "score": 0.4211,
+    "shared": [
+     "concept:remix",
+     "concept:sampling",
+     "genre:deep house",
+     "genre:house",
+     "sentiment:groovy"
+    ]
+   },
+   "from": "mash-style-is-the-answer",
+   "id": "related~mash-style-is-the-answer~faul-wad-pnau-changes-pretty-pink-remix",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "faul-wad-pnau-changes-pretty-pink-remix",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 4,
+    "score": 0.3864,
+    "shared": [
+     "concept:bassline",
+     "concept:remix",
+     "genre:deep house",
+     "genre:house",
+     "instrument:bass",
+     "sentiment:groovy"
+    ]
+   },
+   "from": "mash-style-is-the-answer",
+   "id": "related~mash-style-is-the-answer~gorgon-city-zak-abel-dj-anna-unmissable-dj-anna-remix",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "gorgon-city-zak-abel-dj-anna-unmissable-dj-anna-remix",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 3,
+    "score": 0.4,
+    "shared": [
+     "concept:bassline",
+     "concept:remix",
+     "concept:sampling",
+     "genre:house",
+     "instrument:bass",
+     "sentiment:groovy"
+    ]
+   },
+   "from": "mash-style-is-the-answer",
+   "id": "related~mash-style-is-the-answer~jackname-trouble-kink-light-again-kink-mix",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "jackname-trouble-kink-light-again-kink-mix",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 2,
+    "score": 0.4146,
+    "shared": [
+     "concept:bassline",
+     "concept:remix",
+     "genre:deep house",
+     "genre:house",
+     "instrument:bass",
+     "sentiment:groovy"
+    ]
+   },
+   "from": "mash-style-is-the-answer",
+   "id": "related~mash-style-is-the-answer~klangkuenstler-alice-phoebe-lou-man-on-the-moon-miguel-campbell-remix",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "klangkuenstler-alice-phoebe-lou-man-on-the-moon-miguel-campbell-remix",
+   "type": "related"
+  },
+  {
+   "attrs": {
     "rank": 4,
     "score": 0.4118,
     "shared": [
@@ -126456,6 +126614,83 @@
   {
    "attrs": {
     "rank": 4,
+    "score": 0.3103,
+    "shared": [
+     "concept:remix",
+     "genre:dance",
+     "sentiment:energetic"
+    ]
+   },
+   "from": "nobody-serious-no-sir",
+   "id": "related~nobody-serious-no-sir~ely-oaks-running-around-niall-t-remix",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "ely-oaks-running-around-niall-t-remix",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 1,
+    "score": 0.36,
+    "shared": [
+     "concept:record producer",
+     "genre:dance",
+     "sentiment:energetic"
+    ]
+   },
+   "from": "nobody-serious-no-sir",
+   "id": "related~nobody-serious-no-sir~ero808-mansa-musa",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "ero808-mansa-musa",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 2,
+    "score": 0.3429,
+    "shared": [
+     "concept:record producer",
+     "concept:remix",
+     "genre:dance",
+     "sentiment:energetic"
+    ]
+   },
+   "from": "nobody-serious-no-sir",
+   "id": "related~nobody-serious-no-sir~mando-diao-dance-with-somebody-the-salazar-brothers-remix",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "mando-diao-dance-with-somebody-the-salazar-brothers-remix",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 3,
+    "score": 0.3125,
+    "shared": [
+     "concept:club culture",
+     "concept:remix",
+     "genre:dance"
+    ]
+   },
+   "from": "nobody-serious-no-sir",
+   "id": "related~nobody-serious-no-sir~shouse-david-guetta-love-tonight-david-guetta-remix-edit",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "shouse-david-guetta-love-tonight-david-guetta-remix-edit",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 4,
     "score": 0.6176,
     "shared": [
      "concept:remix",
@@ -129709,7 +129944,7 @@
   },
   {
    "attrs": {
-    "rank": 3,
+    "rank": 4,
     "score": 0.2609,
     "shared": [
      "concept:kick drum",
@@ -129729,26 +129964,7 @@
   },
   {
    "attrs": {
-    "rank": 4,
-    "score": 0.2558,
-    "shared": [
-     "concept:spoken word",
-     "genre:house",
-     "genre:spoken word"
-    ]
-   },
-   "from": "peace-division-pleasant-gehman-blacklight-sleaze",
-   "id": "related~peace-division-pleasant-gehman-blacklight-sleaze~chuck-roberts-in-the-beginning",
-   "prov": {
-    "class": "derived",
-    "rule": "related_to"
-   },
-   "to": "chuck-roberts-in-the-beginning",
-   "type": "related"
-  },
-  {
-   "attrs": {
-    "rank": 2,
+    "rank": 3,
     "score": 0.2766,
     "shared": [
      "concept:remix",
@@ -129785,6 +130001,26 @@
     "rule": "related_to"
    },
    "to": "maelstrom-louisahhh-rough-tender",
+   "type": "related"
+  },
+  {
+   "attrs": {
+    "rank": 2,
+    "score": 0.2917,
+    "shared": [
+     "concept:remix",
+     "concept:spoken word",
+     "genre:house",
+     "genre:spoken word"
+    ]
+   },
+   "from": "peace-division-pleasant-gehman-blacklight-sleaze",
+   "id": "related~peace-division-pleasant-gehman-blacklight-sleaze~mash-style-is-the-answer",
+   "prov": {
+    "class": "derived",
+    "rule": "related_to"
+   },
+   "to": "mash-style-is-the-answer",
    "type": "related"
   },
   {
@@ -208614,6 +208850,14 @@
      "to": "chuck-roberts-in-the-beginning",
      "type": "connection"
     },
+    "connection~mash-style-is-the-answer~chuck-roberts-in-the-beginning": {
+     "class": "explicit",
+     "from": "mash-style-is-the-answer",
+     "position": 2,
+     "reciprocal": false,
+     "to": "chuck-roberts-in-the-beginning",
+     "type": "connection"
+    },
     "connection~peace-division-pleasant-gehman-blacklight-sleaze~chuck-roberts-in-the-beginning": {
      "class": "explicit",
      "from": "peace-division-pleasant-gehman-blacklight-sleaze",
@@ -208622,23 +208866,24 @@
      "to": "chuck-roberts-in-the-beginning",
      "type": "connection"
     },
-    "related~chuck-roberts-in-the-beginning~daso-meine": {
+    "related~chuck-roberts-in-the-beginning~mash-style-is-the-answer": {
      "class": "derived",
      "from": "chuck-roberts-in-the-beginning",
-     "rank": 4,
-     "score": 0.2432,
+     "rank": 1,
+     "score": 0.3333,
      "shared": [
-      "concept:club culture",
+      "concept:sampling",
+      "concept:spoken word",
       "genre:house",
-      "sentiment:uplifting"
+      "genre:spoken word"
      ],
-     "to": "daso-meine",
+     "to": "mash-style-is-the-answer",
      "type": "related"
     },
     "related~chuck-roberts-in-the-beginning~peace-division-pleasant-gehman-blacklight-sleaze": {
      "class": "derived",
      "from": "chuck-roberts-in-the-beginning",
-     "rank": 2,
+     "rank": 3,
      "score": 0.2558,
      "shared": [
       "concept:spoken word",
@@ -208651,7 +208896,7 @@
     "related~chuck-roberts-in-the-beginning~till-west-dj-delicious-same-man-original-mix": {
      "class": "derived",
      "from": "chuck-roberts-in-the-beginning",
-     "rank": 3,
+     "rank": 4,
      "score": 0.25,
      "shared": [
       "concept:sampling",
@@ -208664,7 +208909,7 @@
     "related~chuck-roberts-in-the-beginning~zwicker-dragon-fly-feat-billy-oden-album-version": {
      "class": "derived",
      "from": "chuck-roberts-in-the-beginning",
-     "rank": 1,
+     "rank": 2,
      "score": 0.3158,
      "shared": [
       "concept:spoken word",
@@ -208678,7 +208923,7 @@
    },
    "focus": "chuck-roberts-in-the-beginning",
    "groups": {
-    "in": 2,
+    "in": 3,
     "mention": 0,
     "mutual": 0,
     "out": 3,
@@ -208691,12 +208936,6 @@
      "source": "chuck-roberts-in-the-beginning.md",
      "track": "In the Beginning"
     },
-    "daso-meine": {
-     "artist": "Daso",
-     "playable": true,
-     "source": "daso-meine.md",
-     "track": "Meine"
-    },
     "disclosure-when-a-fire-starts-to-burn": {
      "artist": "Disclosure",
      "playable": true,
@@ -208708,6 +208947,12 @@
      "playable": true,
      "source": "klangkuenstler-jam-master-jack-original-mix.md",
      "track": "Jam Master Jack (Original Mix)"
+    },
+    "mash-style-is-the-answer": {
+     "artist": "Mash",
+     "playable": true,
+     "source": "mash-style-is-the-answer.md",
+     "track": "Style Is the Answer"
     },
     "peace-division-pleasant-gehman-blacklight-sleaze": {
      "artist": "Peace Division, Pleasant Gehman",
@@ -208765,10 +209010,24 @@
     },
     {
      "edges": [
+      "connection~mash-style-is-the-answer~chuck-roberts-in-the-beginning"
+     ],
+     "group": "in",
+     "peer": "mash-style-is-the-answer"
+    },
+    {
+     "edges": [
       "connection~peace-division-pleasant-gehman-blacklight-sleaze~chuck-roberts-in-the-beginning"
      ],
      "group": "in",
      "peer": "peace-division-pleasant-gehman-blacklight-sleaze"
+    },
+    {
+     "edges": [
+      "related~chuck-roberts-in-the-beginning~mash-style-is-the-answer"
+     ],
+     "group": "related",
+     "peer": "mash-style-is-the-answer"
     },
     {
      "edges": [
@@ -208790,13 +209049,6 @@
      ],
      "group": "related",
      "peer": "till-west-dj-delicious-same-man-original-mix"
-    },
-    {
-     "edges": [
-      "related~chuck-roberts-in-the-beginning~daso-meine"
-     ],
-     "group": "related",
-     "peer": "daso-meine"
     }
    ]
   },
@@ -299629,6 +299881,14 @@
      "to": "indiana-solo-dancing",
      "type": "connection"
     },
+    "connection~nobody-serious-no-sir~indiana-solo-dancing": {
+     "class": "explicit",
+     "from": "nobody-serious-no-sir",
+     "position": 2,
+     "reciprocal": false,
+     "to": "indiana-solo-dancing",
+     "type": "connection"
+    },
     "connection~portugal-the-man-chris-lake-dummy-chris-lake-remix~indiana-solo-dancing": {
      "class": "explicit",
      "from": "portugal-the-man-chris-lake-dummy-chris-lake-remix",
@@ -299710,7 +299970,7 @@
    },
    "focus": "indiana-solo-dancing",
    "groups": {
-    "in": 3,
+    "in": 4,
     "mention": 0,
     "mutual": 1,
     "out": 0,
@@ -299746,6 +300006,12 @@
      "playable": true,
      "source": "michelle-gurevich-first-six-months-of-love.md",
      "track": "First Six Months of Love"
+    },
+    "nobody-serious-no-sir": {
+     "artist": "Nobody Serious",
+     "playable": true,
+     "source": "nobody-serious-no-sir.md",
+     "track": "No Sir"
     },
     "portugal-the-man-chris-lake-dummy-chris-lake-remix": {
      "artist": "Portugal. The Man, Chris Lake",
@@ -299794,6 +300060,13 @@
      ],
      "group": "in",
      "peer": "michelle-gurevich-first-six-months-of-love"
+    },
+    {
+     "edges": [
+      "connection~nobody-serious-no-sir~indiana-solo-dancing"
+     ],
+     "group": "in",
+     "peer": "nobody-serious-no-sir"
     },
     {
      "edges": [
@@ -322264,6 +322537,14 @@
      "to": "klangkarusell-moments",
      "type": "connection"
     },
+    "connection~mash-style-is-the-answer~klangkarussell-we-want-your-soul": {
+     "class": "explicit",
+     "from": "mash-style-is-the-answer",
+     "position": 1,
+     "reciprocal": false,
+     "to": "klangkarussell-we-want-your-soul",
+     "type": "connection"
+    },
     "related~klangkarussell-we-want-your-soul~disclosure-when-a-fire-starts-to-burn": {
      "class": "derived",
      "from": "klangkarussell-we-want-your-soul",
@@ -322327,7 +322608,7 @@
    },
    "focus": "klangkarussell-we-want-your-soul",
    "groups": {
-    "in": 0,
+    "in": 1,
     "mention": 0,
     "mutual": 1,
     "out": 2,
@@ -322363,6 +322644,12 @@
      "playable": true,
      "source": "klangkarussell-we-want-your-soul.md",
      "track": "We Want Your Soul"
+    },
+    "mash-style-is-the-answer": {
+     "artist": "Mash",
+     "playable": true,
+     "source": "mash-style-is-the-answer.md",
+     "track": "Style Is the Answer"
     },
     "nina-simone-felix-da-housecat-sinnerman": {
      "artist": "Nina Simone",
@@ -322405,6 +322692,13 @@
      ],
      "group": "out",
      "peer": "freeland-under-control"
+    },
+    {
+     "edges": [
+      "connection~mash-style-is-the-answer~klangkarussell-we-want-your-soul"
+     ],
+     "group": "in",
+     "peer": "mash-style-is-the-answer"
     },
     {
      "edges": [
@@ -351387,6 +351681,206 @@
     }
    ]
   },
+  "mash-style-is-the-answer": {
+   "edges": {
+    "connection~mash-style-is-the-answer~chuck-roberts-in-the-beginning": {
+     "class": "explicit",
+     "from": "mash-style-is-the-answer",
+     "position": 2,
+     "reciprocal": false,
+     "to": "chuck-roberts-in-the-beginning",
+     "type": "connection"
+    },
+    "connection~mash-style-is-the-answer~klangkarussell-we-want-your-soul": {
+     "class": "explicit",
+     "from": "mash-style-is-the-answer",
+     "position": 1,
+     "reciprocal": false,
+     "to": "klangkarussell-we-want-your-soul",
+     "type": "connection"
+    },
+    "connection~mash-style-is-the-answer~peace-division-pleasant-gehman-blacklight-sleaze": {
+     "class": "explicit",
+     "from": "mash-style-is-the-answer",
+     "position": 3,
+     "reciprocal": false,
+     "to": "peace-division-pleasant-gehman-blacklight-sleaze",
+     "type": "connection"
+    },
+    "related~mash-style-is-the-answer~faul-wad-pnau-changes-pretty-pink-remix": {
+     "class": "derived",
+     "from": "mash-style-is-the-answer",
+     "rank": 1,
+     "score": 0.4211,
+     "shared": [
+      "concept:remix",
+      "concept:sampling",
+      "genre:deep house",
+      "genre:house",
+      "sentiment:groovy"
+     ],
+     "to": "faul-wad-pnau-changes-pretty-pink-remix",
+     "type": "related"
+    },
+    "related~mash-style-is-the-answer~gorgon-city-zak-abel-dj-anna-unmissable-dj-anna-remix": {
+     "class": "derived",
+     "from": "mash-style-is-the-answer",
+     "rank": 4,
+     "score": 0.3864,
+     "shared": [
+      "concept:bassline",
+      "concept:remix",
+      "genre:deep house",
+      "genre:house",
+      "instrument:bass",
+      "sentiment:groovy"
+     ],
+     "to": "gorgon-city-zak-abel-dj-anna-unmissable-dj-anna-remix",
+     "type": "related"
+    },
+    "related~mash-style-is-the-answer~jackname-trouble-kink-light-again-kink-mix": {
+     "class": "derived",
+     "from": "mash-style-is-the-answer",
+     "rank": 3,
+     "score": 0.4,
+     "shared": [
+      "concept:bassline",
+      "concept:remix",
+      "concept:sampling",
+      "genre:house",
+      "instrument:bass",
+      "sentiment:groovy"
+     ],
+     "to": "jackname-trouble-kink-light-again-kink-mix",
+     "type": "related"
+    },
+    "related~mash-style-is-the-answer~klangkuenstler-alice-phoebe-lou-man-on-the-moon-miguel-campbell-remix": {
+     "class": "derived",
+     "from": "mash-style-is-the-answer",
+     "rank": 2,
+     "score": 0.4146,
+     "shared": [
+      "concept:bassline",
+      "concept:remix",
+      "genre:deep house",
+      "genre:house",
+      "instrument:bass",
+      "sentiment:groovy"
+     ],
+     "to": "klangkuenstler-alice-phoebe-lou-man-on-the-moon-miguel-campbell-remix",
+     "type": "related"
+    }
+   },
+   "focus": "mash-style-is-the-answer",
+   "groups": {
+    "in": 0,
+    "mention": 0,
+    "mutual": 0,
+    "out": 3,
+    "related": 4
+   },
+   "nodes": {
+    "chuck-roberts-in-the-beginning": {
+     "artist": "Chuck Roberts",
+     "playable": false,
+     "source": "chuck-roberts-in-the-beginning.md",
+     "track": "In the Beginning"
+    },
+    "faul-wad-pnau-changes-pretty-pink-remix": {
+     "artist": "Faul & Wad, PNAU",
+     "playable": true,
+     "source": "faul-wad-pnau-changes-pretty-pink-remix.md",
+     "track": "Changes - Pretty Pink Remix"
+    },
+    "gorgon-city-zak-abel-dj-anna-unmissable-dj-anna-remix": {
+     "artist": "Gorgon City, Zak Abel, Dj Anna",
+     "playable": true,
+     "source": "gorgon-city-zak-abel-dj-anna-unmissable-dj-anna-remix.md",
+     "track": "Unmissable (DJ Anna Remix)"
+    },
+    "jackname-trouble-kink-light-again-kink-mix": {
+     "artist": "Jackname Trouble, Kink",
+     "playable": true,
+     "source": "jackname-trouble-kink-light-again-kink-mix.md",
+     "track": "Light Again - KiNK Mix"
+    },
+    "klangkarussell-we-want-your-soul": {
+     "artist": "Klangkarussell",
+     "playable": true,
+     "source": "klangkarussell-we-want-your-soul.md",
+     "track": "We Want Your Soul"
+    },
+    "klangkuenstler-alice-phoebe-lou-man-on-the-moon-miguel-campbell-remix": {
+     "artist": "KlangKuenstler",
+     "playable": true,
+     "source": "klangkuenstler-alice-phoebe-lou-man-on-the-moon-miguel-campbell-remix.md",
+     "track": "Man On the Moon (Miguel Campbell Remix)"
+    },
+    "mash-style-is-the-answer": {
+     "artist": "Mash",
+     "playable": true,
+     "source": "mash-style-is-the-answer.md",
+     "track": "Style Is the Answer"
+    },
+    "peace-division-pleasant-gehman-blacklight-sleaze": {
+     "artist": "Peace Division, Pleasant Gehman",
+     "playable": true,
+     "source": "peace-division-pleasant-gehman-blacklight-sleaze.md",
+     "track": "Blacklight Sleaze"
+    }
+   },
+   "rows": [
+    {
+     "edges": [
+      "connection~mash-style-is-the-answer~klangkarussell-we-want-your-soul"
+     ],
+     "group": "out",
+     "peer": "klangkarussell-we-want-your-soul"
+    },
+    {
+     "edges": [
+      "connection~mash-style-is-the-answer~chuck-roberts-in-the-beginning"
+     ],
+     "group": "out",
+     "peer": "chuck-roberts-in-the-beginning"
+    },
+    {
+     "edges": [
+      "connection~mash-style-is-the-answer~peace-division-pleasant-gehman-blacklight-sleaze"
+     ],
+     "group": "out",
+     "peer": "peace-division-pleasant-gehman-blacklight-sleaze"
+    },
+    {
+     "edges": [
+      "related~mash-style-is-the-answer~faul-wad-pnau-changes-pretty-pink-remix"
+     ],
+     "group": "related",
+     "peer": "faul-wad-pnau-changes-pretty-pink-remix"
+    },
+    {
+     "edges": [
+      "related~mash-style-is-the-answer~klangkuenstler-alice-phoebe-lou-man-on-the-moon-miguel-campbell-remix"
+     ],
+     "group": "related",
+     "peer": "klangkuenstler-alice-phoebe-lou-man-on-the-moon-miguel-campbell-remix"
+    },
+    {
+     "edges": [
+      "related~mash-style-is-the-answer~jackname-trouble-kink-light-again-kink-mix"
+     ],
+     "group": "related",
+     "peer": "jackname-trouble-kink-light-again-kink-mix"
+    },
+    {
+     "edges": [
+      "related~mash-style-is-the-answer~gorgon-city-zak-abel-dj-anna-unmissable-dj-anna-remix"
+     ],
+     "group": "related",
+     "peer": "gorgon-city-zak-abel-dj-anna-unmissable-dj-anna-remix"
+    }
+   ]
+  },
   "masomenos-g-3rd-eye": {
    "edges": {
     "connection~masomenos-g-3rd-eye~dapayk-padberg-caro-island": {
@@ -374460,6 +374954,175 @@
     }
    ]
   },
+  "nobody-serious-no-sir": {
+   "edges": {
+    "connection~nobody-serious-no-sir~indiana-solo-dancing": {
+     "class": "explicit",
+     "from": "nobody-serious-no-sir",
+     "position": 2,
+     "reciprocal": false,
+     "to": "indiana-solo-dancing",
+     "type": "connection"
+    },
+    "connection~nobody-serious-no-sir~portugal-the-man-chris-lake-dummy-chris-lake-remix": {
+     "class": "explicit",
+     "from": "nobody-serious-no-sir",
+     "position": 1,
+     "reciprocal": false,
+     "to": "portugal-the-man-chris-lake-dummy-chris-lake-remix",
+     "type": "connection"
+    },
+    "related~nobody-serious-no-sir~ely-oaks-running-around-niall-t-remix": {
+     "class": "derived",
+     "from": "nobody-serious-no-sir",
+     "rank": 4,
+     "score": 0.3103,
+     "shared": [
+      "concept:remix",
+      "genre:dance",
+      "sentiment:energetic"
+     ],
+     "to": "ely-oaks-running-around-niall-t-remix",
+     "type": "related"
+    },
+    "related~nobody-serious-no-sir~ero808-mansa-musa": {
+     "class": "derived",
+     "from": "nobody-serious-no-sir",
+     "rank": 1,
+     "score": 0.36,
+     "shared": [
+      "concept:record producer",
+      "genre:dance",
+      "sentiment:energetic"
+     ],
+     "to": "ero808-mansa-musa",
+     "type": "related"
+    },
+    "related~nobody-serious-no-sir~mando-diao-dance-with-somebody-the-salazar-brothers-remix": {
+     "class": "derived",
+     "from": "nobody-serious-no-sir",
+     "rank": 2,
+     "score": 0.3429,
+     "shared": [
+      "concept:record producer",
+      "concept:remix",
+      "genre:dance",
+      "sentiment:energetic"
+     ],
+     "to": "mando-diao-dance-with-somebody-the-salazar-brothers-remix",
+     "type": "related"
+    },
+    "related~nobody-serious-no-sir~shouse-david-guetta-love-tonight-david-guetta-remix-edit": {
+     "class": "derived",
+     "from": "nobody-serious-no-sir",
+     "rank": 3,
+     "score": 0.3125,
+     "shared": [
+      "concept:club culture",
+      "concept:remix",
+      "genre:dance"
+     ],
+     "to": "shouse-david-guetta-love-tonight-david-guetta-remix-edit",
+     "type": "related"
+    }
+   },
+   "focus": "nobody-serious-no-sir",
+   "groups": {
+    "in": 0,
+    "mention": 0,
+    "mutual": 0,
+    "out": 2,
+    "related": 4
+   },
+   "nodes": {
+    "ely-oaks-running-around-niall-t-remix": {
+     "artist": "Ely Oaks",
+     "playable": true,
+     "source": "ely-oaks-running-around-niall-t-remix.md",
+     "track": "Running Around (Niall T Remix)"
+    },
+    "ero808-mansa-musa": {
+     "artist": "ero808",
+     "playable": true,
+     "source": "ero808-mansa-musa.md",
+     "track": "MANSA MUSA"
+    },
+    "indiana-solo-dancing": {
+     "artist": "Indiana",
+     "playable": true,
+     "source": "indiana-solo-dancing.md",
+     "track": "Solo Dancing"
+    },
+    "mando-diao-dance-with-somebody-the-salazar-brothers-remix": {
+     "artist": "Mando Diao",
+     "playable": true,
+     "source": "mando-diao-dance-with-somebody-the-salazar-brothers-remix.md",
+     "track": "Dance With Somebody (The Salazar Brothers Remix)"
+    },
+    "nobody-serious-no-sir": {
+     "artist": "Nobody Serious",
+     "playable": true,
+     "source": "nobody-serious-no-sir.md",
+     "track": "No Sir"
+    },
+    "portugal-the-man-chris-lake-dummy-chris-lake-remix": {
+     "artist": "Portugal. The Man, Chris Lake",
+     "playable": true,
+     "source": "portugal-the-man-chris-lake-dummy-chris-lake-remix.md",
+     "track": "Dummy - Chris Lake Remix"
+    },
+    "shouse-david-guetta-love-tonight-david-guetta-remix-edit": {
+     "artist": "Shouse, David Guetta",
+     "playable": true,
+     "source": "shouse-david-guetta-love-tonight-david-guetta-remix-edit.md",
+     "track": "Love Tonight (David Guetta Remix Edit)"
+    }
+   },
+   "rows": [
+    {
+     "edges": [
+      "connection~nobody-serious-no-sir~portugal-the-man-chris-lake-dummy-chris-lake-remix"
+     ],
+     "group": "out",
+     "peer": "portugal-the-man-chris-lake-dummy-chris-lake-remix"
+    },
+    {
+     "edges": [
+      "connection~nobody-serious-no-sir~indiana-solo-dancing"
+     ],
+     "group": "out",
+     "peer": "indiana-solo-dancing"
+    },
+    {
+     "edges": [
+      "related~nobody-serious-no-sir~ero808-mansa-musa"
+     ],
+     "group": "related",
+     "peer": "ero808-mansa-musa"
+    },
+    {
+     "edges": [
+      "related~nobody-serious-no-sir~mando-diao-dance-with-somebody-the-salazar-brothers-remix"
+     ],
+     "group": "related",
+     "peer": "mando-diao-dance-with-somebody-the-salazar-brothers-remix"
+    },
+    {
+     "edges": [
+      "related~nobody-serious-no-sir~shouse-david-guetta-love-tonight-david-guetta-remix-edit"
+     ],
+     "group": "related",
+     "peer": "shouse-david-guetta-love-tonight-david-guetta-remix-edit"
+    },
+    {
+     "edges": [
+      "related~nobody-serious-no-sir~ely-oaks-running-around-niall-t-remix"
+     ],
+     "group": "related",
+     "peer": "ely-oaks-running-around-niall-t-remix"
+    }
+   ]
+  },
   "noir-haze-solomun-around-solomun-vox": {
    "edges": {
     "connection~bambook-mennie-cari-golden-slip-away~noir-haze-solomun-around-solomun-vox": {
@@ -382829,6 +383492,14 @@
   },
   "peace-division-pleasant-gehman-blacklight-sleaze": {
    "edges": {
+    "connection~mash-style-is-the-answer~peace-division-pleasant-gehman-blacklight-sleaze": {
+     "class": "explicit",
+     "from": "mash-style-is-the-answer",
+     "position": 3,
+     "reciprocal": false,
+     "to": "peace-division-pleasant-gehman-blacklight-sleaze",
+     "type": "connection"
+    },
     "connection~peace-division-pleasant-gehman-blacklight-sleaze~chuck-roberts-in-the-beginning": {
      "class": "explicit",
      "from": "peace-division-pleasant-gehman-blacklight-sleaze",
@@ -382848,7 +383519,7 @@
     "related~peace-division-pleasant-gehman-blacklight-sleaze~beltran-mandragora-moonlight": {
      "class": "derived",
      "from": "peace-division-pleasant-gehman-blacklight-sleaze",
-     "rank": 3,
+     "rank": 4,
      "score": 0.2609,
      "shared": [
       "concept:kick drum",
@@ -382859,23 +383530,10 @@
      "to": "beltran-mandragora-moonlight",
      "type": "related"
     },
-    "related~peace-division-pleasant-gehman-blacklight-sleaze~chuck-roberts-in-the-beginning": {
-     "class": "derived",
-     "from": "peace-division-pleasant-gehman-blacklight-sleaze",
-     "rank": 4,
-     "score": 0.2558,
-     "shared": [
-      "concept:spoken word",
-      "genre:house",
-      "genre:spoken word"
-     ],
-     "to": "chuck-roberts-in-the-beginning",
-     "type": "related"
-    },
     "related~peace-division-pleasant-gehman-blacklight-sleaze~klangkarussell-we-want-your-soul": {
      "class": "derived",
      "from": "peace-division-pleasant-gehman-blacklight-sleaze",
-     "rank": 2,
+     "rank": 3,
      "score": 0.2766,
      "shared": [
       "concept:remix",
@@ -382900,11 +383558,25 @@
      ],
      "to": "maelstrom-louisahhh-rough-tender",
      "type": "related"
+    },
+    "related~peace-division-pleasant-gehman-blacklight-sleaze~mash-style-is-the-answer": {
+     "class": "derived",
+     "from": "peace-division-pleasant-gehman-blacklight-sleaze",
+     "rank": 2,
+     "score": 0.2917,
+     "shared": [
+      "concept:remix",
+      "concept:spoken word",
+      "genre:house",
+      "genre:spoken word"
+     ],
+     "to": "mash-style-is-the-answer",
+     "type": "related"
     }
    },
    "focus": "peace-division-pleasant-gehman-blacklight-sleaze",
    "groups": {
-    "in": 0,
+    "in": 1,
     "mention": 0,
     "mutual": 0,
     "out": 2,
@@ -382934,6 +383606,12 @@
      "playable": true,
      "source": "maelstrom-louisahhh-rough-tender.md",
      "track": "Rough & Tender"
+    },
+    "mash-style-is-the-answer": {
+     "artist": "Mash",
+     "playable": true,
+     "source": "mash-style-is-the-answer.md",
+     "track": "Style Is the Answer"
     },
     "peace-division-pleasant-gehman-blacklight-sleaze": {
      "artist": "Peace Division, Pleasant Gehman",
@@ -382965,10 +383643,24 @@
     },
     {
      "edges": [
+      "connection~mash-style-is-the-answer~peace-division-pleasant-gehman-blacklight-sleaze"
+     ],
+     "group": "in",
+     "peer": "mash-style-is-the-answer"
+    },
+    {
+     "edges": [
       "related~peace-division-pleasant-gehman-blacklight-sleaze~maelstrom-louisahhh-rough-tender"
      ],
      "group": "related",
      "peer": "maelstrom-louisahhh-rough-tender"
+    },
+    {
+     "edges": [
+      "related~peace-division-pleasant-gehman-blacklight-sleaze~mash-style-is-the-answer"
+     ],
+     "group": "related",
+     "peer": "mash-style-is-the-answer"
     },
     {
      "edges": [
@@ -382983,13 +383675,6 @@
      ],
      "group": "related",
      "peer": "beltran-mandragora-moonlight"
-    },
-    {
-     "edges": [
-      "related~peace-division-pleasant-gehman-blacklight-sleaze~chuck-roberts-in-the-beginning"
-     ],
-     "group": "related",
-     "peer": "chuck-roberts-in-the-beginning"
     }
    ]
   },
@@ -391918,6 +392603,14 @@
   },
   "portugal-the-man-chris-lake-dummy-chris-lake-remix": {
    "edges": {
+    "connection~nobody-serious-no-sir~portugal-the-man-chris-lake-dummy-chris-lake-remix": {
+     "class": "explicit",
+     "from": "nobody-serious-no-sir",
+     "position": 1,
+     "reciprocal": false,
+     "to": "portugal-the-man-chris-lake-dummy-chris-lake-remix",
+     "type": "connection"
+    },
     "connection~portugal-the-man-chris-lake-dummy-chris-lake-remix~indiana-solo-dancing": {
      "class": "explicit",
      "from": "portugal-the-man-chris-lake-dummy-chris-lake-remix",
@@ -392012,7 +392705,7 @@
    },
    "focus": "portugal-the-man-chris-lake-dummy-chris-lake-remix",
    "groups": {
-    "in": 0,
+    "in": 1,
     "mention": 0,
     "mutual": 0,
     "out": 3,
@@ -392030,6 +392723,12 @@
      "playable": true,
      "source": "indiana-solo-dancing.md",
      "track": "Solo Dancing"
+    },
+    "nobody-serious-no-sir": {
+     "artist": "Nobody Serious",
+     "playable": true,
+     "source": "nobody-serious-no-sir.md",
+     "track": "No Sir"
     },
     "portugal-the-man-chris-lake-dummy-chris-lake-remix": {
      "artist": "Portugal. The Man, Chris Lake",
@@ -392083,6 +392782,13 @@
      ],
      "group": "out",
      "peer": "indiana-solo-dancing"
+    },
+    {
+     "edges": [
+      "connection~nobody-serious-no-sir~portugal-the-man-chris-lake-dummy-chris-lake-remix"
+     ],
+     "group": "in",
+     "peer": "nobody-serious-no-sir"
     },
     {
      "edges": [
@@ -446279,6 +446985,11 @@
    "type": "recording"
   },
   {
+   "id": "mash-style-is-the-answer",
+   "ref": "mash-style-is-the-answer.md",
+   "type": "recording"
+  },
+  {
    "id": "masomenos-g-3rd-eye",
    "ref": "masomenos-g-3rd-eye.md",
    "type": "recording"
@@ -446811,6 +447522,11 @@
   {
    "id": "nina-simone-sinnerman",
    "ref": "nina-simone-sinnerman.md",
+   "type": "recording"
+  },
+  {
+   "id": "nobody-serious-no-sir",
+   "ref": "nobody-serious-no-sir.md",
    "type": "recording"
   },
   {
@@ -450272,6 +450988,9 @@
    "connection~maruv-boosin-drunk-groove~onuka-vidlik": "Ukrajinský elektronický pop z týchž let, který také čerpá z hudby, s níž jeho tvůrci vyrůstali, v případě skupiny ONUKA z lidových nástrojů.",
    "connection~mary-j-blige-family-affair~eve-gwen-stefani-let-me-blow-ya-mind": "Další produkce Dr. Dre z roku 2001, která přešla z hip-hopu do popu; mezi jejími autory je i Mike Elizondo, baskytarista a spoluautor Family Affair.",
    "connection~mary-j-blige-family-affair~method-man-mary-j-blige-i-ll-be-there-for-you-you-re-all-i-need-to-get-by-puff-daddy-mix": "Mary J. Blige o šest let dřív, se soulovou klasikou uvnitř rapu z Wu-Tangu: hip-hop soul, k němuž se na No More Drama vrátila.",
+   "connection~mash-style-is-the-answer~chuck-roberts-in-the-beginning": "Hlas kázání My House, zakladatelský příklad řeči, která unese celou housovou skladbu.",
+   "connection~mash-style-is-the-answer~klangkarussell-we-want-your-soul": "Další housová nahrávka postavená na vypůjčeném americkém monologu: místo Bukowského o stylu Bill Hicks o reklamě.",
+   "connection~mash-style-is-the-answer~peace-division-pleasant-gehman-blacklight-sleaze": "Britští housoví producenti, kteří o šest let dřív položili mluvený monolog americké spisovatelky na klubový groove.",
    "connection~masomenos-g-3rd-eye~dapayk-padberg-caro-island": "Německý minimal house z týchž let, ze stylu konce prvního desetiletí 21. století, ke kterému Discogs řadí The Third Eye.",
    "connection~masomenos-g-3rd-eye~gabin-doo-uap-doo-uap-doo-uap": "Nahrávka, kterou nesly kompilace Hôtel Costes; The Third Eye vyšlo pod hlavičkou Costes présente a Joan Costes je dcerou zakladatele hotelu.",
    "connection~massive-attack-gui-boratto-paradise-circus-gui-boratto-remix~david-lynch-karen-o-pinky-s-dream-trentemoller-remix-instrumental": "Resident Advisor označil Borattův remix za trentemøllerovský; tady remixuje pomalou, temnou zpívanou píseň sám Trentemøller.",
@@ -450491,6 +451210,8 @@
    "connection~nina-simone-felix-da-housecat-sinnerman~felix-da-house-cat-silverscreen": "Další produkce Felixe Da Housecata z alba Kittenz and Thee Glitz, k porovnání jeho vlastního zvuku s jeho remixy.",
    "connection~nina-simone-sinnerman~belako-sinnerman": "Coververze baskické post-punkové kapely, která z verze Niny Simone podrží honičku a zahodí délku.",
    "connection~nina-simone-sinnerman~nina-simone-felix-da-housecat-sinnerman": "House remix právě této nahrávky, který Felix Da Housecat v roce 2003 zkrátil na čtyři a půl minuty pro kompilaci Verve Remixed 2.",
+   "connection~nobody-serious-no-sir~indiana-solo-dancing": "Singl, mezi jehož klubovými verzemi je i remix Chrise Lakea, pro srovnání s editem, který tracklist vede jako nevydaný.",
+   "connection~nobody-serious-no-sir~portugal-the-man-chris-lake-dummy-chris-lake-remix": "Další skladba, kterou Chris Lake předělal pro klub, tentokrát jako oficiální remix vydaný u Atlantic.",
    "connection~noir-haze-solomun-around-solomun-vox-moodymann-edit-mixed~noir-haze-solomun-around-solomun-vox": "Celý Solomun Vox z roku 2011, remix o délce 6:59, který Moodymann pro tento mix editoval.",
    "connection~noir-haze-solomun-around-solomun-vox-moodymann-edit-mixed~solomun-friends": "Solomun ve vlastní produkci: deephousový zvuk, který jeho remix Around přináší do Moodymannova setu.",
    "connection~noir-haze-solomun-around-solomun-vox~bobby-nourmand-smokin-joe": "Další deephousová nahrávka, kterou nejdřív nesli DJové a teprve potom ji převzala větší platforma.",
@@ -453013,6 +453734,9 @@
    "connection~maruv-boosin-drunk-groove~onuka-vidlik": "Ukrainian electronic pop of the same years that also draws on the music its makers grew up with, in ONUKA's case folk instruments.",
    "connection~mary-j-blige-family-affair~eve-gwen-stefani-let-me-blow-ya-mind": "Another Dr. Dre production of 2001 that crossed from hip-hop to pop, with Mike Elizondo, Family Affair's bassist and co-writer, among its writers.",
    "connection~mary-j-blige-family-affair~method-man-mary-j-blige-i-ll-be-there-for-you-you-re-all-i-need-to-get-by-puff-daddy-mix": "Mary J. Blige six years earlier, singing a soul classic inside a Wu-Tang rap: the hip-hop soul she returned to on No More Drama.",
+   "connection~mash-style-is-the-answer~chuck-roberts-in-the-beginning": "The voice of the My House sermon, the founding example of a speech that carries a house track.",
+   "connection~mash-style-is-the-answer~klangkarussell-we-want-your-soul": "Another house record built around a borrowed American monologue: Bill Hicks on advertising instead of Bukowski on style.",
+   "connection~mash-style-is-the-answer~peace-division-pleasant-gehman-blacklight-sleaze": "A British house act setting an American writer's spoken monologue over a club groove, six years earlier.",
    "connection~masomenos-g-3rd-eye~dapayk-padberg-caro-island": "German minimal house from the same years, the late-2000s style Discogs files The Third Eye under.",
    "connection~masomenos-g-3rd-eye~gabin-doo-uap-doo-uap-doo-uap": "A record carried by the Hôtel Costes compilations; The Third Eye came out as Costes présente, and Joan Costes is the daughter of the hotel's founder.",
    "connection~massive-attack-gui-boratto-paradise-circus-gui-boratto-remix~david-lynch-karen-o-pinky-s-dream-trentemoller-remix-instrumental": "Resident Advisor called Boratto's remix Trentemøller-esque; here is Trentemøller himself remixing a slow, dark vocal song.",
@@ -453232,6 +453956,8 @@
    "connection~nina-simone-felix-da-housecat-sinnerman~felix-da-house-cat-silverscreen": "Another Felix Da Housecat production from Kittenz and Thee Glitz, to compare his own sound with his remix work.",
    "connection~nina-simone-sinnerman~belako-sinnerman": "A Basque post-punk band's cover of Simone's version, which keeps the chase and drops the length.",
    "connection~nina-simone-sinnerman~nina-simone-felix-da-housecat-sinnerman": "Felix Da Housecat's 2003 house remix of this very recording, cut to four and a half minutes for Verve Remixed 2.",
+   "connection~nobody-serious-no-sir~indiana-solo-dancing": "A single whose club versions include a Chris Lake remix, to compare with an edit that a tracklist marks as unreleased.",
+   "connection~nobody-serious-no-sir~portugal-the-man-chris-lake-dummy-chris-lake-remix": "Another track that Chris Lake reworked for the club, there as an official remix released by Atlantic.",
    "connection~noir-haze-solomun-around-solomun-vox-moodymann-edit-mixed~noir-haze-solomun-around-solomun-vox": "The full Solomun Vox of 2011, the 6:59 remix that Moodymann edited for this mix.",
    "connection~noir-haze-solomun-around-solomun-vox-moodymann-edit-mixed~solomun-friends": "Solomun in his own production, the deep house sound that his remix of Around carries into Moodymann's set.",
    "connection~noir-haze-solomun-around-solomun-vox~bobby-nourmand-smokin-joe": "Another deep house record carried by DJs first and then picked up by a bigger platform.",

@@ -273,12 +273,6 @@
 "home.cta_explore": "Procházet skladby",
 "home.cta_play": "Pustit nejnovější",
 "home.cta_why": "Proč tohle hřiště",
-"home.deepest": "Nejhlubší ponor",
-"home.deepest_meta": {
-"few": "{n} slova o jedné písničce",
-"one": "{n} slovo o jedné písničce",
-"other": "{n} slov o jedné písničce"
-},
 "home.eyebrow": "Osobní hudební deník · od roku {since}",
 "home.first_listen_newest": "Začněte tady: nejnovější recenze",
 "home.first_listen_on_repeat": "Začněte tady: moje nejposlouchanější píseň {month} {y}",
@@ -1924,11 +1918,6 @@
 "home.cta_explore": "Explore the tracks",
 "home.cta_play": "Play the newest",
 "home.cta_why": "Why this playground",
-"home.deepest": "The deepest dive",
-"home.deepest_meta": {
-"one": "{n} word on one song",
-"other": "{n} words on one song"
-},
 "home.eyebrow": "A personal music journal · since {since}",
 "home.first_listen_newest": "Start here: the newest review",
 "home.first_listen_on_repeat": "Start here: my most played song of {month} {y}",

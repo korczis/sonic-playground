@@ -671,7 +671,10 @@
 
   // The bar's composition is chosen here: a new one on every bar line while music is heard,
   // wiped in over 45% of the bar; at react 0, which follows no music and no tempo, a new one
-  // every 16 s of real time, wiped in over 1.2 s.
+  // every 16 s of real time, wiped in over 1.2 s. A bar line that comes while a wipe is still
+  // under way is passed over: the bar jumps when its count re-elects the downbeat or restarts
+  // (static/js/viz-audio.js count()), and a new composition there swapped the wipe's part still
+  // showing the old one in one frame (48-58% of the cells at 60 fps, smoke 'viz chroma wipes').
   G.define('chroma', {
     palette: [0.05, K.ANALOG],
     build: function (ctx) {
@@ -682,7 +685,7 @@
       }, function (u, a, s, dt, lv) {
         var m = s.m, still = s.params.react === 0;
         rest = still ? rest + dt : 0;
-        if ((!still && (a.bar || 0) < bar - 0.5 && lv > 0.5) || rest > 16) {
+        if (u.uWipe.value >= 1 && ((!still && (a.bar || 0) < bar - 0.5 && lv > 0.5) || rest > 16)) {
           rest = 0;
           n += 1;
           u.uSeedA.value = u.uSeedB.value;

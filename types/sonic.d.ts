@@ -526,6 +526,8 @@ interface Window {
       section: number; change: number;
       /** The mean milliseconds a frame's analysis takes, over about 20 frames. */
       cost: number;
+      /** The frames analysed and the windows read between them, since the page opened. */
+      frames: number; windows: number;
     };
     source(): string;
     listen(kind: 'tab' | 'system' | 'device' | 'mic', id?: string): Promise<void>;

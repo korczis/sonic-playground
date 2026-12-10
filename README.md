@@ -150,8 +150,11 @@ that track now, **Play next** puts it after the current one, the **queue** butto
 takes it out again, **Radio** and **Play all** replace the queue and say so; the "⋯" menu on
 every card lists them all, labelled. When the queue runs out, autoplay (on by default) plays a
 random track. The bar: previous,
-play/pause, next, repeat, the queue (reorder, remove, shuffle, clear), a small or large video,
-minimise, close. The queue survives navigation and reloads. The address bar always names what is
+play/pause, next, repeat, the queue (reorder, remove, shuffle, clear), minimise, close. The
+video docks above the bar's right end as a card like the site's other panels: the YouTube
+player (never covered, at least 200x200) and, on screens wide and tall enough, a caption with
+the playing track's title and artist and the small/large video toggle. The queue survives
+navigation and reloads. The address bar always names what is
 playing (`?play=<track>&t=<seconds>`), so any page's URL is a link to this song at this moment; a
 shared link cues it at that time, paused, ahead of the reader's own queue. A locked phone stops any embedded
 video; "Open in the YouTube app" hands the queue to an app that keeps playing. Details:
@@ -240,9 +243,11 @@ commits, `majordomus doctor`, the gate above), deploys exactly the tested artefa
 Pages, waits until production serves the commit (`revision.txt`) and runs the smoke test against
 production. After it, the `deploy-verifier` agent runs `npm run live -- <slug> --expect <sha>`
 (`test/e2e/live.cjs`) for each review the push changed, its expectations derived from the
-catalogue. The sitemap sweep, the longest part, runs in four parallel jobs in both places
-(`SMOKE_SHARD=k/4`; with `SMOKE_SWEEP=only` shards 2-4 run only the feature parts of
-`PART_SHARD`, and the job `new-code-tested` judges every shard's browser coverage); locally one run
+catalogue. The smoke test runs in six parallel jobs in both places (`SMOKE_SHARD=k/6`): shard 1
+runs the feature checks and no sweep, and shards 2-6 share the sitemap sweep, each beside the
+feature parts `PART_SHARD` gives it (`SMOKE_SWEEP=only`); `test/test_ci_budget.py` models every
+shard's minutes within its watchdog, and the job `new-code-tested` judges every shard's browser
+coverage; locally one run
 checks every feature and sweeps what the change can affect (`VERIFY_FULL=1`: every page). Every job has a deadline (`test/cases/40_workflow_deadlines.sh`). There is no other
 deploy target (rule `project.deploy-gate`). `content-health.yml` probes videos and external links
 weekly.

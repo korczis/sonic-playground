@@ -89,9 +89,9 @@ jobs:
           error_count: 30
 
   verify:
-    name: Verify production (shard ${{ matrix.shard }} of 4)
+    name: Verify production (shard ${{ matrix.shard }} of 6)
     # The same checks against the live host, sharded like the CI gate: shard 1 runs the feature
-    # checks, shards 2-4 share the sweep (test/e2e/smoke.cjs SMOKE_SHARD). The
+    # checks, shards 2-6 share the sweep (test/e2e/smoke.cjs SMOKE_SHARD). The
     # feature checks take about 30 minutes (run 46169709672), so the deadline is the CI job's.
     timeout-minutes: 55
     needs: deploy
@@ -99,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       BASE_URL: ${{ needs.deploy.outputs.page_url }}
     steps:
@@ -119,7 +119,7 @@ jobs:
       - name: Browser smoke test against production
         env:
           REVISION: ${{ github.sha }}
-          SMOKE_SHARD: ${{ matrix.shard }}/4
+          SMOKE_SHARD: ${{ matrix.shard }}/6
           SMOKE_SWEEP: ${{ matrix.shard == 1 && '1' || 'only' }}
         run: |
           npx playwright-core install chromium

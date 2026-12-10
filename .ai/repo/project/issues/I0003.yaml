@@ -19,6 +19,16 @@ evidence_required:
 created_at: "2026-12-04"
 started_at: 2026-12-04T15:31:29Z
 started_event: sha256:839e36d0c136ad8ed18439589bbbd7b50392ee384a2e3128b2620672cfa193fc
-updated_at: 2026-12-04T15:31:30Z
+updated_at: 2026-12-09T22:08:03Z
 verified_at: 2026-12-04T15:31:30Z
 verified_event: sha256:6a3fbe668dad97dfaf79b9078bcf4597b02fdd90655becd6c14bbfc3962e208f
+completed_at: 2026-12-09T22:08:03Z
+completed_event: sha256:7889a9df7df80beb8cad6a1efc86df554875890e8c3ea48036cae5d058517b7c
+evidence:
+  - covers: "verified"
+    type: ci
+    command: "Pages run 48167726450: CI, Deploy and Verify production shards 1-6, all success at ada862f02f605681eea4adac6a646d7158ad26d5"
+    result: "test/e2e/production.cjs runs in pages.yml Verify production shard 1: the served withheld map equals data/visualizer.json (35 served, 35 expected), 16 passed, 0 failed"
+    artifact: "https://github.com/korczis/sonic-playground/actions/runs/48167726450"
+    commit: ada862f02f605681eea4adac6a646d7158ad26d5
+    recorded_at: 2026-12-09T22:07:51Z

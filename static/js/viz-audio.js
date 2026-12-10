@@ -43,7 +43,9 @@
 // The clock hears no sound: it has no pitch (the chroma stays flat at 0), no stereo, flatness,
 // dynamics or novelty; its loudness and timbre are read from its own bands and its bar runs at
 // 120 bpm with the downbeat on every fourth beat.
-// The snapshot's `cost` is the mean milliseconds a frame's analysis takes (the e2e test reads it).
+// The snapshot's `cost` is the mean milliseconds a frame's analysis takes, `frames` the frames it
+// analysed and `windows` the windows it read between them, both counted since the page opened (the
+// e2e test reads them).
 (function () {
   'use strict';
   var html = document.documentElement;
@@ -163,7 +165,7 @@
     // downbeat, each beat's accent (dB above the kicks' mean) and the accent being measured.
     beatN: 0, beatAt: -10, down: 0, acc: [0, 0, 0, 0], accMean: -200, downLast: -10,
     accent: { slot: 0, peak: -200, until: 0 },
-    cost: 0,
+    cost: 0, frames: 0, windows: 0,
     // The analysis's mean step over about half a second (s).
     step: 1 / 60,
     // The structure: the rows, the row being summed, the novelty's usual level, the last section.
@@ -536,6 +538,7 @@
     features(dt, t, !audio.analyser);
     // What the analysis costs: the mean milliseconds of a frame's analysis, over about 20 frames.
     dsp.cost += (performance.now() - now - dsp.cost) * 0.05;
+    dsp.frames++;
   }
 
   /** @param {number} dt @param {number} t */
@@ -937,6 +940,7 @@
     var steps = Math.floor(gap / (n / 2));
     var reads = 1 + Math.min(15, steps);
     var hop = steps > 15 ? Math.floor(gap / 15) : n / 2;
+    dsp.windows += reads;
     pw.fill(0);
     for (var r = 0; r < reads; r++) {
       var from = x.length - n - r * hop;
@@ -1453,7 +1457,8 @@
         key: A.key, minor: A.minor, keyStrength: A.keyStrength, flatness: A.flatness,
         rolloff: A.rolloff, brightness: A.brightness, loudness: A.loudness, lufs: dsp.lufs, dynamics: A.dynamics,
         dynamicsDb: dsp.dynDb, bar: A.bar, downbeat: A.downbeat, phase: A.phase, novelty: A.novelty,
-        section: A.section, change: A.change, cost: dsp.cost };
+        section: A.section, change: A.change, cost: dsp.cost,
+        frames: dsp.frames, windows: dsp.windows };
     },
   };
 })();

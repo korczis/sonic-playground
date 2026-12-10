@@ -21,6 +21,16 @@ evidence_required:
 created_at: "2026-12-04"
 started_at: 2026-12-04T17:16:00Z
 started_event: sha256:1a3c816b0ce44684e91a0bcb35a39ba8ace21ae020f5c03d0decb0e9e2998d26
-updated_at: 2026-12-04T17:16:01Z
+updated_at: 2026-12-09T22:08:09Z
 verified_at: 2026-12-04T17:16:01Z
 verified_event: sha256:d467d3b524291bfac94c3034c09966972a304529605afb7bee0c2f8d02e4fc6c
+completed_at: 2026-12-09T22:08:09Z
+completed_event: sha256:d2f835314911e63669bb2a6449640ad6cf4590a0f3e0e1f3869ddaaf23e95e88
+evidence:
+  - covers: "verified"
+    type: ci
+    command: "Pages run 48167726450: CI, Deploy and Verify production shards 1-6, all success at ada862f02f605681eea4adac6a646d7158ad26d5"
+    result: "Inter served and loaded on / and /cs/ (smoke, production shard 1); home CLS 0.0002-0.0022 en and cs, desktop and phone (production shard 6), under the 0.05 bar"
+    artifact: "https://github.com/korczis/sonic-playground/actions/runs/48167726450"
+    commit: ada862f02f605681eea4adac6a646d7158ad26d5
+    recorded_at: 2026-12-09T22:07:54Z

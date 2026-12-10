@@ -138,8 +138,6 @@
 "home.stat_artists" = "interpretů"
 "home.stat_concepts" = "vysvětlených pojmů"
 "home.stat_zero" = "algoritmů, reklam a registrací"
-"home.deepest" = "Nejhlubší ponor"
-"home.deepest_meta" = { one = "{n} slovo o jedné písničce", few = "{n} slova o jedné písničce", other = "{n} slov o jedné písničce" }
 "home.share_kicker" = "Pošlete to dál"
 "home.share_title" = "Znáte někoho, koho už nebaví pořád stejných deset písniček?"
 "home.share_text" = "Pošlete mu {tracks} skladeb od {artists} interpretů, které by mu žádný algoritmus nenabídl."

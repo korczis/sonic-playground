@@ -36,7 +36,8 @@ provenance:
   written.
 - The bar: previous (restarts past 3 s), next, repeat (off, all, one), the queue panel (now
   playing, up next with reorder and remove, played; shuffle, clear, Escape closes it), the video
-  at its default size (always on a phone) or large, minimise to a corner pill, close. State flags
+  at its default size (always on a phone) or large (the toggle sits in the video card's caption
+  since 2026-12-09), minimise to a corner pill, close. State flags
   on `<html>`: `data-player-state`, `-view-state`, `-video-state`, `-queue-state`
   (knowledge html-state-flags-never-collide).
 - Destructive actions (clear, remove, close, Play all or Radio over a queue) offer Undo in the
@@ -66,6 +67,15 @@ provenance:
   page's end, the phone's queue and track menu are bounded by `--player-video-h`. The smoke part
   `first listen` measures the frame at 320 to 2560 px, portrait and landscape, playing, with the
   queue and the menu open, large and minimised, and hit-tests it each time.
+- The video is a card (2026-12-09, [[owner-answers-2026-12-09]]): the box above sits in a card
+  like the queue panel's (border, `rounded-lg`, `shadow-xl`, 0.375rem of padding), 1rem from the
+  screen's edge and 0.5rem above the bar, with a caption under it from 640 px wide and 27rem
+  tall (what plays, linked like the bar's title, and the size toggle). `--player-dock-w` and
+  `--player-dock-h` are the card's size, and everything that keeps room for the video (the
+  page's end, scroll padding, the phone's queue and menu) keeps it for the card. The panel's
+  first child stays the video's own box, which every script and check measures; cinema drops
+  the card and its caption. The smoke part `first listen` checks the card's frame, its inset
+  from the edges, the navbar and the bar, its caption, and that the toast stays on screen.
 - A tap is never lost (2026-11-30). On a throttled phone the landing is parsed for seconds with
   its Play already on screen, and the deferred scripts run only after that: a tap in that window
   did nothing (the Product Evolution audit: never played within 60 s on a slow profile). An

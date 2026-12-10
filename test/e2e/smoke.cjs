@@ -271,7 +271,7 @@ const skipped = [];
 // The feature parts the sweep-only shards run besides their share of the sweep (SMOKE_SHARD k/n
 // with n > 1): the job of shard 1 holds every other feature check within its CI deadline (55
 // min, about 45 of them used before these parts came, run 46176620990), so these run beside the
-// sweeps of shards 2-4, which have room. Unsharded (1/1, a local run) every part runs here.
+// sweeps of shards 2-6, which have room. Unsharded (1/1, a local run) every part runs here.
 // The visualiser's heaviest parts moved there too once shard 1 outlasted the smoke watchdog
 // (35 min, run 46637982481, still in the flash checks): locally 'viz gl-music' takes 268 s,
 // 'viz flashes' about 340 and 'viz analysis' 81, two to three times that on CI; the sweep
@@ -286,11 +286,20 @@ const skipped = [];
 // 'viz club-sdf' and 'viz club-sim' (3 minutes each on CI, test/test_ci_budget.py) sit on shard 2:
 // on shard 4 beside 'viz flashes' they took it to 26.6 of its 22.5 budgeted minutes, and shard 2
 // was the quickest of the three (15 minutes, run 47210031001).
+// A fifth shard came when shard 3 ('viz video' 5.6 min on CI, 'viz club-demo' 2.9, 'viz hud' 2.8,
+// 'viz club-data' 3.9, 'viz gl-music' 6.7, then its sweep share) hit its 25 minute watchdog in
+// the sweep (run 47416616612): 'viz gl-music' left for shard 5 with 'viz hud', and four shards
+// share the sweep (test/test_ci_budget.py models each of them from that run).
+// A sixth came when the site job's own deadline cancelled shard 1 (run 47688088890: 20.8 minutes
+// of gates, then 34.4 of smoke, unfinished): 'facets', 'first listen' and 'pages welcome-author'
+// left shard 1 for it, about 9 minutes.
 const PART_SHARD = {
   'viz projector': 2, 'viz club-stage': 2, 'viz analysis': 2, 'social meta': 2,
   'viz club-sdf': 2, 'viz club-sim': 2,
-  'viz club-demo': 3, 'viz club-data': 3, 'viz gl-music': 3, 'viz hud': 3, 'viz video': 3,
+  'viz club-demo': 3, 'viz club-data': 3, 'viz video': 3,
   'viz flashes': 4, wcag: 4,
+  'viz gl-music': 5, 'viz hud': 5,
+  facets: 6, 'first listen': 6, 'pages welcome-author': 6,
 };
 // SMOKE_TIMES=1: each part that ran prints its seconds (a labelled block lasts until the next).
 let timed = null;
@@ -333,6 +342,9 @@ function useFont(family) {
 // passing at 60 fps and failing at 44, 15 or 4 is a time constant counted in frames. SMOKE_ANGLE
 // =<backend> (swiftshader, metal, gl) chooses the WebGL engine instead of the platform's default.
 const FPS = Number(process.env.SMOKE_FPS) || 0;
+// SMOKE_CPU=<n>: every page's main thread runs n times slower (Chrome's CPU throttling), as on a
+// slower CI runner: a check that judges a cost in milliseconds passes on a Mac and fails there.
+const CPU = Number(process.env.SMOKE_CPU) || 0;
 // The registry as committed, and the p5 mode most withheld modes open ("safety"): what a check that only
 // needs some offered p5 picture opens, so that it follows the registry when a mode is withheld.
 const VIZ_CONF = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'data', 'visualizer.json'), 'utf8'));
@@ -529,6 +541,7 @@ async function done(browser) {
   for (const n of notices) console.log(`note ${n}`);
   if (skipped.length) console.log(`smoke: SMOKE_ONLY=${process.env.SMOKE_ONLY} skipped ${skipped.length} part(s): a partial run`);
   if (FPS) console.log(`smoke: every page drew at most ${FPS} frames a second (SMOKE_FPS)`);
+  if (CPU > 1) console.log(`smoke: every page ran its main thread ${CPU} times slower (SMOKE_CPU)`);
   console.log(failures.length ? `smoke: ${failures.length} failure(s)` : `smoke: all checks ${skipped.length ? 'run ' : ''}passed`);
   process.exit(failures.length ? 1 : 0);
 }
@@ -639,6 +652,21 @@ function pictureStats(selector) {
   const n = d.length / 4;
   return { luma: luma / n, lit: lit / n, hue: wsum ? (Math.atan2(hy, hx) / (Math.PI * 2) + 1) % 1 : -1,
     chroma: wsum / n, cells };
+}
+
+// The share of a sample's cells whose colour changed by more than 0.2 from one frame to the next
+// (a cut), each frame divided by the flash governor's gain it was drawn at: the governor lays black
+// over the frame (static/js/viz-gl.js dim()), which multiplies every encoded channel by the gain,
+// so the division gives the picture back (to 1.5/255 at 0.35, the least gain). Its dimming is no
+// change of the picture, and a cut on a dimmed frame still reads as one.
+function cutShare(prev, d, was, gain) {
+  let changed = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    let most = 0;
+    for (let c = 0; c < 3; c++) most = Math.max(most, Math.abs(d[i + c] / gain - prev[i + c] / was));
+    if (most > 51) changed++;
+  }
+  return changed / (d.length / 4);
 }
 
 // The frame rate the full screen's picture draws at, over a second: a picture's look (its light,
@@ -1013,6 +1041,15 @@ async function shot(page, name) {
       return context;
     };
   }
+  if (CPU > 1) {
+    const newContext = browser.newContext.bind(browser);
+    browser.newContext = async (...a) => {
+      const context = await newContext(...a);
+      context.on('page', (page) => context.newCDPSession(page)
+        .then((cdp) => cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU })).catch(() => {}));
+      return context;
+    };
+  }
   // Photosensitivity (data/visualizer.json "safety"): a reader is never offered a withheld mode and
   // react is capped. Every context lifts that (window.__vizSafetyOff before the page loads) so the
   // visualiser checks keep measuring the withheld modes at every setting; the 'viz safety' part
@@ -1349,6 +1386,34 @@ async function shot(page, name) {
       const measure = async (state) => {
         sizes[state] = await frameBox(page);
         await videoSeen(page, `first listen video (${name}, ${state})`);
+        // The video is a card like every other (templates/partials/player.html): inset from the
+        // screen's edges, below the navbar, off the bar, and its caption says what plays and
+        // links where the bar's title links (2026-12-09: "glued to the edge, not a component").
+        const dock = await page.evaluate(() => {
+          const panel = document.getElementById('player-panel');
+          const p = panel.getBoundingClientRect();
+          const nav = document.querySelector('body > nav, nav.fixed').getBoundingClientRect();
+          const bar = document.getElementById('player');
+          const b = bar.hidden ? null : bar.getBoundingClientRect();
+          const cap = panel.querySelector('[data-player-caption]');
+          const title = panel.querySelector('[data-player-caption-title]');
+          const barTitle = document.querySelector('[data-player-title]');
+          const toast = document.getElementById('player-toast');
+          const t = toast.dataset.shown === 'true' ? toast.getBoundingClientRect() : null;
+          const s = getComputedStyle(panel);
+          return { l: p.left, r: innerWidth - p.right, t: p.top, nav: nav.bottom,
+            apart: !b || p.bottom <= b.top - 4 || p.right <= b.left || p.top >= b.bottom,
+            card: parseFloat(s.borderTopWidth) > 0 && parseFloat(s.borderTopLeftRadius) >= 8 && parseFloat(s.paddingTop) > 0,
+            caption: !!cap && getComputedStyle(cap).display !== 'none',
+            said: !!title && title.textContent === barTitle.textContent && title.getAttribute('href') === barTitle.getAttribute('href'),
+            toast: !t || (t.left >= 0 && t.right <= innerWidth && t.top >= 0) };
+        });
+        check(dock.card && dock.l >= 4 && dock.r >= 4 && dock.t >= dock.nav && dock.apart,
+          `first listen video (${name}, ${state}): the video is a card, inset from the screen's edges, below the navbar and off the bar (${JSON.stringify(dock)})`);
+        check(dock.toast, `first listen video (${name}, ${state}): the toast is wholly on screen`);
+        if (vp.width >= 640 && vp.height >= 432 && state === 'playing') {
+          check(dock.caption && dock.said, `first listen video (${name}): the card's caption names what plays and links like the bar's title`);
+        }
         await shot(page, `first-listen-video-${name}-${state.replace(/[ ,]+/g, '-')}`);
       };
       await measure('playing');
@@ -3185,17 +3250,55 @@ async function shot(page, name) {
       const w = /** @type {any} */ (window);
       w.__frames = [];
       w.__kicks = new Map();
+      // One window of the analysis's own work, done beside it every frame: a 2048-sample
+      // Blackman window, its Fourier transform and its power, as static/js/viz-audio.js reads each
+      // window between slow frames (between(), fft()). Repeated for at least 0.5 ms a frame (a
+      // timer of the page ticks in 0.1 ms), its time a window, the median over the window as the
+      // analysis's cost is read, is this machine's speed at this moment, in the analysis's own
+      // unit and under the same load. A mean was not: one stall in one frame doubled it.
+      const n = 2048;
+      const win = Float64Array.from({ length: n }, (_, i) => 0.42 - 0.5 * Math.cos(2 * Math.PI * i / n) + 0.08 * Math.cos(4 * Math.PI * i / n));
+      const cos = Float64Array.from({ length: n / 2 }, (_, i) => Math.cos(2 * Math.PI * i / n));
+      const sin = Float64Array.from({ length: n / 2 }, (_, i) => -Math.sin(2 * Math.PI * i / n));
+      const x = Float32Array.from({ length: n }, (_, i) => Math.sin(i * 0.37) * 0.5 + Math.sin(i * 0.011) * 0.3);
+      const re = new Float64Array(n), im = new Float64Array(n), pw = new Float64Array(n / 2);
+      const window1 = () => {
+        let i, j, b, v;
+        for (i = 0; i < n; i++) { re[i] = x[i] * win[i]; im[i] = 0; }
+        for (i = 1, j = 0; i < n; i++) {
+          for (b = n >> 1; j & b; b >>= 1) j ^= b;
+          j ^= b;
+          if (i < j) { v = re[i]; re[i] = re[j]; re[j] = v; v = im[i]; im[i] = im[j]; im[j] = v; }
+        }
+        for (let len = 2; len <= n; len <<= 1) {
+          const half = len >> 1, turn = n / len;
+          for (let k = 0; k < half; k++) {
+            const wr = cos[k * turn], wi = sin[k * turn];
+            for (i = k; i < n; i += len) {
+              const m = i + half, tr = re[m] * wr - im[m] * wi, ti = re[m] * wi + im[m] * wr;
+              re[m] = re[i] - tr; im[m] = im[i] - ti; re[i] += tr; im[i] += ti;
+            }
+          }
+        }
+        for (let k = 0; k < n / 2; k++) pw[k] += (re[k] * re[k] + im[k] * im[k]) / n / n;
+      };
       const tick = () => {
         const a = w.SonicVisualizer.analysis();
+        const t0 = performance.now();
+        let done = 0, took = 0;
+        do { window1(); done++; took = performance.now() - t0; } while (took < 0.5);
+        const unit = took / done;
         w.__frames.push({ t: performance.now() / 1000, bar: a.bar, downbeat: a.downbeat, section: a.section, change: a.change,
-          novelty: a.novelty, dyn: a.dynamicsDb, dynamics: a.dynamics, bpm: a.bpm, cost: a.cost });
+          novelty: a.novelty, dyn: a.dynamicsDb, dynamics: a.dynamics, bpm: a.bpm, cost: a.cost, frames: a.frames, windows: a.windows, unit });
         a.onsets.forEach((o) => { if (o.name === 'kick' && !w.__kicks.has(o.t)) w.__kicks.set(o.t, a.bar); });
         if (w.__frames.length < 5000) requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
     });
     await page.waitForFunction(() => window.__truth && performance.now() / 1000 > window.__truth.sw + 8, null, { timeout: 45000 }).catch(() => {});
-    const run = await page.evaluate(() => ({ frames: window.__frames, kicks: Array.from(window.__kicks.entries()), truth: window.__truth }));
+    const run = await page.evaluate(() => ({ frames: window.__frames, kicks: Array.from(window.__kicks.entries()), truth: window.__truth,
+      // The analysis's own context is the browser's default, at the default device's rate.
+      sr: (() => { const c = new AudioContext(); const r = c.sampleRate; c.close(); return r; })() }));
     if (!run.truth || run.frames.length < 60) {
       check(false, `visualiser: the bar and the parts: the analysis ran (${run.frames.length} frames, ${run.truth ? 'the groove played' : 'the groove never started'})`);
     } else {
@@ -3238,9 +3341,43 @@ async function shot(page, name) {
       const low = dyn.slice().sort((x, y) => x - y)[dyn.length >> 2];
       check(low > 5 && run.frames.every((f) => f.dynamics >= 0 && f.dynamics <= 1),
         `visualiser: a beat has dynamics (${low.toFixed(1)} dB peak over mean, a steady noise under 3)`);
-      const cost = run.frames.filter((f) => f.t > T.sw).map((f) => f.cost).sort((x, y) => x - y);
+      // What a frame's analysis costs, judged on two counts that hold on any machine. Read in
+      // milliseconds it followed the runner, not the code: CI's runners come in two speeds (zola
+      // builds in 4.0-4.8 s or 6.1-6.9 s, the unit suite runs 308-361 s or 485-562 s), and the
+      // same analysis took 0.60-1.31 ms a frame on the fast ones and 1.82-2.20 on the slow ones,
+      // at 12-31 fps (I0010: 13 Validate jobs, 47355829511-48486454652). The bar of 2 ms a frame,
+      // or 35 ms a second under 17.5 fps, failed a slow runner drawing 19-20 fps (2.004 and 2.008
+      // ms; 48478096236, 48486454652) that passed at 12-14 (1.983, 1.815 ms), and the analysis
+      // that read twice the windows read 2.344 ms at 16 fps (47352817291), within the slow
+      // runners' band, though 1.52x the 1.542 of a runner as fast at that rate (47416616612).
+      // - The windows: between slow frames the analysis reads one window every half window (1024
+      //   samples) back over the sound since the last frame, and the frame's own (viz-audio.js
+      //   between()); the frames and windows it counts must stay within that. On a Mac at 16 fps
+      //   it reads 3.00 a frame where the sound needs at most 3.69; the analysis that read twice
+      //   the windows (43a89504 reverted) reads 5.75 and fails at any machine's speed.
+      // - The time, in this machine's unit: one window of the analysis's own work timed beside it
+      //   every frame (above). On a Mac the analysis costs 4.8-4.9 units a frame with no window
+      //   (SMOKE_FPS=60, while the machine's load moved its milliseconds 1.9x) and 1.1-1.4 more a
+      //   window (8.1-10.6 at 13-20 fps); the bar is twice that, 10 + 3 a window read. Under the
+      //   browser's coverage (SMOKE_COVERAGE, as CI's shard 1 runs it) the unit's loop slows more
+      //   than the analysis (0.120 against 0.028 ms a window), and the analysis reads 1.9 units at
+      //   60 fps: the windows, not the time, are what refuse an analysis that reads twice as many.
+      const costed = run.frames.filter((f) => f.t > T.sw);
+      const first = costed[0], last = costed[costed.length - 1];
+      const cost = costed.map((f) => f.cost).sort((x, y) => x - y);
       const median = cost[cost.length >> 1];
-      check(median < 2, `visualiser: a frame's analysis costs little (${median.toFixed(3)} ms a frame, median)`);
+      const unit = costed.map((f) => f.unit).sort((x, y) => x - y)[costed.length >> 1];
+      const costFps = (costed.length - 1) / (last.t - first.t);
+      const frames = last.frames - first.frames, windows = last.windows - first.windows;
+      // The sound since the last frame, over the frames analysed in the window: the first one's
+      // gap may begin up to a frame before the window does.
+      const need = frames + (last.t - first.t) * (frames + 1) / Math.max(1, frames) * run.sr / 1024;
+      const perFrame = windows / Math.max(1, frames);
+      check(frames > 0 && windows <= need,
+        `visualiser: a frame's analysis reads no more windows than the sound since the last one needs (${perFrame.toFixed(2)} a frame, at most ${(need / Math.max(1, frames)).toFixed(2)}: one every 1024 samples at ${run.sr} Hz and the frame's own; ${frames} frames, ${costFps.toFixed(0)} fps)`);
+      const units = median / unit, bar = 10 + 3 * perFrame;
+      check(units < bar,
+        `visualiser: a frame's analysis costs little (${units.toFixed(1)} windows' work of this machine a frame, median, under ${bar.toFixed(1)}; ${median.toFixed(3)} ms, a window ${unit.toFixed(4)} ms; ${costFps.toFixed(0)} fps)`);
     }
     check(errors.length === 0, `visualiser (bar, sections): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
@@ -4155,7 +4292,20 @@ async function shot(page, name) {
       ops: window.SonicVizGL.ops(), state: document.documentElement.getAttribute('data-viz-video-input-state') }));
     check(none.kind === '' && none.layer === null && none.overlay === false && none.state === 'none' && (await blendOf(page)).amount === -1,
       `viz video: nothing starts by itself, no blend, no overlay (${JSON.stringify(none)})`);
-    const base = await page.evaluate(pictureStats, sel);
+    // The flash governor's gain (static/js/viz-map.js) dims the whole picture, the video with it:
+    // a light read while it is cut is the governor's, not the blend's. On CI's software GPU it
+    // cut the blends' readings to its least, 0.35 (run 48455800907: add, luma and mix read 0.349,
+    // white at that gain; screen 0.601 on the way down). So the picture's light is read once the
+    // gain is back above 0.9, waited for up to 10 s (from 0.35 it returns at 0.15 a second, after
+    // a second with no swing, and through a late meter to at most 1.1 times the gain of the newest
+    // frame read: about 7.5 s with CI's 0.67 s), with the least gain around the reading.
+    const lightAtGain = async () => {
+      await page.waitForFunction(() => window.SonicVisualizer.map().gain > 0.9, null, { timeout: 10000 }).catch(() => {});
+      const g0 = await page.evaluate(() => window.SonicVisualizer.map().gain);
+      const luma = (await page.evaluate(pictureStats, sel)).luma;
+      return { luma, gain: Math.min(g0, await page.evaluate(() => window.SonicVisualizer.map().gain)) };
+    };
+    const base = await lightAtGain();
     // Files: two clips picked as the reader does, played one after another, muted, never uploaded.
     await showViz(page);
     await vizClick(page, '#visualizer-full [data-viz-settings]');
@@ -4245,21 +4395,26 @@ async function shot(page, name) {
     // Every blend changes the picture measurably against no video: with the white clip, screen,
     // add, luma, mix and difference; multiply with white is the picture itself.
     await page.evaluate(() => { window.SonicVizVideo.music(0); window.SonicVizVideo.amount(1); });
-    const lumas = {};
+    const lumas = {}, gains = { none: base.gain };
     for (const op of ['screen', 'add', 'luma', 'mix', 'difference']) {
       await page.evaluate((o) => window.SonicVizVideo.blend(o), op);
-      // Read at full: the picture's light and then the blend, again until both are of the full
-      // blend (at 4 fps a reading fell between blendAt and the picture's next frame).
+      // Read at full and at full gain: the picture's light and then the blend, again until both
+      // are of the full blend (at 4 fps a reading fell between blendAt and the picture's next frame).
       for (let k = 0; k < 3; k++) {
         await blendAt(page, op, 1);
-        lumas[op] = (await page.evaluate(pictureStats, sel)).luma;
+        ({ luma: lumas[op], gain: gains[op] } = await lightAtGain());
         const b = await blendOf(page);
         if (b.op === op && b.amount >= 0.998) break;
       }
       if (op === 'luma') await shot(page, 'viz-video-luma');
     }
-    check(['screen', 'add', 'luma', 'mix'].every((o) => lumas[o] > base.luma + 0.3) && Math.abs(lumas.difference - base.luma) > 0.2,
-      `viz video: every blend changes the picture against no video (none ${base.luma.toFixed(2)}: ${JSON.stringify(lumas)})`);
+    // A reading the governor still held under 0.9 after the wait is reported, never judged (rule
+    // project.viz-flash-safe): the margins below are the blend's, and a dimmed picture has less.
+    const blendsSaid = `viz video: every blend changes the picture against no video (none ${base.luma.toFixed(2)}: ${JSON.stringify(lumas)}; `
+      + `gain ${Object.entries(gains).map(([o, g]) => `${o} ${g.toFixed(2)}`).join(', ')})`;
+    const blendsGain = Math.min(...Object.values(gains));
+    if (blendsGain < 0.9) console.log(`note ${blendsSaid}: the flash governor held a reading at gain ${blendsGain.toFixed(2)} for 10 s, reported, not judged`);
+    else check(['screen', 'add', 'luma', 'mix'].every((o) => lumas[o] > base.luma + 0.3) && Math.abs(lumas.difference - base.luma) > 0.2, blendsSaid);
     // No flash: from amount 0 to 1 the blend takes its time (slew 1.5/s), frame by frame; a change
     // of blend fades through the picture alone.
     await page.evaluate(() => { window.SonicVizVideo.blend('screen'); window.SonicVizVideo.amount(0); });
@@ -5504,6 +5659,104 @@ async function shot(page, name) {
     await context.close();
     safetyOn = false;
   }
+  // Chroma recomposes by wipes, never a cut (static/js/viz-stage.js), also when a bar line comes
+  // while the last wipe is still under way: the bar's count re-elects its downbeat or restarts
+  // (static/js/viz-audio.js count()), and the bar jumps on by beats (4 of 12 probes of 'viz
+  // club-stage' at 175 bpm read a bar line with the wipe at 0.58, 0.58, 0.89 and 0.93). Here the analysis's bar is
+  // the test's own at 175 bpm, and 0.15 s after every bar line it jumps on by three beats, so a
+  // second bar line comes 0.34 s after the first, the wipe (0.62 s) half done. A new composition
+  // there swapped the wipe's half still showing the old one in a single frame. Over 6 s (four
+  // such bars) the largest share of a 32x18 sample's cells that changed colour by more than 0.2
+  // from one frame to the next is judged, as 'viz club-stage' judges it in a loud passage (from
+  // 30 fps). The governor's gain is divided out (cutShare), so its dimming is not read as a cut and
+  // a cut on a dimmed frame is. The picture must recompose, too, at any rate: the shader's own
+  // uniforms, read as WebGL is handed them, name at least two new compositions (uSeedB), each wiped
+  // to its end (uWipe at 1); a moving picture alone does not say so, its stripes also slide.
+  // Shard 1 (PART_SHARD): CI's coverage gate reads this shard's browser coverage only.
+  if (part('viz chroma wipes')) {
+    const screen = { width: 960, height: 540 };
+    const { context, page, errors } = await open(browser, at('404.html'), screen, 'dark');
+    await page.addInitScript(musicMic, { bpm: 175, chord: [0, 4, 7] });
+    await page.addInitScript(() => {
+      // What the shader is handed from window.__barFrom on: new compositions, wipes ended.
+      window.__chromaDrawn = { comps: 0, ended: 0 };
+      const names = new WeakMap(), P = WebGL2RenderingContext.prototype;
+      const locate = P.getUniformLocation, put = P.uniform1f;
+      P.getUniformLocation = function (program, name) {
+        const at = locate.call(this, program, name);
+        if (at) names.set(at, name);
+        return at;
+      };
+      P.uniform1f = function (at, v) {
+        const name = at && window.__barFrom ? names.get(at) : '';
+        if (name === 'uSeedB') window.__chromaDrawn.comps += 1;
+        if (name === 'uWipe' && v >= 1) window.__chromaDrawn.ended += 1;
+        return put.call(this, at, v);
+      };
+      // The analysis's bar replaced from window.__barFrom on (performance.now(), ms).
+      let real;
+      Object.defineProperty(window, 'SonicAudio', { configurable: true, get: () => real, set: (v) => {
+        const analyse = v.analyse;
+        v.analyse = function (who) {
+          const a = analyse.call(this, who);
+          if (a && window.__barFrom) {
+            const u = ((performance.now() - window.__barFrom) / 1000 / (4 * 60 / 175)) % 1;
+            a.bar = u < 0.11 ? u : u < 0.25 ? u + 0.75 : u - 0.25;
+          }
+          return a;
+        };
+        real = v;
+      } });
+    });
+    await page.goto(at(''), { waitUntil: 'load' });
+    await page.evaluate(() => window.SonicVisualizer.open('chroma'));
+    await showViz(page);
+    await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+    await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic' && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 15000 }).catch(() => {});
+    await page.mouse.move(screen.width - 20, screen.height - 20);
+    await page.waitForFunction(() => window.SonicVisualizer.shown() === 'chroma' && window.SonicVisualizer.engine() === 'gl', null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(1500);
+    const own = await page.evaluate(() => ({ shown: window.SonicVisualizer.shown(), engine: window.SonicVisualizer.engine() }));
+    const f = await page.evaluate((src) => new Promise((done) => {
+      const share = new Function(`return (${src})`)();
+      const c = document.querySelector('[data-visualizer-stage] canvas');
+      const g = document.createElement('canvas');
+      g.width = 32; g.height = 18;
+      const x = g.getContext('2d', { willReadFrequently: true });
+      let prev = null, was = 1, cut = 0, wiped = 0, dimmed = 0, frames = 0;
+      window.__barFrom = performance.now();
+      const t0 = performance.now();
+      const tick = () => {
+        x.drawImage(c, 0, 0, 32, 18);
+        const d = x.getImageData(0, 0, 32, 18).data;
+        const gain = window.SonicVisualizer.map().gain;
+        const changed = prev ? share(prev, d, was, gain) : 0;
+        if (prev && gain < was - 0.05) dimmed++;
+        cut = Math.max(cut, changed);
+        if (changed > 0.02) wiped++;
+        prev = d; was = gain; frames++;
+        if (performance.now() - t0 < 6000) requestAnimationFrame(tick);
+        else done({ cut, wiped, dimmed, frames, ...window.__chromaDrawn });
+      };
+      requestAnimationFrame(tick);
+    }), cutShare.toString());
+    check(own.shown === 'chroma' && own.engine === 'gl' && f.wiped >= 4 && f.comps >= 2 && f.ended >= 2,
+      `chroma (bar lines mid-wipe): it draws on WebGL and recomposes (${JSON.stringify(own)}, ${f.wiped} of ${f.frames} frames changed, `
+      + `${f.comps} new compositions, ${f.ended} wipes ended)`);
+    await judgeAtRate(page, { fps: f.frames / 6, ok: f.cut < 0.35,
+      said: `chroma (bar lines mid-wipe): a bar line during a wipe never cuts (at most ${(f.cut * 100).toFixed(0)}% of the cells `
+        + `changed colour in one frame, ${f.frames} frames in 6 s${f.dimmed ? `, the governor's gain fell at once ${f.dimmed} time(s), divided out` : ''})` });
+    // Negative control of cutShare: two fields that swap sides read as a cut on a frame dimmed to
+    // 0.35; the same fields only dimmed read as none.
+    const fields = (gain, swap) => Array.from({ length: 576 * 4 }, (_, i) => (i % 4 === 3 ? 255
+      : Math.round(gain * ((Math.floor(i / 4) % 32 < 16) !== swap ? [200, 40, 20] : [20, 60, 190])[i % 4])));
+    const dimOnly = cutShare(fields(1, false), fields(0.35, false), 1, 0.35);
+    const dimCut = cutShare(fields(1, false), fields(0.35, true), 1, 0.35);
+    check(dimOnly === 0 && dimCut === 1,
+      `chroma check: dimming alone is no cut (${dimOnly}), a cut on a dimmed frame is (${dimCut}; negative control)`);
+    check(errors.length === 0, `chroma (bar lines mid-wipe): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  }
   // The stage family of club modes (static/js/viz-stage.js: lasers, beams, ledwall, chroma,
   // holo), on a projector's 1920x1080 with music handed over as the microphone at 175 bpm. Each
   // mode draws on its own WebGL engine without a console error and moves clearly more with the
@@ -5587,24 +5840,30 @@ async function shot(page, name) {
     // is a swing of the mean linear luminance of 0.1 or more within 50 ms, a flash a pair of
     // opposing transitions, the most in any one second: 'viz flashes'), the largest share of the
     // cells whose colour changed by more than 0.2 from one frame to the next (a cut), and the
-    // projector's contract (the function's source handed in) at 2, 4, 6, 8 and 10 s.
-    const window10 = ([s, src, shrinkSrc]) => new Promise((done) => {
+    // projector's contract (the function's source handed in) at 2, 4, 6, 8 and 10 s. The flash
+    // governor's gain is divided out of the cut (cutShare), never out of the flashes: it can cut its
+    // gain to 0.35 in one frame, and 5 of 12 probes of chroma read that dimming as a cut of 35-54%
+    // (2026-12-03, Pages run 47151684664 read 42%). The times it fell at once are counted.
+    const window10 = ([s, src, shrinkSrc, shareSrc]) => new Promise((done) => {
+      const share = new Function(`return (${shareSrc})`)();
       const measure = new Function(`return (${src})`)();
       const small = new Function(`return (${shrinkSrc})`)();
       const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
       const LUT = Array.from({ length: 256 }, (_, i) => lin(i / 255));
       const rows = [], samples = [];
-      let prev = null, cut = 0;
+      let prev = null, cut = 0, gainWas = 1, dimmed = 0;
       const t0 = performance.now();
       const tick = () => {
         const age = performance.now() - t0;
         const d = small(document.querySelector(s));
-        let sum = 0, changed = 0;
+        let sum = 0;
         for (let i = 0; i < d.length; i += 4) {
           sum += 0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]];
-          if (prev && Math.max(Math.abs(d[i] - prev[i]), Math.abs(d[i + 1] - prev[i + 1]), Math.abs(d[i + 2] - prev[i + 2])) > 51) changed++;
         }
-        if (prev) cut = Math.max(cut, changed / 576);
+        const gain = window.SonicVisualizer.map().gain;
+        if (prev && gain < gainWas - 0.05) dimmed++;
+        if (prev) cut = Math.max(cut, share(prev, d, gainWas, gain));
+        gainWas = gain;
         prev = d;
         rows.push([performance.now() / 1000, sum / 576]);
         if (age >= 2000 * (samples.length + 1) - 1 && samples.length < 4) samples.push(measure(s));
@@ -5625,7 +5884,7 @@ async function shot(page, name) {
         for (let n = 1; n < ev.length; n++) if (ev[n][1] !== ev[n - 1][1]) { pairs.push(ev[n][0]); n++; }
         let worst = 0;
         for (const p of pairs) worst = Math.max(worst, pairs.filter((q) => q >= p && q < p + 1).length);
-        done({ worst, swing, cut, frames: rows.length, samples });
+        done({ worst, swing, cut, dimmed, frames: rows.length, samples });
       };
       requestAnimationFrame(tick);
     });
@@ -5701,7 +5960,7 @@ async function shot(page, name) {
         const from = await page.evaluate(contract, sel);
         const loud = await moves();
         await page.evaluate((c) => { window.__music.chord(c); window.SonicVisualizer.param('react', 2); }, i % 2 ? C : FIS);
-        const f = await page.evaluate(window10, [sel, contract.toString(), shrink.toString()]);
+        const f = await page.evaluate(window10, [sel, contract.toString(), shrink.toString(), cutShare.toString()]);
         const fps = f.frames / 10;
         await shot(page, `club-stage-${mode}`);
         const to = f.samples[f.samples.length - 1];
@@ -5719,7 +5978,8 @@ async function shot(page, name) {
         // A wipe changes a few percent of the cells a frame; a cut, most of them. Judged for
         // chroma, whose fields recompose; the others sweep light across many cells at once, and
         // the LED wall's spectrum columns follow the music frame by frame: reported.
-        const saidCut = `club (stage): ${mode} recomposes by wipes, never a cut (at most ${(f.cut * 100).toFixed(0)}% of the cells changed colour in one frame)`;
+        const saidCut = `club (stage): ${mode} recomposes by wipes, never a cut (at most ${(f.cut * 100).toFixed(0)}% of the cells changed colour in one frame`
+          + `${f.dimmed ? `; the governor's gain fell at once ${f.dimmed} time(s), divided out` : ''})`;
         if (mode === 'chroma') judged(f.cut < 0.35, saidCut, fps);
         else console.log(`note ${saidCut}: reported, not judged (light sweeps or a spectrum)`);
         // The LED wall's palette is split-complementary, like silk's (static/js/viz-stage.js), and
@@ -6628,19 +6888,50 @@ async function shot(page, name) {
       requestAnimationFrame(tick);
     });
     const frameNo = (page) => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0));
-    // How much the picture moves, the rate the stage drew at over that window, and the flash
-    // governor's lowest gain at the samples (as 'viz gl-music' reads them).
+    // How much the picture moves, the rate the stage drew at over that window, the flash
+    // governor's lowest gain at the samples (as 'viz gl-music' reads them) and the analysis's
+    // largest section change envelope at them (a new section morphs every mode: see settled()).
     const moves = async (page) => {
-      let last = null, sum = 0, gain = 1;
+      let last = null, sum = 0, gain = 1, change = 0;
       const f0 = await frameNo(page), t0 = Date.now();
       for (let i = 0; i < 7; i++) {
         const s = await page.evaluate(smooth, sel);
-        gain = Math.min(gain, await page.evaluate(() => window.SonicVisualizer.map().gain));
+        const now = await page.evaluate(() => ({ gain: window.SonicVisualizer.map().gain,
+          change: window.SonicVisualizer.analysis().change }));
+        gain = Math.min(gain, now.gain);
+        change = Math.max(change, now.change);
         if (last) sum += s.cells.reduce((acc, y, k) => acc + Math.abs(y - last.cells[k]), 0) / s.cells.length;
         last = s;
         await page.waitForTimeout(250);
       }
-      return { cell: sum / 6, rate: ((await frameNo(page)) - f0) / ((Date.now() - t0) / 1000), gain };
+      return { cell: sum / 6, rate: ((await frameNo(page)) - f0) / ((Date.now() - t0) / 1000), gain, change };
+    };
+    // A passage (the music, or the silence) as the mode settles into it. Music starting or stopping
+    // is a new section to the analysis whenever 6 s have passed since the last one (viz-audio.js
+    // pageHinkley marks it about 1.3 s in), and every mode then morphs to the section's variant
+    // over its change envelope (1 at the section, decaying over 1.5 s): vectorballs' balls re-form,
+    // mapping's cubes restack. Read 1.6 s into the silence, the silent window read that morph (the
+    // envelope 0.46-0.82 at its start, 0.03-0.13 in the loud one): vectorballs 0.0199 and mapping
+    // 0.0191 a cell "in silence" against 0.0074-0.0108 and 0.0005-0.0007 at rest, and 1.5x failed
+    // three times on CI and once locally at 30 fps (I0008, 2026-12-10). Waiting in the silence
+    // alone moved the next section to the music's start, and the loud window read the morph
+    // instead (0.70-0.82). So each window is read once the section its passage opened (`from` was
+    // the analysis's section before it) has come and its envelope is under SETTLED (mapping's cubes
+    // and vectorballs' balls are within 3% of their places there), and the governor's gain is above
+    // 0.9 (a gain climbing back reads as motion), waited for up to 8 s (a section the 6 s rule
+    // holds back never comes); a window a new section began in is read again, once.
+    const SETTLED = 0.05;
+    const section = (page) => page.evaluate(() => window.SonicVisualizer.analysis().section);
+    const settled = async (page, from) => {
+      let win = null;
+      for (let k = 0; k < 2 && !(win && win.change < SETTLED); k++) {
+        await page.waitForFunction(({ c, s }) => {
+          const an = window.SonicVisualizer.analysis();
+          return an.section > s && an.change < c && window.SonicVisualizer.map().gain > 0.9;
+        }, { c: SETTLED, s: from }, { timeout: 8000 }).catch(() => {});
+        win = await moves(page);
+      }
+      return win;
     };
     const listen = async (page, mode) => {
       await page.goto(at(''), { waitUntil: 'load' });
@@ -6658,6 +6949,7 @@ async function shot(page, name) {
     for (const mode of ids) {
       const { page, errors } = a;
       const before = errors.length;
+      const music = await section(page);
       await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); window.SonicVisualizer.param('react', 1); }, mode);
       await page.waitForTimeout(600);
       const drawn = await page.evaluate((m) => {
@@ -6673,7 +6965,7 @@ async function shot(page, name) {
       const gainBefore = await page.evaluate(gainNow);
       const lit = await page.evaluate(litShare, sel);
       const litGain = Math.min(gainBefore, await page.evaluate(gainNow));
-      const loudWin = await moves(page);
+      const loudWin = await settled(page, music);
       const loud = loudWin.cell, fps = Math.round(loudWin.rate);
       // mapping's chase steps where the analysis finds a kick, once for each (chase.cjs: the bound
       // derived, the kicks found in this very run, the negative controls in test/test_chase.py), over
@@ -6729,10 +7021,16 @@ async function shot(page, name) {
       }
       await shot(page, `club-sim-${mode}-loud`);
       await page.evaluate((b) => Object.entries(b).forEach(([k, v]) => window.SonicVisualizer.param(k, v[1])), BRIGHT[mode]);
+      const silence = await section(page);
       await page.evaluate(() => window.__music.gain(0));
       await page.waitForTimeout(1600);
-      const quietWin = await moves(page);
+      const quietWin = await settled(page, silence);
       const quiet = quietWin.cell;
+      // Both readings are the mode settled in its passage, never the morph a new section starts
+      // (a withheld mode's reading is a note, rule project.viz-flash-safe).
+      see(mode, Math.max(loudWin.change, quietWin.change) < SETTLED, `club-sim: ${mode} is read with its form settled (the `
+        + `section change envelope at most ${loudWin.change.toFixed(3)} with music and ${quietWin.change.toFixed(3)} in silence, `
+        + `under ${SETTLED})`);
       await shot(page, `club-sim-${mode}-silence`);
       // The resolution as the mode settled (the first frames compile its shaders and may run long):
       // the larger of the rows at its start and at its end.
@@ -6744,9 +7042,10 @@ async function shot(page, name) {
       // seen to pass at (all five, 2026-12-03; 4, 7, 10 and 12 fps are not measured three times yet).
       // At 4 fps fluid, inferno and vectorballs read near their silence (1.3, 1.1 and 1.5 times) and
       // particles 2.3 times its silence, under the 0.012 floor alone. While the governor holds the
-      // gain under 0.9 the motion is reported (rule project.viz-flash-safe).
+      // gain under 0.9 in either window the motion is reported (rule project.viz-flash-safe): a gain
+      // held low dims the silence's motion, and one climbing back reads as motion.
       await judgeAtRate(page, { minFps: 15, fps: Math.min(loudWin.rate, quietWin.rate),
-        unless: mode in heldModes ? WITHHELD : dimmed(loudWin.gain), ok: loud > quiet * 1.5 && loud > 0.012,
+        unless: mode in heldModes ? WITHHELD : dimmed(Math.min(loudWin.gain, quietWin.gain)), ok: loud > quiet * 1.5 && loud > 0.012,
         said: `club-sim: ${mode} moves with the music at react 1, 124 bpm (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, `
           + `${loudWin.rate.toFixed(0)} and ${quietWin.rate.toFixed(0)} fps)` });
       see(mode, dark <= 4 && luma < 0.35,
@@ -7227,9 +7526,9 @@ async function shot(page, name) {
   // starlane, swarm and prism stayed near black). With loud music (gain 1.6) the picture moves no
   // less than at gain 1 (within 15 %: the analysis gains the level away, so the two differ by
   // the sampling's noise), and keeps moving with the music: tower's and pocket's bars jump on the
-  // kick (the cell change 0-150 ms after a kick against 200-400 ms after it, per frame, above 1.18
-  // and 1.05; they read 1.05-1.13 and 0.83-0.90 before, the bars only drew the spectrum against
-  // its own loudest band, and pocket's scope moves on every frame), and moire
+  // kick (the cell change in the 60 ms after a kick arrives against 200-400 ms after it, per frame,
+  // above 2.1 for tower; pocket's 1.05 is from an older, wider window, to be measured again before
+  // pocket, withheld, is offered), and moire
   // turns as fast as the passage is loud (it read 0.064-0.074 a cell before). With the music,
   // starlane, swarm and prism keep a median luminance above 0.045, 0.06 and 0.075 (they read
   // 0.022-0.030, 0.027-0.035 and 0.031-0.070 before).
@@ -7256,8 +7555,26 @@ async function shot(page, name) {
       }
       return { moved, luma: lumas.sort((x, y) => x - y)[7] };
     };
-    // How much more a cell changes from frame to frame just after a kick than between kicks.
-    const onKick = (from = stage) => page.evaluate(({ src, sel }) => new Promise((done) => {
+    // How much more a cell changes from frame to frame just after a kick than between kicks. A kick
+    // is played into a stream of its own audio context and reaches the analysis later, by a delay
+    // settled when the stream starts: 129-165 ms over 16 runs on one machine (no other browser
+    // open), about the same for every kick of a run. Counted from where a kick was played (0-150 ms
+    // after it against 200-400 ms), a kick that arrived 144 ms late or more jumped mostly outside its
+    // window: 0.88-1.14x in 6 runs, where 129-141 ms read 1.16-1.48x in 10 and the same pictures
+    // counted from the arrival read 1.47-1.81x. With the music held back another 90 ms (heard 229 ms
+    // late) it read 0.59x and 0.63x, where this reads 2.32x and 2.37x (2026-12-04). So the delay
+    // is measured, not assumed (the median from a kick played to the kick the analysis found), and
+    // the windows start at the kick's arrival. No kick found reads 0: a deaf analysis is no jump.
+    // The first window is 60 ms, the jump itself, over 8 s (about 16 kicks). A tower whose bars never
+    // jump (no pump, no rise at once) read 1.48-1.69x at 60 fps (8 runs), 1.44-1.70x at 44 (3) and
+    // 1.36-1.77x at 30 (4); the real one 2.13-2.43x (7), 2.44-2.79x (3) and 2.55-2.75x (3), so the
+    // limit of 2.1 is close under the real one's least reading at 60 fps: measure it again before
+    // tower is judged on it as an offered mode. No other
+    // browser open when they started. One broken run at 30 beside another browser read 2.03x. Over
+    // 4 s a broken run at 44 read 1.97x, and over 150 ms the broken tower's 1.23-1.37x sat above the
+    // old limit of 1.18. `off` is the same frames read half a beat late, the negative control: its
+    // first window holds no kick's arrival.
+    const onKick = (from = stage, ms = 8000) => page.evaluate(({ src, sel, ms }) => new Promise((done) => {
       const stats = (0, eval)('(' + src + ')');
       const rows = [];
       let prev = null;
@@ -7266,25 +7583,35 @@ async function shot(page, name) {
         const s = stats(sel);
         if (prev) rows.push([performance.now() / 1000, s.cells.reduce((acc, y, c) => acc + Math.abs(y - prev.cells[c]), 0) / s.cells.length]);
         prev = s;
-        if (performance.now() - t0 < 4000) { requestAnimationFrame(tick); return; }
+        if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
         const kicks = window.__music.kicks;
-        let on = 0, no = 0, off = 0, nf = 0;
-        for (const [t, d] of rows) {
-          const k = kicks.filter((x) => x <= t).pop();
-          if (k === undefined) continue;
-          if (t - k < 0.15) { on += d; no++; } else if (t - k > 0.2 && t - k < 0.4) { off += d; nf++; }
-        }
-        done(no && nf && off > 0 ? (on / no) / (off / nf) : 0);
+        const found = window.SonicVisualizer.analysis().onsets.filter((o) => o.name === 'kick');
+        const delays = kicks.filter((k) => k > t0 / 1000)
+          .map((k) => found.map((o) => o.t - k).find((x) => x > 0 && x < 0.3))
+          .filter((x) => x !== undefined).sort((x, y) => x - y);
+        const lag = delays.length ? delays[delays.length >> 1] : 0;
+        const ratio = (late) => {
+          let on = 0, no = 0, off = 0, nf = 0;
+          for (const [t, d] of rows) {
+            const k = kicks.filter((x) => x + late <= t).pop();
+            if (k === undefined) continue;
+            const after = t - k - late;
+            if (after < 0.06) { on += d; no++; } else if (after > 0.2 && after < 0.4) { off += d; nf++; }
+          }
+          return delays.length && no && nf && off > 0 ? (on / no) / (off / nf) : 0;
+        };
+        done({ kick: ratio(lag), off: ratio(lag + (kicks[1] - kicks[0]) / 2), lag,
+          rate: rows.length / ((performance.now() - t0) / 1000) });
       };
       requestAnimationFrame(tick);
-    }), { src: pictureStats.toString(), sel: from });
+    }), { src: pictureStats.toString(), sel: from, ms });
     // Loud music moves the bars no less (0.85 of their change at the usual gain), but tower's safe
     // bank (bars up at once only on a kick, down over 0.35 s; owner-answers-2026-11-30-safe-modes)
     // holds near its top when loud: 0.71 and 0.97 in two runs (0.0435 against 0.0610, 0.0502
-    // against 0.0515; 2026-11-30), so its floor is 0.6. Its jump on the kick (1.74x, 1.72x) and
+    // against 0.0515; 2026-11-30), so its floor is 0.6. Its jump on the kick (2.13-2.79x) and
     // the frozen copy's no-jump (0.00x) keep the check meaningful.
     const loudFloor = { tower: 0.6 };
-    for (const [mode, jump] of [['tower', 1.18], ['pocket', 1.05], ['moire', 0]]) {
+    for (const [mode, jump] of [['tower', 2.1], ['pocket', 1.05], ['moire', 0]]) {
       await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); }, mode);
       await page.waitForTimeout(2500);
       const usual = await watch();
@@ -7296,12 +7623,17 @@ async function shot(page, name) {
         const said = `visualiser (moire): with loud music it turns no less, and fast (cell change ${loud.moved.toFixed(4)} at gain 1.6, ${usual.moved.toFixed(4)} at gain 1)`;
         await judgeAtRate(page, { fps, ok: loud.moved >= usual.moved * 0.85 && loud.moved > 0.085, said });
       } else {
-        const kick = await onKick();
-        const said = `visualiser (${mode}): with loud music the bars move no less and jump on the kick (cell change ${loud.moved.toFixed(4)} at gain 1.6, ${usual.moved.toFixed(4)} at gain 1; ${kick.toFixed(2)}x just after a kick)`;
+        const { kick, off, lag, rate } = await onKick();
+        const said = `visualiser (${mode}): with loud music the bars move no less and jump on the kick (cell change ${loud.moved.toFixed(4)} at gain 1.6, ${usual.moved.toFixed(4)} at gain 1; ${kick.toFixed(2)}x just after a kick, heard ${Math.round(lag * 1000)} ms after it was played)`;
         // A withheld mode (safety) reaches no reader and draws its safe mode: reported, not judged.
         const withheld = Object.keys((await page.evaluate(() => JSON.parse(document.getElementById('viz-conf').textContent).safety) || {}).withheld || {});
         if (withheld.includes(mode)) console.log(`note ${said}: withheld (safety), reported, not judged`);
-        else await judgeAtRate(page, { fps, ok: loud.moved >= usual.moved * (loudFloor[mode] || 0.85) && kick > jump, said });
+        else {
+          await judgeAtRate(page, { fps, ok: loud.moved >= usual.moved * (loudFloor[mode] || 0.85) && kick > jump, said });
+          // The negative control of the windows: half a beat off the kicks, the same frames jump less.
+          await judgeAtRate(page, { fps: rate, ok: off < 1, said: `visualiser (${mode}): read half a beat `
+            + `late, the same picture jumps no more than between kicks (${off.toFixed(2)}x)` });
+        }
         // The negative control: the same reading of a frozen copy of the picture finds no jump,
         // so a threshold above 1 fails a picture that does not move.
         await page.evaluate((sel) => {
@@ -7312,7 +7644,7 @@ async function shot(page, name) {
           document.getElementById('frozen-copy')?.remove();
           document.body.appendChild(c);
         }, stage);
-        const still = await onKick('#frozen-copy');
+        const still = (await onKick('#frozen-copy', 4000)).kick;
         check(still <= 1, `visualiser (${mode}): a frozen copy of the picture reads no jump on the kick (${still.toFixed(2)}x)`);
       }
     }
@@ -8920,14 +9252,24 @@ async function shot(page, name) {
   // 5b265305); silk, held under 0.5 for 12-14% of 20 s at 44 fps and never at 60 or 30, stays
   // (b104b60e). Each mode plays the ordinary setting's music (124 bpm, react 1, density 1) and its
   // gain is read every 100 ms for 8 s of the clock, with the rate the stage drew at over that
-  // window. Judged at every rate: the governor is what is measured, at whatever rate it runs.
-  // Report-only on its first landing (GOVERNOR_SHARE_BLOCKING false, 2026-12-02: production had
-  // been red all day); SMOKE_GOVERNOR_BLOCKING=1 judges, SMOKE_GOVERNOR_MODES=<a,b> narrows.
-  const GOVERNOR_SHARE_BLOCKING = process.env.SMOKE_GOVERNOR_BLOCKING === '1';
+  // window. Judged through judgeAtRate at the rule's rates (60, 44, 30); reported below them. The
+  // floor is 29: a page capped at 30 draws a shade under it, and a floor of 30 judged 1 of 15 modes
+  // there (14 read 29.5 to 30, SMOKE_FPS=30, 2026-12-03). CI's software GPU seldom draws that
+  // fast: over three CI and three production reads (Pages runs 47024288300, 47079919111,
+  // 47134883572) it did for cathedral twice, veil once, kaleido perhaps once (printed 29) and no other, so
+  // for the rest CI only reports, and the proof is a local run at SMOKE_FPS 44, 30 and uncapped.
+  // Below 30 fps those reads were over the line for reef (100%, 2-3 fps, every CI read), chroma
+  // (56% at 16 fps, once), ember (83% at 8 fps, once) and lasers (64% at 5 fps, once). Blocking
+  // since 2026-12-03 (reported only from 2026-12-02); SMOKE_GOVERNOR_BLOCKING=0 reports only,
+  // SMOKE_GOVERNOR_MODES=<a,b> narrows. SMOKE_GOVERNOR_STROBE=1 is the negative control: every
+  // WebGL picture strobes five times a second (window.__vizStrobe), and the run must fail.
+  const GOVERNOR_MIN_FPS = 29;
+  const GOVERNOR_SHARE_BLOCKING = process.env.SMOKE_GOVERNOR_BLOCKING !== '0';
   const governorShares = async () => {
     const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
     await context.grantPermissions(['microphone']);
     await page.addInitScript(musicMic, { bpm: 124, chord: [0, 4, 7] });
+    if (process.env.SMOKE_GOVERNOR_STROBE) await page.addInitScript(() => { window.__vizStrobe = true; });
     await page.goto(at(''), { waitUntil: 'load' });
     await page.evaluate((m) => window.SonicVisualizer.open(m), SAFE_P5);
     await showViz(page);
@@ -8970,13 +9312,13 @@ async function shot(page, name) {
       if (unread > 0.5) {
         const said = `visualiser (governor): ${mode} is read by the meter for at least half of `
           + `${r.s.toFixed(1)} s at ${r.fps.toFixed(0)} fps ${tail}`;
-        if (GOVERNOR_SHARE_BLOCKING && r.fps >= 30) check(false, said);
+        if (GOVERNOR_SHARE_BLOCKING && r.fps >= GOVERNOR_MIN_FPS) check(false, said);
         else console.log(`REPORT unread at ${r.fps.toFixed(0)} fps: ${said}`);
         continue;
       }
       const said = `visualiser (governor): ${mode} is held under gain 0.5 for ${(low * 100).toFixed(0)}% `
         + `of its read ${r.s.toFixed(1)} s, at most 50% ${tail}`;
-      if (GOVERNOR_SHARE_BLOCKING) check(low <= 0.5, said);
+      if (GOVERNOR_SHARE_BLOCKING) await judgeAtRate(page, { minFps: GOVERNOR_MIN_FPS, fps: r.fps, ok: low <= 0.5, said });
       else console.log(`REPORT ${said}`);
     }
     console.log(`visualiser (governor): ${modes.length} offered modes read in ${((Date.now() - started) / 1000).toFixed(0)} s`);
@@ -9124,6 +9466,11 @@ async function shot(page, name) {
     const tiles = [...mosaic.matchAll(/data-source="([^"]+)"/g)].map((m) => m[1]);
     const nine = catalog.tracks.filter((t) => t.youtube).slice(0, 9).map((t) => t.source);
     check(tiles.join() === nine.join(), 'the hero mosaic shows the nine newest reviews with a video, newest first');
+    // Nothing floats over the mosaic (the owner removed the "deepest dive" card, 2026-12-09): the
+    // tiles are the only tracks between the mosaic and the end of the hero.
+    const hero = served.slice(served.indexOf('id="hero-mosaic"'), served.indexOf('</header>', served.indexOf('id="hero-mosaic"')));
+    check(!/class="[^"]*\babsolute\b[^"]*"[^>]*data-track|data-track[^>]*class="[^"]*\babsolute\b/.test(hero),
+      'the hero lays no card over its mosaic');
     const kinds = catalog.facet_names.filter((k) => catalog.facets[k].length > 2);
     const sound = await page.locator('section[aria-labelledby="home-sound"] a[href]').count();
     check(sound >= kinds.length * 2, `home explores by sound over ${kinds.join(', ')}`);
@@ -10473,7 +10820,9 @@ async function shot(page, name) {
     await cards.nth(0).locator('[data-play]').click();
     await cards.nth(1).locator('[data-queue]').click();
     await page.waitForSelector('#player-panel iframe', { timeout: 30000 }).catch(() => {});
-    if (await page.evaluate(() => document.documentElement.dataset.playerVideoState !== 'large')) await page.click('[data-player-size]');
+    // The size toggle is in the video card's caption, which a screen under 27rem tall leaves out:
+    // there a large video would be no larger than the default.
+    if (await page.isVisible('[data-player-size]') && await page.evaluate(() => document.documentElement.dataset.playerVideoState !== 'large')) await page.click('[data-player-size]');
     await page.evaluate(() => window.SonicPlayer.notify('A toast over a large video'));
     await videoSeen(page, `player (${name}, large video, toast shown)`);
     await page.click('[data-player-queue]');

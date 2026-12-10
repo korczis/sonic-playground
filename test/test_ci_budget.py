@@ -20,12 +20,13 @@ ROOT = Path(__file__).resolve().parent.parent
 SMOKE = ROOT / "test" / "e2e" / "smoke.cjs"
 WORKFLOWS = ROOT / ".github" / "workflows"
 
-# Minutes a job spends before its smoke test starts, measured on CI (2026-12-01): the site job
-# runs the catalogue, unit, case, asset, build and built-site gates of scripts/verify.sh first
-# (about 12); a sweep shard checks out, sets up, installs chromium and downloads the artefact
+# Minutes a job spends before its smoke test starts, measured on CI: the site job runs the
+# catalogue, unit, case, asset, build and built-site gates of scripts/verify.sh first (17.4, 12.7,
+# 16.6 and 20.8 in runs 47355829511, 47389326329, 47416616612 and 47688088890, 2026-12-04 to 06;
+# the last was cancelled by its deadline while this said 12); a sweep shard checks out, sets up, installs chromium and downloads the artefact
 # (about 3); production's verify waits up to 10 for revision.txt, then sets up (about 13).
 BEFORE_SMOKE = {
-    ("ci.yml", "site"): 12,
+    ("ci.yml", "site"): 21,
     ("ci.yml", "sweep"): 3,
     ("pages.yml", "verify"): 13,
 }
@@ -41,28 +42,38 @@ def watchdog_default_minutes(text):
     return ms / 60000
 
 
-def smoke_jobs():
-    """(workflow, job id, timeout-minutes, watchdog override in minutes or None) per smoke job.
+def job_blocks(text):
+    """{job id: its block} of one workflow.
 
     Read by indentation, not by a YAML library, so the unit suite needs nothing installed: a job is
     a two-space key under `jobs:`, and its block runs to the next one.
     """
+    jobs, current, inside = {}, None, False
+    for line in text.split("\n"):
+        if re.match(r"\S", line):
+            inside = line.startswith("jobs:")
+            current = None
+            continue
+        m = re.match(r"  ([\w-]+):\s*$", line)
+        if inside and m:
+            current = m.group(1)
+            jobs[current] = []
+        elif inside and current:
+            jobs[current].append(line)
+    return {jid: "\n".join(lines) for jid, lines in jobs.items()}
+
+
+def sweep_shards(text):
+    """The shards of ci.yml's sweep matrix, each a sweep shard to model."""
+    m = re.search(r"shard: \[([\d, ]+)\]", job_blocks(text).get("sweep", ""))
+    return sorted(int(k) for k in m.group(1).split(",")) if m else []
+
+
+def smoke_jobs():
+    """(workflow, job id, timeout-minutes, watchdog override in minutes or None) per smoke job."""
     out = []
     for wf in sorted(WORKFLOWS.glob("*.yml")):
-        jobs, current, inside = {}, None, False
-        for line in wf.read_text(encoding="utf-8").split("\n"):
-            if re.match(r"\S", line):
-                inside = line.startswith("jobs:")
-                current = None
-                continue
-            m = re.match(r"  ([\w-]+):\s*$", line)
-            if inside and m:
-                current = m.group(1)
-                jobs[current] = []
-            elif inside and current:
-                jobs[current].append(line)
-        for jid, lines in jobs.items():
-            block = "\n".join(lines)
+        for jid, block in job_blocks(wf.read_text(encoding="utf-8")).items():
             if "test/e2e/smoke.cjs" not in block and "scripts/verify.sh" not in block:
                 continue
             t = re.search(r"(?m)^    timeout-minutes:\s*(\d+)", block)
@@ -90,23 +101,43 @@ def overruns(jobs, default, before):
     return out
 
 
-# What a sweep shard's smoke run holds besides its share of the sweep: the feature parts PART_SHARD
-# gives it (test/e2e/smoke.cjs). Shard 4 is modelled, its figures from CI run 46964584495 (2026-12-02,
-# shard 4 of 4): the smoke step ran 12.4 minutes, of which 'viz flashes' 5.1 and the sweep share
-# (1866 of 5598 pages) 7.1. A reading in 'viz flashes' waits 2 s and reads 4 s, so it costs about
-# the same on CI as locally: the five club readings took 40 s there (8 s each), and each kind of
-# reading opens a context, a page and the microphone (about 30 s). Its governor, meter and
-# analysis checks took the remaining 3 minutes. 'viz club-sdf' ran 100-127 s locally at 60, 44,
-# 15 and 4 fps (feature/club-sdf, 2026-12-02): its windows are fixed in time, so 3 minutes on CI
-# is allowed for its slower 1080p readbacks. 'wcag' took 88 s on CI (run 46707842216). 'viz
-# club-sim' ran 117-150 s locally at 60, 44, 30, 15, 12, 10, 7 and 4 fps (feature/club-sim
-# 9014eada, 25 runs, 2026-12-04): its windows are fixed in time too, so 3 minutes on CI as well.
-SWEEP_SHARE_MINUTES = 7.1
+# What a sweep shard's smoke run holds: its share of the sweep and the feature parts PART_SHARD
+# gives it (test/e2e/smoke.cjs). Every shard of ci.yml's sweep matrix is modelled.
+# The sweep: in CI run 46964584495 (2026-12-02, shard 4 of 4) a share of 1866 of 5598 pages took
+# 7.1 minutes, and in run 47416616612 (2026-12-04, shard 2 of 4) 1876 of 5628 took 7.05: the
+# whole sitemap is 3 x 7.1 sweep minutes, split evenly by the shards of the matrix.
+# 'viz flashes': a reading waits 2 s and reads 4 s, so it costs about the same on CI as locally:
+# the five club readings took 40 s there (8 s each), and each kind of reading opens a context, a
+# page and the microphone (about 30 s). Its governor, meter and analysis checks are the fixed
+# rest: 3.0 minutes in run 46964584495, 3.8 in run 47416616612 (the part ran 12.6 minutes, 21:34:50
+# to 21:47:25 on shard 4, with 47 readings of 5 kinds; the governor's shares alone 147 s).
+# Every other part, timed in run 47416616612 from the first check of a part to the first of the
+# next (shard 2: 'viz analysis' 21:51:37-21:53:09, 'viz projector' to 21:54:03, 'viz club-stage'
+# "ran 186 s", 'viz club-sdf' to 21:59:22, 'viz club-sim' "ran in 255 s", 'social meta' to
+# 22:04:46; shard 3: 'viz video' 21:46:28-21:52:04, 'viz club-demo' to 21:54:57, 'viz hud' to
+# 21:57:47, 'viz club-data' to 22:01:41, 'viz gl-music' its 15 WebGL modes to 22:08:20), rounded
+# up to a tenth. 'wcag' took 88 s in run 46707842216 (78 s in run 47416616612).
+# 'viz club-sim' then waits, in each of its five modes' music and silence, for the section that
+# passage opens to settle (I0008, 2026-12-10): locally the part went from 123-150 s to 178-199 s
+# (SMOKE_FPS 60 and 30, ten runs each), about 55 s more; 255 s on CI plus 75 s: 5.5 minutes.
+SWEEP_MINUTES = 3 * 7.1
 FLASH_READING_SECONDS = 8
 FLASH_KIND_SECONDS = 30
-FLASHES_FIXED_MINUTES = 3.0
-PART_MINUTES = {"viz club-sdf": 3.0, "viz club-sim": 3.0, "wcag": 1.5}
-MODELLED_SHARDS = {4}
+FLASHES_FIXED_MINUTES = 3.8
+PART_MINUTES = {
+    "viz analysis": 1.6, "viz projector": 0.9, "viz club-stage": 3.1, "viz club-sdf": 2.2,
+    "viz club-sim": 5.5, "social meta": 1.2,
+    "viz video": 5.6, "viz club-demo": 2.9, "viz hud": 2.8, "viz club-data": 3.9,
+    "viz gl-music": 6.7,
+    "wcag": 1.5,
+    "facets": 4.1, "first listen": 3.8, "pages welcome-author": 1.2,
+}
+# Shard 1's smoke with the three parts of the last line still on it: run 47688088890 (2026-12-06,
+# the slowest runner of four) had run 1896 s when 'facets' began its last check, and the rest took
+# 205 s in run 47416616612: 35.0 minutes. 'facets' took 242 s and 'pages welcome-author' 64 s in
+# run 47416616612, 'first listen' 222 s in run 47688088890.
+SITE_SMOKE_MINUTES = 35.0
+LEFT_SITE = ("facets", "first listen", "pages welcome-author")
 # A shard is within budget at nine tenths of its watchdog (rule project.ci-time-budget: within 10%
 # of the watchdog, rebalance in the same change).
 HEADROOM = 0.9
@@ -139,15 +170,15 @@ def flash_readings(text, conf):
     return out
 
 
-def shard_minutes(text, conf):
-    """Each modelled sweep shard's minutes: its sweep share and the parts PART_SHARD gives it."""
+def shard_minutes(text, conf, shards):
+    """Each sweep shard's minutes: its share of the sweep and the parts PART_SHARD gives it."""
     readings = flash_readings(text, conf)
     flashes = (FLASHES_FIXED_MINUTES + len(readings) * FLASH_KIND_SECONDS / 60
                + sum(readings.values()) * FLASH_READING_SECONDS / 60)
     present = set(re.findall(r"part\('([^']+)'\)", text))
     out, unmeasured = {}, []
-    for shard in sorted(MODELLED_SHARDS):
-        total = SWEEP_SHARE_MINUTES
+    for shard in shards:
+        total = SWEEP_MINUTES / len(shards)
         for label, k in part_shards(text).items():
             if k != shard or label not in present:
                 continue
@@ -174,15 +205,21 @@ class SmokeWatchdogFits(unittest.TestCase):
                                     "job's smoke step a SMOKE_TIMEOUT_MS that fits:\n"
                          + "\n".join(found))
 
-    def test_the_sweep_shards_parts_fit_their_watchdog(self):
+    def sweep_setup(self):
         text = SMOKE.read_text(encoding="utf-8")
         conf = json.loads(VISUALIZER.read_text(encoding="utf-8"))
         sweep = [j for j in smoke_jobs() if j[:2] == ("ci.yml", "sweep")]
         self.assertTrue(sweep, "ci.yml has no sweep job")
-        watchdog = sweep[0][3] or watchdog_default_minutes(text)
-        self.assertIsNotNone(watchdog)
-        assert watchdog is not None
-        minutes, unmeasured, readings = shard_minutes(text, conf)
+        watchdog = sweep[0][3] or watchdog_default_minutes(text) or 0.0
+        self.assertGreater(watchdog, 0, "no smoke watchdog in ci.yml's sweep job or smoke.cjs")
+        shards = sweep_shards((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
+        self.assertTrue(shards, "ci.yml's sweep job has no `shard: [...]` matrix")
+        return text, conf, watchdog, shards
+
+    def test_the_sweep_shards_parts_fit_their_watchdog(self):
+        text, conf, watchdog, shards = self.sweep_setup()
+        minutes, unmeasured, readings = shard_minutes(text, conf, shards)
+        self.assertEqual(sorted(minutes), shards, "every sweep shard is modelled")
         self.assertEqual(unmeasured, [], "a part on a modelled sweep shard needs its CI minutes in "
                                          "PART_MINUTES, measured and stated where it is set")
         self.assertTrue(readings.get("club") and readings.get("normal"), readings)
@@ -190,6 +227,37 @@ class SmokeWatchdogFits(unittest.TestCase):
             self.assertLessEqual(total, HEADROOM * watchdog,
                                  f"sweep shard {shard} holds {total:.1f} min ({readings} readings in "
                                  f"'viz flashes') against a {watchdog:g} min watchdog: move a part")
+
+    def site_minutes(self, text):
+        """Shard 1's modelled smoke minutes: the measured whole less the parts that left it."""
+        shards = part_shards(text)
+        return SITE_SMOKE_MINUTES - sum(PART_MINUTES[p] for p in LEFT_SITE if shards.get(p, 1) != 1)
+
+    def test_the_site_jobs_smoke_fits_its_watchdog(self):
+        text = SMOKE.read_text(encoding="utf-8")
+        site = [j for j in smoke_jobs() if j[:2] == ("ci.yml", "site")]
+        watchdog = site[0][3] or watchdog_default_minutes(text) or 0.0
+        self.assertLessEqual(self.site_minutes(text), HEADROOM * watchdog,
+                             "shard 1 is within 10% of its watchdog: move a part to a sweep shard")
+        # The map of run 47688088890, every part of LEFT_SITE on shard 1, is refused.
+        old = text.replace("  facets: 6, 'first listen': 6, 'pages welcome-author': 6,\n", "")
+        self.assertNotEqual(old, text, "the fixture moved no part back to shard 1")
+        self.assertGreater(self.site_minutes(old), HEADROOM * watchdog)
+
+    def test_the_map_of_run_47416616612_is_refused(self):
+        # Shard 3 of 4 held 'viz gl-music' and 'viz hud' beside its other parts and a third of the
+        # sweep, and hit its 25 minute watchdog (2026-12-04): the model refuses that map.
+        text, conf, watchdog, _ = self.sweep_setup()
+        old = re.sub(r"'viz (gl-music|hud)': 5", r"'viz \1': 3", text)
+        self.assertNotEqual(old, text, "the fixture moved no part back to shard 3")
+        minutes, _, _ = shard_minutes(old, conf, [2, 3, 4])
+        self.assertGreater(minutes[3], watchdog, minutes)
+
+    def test_the_sweep_matrix_is_read_from_its_job(self):
+        wf = "jobs:\n  site:\n    steps: []\n  sweep:\n    strategy:\n      matrix:\n" \
+             "        shard: [2, 3, 4, 5]\n"
+        self.assertEqual(sweep_shards(wf), [2, 3, 4, 5])
+        self.assertEqual(sweep_shards("jobs:\n  sweep:\n    steps: []\n"), [])
 
     def test_the_flash_readings_follow_the_registry(self):
         text = "['normal', every || ['a', 'b'], extreme],\n['club', 'club', capped]\n" \
@@ -204,10 +272,12 @@ class SmokeWatchdogFits(unittest.TestCase):
         self.assertEqual(flash_readings(both, conf), {"ordinary": 1, "controls": 3, "club": 2})
 
     def test_a_raised_watchdog_is_refused(self):
-        # The rejected fix of 2026-12-01: a 45 minute watchdog after 12 minutes of gates.
+        # The rejected fix of 2026-12-01 (45 minutes), and the 35 that outlasted the job's deadline
+        # in run 47688088890.
         jobs = [("ci.yml", "site", 55, None)]
         self.assertEqual(len(overruns(jobs, 45, BEFORE_SMOKE)), 1)
-        self.assertEqual(overruns(jobs, 35, BEFORE_SMOKE), [])
+        self.assertEqual(len(overruns(jobs, 35, BEFORE_SMOKE)), 1)
+        self.assertEqual(overruns(jobs, 34, BEFORE_SMOKE), [])
 
     def test_a_job_shorter_than_the_watchdog_is_refused(self):
         self.assertEqual(len(overruns([("ci.yml", "sweep", 30, None)], 35, BEFORE_SMOKE)), 1)
