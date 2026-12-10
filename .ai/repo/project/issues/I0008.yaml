@@ -1,0 +1,23 @@
+id: "I0008"
+milestone: the-visualiser-is-safe-and-checked-on-every-device
+title: "The club-sim motion check holds its margin when it is judged"
+slug: "club-sim-motion-margin"
+priority: "p1"
+profile: "implementation"
+objective: "test/e2e/smoke.cjs (the 'viz club-sim' block, judgeAtRate 'moves with the music at react 1, 124 bpm') requires a cell to move 1.5 times as much with music as in silence. In the two most recent runs where it was judged (gain above 0.9 through the window), it failed both times, in two modes: Pages run 48422294731 (ae153fa7, CI sweep shard 2) vectorballs 0.0364 against 0.0243 in silence (1.498x) at 30 and 27 fps; Pages run 48437320132 (98530a7c, Verify production shard 2) mapping 0.0318 against 0.0221 (1.44x) at 20 and 31 fps. When the governor dims the window the motion is only reported, and there vectorballs read 0.0134 against 0.0181 and mapping 0.0084 against 0.0102 (run 48437320132, sweep shard 2): in silence these modes move as much as with music. Neither mode was changed by the commits under test. Find out whether vectorballs and mapping answer the music too little (a defect of the modes) or the two 10 s windows are too noisy to judge 1.5x (a defect of the check), and fix that one."
+why: "A production verify that fails on a borderline check keeps every deploy unverified (global rule: merged, deployed, verified). Rerunning until it passes would hide whether the modes react to music at all."
+scope:
+  - "test/e2e/smoke.cjs"
+  - "static/js/viz-stage.js"
+  - "static/js/viz-gl.js"
+depends_on: []
+acceptance_criteria:
+  - "The ratio of each of the five club-sim modes is measured at least five times at 60 fps and at 30 fps (SMOKE_FPS), locally and from CI logs, and the numbers are written into this record before any threshold or mode changes."
+  - "If a mode answers the music too little, the mode is fixed and the 1.5x check stays; if the windows are too noisy, the check reads enough motion (a longer window or more samples) that every mode passes with margin, without lowering 1.5x for modes that meet it."
+  - "Three consecutive Pages runs judge the check (gain above 0.9) and pass it on CI sweep shard 2 and on Verify production shard 2."
+  - "Every changed line is run by the tests (scripts/coverage.mjs)."
+validation:
+  - "bash scripts/verify.sh"
+evidence_required:
+  - "verified"
+created_at: "2026-12-10"
