@@ -6617,19 +6617,50 @@ async function shot(page, name) {
       requestAnimationFrame(tick);
     });
     const frameNo = (page) => page.evaluate(() => Number(document.querySelector('[data-visualizer-stage]').getAttribute('data-visualizer-frame') || 0));
-    // How much the picture moves, the rate the stage drew at over that window, and the flash
-    // governor's lowest gain at the samples (as 'viz gl-music' reads them).
+    // How much the picture moves, the rate the stage drew at over that window, the flash
+    // governor's lowest gain at the samples (as 'viz gl-music' reads them) and the analysis's
+    // largest section change envelope at them (a new section morphs every mode: see settled()).
     const moves = async (page) => {
-      let last = null, sum = 0, gain = 1;
+      let last = null, sum = 0, gain = 1, change = 0;
       const f0 = await frameNo(page), t0 = Date.now();
       for (let i = 0; i < 7; i++) {
         const s = await page.evaluate(smooth, sel);
-        gain = Math.min(gain, await page.evaluate(() => window.SonicVisualizer.map().gain));
+        const now = await page.evaluate(() => ({ gain: window.SonicVisualizer.map().gain,
+          change: window.SonicVisualizer.analysis().change }));
+        gain = Math.min(gain, now.gain);
+        change = Math.max(change, now.change);
         if (last) sum += s.cells.reduce((acc, y, k) => acc + Math.abs(y - last.cells[k]), 0) / s.cells.length;
         last = s;
         await page.waitForTimeout(250);
       }
-      return { cell: sum / 6, rate: ((await frameNo(page)) - f0) / ((Date.now() - t0) / 1000), gain };
+      return { cell: sum / 6, rate: ((await frameNo(page)) - f0) / ((Date.now() - t0) / 1000), gain, change };
+    };
+    // A passage (the music, or the silence) as the mode settles into it. Music starting or stopping
+    // is a new section to the analysis whenever 6 s have passed since the last one (viz-audio.js
+    // pageHinkley marks it about 1.3 s in), and every mode then morphs to the section's variant
+    // over its change envelope (1 at the section, decaying over 1.5 s): vectorballs' balls re-form,
+    // mapping's cubes restack. Read 1.6 s into the silence, the silent window read that morph (the
+    // envelope 0.46-0.82 at its start, 0.03-0.13 in the loud one): vectorballs 0.0199 and mapping
+    // 0.0191 a cell "in silence" against 0.0074-0.0108 and 0.0005-0.0007 at rest, and 1.5x failed
+    // three times on CI and once locally at 30 fps (I0008, 2026-12-10). Waiting in the silence
+    // alone moved the next section to the music's start, and the loud window read the morph
+    // instead (0.70-0.82). So each window is read once the section its passage opened (`from` was
+    // the analysis's section before it) has come and its envelope is under SETTLED (mapping's cubes
+    // and vectorballs' balls are within 3% of their places there), and the governor's gain is above
+    // 0.9 (a gain climbing back reads as motion), waited for up to 8 s (a section the 6 s rule
+    // holds back never comes); a window a new section began in is read again, once.
+    const SETTLED = 0.05;
+    const section = (page) => page.evaluate(() => window.SonicVisualizer.analysis().section);
+    const settled = async (page, from) => {
+      let win = null;
+      for (let k = 0; k < 2 && !(win && win.change < SETTLED); k++) {
+        await page.waitForFunction(({ c, s }) => {
+          const an = window.SonicVisualizer.analysis();
+          return an.section > s && an.change < c && window.SonicVisualizer.map().gain > 0.9;
+        }, { c: SETTLED, s: from }, { timeout: 8000 }).catch(() => {});
+        win = await moves(page);
+      }
+      return win;
     };
     const listen = async (page, mode) => {
       await page.goto(at(''), { waitUntil: 'load' });
@@ -6647,6 +6678,7 @@ async function shot(page, name) {
     for (const mode of ids) {
       const { page, errors } = a;
       const before = errors.length;
+      const music = await section(page);
       await page.evaluate((m) => { window.__music.gain(1); window.SonicVisualizer.set(m); window.SonicVisualizer.param('react', 1); }, mode);
       await page.waitForTimeout(600);
       const drawn = await page.evaluate((m) => {
@@ -6662,7 +6694,7 @@ async function shot(page, name) {
       const gainBefore = await page.evaluate(gainNow);
       const lit = await page.evaluate(litShare, sel);
       const litGain = Math.min(gainBefore, await page.evaluate(gainNow));
-      const loudWin = await moves(page);
+      const loudWin = await settled(page, music);
       const loud = loudWin.cell, fps = Math.round(loudWin.rate);
       // mapping's chase steps where the analysis finds a kick, once for each (chase.cjs: the bound
       // derived, the kicks found in this very run, the negative controls in test/test_chase.py), over
@@ -6718,10 +6750,15 @@ async function shot(page, name) {
       }
       await shot(page, `club-sim-${mode}-loud`);
       await page.evaluate((b) => Object.entries(b).forEach(([k, v]) => window.SonicVisualizer.param(k, v[1])), BRIGHT[mode]);
+      const silence = await section(page);
       await page.evaluate(() => window.__music.gain(0));
       await page.waitForTimeout(1600);
-      const quietWin = await moves(page);
+      const quietWin = await settled(page, silence);
       const quiet = quietWin.cell;
+      // Both readings are the mode settled in its passage, never the morph a new section starts.
+      check(Math.max(loudWin.change, quietWin.change) < SETTLED, `club-sim: ${mode} is read with its form settled (the `
+        + `section change envelope at most ${loudWin.change.toFixed(3)} with music and ${quietWin.change.toFixed(3)} in silence, `
+        + `under ${SETTLED})`);
       await shot(page, `club-sim-${mode}-silence`);
       // The resolution as the mode settled (the first frames compile its shaders and may run long):
       // the larger of the rows at its start and at its end.
@@ -6733,9 +6770,10 @@ async function shot(page, name) {
       // seen to pass at (all five, 2026-12-03; 4, 7, 10 and 12 fps are not measured three times yet).
       // At 4 fps fluid, inferno and vectorballs read near their silence (1.3, 1.1 and 1.5 times) and
       // particles 2.3 times its silence, under the 0.012 floor alone. While the governor holds the
-      // gain under 0.9 the motion is reported (rule project.viz-flash-safe).
+      // gain under 0.9 in either window the motion is reported (rule project.viz-flash-safe): a gain
+      // held low dims the silence's motion, and one climbing back reads as motion.
       await judgeAtRate(page, { minFps: 15, fps: Math.min(loudWin.rate, quietWin.rate),
-        unless: mode in heldModes ? WITHHELD : dimmed(loudWin.gain), ok: loud > quiet * 1.5 && loud > 0.012,
+        unless: mode in heldModes ? WITHHELD : dimmed(Math.min(loudWin.gain, quietWin.gain)), ok: loud > quiet * 1.5 && loud > 0.012,
         said: `club-sim: ${mode} moves with the music at react 1, 124 bpm (${loud.toFixed(4)} a cell with it, ${quiet.toFixed(4)} in silence, `
           + `${loudWin.rate.toFixed(0)} and ${quietWin.rate.toFixed(0)} fps)` });
       see(mode, dark <= 4 && luma < 0.35,

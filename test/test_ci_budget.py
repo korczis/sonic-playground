@@ -117,13 +117,16 @@ def overruns(jobs, default, before):
 # 22:04:46; shard 3: 'viz video' 21:46:28-21:52:04, 'viz club-demo' to 21:54:57, 'viz hud' to
 # 21:57:47, 'viz club-data' to 22:01:41, 'viz gl-music' its 15 WebGL modes to 22:08:20), rounded
 # up to a tenth. 'wcag' took 88 s in run 46707842216 (78 s in run 47416616612).
+# 'viz club-sim' then waits, in each of its five modes' music and silence, for the section that
+# passage opens to settle (I0008, 2026-12-10): locally the part went from 123-150 s to 178-199 s
+# (SMOKE_FPS 60 and 30, ten runs each), about 55 s more; 255 s on CI plus 75 s: 5.5 minutes.
 SWEEP_MINUTES = 3 * 7.1
 FLASH_READING_SECONDS = 8
 FLASH_KIND_SECONDS = 30
 FLASHES_FIXED_MINUTES = 3.8
 PART_MINUTES = {
     "viz analysis": 1.6, "viz projector": 0.9, "viz club-stage": 3.1, "viz club-sdf": 2.2,
-    "viz club-sim": 4.3, "social meta": 1.2,
+    "viz club-sim": 5.5, "social meta": 1.2,
     "viz video": 5.6, "viz club-demo": 2.9, "viz hud": 2.8, "viz club-data": 3.9,
     "viz gl-music": 6.7,
     "wcag": 1.5,
