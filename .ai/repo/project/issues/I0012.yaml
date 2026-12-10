@@ -1,0 +1,24 @@
+id: "I0012"
+milestone: the-visualiser-is-safe-and-checked-on-every-device
+title: "The red wary return comes back to the gain that is safe for what was seen"
+slug: "red-wary-return-relative"
+priority: "p2"
+profile: "implementation"
+current_state: "Open. The owner chose on 2026-12-10 to keep RED_LOW = 0.4 x RED in PR #6 (I0002) and follow with this relative return (knowledge owner-answers-2026-12-10). Measured by the third I0002 review (closed loop, wary2.js): after a 2 s pure red strobe trips the governor, red 255 against 250 at 4 Hz (13.8 of 20 at full gain) is held at gain 0.80 for the rest of a 25 s run, and 255 against 248 (19.5 of 20) at 0.73; with 0.75 x RED both return to about 1.00 within 10 s, and red 200 against 255 (a real flash) holds at 0.32 with 0.4 and 0.40 with 0.75."
+objective: "In static/js/viz-map.js the wary return for red needs `low <= 0`, and the red quiet test compares the dimmed swing with a fixed 8/320 (RED_LOW), so a safe red flicker keeps refreshing wary at any gain above about 0.8. Bound the return instead by the gain at which the largest red swing the meter observed in the reading would scale to under 20 (store that swing, invert the curve on linear RGB), so content safe at full gain returns to full gain and content that flashes stays held under 20."
+why: "Block first was the order (owner 2026-11-30); a picture held dim with no flash in it costs the visualiser's whole point, and the owner asked for the relative return as its own change."
+scope:
+  - "static/js/viz-map.js"
+  - "test/e2e/smoke.cjs"
+depends_on:
+  - "I0002"
+acceptance_criteria:
+  - "Closed-loop checks at 60, 44 and 30 fps: red 255/250 and 255/248 at 4 Hz return to gain above 0.95 within 15 s after a red strobe; red 200/255 and pure red strobes stay under 20 of 20 at every frame; each new check fails with its fix reverted."
+  - "A full search over pairs of states shows no reading above 20 at 1.1 times the returned gain."
+  - "An independent read-only review finds no fail-open path."
+  - "Every changed line is run by the tests (scripts/coverage.mjs)."
+validation:
+  - "bash scripts/verify.sh"
+evidence_required:
+  - "verified"
+created_at: "2026-12-10"
