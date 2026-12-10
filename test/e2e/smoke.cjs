@@ -6755,8 +6755,9 @@ async function shot(page, name) {
       await page.waitForTimeout(1600);
       const quietWin = await settled(page, silence);
       const quiet = quietWin.cell;
-      // Both readings are the mode settled in its passage, never the morph a new section starts.
-      check(Math.max(loudWin.change, quietWin.change) < SETTLED, `club-sim: ${mode} is read with its form settled (the `
+      // Both readings are the mode settled in its passage, never the morph a new section starts
+      // (a withheld mode's reading is a note, rule project.viz-flash-safe).
+      see(mode, Math.max(loudWin.change, quietWin.change) < SETTLED, `club-sim: ${mode} is read with its form settled (the `
         + `section change envelope at most ${loudWin.change.toFixed(3)} with music and ${quietWin.change.toFixed(3)} in silence, `
         + `under ${SETTLED})`);
       await shot(page, `club-sim-${mode}-silence`);
