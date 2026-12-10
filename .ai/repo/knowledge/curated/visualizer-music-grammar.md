@@ -99,8 +99,11 @@ swing jazz, drum and bass, solo piano, Beethoven, Vivaldi), against librosa refe
   - The spectrum's window is 43 ms. Frames further apart leave sound unheard between them, and an
     uneven 8-18 fps counted sections in a steady groove. The structure then reads every window
     since the last frame, up to 680 ms (`between`, `test/viz_sections.cjs`, 2026-12-04), exactly
-    half a window apart, at most 16 (a quarter apart cost 2.34 ms a frame at 16 fps on CI, over the
-    2 ms bar; spacing them to fill the gap left kicks between windows read 6 times weaker). At 4 fps
+    half a window apart, at most 16 (a quarter apart read twice the windows, 2.34 ms a frame at 16
+    fps on CI; spacing them to fill the gap left kicks between windows read 6 times weaker). The
+    smoke judges the windows a frame reads (the frames plus one per 1024 samples they span) and the
+    time in the machine's own unit (one window of the analysis's work), never milliseconds: CI's
+    runners run at two speeds, 0.6-1.3 and 1.8-2.2 ms a frame for the same work (I0010). At 4 fps
     some false sections remain (5 of 36 groove runs in node, 31 before). In node, on 8 Wikimedia
     Commons recordings, a threshold raised with the frame step found 124, 90 and 36 of 201 sections
     at 16, 12 and 8 fps where main found 177, 176 and 170: do not raise the threshold.
