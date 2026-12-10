@@ -1,0 +1,23 @@
+id: "I0011"
+milestone: the-visualiser-is-safe-and-checked-on-every-device
+title: "The reduced-motion kick check is judged where the detector holds"
+slug: "reduced-motion-kick-check-edge"
+priority: "p2"
+profile: "implementation"
+current_state: "Measured on 2026-12-10 before any change. CI history of the check over 33 jobs (sweep shard 2 and Pages): main 18 of 18 passed at 52-60 fps (11/11 at 52 and 53); feature/scene-visualizations 44414777 failed 5 of 11 at 52 fps (run 47087938637) and passed 10 of 11 at 52 on its sibling run; PR #6 passed 11/11 at 58 (325b4c8b) and at 53 (8da0f8eb, the same viz-map.js as its head) and failed 8 of 11 at 52 (95408639, job 149086822342, longest frame 34 ms, so no stall). Locally on a Mac (17 smoke runs, main b73b225a and PR 95408639 alternated, load 5-82) every run read 12/12 at 60 fps. A probe that drops frames to CI's rates (~/.cache/claude-pr6-kick/probe.cjs, about 40 kicks a run) read every kick at 55-56 and at 53-55 fps under CPU 4x on both trees, and at 47.5-48.5 fps main lost 4 in a row in one run (116/120) and the PR 1 (119/120). The likely mechanism is static/js/viz-audio.js: the 80 ms low-history rule switches on only past a mean step of 20 ms (`dsp.step > 0.02`, about :678), so near 50 fps it toggles with jitter; mixed 17 and 33 ms frames change which level a rise is measured from (:664, :667); and a burst raises mean + k sd so following kicks go unheard (:711). EVERY_HIT_FPS = 50 (smoke.cjs:708) judges right at that edge and the check allows one miss."
+objective: "test/e2e/smoke.cjs ('visualiser: under reduced motion a kick on every beat at 175 bpm is heard as in motion', about line 2896) fails now and then on any branch when CI's page runs at 51-53 fps, a burst of missed kicks with no stall. Decide from measurements whether the detector should hold its kicks at 48-55 fps (hysteresis on the low-history switch instead of the hard 0.02 s edge) or the check should judge only where the detector is specified to hold (EVERY_HIT_FPS or the share of long frames), and fix that one."
+why: "A borderline check fails unrelated PRs (PR #6 on 2026-12-10) and production verifies, and a rerun until green would hide whether kicks are lost at 50 fps on a real slow device."
+scope:
+  - "static/js/viz-audio.js"
+  - "test/e2e/smoke.cjs"
+depends_on: []
+acceptance_criteria:
+  - "Kicks found at 60, 55, 52 and 48 fps (frames dropped as on CI, at least 5 runs each) are written into this record before any change."
+  - "If the detector loses kicks at 48-55 fps, it is fixed and the check keeps its one-miss allowance; otherwise the check judges only above a rate measured to hold, and reports below it."
+  - "Three consecutive Pages runs pass the check on sweep shard 2 and Verify production shard 2."
+  - "Every changed line is run by the tests (scripts/coverage.mjs)."
+validation:
+  - "bash scripts/verify.sh"
+evidence_required:
+  - "verified"
+created_at: "2026-12-10"
