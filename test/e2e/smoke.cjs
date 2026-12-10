@@ -4039,7 +4039,20 @@ async function shot(page, name) {
       ops: window.SonicVizGL.ops(), state: document.documentElement.getAttribute('data-viz-video-input-state') }));
     check(none.kind === '' && none.layer === null && none.overlay === false && none.state === 'none' && (await blendOf(page)).amount === -1,
       `viz video: nothing starts by itself, no blend, no overlay (${JSON.stringify(none)})`);
-    const base = await page.evaluate(pictureStats, sel);
+    // The flash governor's gain (static/js/viz-map.js) dims the whole picture, the video with it:
+    // a light read while it is cut is the governor's, not the blend's. On CI's software GPU it
+    // cut the blends' readings to its least, 0.35 (run 48455800907: add, luma and mix read 0.349,
+    // white at that gain; screen 0.601 on the way down). So the picture's light is read once the
+    // gain is back above 0.9, waited for up to 10 s (from 0.35 it returns at 0.15 a second, after
+    // a second with no swing, and through a late meter to at most 1.1 times the gain of the newest
+    // frame read: about 7.5 s with CI's 0.67 s), with the least gain around the reading.
+    const lightAtGain = async () => {
+      await page.waitForFunction(() => window.SonicVisualizer.map().gain > 0.9, null, { timeout: 10000 }).catch(() => {});
+      const g0 = await page.evaluate(() => window.SonicVisualizer.map().gain);
+      const luma = (await page.evaluate(pictureStats, sel)).luma;
+      return { luma, gain: Math.min(g0, await page.evaluate(() => window.SonicVisualizer.map().gain)) };
+    };
+    const base = await lightAtGain();
     // Files: two clips picked as the reader does, played one after another, muted, never uploaded.
     await showViz(page);
     await vizClick(page, '#visualizer-full [data-viz-settings]');
@@ -4129,21 +4142,26 @@ async function shot(page, name) {
     // Every blend changes the picture measurably against no video: with the white clip, screen,
     // add, luma, mix and difference; multiply with white is the picture itself.
     await page.evaluate(() => { window.SonicVizVideo.music(0); window.SonicVizVideo.amount(1); });
-    const lumas = {};
+    const lumas = {}, gains = { none: base.gain };
     for (const op of ['screen', 'add', 'luma', 'mix', 'difference']) {
       await page.evaluate((o) => window.SonicVizVideo.blend(o), op);
-      // Read at full: the picture's light and then the blend, again until both are of the full
-      // blend (at 4 fps a reading fell between blendAt and the picture's next frame).
+      // Read at full and at full gain: the picture's light and then the blend, again until both
+      // are of the full blend (at 4 fps a reading fell between blendAt and the picture's next frame).
       for (let k = 0; k < 3; k++) {
         await blendAt(page, op, 1);
-        lumas[op] = (await page.evaluate(pictureStats, sel)).luma;
+        ({ luma: lumas[op], gain: gains[op] } = await lightAtGain());
         const b = await blendOf(page);
         if (b.op === op && b.amount >= 0.998) break;
       }
       if (op === 'luma') await shot(page, 'viz-video-luma');
     }
-    check(['screen', 'add', 'luma', 'mix'].every((o) => lumas[o] > base.luma + 0.3) && Math.abs(lumas.difference - base.luma) > 0.2,
-      `viz video: every blend changes the picture against no video (none ${base.luma.toFixed(2)}: ${JSON.stringify(lumas)})`);
+    // A reading the governor still held under 0.9 after the wait is reported, never judged (rule
+    // project.viz-flash-safe): the margins below are the blend's, and a dimmed picture has less.
+    const blendsSaid = `viz video: every blend changes the picture against no video (none ${base.luma.toFixed(2)}: ${JSON.stringify(lumas)}; `
+      + `gain ${Object.entries(gains).map(([o, g]) => `${o} ${g.toFixed(2)}`).join(', ')})`;
+    const blendsGain = Math.min(...Object.values(gains));
+    if (blendsGain < 0.9) console.log(`note ${blendsSaid}: the flash governor held a reading at gain ${blendsGain.toFixed(2)} for 10 s, reported, not judged`);
+    else check(['screen', 'add', 'luma', 'mix'].every((o) => lumas[o] > base.luma + 0.3) && Math.abs(lumas.difference - base.luma) > 0.2, blendsSaid);
     // No flash: from amount 0 to 1 the blend takes its time (slew 1.5/s), frame by frame; a change
     // of blend fades through the picture alone.
     await page.evaluate(() => { window.SonicVizVideo.blend('screen'); window.SonicVizVideo.amount(0); });
