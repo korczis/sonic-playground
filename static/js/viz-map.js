@@ -81,37 +81,105 @@
   var SWING = 0.1, DARK = 0.8, SPAN = 0.05, KEEP = 16;
   // The quiet reading the governor's wary return asks of a dimmed picture (create() frame()).
   var LOW = 0.08;
+  // The red flash (WCAG 2.3.1's second threshold; Understanding WCAG 2.0, SC 2.3.1, note 3:
+  // https://www.w3.org/TR/UNDERSTANDING-WCAG20/seizure-does-not-violate.html): "a pair of
+  // opposing transitions involving a saturated red" is where, "for either or both states involved
+  // in each transition, R/(R + G + B) >= 0.8, and the change in the value of (R-G-B)x320 is > 20
+  // (negative values of (R-G-B)x320 are set to zero) for both transitions", R, G and B in 0-1 as
+  // relative luminance has them (linear light). So a red signal is max(0, R-G-B), its swing
+  // 20/320 = 0.0625, and a transition counts when either of its states is saturated red (WCAG
+  // 2.2's note gives a newer test, a chromaticity change of 0.2 in CIE 1976 UCS; this is the
+  // test the field and WCAG 2.0 state as a formula). Counted as the general flash is, by the
+  // field and the concurrent readings, at its swing and at the governor's quiet margin: 0.4 of
+  // it, where LOW is 0.8 of SWING. A gain 10% higher scales red's light by 1.1^2.2 = 1.23 only
+  // before the bytes are rounded, and a red swing is a difference of R-G-B terms the curve and
+  // the rounding scale apart: a search of every pair of states (R, G and B of both independent,
+  // every byte, one state a saturated red at both gains; gains 0.1 to 0.909 by 0.001, 0.8 to
+  // 0.909 by 0.0005) found pairs under 0.75 of the swing reading 26.5 of 20 at 1.1 times the
+  // gain (232, 8, 0 against 248, 16, 64 at 0.856: 15.0, at 0.94 23.7; round 2 of a review,
+  // 2026-12-10), under 0.6 of it 22.9, under 0.5 20.3, and under 0.4 at most 18.3 (159, 4, 28 at
+  // 0.871), under 20. A wary return bounded at 1.05 instead held no better (0.6 of the swing read
+  // 20.5): the rounding adds a swing of 7-8 of 320 whatever the factor.
+  var RED = 20 / 320, RED_LOW = 0.4 * RED, SAT = 0.8;
 
   /** The transitions of many signals at one swing (th): per signal its direction (0 before the
-   *  first swing, 1 rising with ext the peak, -1 falling with ext the trough). */
-  function signals(n, th) {
-    return { th: th, dir: new Int8Array(n), ext: new Float32Array(n),
-      lo: new Float32Array(n).fill(9), hi: new Float32Array(n).fill(-9) };
+   *  first swing, 1 rising with ext the peak, -1 falling with ext the trough). A red reading's
+   *  signals (red) also keep whether each extreme was a saturated red (xs, los, his), and the most
+   *  extreme saturated state of the phase since the last reversal (sx, if any: hx; before the
+   *  first swing the most and least, sx and psx). A transition that reached th but did not count
+   *  is pending (pend), with the state it left (pv, saturated ps) and that phase's saturated
+   *  extreme (psx, if any: phx), and is judged again on every later frame of its phase. */
+  function signals(n, th, red) {
+    return { th: th, red: !!red, dir: new Int8Array(n), ext: new Float32Array(n),
+      lo: new Float32Array(n).fill(9), hi: new Float32Array(n).fill(-9),
+      xs: new Uint8Array(n), los: new Uint8Array(n), his: new Uint8Array(n),
+      hx: new Uint8Array(n), sx: new Float32Array(n),
+      pend: new Uint8Array(n), pv: new Float32Array(n), ps: new Uint8Array(n),
+      phx: new Uint8Array(n), psx: new Float32Array(n) };
   }
-  /** One step of signal i: +1 a counted rise, -1 a counted fall, 0 none (a rise counts when
-   *  the trough it leaves is below DARK, a fall when it ends below DARK). */
-  function swing(q, i, v) {
-    var d = q.dir[i], th = q.th;
+  /** Whether a transition between states a (saturated red: as) and b (bs) counts: for light,
+   *  the darker of them is below DARK; for red, either of them is a saturated red. */
+  function counts(q, a, as, b, bs) {
+    return q.red ? !!(as || bs) : Math.min(a, b) < DARK;
+  }
+  /** A transition of signal i in direction d to v (s) out of a phase whose extreme was from
+   *  (saturated fs) and whose most extreme saturated state was sx (if hx): d if it counts (as
+   *  counts() says, or for red from that saturated state, th or more from v), else 0 and
+   *  pending. A new phase begins at v. A one-frame state that was no saturated red at the end of
+   *  a saturated plateau (a pink frame after red 100, 0, 0) hid the plateau from the fall, and a
+   *  red strobe so drawn read 0.5/2.5 a second (an independent review, round 2, 2026-12-10). */
+  // A rise of light that does not count never will: its darker state is the valley it left (of
+  // 0.8 or more), whatever the peak; so it is not left pending, and costs no frame after it.
+  function judge(q, i, d, from, fs, hx, sx, v, s) {
+    var c = counts(q, from, fs, v, s) || (q.red && hx && Math.abs(sx - v) >= q.th);
+    q.hx[i] = s; q.sx[i] = v;
+    if (c || (!q.red && d === 1)) { q.pend[i] = 0; return c ? d : 0; }
+    q.pend[i] = 1; q.pv[i] = from; q.ps[i] = fs; q.phx[i] = hx; q.psx[i] = sx;
+    return 0;
+  }
+  /** A frame v (s) of signal i within its phase of direction d (no reversal): the extreme and
+   *  the saturated extreme carried, and a pending transition judged again: for light when the
+   *  extreme reaches a state it counts with (a fall of light through 0.85 to 0.5); for red on
+   *  any frame that is a saturated red th or more from the state left, or th or more from that
+   *  phase's saturated extreme. Judged only on the frame that reached th, a crossfade frame that
+   *  was no saturated red lost the rise (a red strobe read 2.5 where a hard cut read 5; round 1),
+   *  and judged only on new extremes, a one-frame pink peak (140, 70, 70) over a saturated
+   *  plateau (100, 0, 0) hid the whole strobe, 0/0 a second (round 2). */
+  function carry(q, i, d, v, s) {
+    if (d === 1 ? v > q.ext[i] : v < q.ext[i]) { q.ext[i] = v; q.xs[i] = s; }
+    if (s && (!q.hx[i] || (d === 1 ? v > q.sx[i] : v < q.sx[i]))) { q.hx[i] = 1; q.sx[i] = v; }
+    if (!q.pend[i]) return 0;
+    var th = q.th, c = q.red
+      ? ((s || q.ps[i]) && Math.abs(v - q.pv[i]) >= th) || (q.phx[i] && Math.abs(v - q.psx[i]) >= th)
+      : counts(q, q.pv[i], q.ps[i], v, s);
+    if (!c) return 0;
+    q.pend[i] = 0;
+    return d;
+  }
+  /** One step of signal i at value v (s: 1 where the state is a saturated red): +1 a counted
+   *  rise, -1 a counted fall, 0 none (counts() says which transitions count). */
+  function swing(q, i, v, s) {
+    var d = q.dir[i], th = q.th, from = 0, fs = 0, hx = 0, sx = 0;
     if (d === 0) {
-      if (v < q.lo[i]) q.lo[i] = v;
-      if (v > q.hi[i]) q.hi[i] = v;
+      if (v < q.lo[i]) { q.lo[i] = v; q.los[i] = s; }
+      if (v > q.hi[i]) { q.hi[i] = v; q.his[i] = s; }
+      if (s) {
+        if (!q.hx[i] || v > q.sx[i]) q.sx[i] = v;
+        if (!q.hx[i] || v < q.psx[i]) q.psx[i] = v;
+        q.hx[i] = 1;
+      }
       if (q.hi[i] - q.lo[i] < th) return 0;
-      q.ext[i] = v;
-      if (v >= q.hi[i]) { q.dir[i] = 1; return q.lo[i] < DARK ? 1 : 0; }
+      q.ext[i] = v; q.xs[i] = s; hx = q.hx[i];
+      if (v >= q.hi[i]) { q.dir[i] = 1; return judge(q, i, 1, q.lo[i], q.los[i], hx, q.psx[i], v, s); }
       q.dir[i] = -1;
-      return v < DARK ? -1 : 0;
+      return judge(q, i, -1, q.hi[i], q.his[i], hx, q.sx[i], v, s);
     }
-    if (d === 1) {
-      if (v > q.ext[i]) { q.ext[i] = v; return 0; }
-      if (q.ext[i] - v < th) return 0;
-      q.dir[i] = -1; q.ext[i] = v;
-      return v < DARK ? -1 : 0;
+    if (d === 1 ? v > q.ext[i] || q.ext[i] - v < th : v < q.ext[i] || v - q.ext[i] < th) {
+      return carry(q, i, d, v, s);
     }
-    if (v < q.ext[i]) { q.ext[i] = v; return 0; }
-    if (v - q.ext[i] < th) return 0;
-    var dark = q.ext[i];
-    q.dir[i] = 1; q.ext[i] = v;
-    return dark < DARK ? 1 : 0;
+    from = q.ext[i]; fs = q.xs[i]; hx = q.hx[i]; sx = q.sx[i];
+    q.dir[i] = -d; q.ext[i] = v; q.xs[i] = s;
+    return judge(q, i, -d, from, fs, hx, sx, v, s);
   }
 
   /** The flash meter of one picture. layout() says the grid a renderer reads, feed() takes it.
@@ -122,9 +190,10 @@
     /** @type {any[]} */
     var reads = [];
     /** @type {any} */
-    var S, lum;
+    var S, SR, SA, lum, red, all, redV, redS, fieldL, fieldR, fieldS, anyRed = false;
     var R = {
       field: 0, concurrent: 0, n: 0, peakField: 0, peakConcurrent: 0, samples: 0, ms: 0, at: 0,
+      redField: 0, redConcurrent: 0, nRed: 0, peakRedField: 0, peakRedConcurrent: 0,
       lag: 0, since: -Infinity, grid: [0, 0], window: [0, 0], need: 0, missed: 0, missAt: 0, low: 0,
       cover: { drawn: 0, fed: 0, gap: 0, drawnGap: 0, slots: 0 },
     };
@@ -168,58 +237,131 @@
       need = Math.max(1, Math.round(0.25 * ew * eh));
       nx = gw - fw + 1; ny = gh - fh + 1;
       var N = gw * gh, nw = nx * ny, ns = (gw + 1) * (gh + 1);
-      S = new Float64Array(ns); lum = new Float32Array(N);
-      reads = [SWING, LOW].map(function (th) {
+      S = new Float64Array(ns); SR = new Float64Array(ns); SA = new Float64Array(ns);
+      lum = new Float32Array(N); red = new Float32Array(N); all = new Float32Array(N);
+      redV = new Float32Array(N); redS = new Uint8Array(N);
+      fieldL = new Float32Array(nw); fieldR = new Float32Array(nw); fieldS = new Uint8Array(nw);
+      // Light at the swing and the quiet margin, then red at its swing and its margin.
+      reads = [[SWING, 0], [LOW, 0], [RED, 1], [RED_LOW, 1]].map(function (d) {
+        var th = d[0];
         return {
-          cells: signals(N, th), up: new Float64Array(N).fill(-9), dn: new Float64Array(N).fill(-9),
-          SU: new Float64Array(ns), SD: new Float64Array(ns), fields: signals(nw, th),
+          red: !!d[1],
+          cells: signals(N, th, d[1]), up: new Float64Array(N).fill(-9), dn: new Float64Array(N).fill(-9),
+          SU: new Float64Array(ns), SD: new Float64Array(ns), fields: signals(nw, th, d[1]),
           sign: new Int8Array(nw), wT: new Float64Array(nw * KEEP).fill(-9),
           sT: new Float64Array(nw * KEEP).fill(-9),
           wAt: new Uint8Array(nw), sAt: new Uint8Array(nw),
-          field: 0, concurrent: 0,
+          field: 0, concurrent: 0, last: -9, ring: -9, signAt: -9, rest: false,
         };
       });
       last = 0;
       R.grid = [gw, gh]; R.window = [fw, fh]; R.need = need;
-      R.field = R.concurrent = R.n = 0;
+      R.field = R.concurrent = R.n = R.redField = R.redConcurrent = R.nRed = 0;
       return R.grid;
     }
-    /** The transitions of window w within the second up to t (a ring of the last KEEP). */
-    function within(ring, w, t) {
-      var n = 0;
-      for (var j = w * KEEP, e = j + KEEP; j < e; j++) if (ring[j] > t - 1) n++;
+    /** The transitions of window w within the second up to t (a ring of the last KEEP, its next
+     *  slot at): counted from the newest back to the first older than that second (the ring is
+     *  written in time order), so a quiet window costs one look. */
+    function within(ring, w, t, at) {
+      var n = 0, j = w * KEEP;
+      while (n < KEEP && ring[j + (at + KEEP - 1 - n) % KEEP] > t - 1) n++;
       return n;
     }
     function box(T, x, y) {
       var s = gw + 1;
       return T[(y + fh) * s + x + fw] - T[y * s + x + fw] - T[(y + fh) * s + x] + T[y * s + x];
     }
-    /** One reading of the frame in lum (its summed areas in S) at time t. */
+    /** The red signal of a state of linear mean red r and mean R + G + B a: max(0, R-G-B). */
+    function redness(r, a) { return Math.max(0, 2 * r - a); }
+    /** Whether that state is a saturated red: R/(R + G + B) >= 0.8 (black is not). */
+    function saturated(r, a) { return a > 0 && r >= SAT * a ? 1 : 0; }
+    /** One reading at time t of the frame's cells (light in lum, red in redV and redS) and
+     *  fields (fieldL; fieldR and fieldS), each worked out once a frame (commit()). */
+    // Each reading's cost is pruned only where its result is known. Four readings a frame cost
+    // 2.5 times the two before red was read, and 'viz flashes' read 3.3-6.5 ms a frame against
+    // its 3 (load 150); pruned so, 1.3-2.7 ms (load 200), and the same readings, frame by frame,
+    // as unpruned ones on 6000 frames of grey, red, partial red and cool pictures (2026-12-06):
+    //   no red   a red reading of a frame with no red in it (every cell's R-G-B at most 0, so
+    //            every field's too, and none saturated) whose last frame had none either (each
+    //            signal already at rest on 0, where a frame of 0 changes nothing: a pending
+    //            transition left a state that was no saturated red, and 0 is none either) and
+    //            whose last transition (of a cell, of a field, or a window's concurrent sign,
+    //            which comes up to SPAN after the cell transitions that make it) is over a second
+    //            old reads 0 and is skipped;
+    //   no swing a reading with no cell transition in the last SPAN has no window swinging the
+    //            same way (a sign of 0 changes nothing): its sums of recent swings are skipped.
+    // smoke 'viz flashes' holds them to the unpruned meter frame by frame (prunedSame).
     function count(q, t) {
-      var s = gw + 1, k = 0;
-      for (var y = 0; y < gh; y++) {
+      if (q.red) {
+        if (!anyRed && q.rest && t - Math.max(q.last, q.ring, q.signAt) > 1) {
+          q.field = q.concurrent = 0;
+          return;
+        }
+        q.rest = !anyRed;
+      }
+      var s = gw + 1, k = 0, C = q.cells, V = q.red ? redV : lum, th = C.th;
+      for (k = 0; k < gw * gh; k++) {
+        // Most signals of most frames only pass their extreme or stay within th of it: swing()'s
+        // own first steps (carry() where it cannot count), taken here without asking it: a new
+        // extreme, or a frame within th of it, each carrying a saturated extreme (sx). A pending
+        // transition can count only on a frame that is a saturated red, or with a saturated
+        // extreme left behind (phx), for red (its state left is never saturated: ps is 0), and
+        // only on a new, darker extreme for light (a fall; a rise is never left pending): such
+        // frames are asked; a pending signal that cannot count on this frame takes the step.
+        var v = V[k], d = C.dir[k], e = C.ext[k], sat = q.red ? redS[k] : 0;
+        var hold = C.pend[k] && (q.red ? sat || C.phx[k] : 0);
+        if (d !== 0 && !hold) {
+          if (d === 1 ? v > e : v < e) {
+            // A darker extreme of a pending fall of light is asked.
+            if (q.red || !C.pend[k]) {
+              C.ext[k] = v; C.xs[k] = sat;
+              if (sat) { C.hx[k] = 1; C.sx[k] = v; }
+              continue;
+            }
+          } else if (d === 1 ? e - v < th : v - e < th) {
+            if (sat && (!C.hx[k] || (d === 1 ? v > C.sx[k] : v < C.sx[k]))) { C.hx[k] = 1; C.sx[k] = v; }
+            continue;
+          }
+        } // swing()'s first steps, inline
+        var sw = swing(C, k, v, sat);
+        if (sw > 0) { q.up[k] = t; q.last = t; } else if (sw < 0) { q.dn[k] = t; q.last = t; }
+      }
+      var swung = t - q.last <= SPAN;
+      for (var y = 0; swung && y < gh; y++) {
         var ru = 0, rd = 0;
-        for (var x = 0; x < gw; x++, k++) {
-          var sw = swing(q.cells, k, lum[k]);
-          if (sw > 0) q.up[k] = t; else if (sw < 0) q.dn[k] = t;
+        for (var x = 0; x < gw; x++) {
+          k = y * gw + x;
           ru += t - q.up[k] <= SPAN ? 1 : 0; rd += t - q.dn[k] <= SPAN ? 1 : 0;
           var o = (y + 1) * s + x + 1;
           q.SU[o] = q.SU[o - s] + ru; q.SD[o] = q.SD[o - s] + rd;
         }
       }
-      var most = 0, mostS = 0, area = fw * fh;
+      var most = 0, mostS = 0, F = q.fields, FV = q.red ? fieldR : fieldL;
       for (var wy = 0, w = 0; wy < ny; wy++) {
         for (var wx = 0; wx < nx; wx++, w++) {
-          if (swing(q.fields, w, box(S, wx, wy) / area)) {
-            q.wT[w * KEEP + q.wAt[w]] = t; q.wAt[w] = (q.wAt[w] + 1) % KEEP;
+          var fv = FV[w], fd = F.dir[w], fe = F.ext[w], fs = q.red ? fieldS[w] : 0, still = false;
+          var fp = F.pend[w];
+          if (fd !== 0 && !(fp && (q.red ? fs || F.phx[w] : 0))) {
+            if (fd === 1 ? fv > fe : fv < fe) {
+              if (q.red || !fp) {
+                F.ext[w] = fv; F.xs[w] = fs; still = true;
+                if (fs) { F.hx[w] = 1; F.sx[w] = fv; }
+              }
+            } else if (fd === 1 ? fe - fv < th : fv - fe < th) {
+              still = true;
+              if (fs && (!F.hx[w] || (fd === 1 ? fv > F.sx[w] : fv < F.sx[w]))) { F.hx[w] = 1; F.sx[w] = fv; }
+            }
+          } // swing()'s first steps, inline
+          if (!still && swing(F, w, fv, fs)) {
+            q.wT[w * KEEP + q.wAt[w]] = t; q.wAt[w] = (q.wAt[w] + 1) % KEEP; q.ring = t;
           }
-          var sg = box(q.SU, wx, wy) >= need ? 1 : box(q.SD, wx, wy) >= need ? -1 : 0;
+          var sg = !swung ? 0 : box(q.SU, wx, wy) >= need ? 1 : box(q.SD, wx, wy) >= need ? -1 : 0;
           if (sg && sg !== q.sign[w]) {
             q.sign[w] = sg;
-            q.sT[w * KEEP + q.sAt[w]] = t; q.sAt[w] = (q.sAt[w] + 1) % KEEP;
+            q.sT[w * KEEP + q.sAt[w]] = t; q.sAt[w] = (q.sAt[w] + 1) % KEEP; q.signAt = t;
           }
-          most = Math.max(most, within(q.wT, w, t));
-          mostS = Math.max(mostS, within(q.sT, w, t));
+          most = Math.max(most, within(q.wT, w, t, q.wAt[w]));
+          mostS = Math.max(mostS, within(q.sT, w, t, q.sAt[w]));
         }
       }
       q.field = most; q.concurrent = mostS;
@@ -242,6 +384,7 @@
             }
           }
           lum[k] = (0.2126 * r + 0.7152 * g + 0.0722 * b) / cc;
+          red[k] = r / cc; all[k] = (r + g + b) / cc;
         }
       }
       commit(t);
@@ -269,6 +412,7 @@
             }
           }
           lum[k] = (0.2126 * r + 0.7152 * g + 0.0722 * b) / n;
+          red[k] = r / n; all[k] = (r + g + b) / n;
         }
       }
       commit(t);
@@ -276,21 +420,36 @@
     /** The frame in lum, read at time t: its signals stepped and the reading updated. */
     function commit(t) {
       var s = gw + 1;
-      last = t;
+      last = t; anyRed = false;
       for (var y = 0, k = 0; y < gh; y++) {
-        var row = 0;
+        var row = 0, rowR = 0, rowA = 0;
         for (var x = 0; x < gw; x++, k++) {
-          row += lum[k];
-          S[(y + 1) * s + x + 1] = S[y * s + x + 1] + row;
+          row += lum[k]; rowR += red[k]; rowA += all[k];
+          var o = (y + 1) * s + x + 1, up = y * s + x + 1;
+          S[o] = S[up] + row; SR[o] = SR[up] + rowR; SA[o] = SA[up] + rowA;
+          redV[k] = redness(red[k], all[k]); redS[k] = saturated(red[k], all[k]);
+          if (redV[k] > 0) anyRed = true;
         }
       }
-      count(reads[0], t);
+      var area = fw * fh;
+      for (var wy = 0, w = 0; wy < ny; wy++) {
+        for (var wx = 0; wx < nx; wx++, w++) {
+          var fr = box(SR, wx, wy) / area, fa = box(SA, wx, wy) / area;
+          fieldL[w] = box(S, wx, wy) / area; fieldR[w] = redness(fr, fa); fieldS[w] = saturated(fr, fa);
+        }
+      }
+      reads.forEach(function (q) { count(q, t); });
+      var most = reads.map(function (q) { return Math.max(q.field, q.concurrent); });
       R.field = reads[0].field / 2; R.concurrent = reads[0].concurrent / 2;
-      R.n = Math.max(reads[0].field, reads[0].concurrent);
-      count(reads[1], t);
-      R.low = Math.max(reads[1].field, reads[1].concurrent);
+      R.redField = reads[2].field / 2; R.redConcurrent = reads[2].concurrent / 2;
+      // n and low, which the governor reads, are the most transitions of light or of red.
+      R.nRed = most[2];
+      R.n = Math.max(most[0], most[2]);
+      R.low = Math.max(most[1], most[3]);
       R.peakField = Math.max(R.peakField, R.field);
       R.peakConcurrent = Math.max(R.peakConcurrent, R.concurrent);
+      R.peakRedField = Math.max(R.peakRedField, R.redField);
+      R.peakRedConcurrent = Math.max(R.peakRedConcurrent, R.redConcurrent);
       R.samples += 1; R.at = t;
       drew(t, 0);
       fT[fN % DR] = t; fN++;
@@ -321,7 +480,7 @@
       /** A reader's cost of one sample in ms (the read back and feed()), averaged. */
       cost: function (/** @type {number} */ ms) { R.ms = R.ms ? R.ms * 0.95 + ms * 0.05 : ms; },
       /** Forgets the peaks (a test reads the most since it last asked). */
-      reset: function () { R.peakField = R.peakConcurrent = 0; },
+      reset: function () { R.peakField = R.peakConcurrent = R.peakRedField = R.peakRedConcurrent = 0; },
       /** Forgets every signal and transition: the next layout() lays the grid out afresh, and
        *  the frame after it is the first of a new picture. */
       restart: function () { cssKey = ''; },
@@ -330,6 +489,11 @@
 
   // The governor's gains of the last frames, 1 s and more at 240 fps.
   var GAINS = 512;
+  // The least gain the governor dims a picture to: 0.35 encoded is 0.0999 in light, under WCAG's
+  // swing of 0.1 for white on black. Pure red on black at 0.35 is still 0.0999 x 320 = 32 of
+  // (R-G-B)x320, over the red flash's 20, so a red flash at the limit dims to 0.27 (0.0593 in
+  // light, 19 of 20) and the floor stays there while the governor is wary.
+  var GAIN_FLOOR = 0.35, RED_FLOOR = 0.27;
   function create() {
     var st = {
       fast: /** @type {Record<string, number>} */ ({}), long: /** @type {Record<string, number>} */ ({}),
@@ -338,7 +502,7 @@
       section: -1, variant: 0, prevVariant: 0,
       glints: /** @type {number[]} */ ([]), shimGain: 1, rate: 1, lastPunch: 0,
       heard: 0, silent: 0, peak: 0, depth: 1, shown: 0.4, easing: false, gain: 1, cutFor: 0, low: 0, share: 1,
-      watch: -1, drawnAt: -1, blind: false, wary: 0, missSeen: 0,
+      floor: GAIN_FLOOR, watch: -1, drawnAt: -1, blind: false, wary: 0, missSeen: 0,
       gains: new Float32Array(GAINS), gainT: new Float64Array(GAINS), gainN: 0,
       bands: /** @type {Float32Array | null} */ (null),
     };
@@ -410,16 +574,20 @@
         if (st.watch < 0 || a.t - st.drawnAt > 1) { st.watch = a.t; gauge.watch(a.t); }
         st.drawnAt = a.t;
         st.blind = a.t - Math.max(G.at, st.watch) > 0.25 + G.lag;
-        // Blind cuts at once: the depth to 0 and the gain to 0.35 (0.35 encoded is 0.0999 in
-        // light, under WCAG's swing of 0.1), for a mode's own clock flashes too, which the depth
-        // does not reach; waited for as a picture at the limit is, the gain took 2.1 s (a review).
+        // Blind cuts at once: the depth to 0 and the gain to the red floor, 0.27 (0.27 encoded is
+        // 0.0593 in light, under WCAG's swing of 0.1 and, for pure red on black, 19 of the red
+        // flash's 20): an unseen picture's red is unknown, and at 0.35 pure red still reads 32 of
+        // 20 (an independent review, 2026-12-10). For a mode's own clock flashes too, which the
+        // depth does not reach; waited for as a picture at the limit is, the gain took 2.1 s.
         // A hitch of 0.25 s past the lag reads blind too, and costs the picture about 4 s of
         // dimming while its gain comes back: accepted, as the price of failing closed.
         // A frame the eye drew and could not read (its readback ring full at its cap) is a
         // frame unseen: it reads as at the limit and cuts as blind does (rule viz-flash-safe).
         missed = G.missAt > st.missSeen;
         st.missSeen = G.missAt;
-        if (st.blind || missed) { n = 6; st.depth = 0; st.gain = 0.35; }
+        if (st.blind || missed) {
+          n = 6; st.depth = 0; st.floor = RED_FLOOR; st.gain = Math.min(st.gain, RED_FLOOR);
+        }
       }
       var near = clamp((n - 3) / 3, 0, 1);
       st.share = follow(st.share, 1 - 0.8 * near, dt, 0.6, 0.05);
@@ -447,7 +615,13 @@
       // Wary (below), the cut comes a transition earlier: a strobe going on through a change of
       // mode reached the next picture at full gain, and at a capped 30 fps, the eye's reads a
       // frame or two behind, 3.5 flashes got through in its first second.
-      if (n >= (st.wary > 0 ? 5 : 6) && st.gain > 0.35) { st.gain = 0.35; still = true; }
+      var limit = st.wary > 0 ? 5 : 6;
+      if (n >= limit && st.gain > GAIN_FLOOR) { st.gain = GAIN_FLOOR; still = true; }
+      // A red flash at the limit cuts to the red floor, which holds while the governor is wary.
+      if (G.nRed >= limit) {
+        st.floor = RED_FLOOR;
+        if (st.gain > RED_FLOOR) { st.gain = RED_FLOOR; still = true; }
+      }
       // Wary for 10 s after a picture flashed at the limit: its gain comes back only after a
       // second with no transition at all, and the first two transitions on the way back dim it
       // again. Coming back as soon as four or fewer remained, a strobing picture dimmed to 0.35
@@ -464,8 +638,10 @@
       var low = st.blind || missed ? 6 : G.low;
       if (still || (st.wary > 0 && low >= 6)) st.wary = 10;
       else st.wary = Math.max(0, st.wary - dt);
+      if (st.wary <= 0) st.floor = GAIN_FLOOR;
       var again = st.wary > 0 && st.gain < 1 && n >= 2;
-      if (still || again) st.gain = Math.max(0.35, st.gain - 0.6 * dt);
+      // Down to the floor, never up to it (a picture held at the red floor stays there).
+      if (still || again) st.gain = Math.min(st.gain, Math.max(st.floor, st.gain - 0.6 * dt));
       else if (st.wary > 0 ? low <= 0 : n <= 4) {
         st.gain = Math.max(st.gain, Math.min(1, st.gain + 0.15 * dt, st.wary > 0 ? 1.1 * gainAt(G.at) : 1));
       }

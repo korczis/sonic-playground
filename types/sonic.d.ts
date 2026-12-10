@@ -207,6 +207,11 @@ interface SonicAudioReader { at: number; beats: number }
  *  cells a quarter of a field takes. */
 interface SonicFlashReading {
   field: number; concurrent: number; n: number; peakField: number; peakConcurrent: number;
+  /** Red flashes (WCAG 2.3.1: opposing transitions of (R-G-B)x320 over 20 to or from a saturated
+   *  red, R/(R+G+B) >= 0.8) in the last second by the field-mean and concurrent readings, their
+   *  peaks, and nRed the most red transitions (n and low are the most of light or of red). */
+  redField: number; redConcurrent: number; nRed: number; peakRedField: number;
+  peakRedConcurrent: number;
   samples: number; ms: number; at: number; lag: number; since: number; grid: number[];
   window: number[];
   need: number;
