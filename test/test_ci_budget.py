@@ -32,6 +32,39 @@ BEFORE_SMOKE = {
 }
 
 
+# The Pages deploy (I0013): the 650 MB site synced in 6.5 minutes on 2026-12-10 at 02:56 (run
+# 48445929629) and was still syncing after 9.7 at 13:43 (run 48513299115), when deploy-pages'
+# 10-minute timeout cancelled it and the retry queued behind the cancelled sync. The first attempt
+# waits at least twice the slowest sync measured; the job holds every attempt plus the artefact
+# steps around them (download, two uploads: about 5 minutes).
+SLOWEST_SYNC_MINUTES = 9.7
+DEPLOY_STEPS_MINUTES = 5
+
+
+def deploy_budget(block):
+    """(timeout-minutes, [each deploy-pages attempt's timeout in minutes]) of a deploy job."""
+    t = re.search(r"(?m)^    timeout-minutes:\s*(\d+)", block)
+    attempts = [int(ms) / 60000 for ms in re.findall(
+        r"uses: actions/deploy-pages@[^\n]*\n(?:\s+[^\n]*\n)*?\s+timeout:\s*(\d+)", block)]
+    return (int(t.group(1)) if t else None), attempts
+
+
+def deploy_problems(block):
+    """What keeps a deploy job from waiting out a slow sync inside its own deadline."""
+    timeout, attempts = deploy_budget(block)
+    out = []
+    if not attempts:
+        return ["no actions/deploy-pages step with a timeout"]
+    if attempts[0] < 2 * SLOWEST_SYNC_MINUTES:
+        out.append(f"the first attempt waits {attempts[0]:g} min, under twice the slowest sync "
+                   f"({2 * SLOWEST_SYNC_MINUTES:g})")
+    need = sum(attempts) + DEPLOY_STEPS_MINUTES
+    if timeout is None or need > timeout:
+        out.append(f"attempts {' + '.join(f'{a:g}' for a in attempts)} + {DEPLOY_STEPS_MINUTES} "
+                   f"min of artefact steps = {need:g} > timeout-minutes {timeout}")
+    return out
+
+
 def watchdog_default_minutes(text):
     m = re.search(r"const WATCHDOG = Number\(process\.env\.SMOKE_TIMEOUT_MS \|\| ([\d\s*]+)\)", text)
     if not m:
@@ -285,6 +318,49 @@ class SmokeWatchdogFits(unittest.TestCase):
 
     def test_an_unmeasured_smoke_job_is_refused(self):
         self.assertEqual(len(overruns([("new.yml", "smoke", 60, None)], 35, BEFORE_SMOKE)), 1)
+
+
+class PagesDeployWaitsForTheSync(unittest.TestCase):
+    """The Pages deploy waits out a slow sync inside its own deadline (I0013)."""
+
+    OLD = """    timeout-minutes: 30
+    steps:
+      - name: Deploy
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: a
+          timeout: 600000
+          error_count: 30
+      - name: Deploy (second attempt)
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: b
+          timeout: 600000
+"""
+
+    def test_the_deploy_job_waits_for_the_sync(self):
+        block = job_blocks((WORKFLOWS / "pages.yml").read_text(encoding="utf-8"))["deploy"]
+        self.assertEqual(len(deploy_budget(block)[1]), 2, "both deploy attempts are read")
+        self.assertEqual(deploy_problems(block), [])
+
+    def test_the_ten_minute_deploy_of_run_48513299115_is_refused(self):
+        problems = deploy_problems(self.OLD)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("under twice the slowest sync", problems[0])
+
+    def test_a_deadline_shorter_than_the_attempts_is_refused(self):
+        first = "timeout: 600000\n          error_count"
+        block = self.OLD.replace(first, first.replace("600000", "1500000"))
+        self.assertEqual(deploy_budget(block), (30, [25, 10]))
+        problems = deploy_problems(block)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("> timeout-minutes 30", problems[0])
+
+    def test_a_deploy_job_with_no_timeout_is_refused(self):
+        self.assertEqual(deploy_problems("    timeout-minutes: 50\n"),
+                         ["no actions/deploy-pages step with a timeout"])
+        self.assertEqual(len(deploy_problems(self.OLD.replace("    timeout-minutes: 30\n", "")
+                                             .replace("600000", "1500000", 1))), 1)
 
 
 if __name__ == "__main__":

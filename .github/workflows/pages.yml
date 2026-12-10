@@ -28,7 +28,9 @@ jobs:
     # A manual dispatch from any other ref validates it, and never deploys it.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Both deploy attempts (25 + 15 minutes) and the artefact steps around them (about 5); the
+    # arithmetic is test/test_ci_budget.py's (I0013).
+    timeout-minutes: 50
     permissions:
       contents: read
       pages: write
@@ -65,13 +67,17 @@ jobs:
           name: github-pages-1-${{ github.run_attempt }}
       # Pages sometimes hangs in file sync; a retry over a freshly uploaded artefact succeeds
       # where a retry over the same one does not (measured in kompendium-epistemicke-anihilace).
+      # The first attempt waits for a slow sync: the 650 MB site synced in 6.5 minutes on
+      # 2026-12-10 at 02:56 (run 48445929629) and was still syncing after 9.7 at 13:43 (run
+      # 48513299115), when a 10-minute timeout cut it off and its retry queued behind the sync it
+      # had cancelled (I0013). 25 minutes is more than twice the slowest sync measured.
       - name: Deploy
         id: deployment
         continue-on-error: true
         uses: actions/deploy-pages@v5
         with:
           artifact_name: github-pages-1-${{ github.run_attempt }}
-          timeout: 600000
+          timeout: 1500000
           error_count: 30
       - name: Upload Pages artifact (second attempt)
         if: steps.deployment.outcome == 'failure'
@@ -85,7 +91,7 @@ jobs:
         uses: actions/deploy-pages@v5
         with:
           artifact_name: github-pages-2-${{ github.run_attempt }}
-          timeout: 600000
+          timeout: 900000
           error_count: 30
 
   verify:
