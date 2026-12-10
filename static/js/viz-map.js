@@ -90,75 +90,94 @@
   // 20/320 = 0.0625, and a transition counts when either of its states is saturated red (WCAG
   // 2.2's note gives a newer test, a chromaticity change of 0.2 in CIE 1976 UCS; this is the
   // test the field and WCAG 2.0 state as a formula). Counted as the general flash is, by the
-  // field and the concurrent readings, at its swing and at the governor's quiet margin (0.8 of
-  // it, as LOW is of SWING). The margin is 0.75 of the swing, not LOW's 0.8: a gain 10% higher
-  // scales red's light by 1.1^2.2 = 1.23 only before the bytes are rounded, and a search of every
-  // saturated red (R from 1 to 255, G = B from 0 to R, gains 0.005 to 0.909 by 0.001) under 0.8
-  // of the swing found bytes reading 20.5 of 20 at 1.1 times the gain (119, 31, 31 at 0.6 read
-  // 16.0, at 0.66 20.5); under 0.75 of it the most is 18.9 (79, 23, 23 at 0.892), under 20.
-  var RED = 20 / 320, RED_LOW = 0.75 * RED, SAT = 0.8;
+  // field and the concurrent readings, at its swing and at the governor's quiet margin: 0.4 of
+  // it, where LOW is 0.8 of SWING. A gain 10% higher scales red's light by 1.1^2.2 = 1.23 only
+  // before the bytes are rounded, and a red swing is a difference of R-G-B terms the curve and
+  // the rounding scale apart: a search of every pair of states (R, G and B of both independent,
+  // every byte, one state a saturated red at both gains; gains 0.1 to 0.909 by 0.001, 0.8 to
+  // 0.909 by 0.0005) found pairs under 0.75 of the swing reading 26.5 of 20 at 1.1 times the
+  // gain (232, 8, 0 against 248, 16, 64 at 0.856: 15.0, at 0.94 23.7; round 2 of a review,
+  // 2026-12-10), under 0.6 of it 22.9, under 0.5 20.3, and under 0.4 at most 18.3 (159, 4, 28 at
+  // 0.871), under 20. A wary return bounded at 1.05 instead held no better (0.6 of the swing read
+  // 20.5): the rounding adds a swing of 7-8 of 320 whatever the factor.
+  var RED = 20 / 320, RED_LOW = 0.4 * RED, SAT = 0.8;
 
   /** The transitions of many signals at one swing (th): per signal its direction (0 before the
    *  first swing, 1 rising with ext the peak, -1 falling with ext the trough). A red reading's
-   *  signals (red) also keep whether each extreme was a saturated red (xs, los, his). A
-   *  transition that reached th but did not count is pending (pend), with the state it left (pv,
-   *  saturated ps): it counts on the first later frame that carries the extreme further to a
-   *  state it counts with. */
+   *  signals (red) also keep whether each extreme was a saturated red (xs, los, his), and the most
+   *  extreme saturated state of the phase since the last reversal (sx, if any: hx; before the
+   *  first swing the most and least, sx and psx). A transition that reached th but did not count
+   *  is pending (pend), with the state it left (pv, saturated ps) and that phase's saturated
+   *  extreme (psx, if any: phx), and is judged again on every later frame of its phase. */
   function signals(n, th, red) {
     return { th: th, red: !!red, dir: new Int8Array(n), ext: new Float32Array(n),
       lo: new Float32Array(n).fill(9), hi: new Float32Array(n).fill(-9),
       xs: new Uint8Array(n), los: new Uint8Array(n), his: new Uint8Array(n),
-      pend: new Uint8Array(n), pv: new Float32Array(n), ps: new Uint8Array(n) };
+      hx: new Uint8Array(n), sx: new Float32Array(n),
+      pend: new Uint8Array(n), pv: new Float32Array(n), ps: new Uint8Array(n),
+      phx: new Uint8Array(n), psx: new Float32Array(n) };
   }
   /** Whether a transition between states a (saturated red: as) and b (bs) counts: for light,
    *  the darker of them is below DARK; for red, either of them is a saturated red. */
   function counts(q, a, as, b, bs) {
     return q.red ? !!(as || bs) : Math.min(a, b) < DARK;
   }
-  /** A transition of signal i in direction d from a state (from, saturated fs) to v (s): d if
-   *  it counts, else 0 and pending, judged again as later frames carry it further. */
-  function judge(q, i, d, from, fs, v, s) {
-    if (counts(q, from, fs, v, s)) { q.pend[i] = 0; return d; }
-    q.pend[i] = 1; q.pv[i] = from; q.ps[i] = fs;
+  /** A transition of signal i in direction d to v (s) out of a phase whose extreme was from
+   *  (saturated fs) and whose most extreme saturated state was sx (if hx): d if it counts (as
+   *  counts() says, or for red from that saturated state, th or more from v), else 0 and
+   *  pending. A new phase begins at v. A one-frame state that was no saturated red at the end of
+   *  a saturated plateau (a pink frame after red 100, 0, 0) hid the plateau from the fall, and a
+   *  red strobe so drawn read 0.5/2.5 a second (an independent review, round 2, 2026-12-10). */
+  function judge(q, i, d, from, fs, hx, sx, v, s) {
+    var c = counts(q, from, fs, v, s) || (q.red && hx && Math.abs(sx - v) >= q.th);
+    q.hx[i] = s; q.sx[i] = v;
+    if (c) { q.pend[i] = 0; return d; }
+    q.pend[i] = 1; q.pv[i] = from; q.ps[i] = fs; q.phx[i] = hx; q.psx[i] = sx;
     return 0;
   }
-  /** Signal i carried further to its new extreme v (s) in direction d: a pending transition
-   *  counts the first time it counts from the state it left to v. Judged only on the frame that
-   *  reached th, a crossfade frame that was no saturated red on the way to a saturated one lost
-   *  the transition, and a red strobe with one such frame on each rise read 2.5 flashes a second
-   *  where a hard cut read 5 (an independent review, 2026-12-10); a fall of light through a state
-   *  of 0.85 to 0.5 so too. */
-  function further(q, i, d, v, s) {
-    q.ext[i] = v; q.xs[i] = s;
-    if (!q.pend[i] || !counts(q, q.pv[i], q.ps[i], v, s)) return 0;
+  /** A frame v (s) of signal i within its phase of direction d (no reversal): the extreme and
+   *  the saturated extreme carried, and a pending transition judged again: for light when the
+   *  extreme reaches a state it counts with (a fall of light through 0.85 to 0.5); for red on
+   *  any frame that is a saturated red th or more from the state left, or th or more from that
+   *  phase's saturated extreme. Judged only on the frame that reached th, a crossfade frame that
+   *  was no saturated red lost the rise (a red strobe read 2.5 where a hard cut read 5; round 1),
+   *  and judged only on new extremes, a one-frame pink peak (140, 70, 70) over a saturated
+   *  plateau (100, 0, 0) hid the whole strobe, 0/0 a second (round 2). */
+  function carry(q, i, d, v, s) {
+    if (d === 1 ? v > q.ext[i] : v < q.ext[i]) { q.ext[i] = v; q.xs[i] = s; }
+    if (s && (!q.hx[i] || (d === 1 ? v > q.sx[i] : v < q.sx[i]))) { q.hx[i] = 1; q.sx[i] = v; }
+    if (!q.pend[i]) return 0;
+    var th = q.th, c = q.red
+      ? ((s || q.ps[i]) && Math.abs(v - q.pv[i]) >= th) || (q.phx[i] && Math.abs(v - q.psx[i]) >= th)
+      : counts(q, q.pv[i], q.ps[i], v, s);
+    if (!c) return 0;
     q.pend[i] = 0;
     return d;
   }
   /** One step of signal i at value v (s: 1 where the state is a saturated red): +1 a counted
    *  rise, -1 a counted fall, 0 none (counts() says which transitions count). */
   function swing(q, i, v, s) {
-    var d = q.dir[i], th = q.th, from = 0, fs = 0;
+    var d = q.dir[i], th = q.th, from = 0, fs = 0, hx = 0, sx = 0;
     if (d === 0) {
       if (v < q.lo[i]) { q.lo[i] = v; q.los[i] = s; }
       if (v > q.hi[i]) { q.hi[i] = v; q.his[i] = s; }
+      if (s) {
+        if (!q.hx[i] || v > q.sx[i]) q.sx[i] = v;
+        if (!q.hx[i] || v < q.psx[i]) q.psx[i] = v;
+        q.hx[i] = 1;
+      }
       if (q.hi[i] - q.lo[i] < th) return 0;
-      q.ext[i] = v; q.xs[i] = s;
-      if (v >= q.hi[i]) { q.dir[i] = 1; return judge(q, i, 1, q.lo[i], q.los[i], v, s); }
+      q.ext[i] = v; q.xs[i] = s; hx = q.hx[i];
+      if (v >= q.hi[i]) { q.dir[i] = 1; return judge(q, i, 1, q.lo[i], q.los[i], hx, q.psx[i], v, s); }
       q.dir[i] = -1;
-      return judge(q, i, -1, q.hi[i], q.his[i], v, s);
+      return judge(q, i, -1, q.hi[i], q.his[i], hx, q.sx[i], v, s);
     }
-    if (d === 1) {
-      if (v > q.ext[i]) return further(q, i, 1, v, s);
-      if (q.ext[i] - v < th) return 0;
-      from = q.ext[i]; fs = q.xs[i];
-      q.dir[i] = -1; q.ext[i] = v; q.xs[i] = s;
-      return judge(q, i, -1, from, fs, v, s);
+    if (d === 1 ? v > q.ext[i] || q.ext[i] - v < th : v < q.ext[i] || v - q.ext[i] < th) {
+      return carry(q, i, d, v, s);
     }
-    if (v < q.ext[i]) return further(q, i, -1, v, s);
-    if (v - q.ext[i] < th) return 0;
-    from = q.ext[i]; fs = q.xs[i];
-    q.dir[i] = 1; q.ext[i] = v; q.xs[i] = s;
-    return judge(q, i, 1, from, fs, v, s);
+    from = q.ext[i]; fs = q.xs[i]; hx = q.hx[i]; sx = q.sx[i];
+    q.dir[i] = -d; q.ext[i] = v; q.xs[i] = s;
+    return judge(q, i, -d, from, fs, hx, sx, v, s);
   }
 
   /** The flash meter of one picture. layout() says the grid a renderer reads, feed() takes it.
@@ -281,12 +300,21 @@
       var s = gw + 1, k = 0, C = q.cells, V = q.red ? redV : lum, th = C.th;
       for (k = 0; k < gw * gh; k++) {
         // Most signals of most frames only pass their extreme or stay within th of it: swing()'s
-        // own first steps, taken here without asking it (it answers 0 to both). A signal with a
-        // transition pending is asked whenever it passes its extreme (further()).
+        // own first steps (carry() with nothing pending), taken here without asking it: a new
+        // extreme, or a frame within th of it, each carrying a saturated extreme (sx). A signal
+        // with a transition pending is asked.
         var v = V[k], d = C.dir[k], e = C.ext[k], sat = q.red ? redS[k] : 0;
-        var beyond = d !== 0 && (d === 1 ? v > e : v < e);
-        if (beyond) { if (!C.pend[k]) { C.ext[k] = v; C.xs[k] = sat; continue; } }
-        else if (d === 1 ? e - v < th : d === -1 && v - e < th) continue;
+        if (d !== 0 && !C.pend[k]) {
+          if (d === 1 ? v > e : v < e) {
+            C.ext[k] = v; C.xs[k] = sat;
+            if (sat) { C.hx[k] = 1; C.sx[k] = v; }
+            continue;
+          }
+          if (d === 1 ? e - v < th : v - e < th) {
+            if (sat && (!C.hx[k] || (d === 1 ? v > C.sx[k] : v < C.sx[k]))) { C.hx[k] = 1; C.sx[k] = v; }
+            continue;
+          }
+        } // swing()'s first steps, inline
         var sw = swing(C, k, v, sat);
         if (sw > 0) { q.up[k] = t; q.last = t; } else if (sw < 0) { q.dn[k] = t; q.last = t; }
       }
@@ -303,10 +331,16 @@
       var most = 0, mostS = 0, F = q.fields, FV = q.red ? fieldR : fieldL;
       for (var wy = 0, w = 0; wy < ny; wy++) {
         for (var wx = 0; wx < nx; wx++, w++) {
-          var fv = FV[w], fd = F.dir[w], fe = F.ext[w], fs = q.red ? fieldS[w] : 0, still = true;
-          var past = fd !== 0 && (fd === 1 ? fv > fe : fv < fe);
-          if (past && !F.pend[w]) { F.ext[w] = fv; F.xs[w] = fs; }
-          else still = !past && (fd === 1 ? fe - fv < th : fd === -1 && fv - fe < th);
+          var fv = FV[w], fd = F.dir[w], fe = F.ext[w], fs = q.red ? fieldS[w] : 0, still = false;
+          if (fd !== 0 && !F.pend[w]) {
+            if (fd === 1 ? fv > fe : fv < fe) {
+              F.ext[w] = fv; F.xs[w] = fs; still = true;
+              if (fs) { F.hx[w] = 1; F.sx[w] = fv; }
+            } else if (fd === 1 ? fe - fv < th : fv - fe < th) {
+              still = true;
+              if (fs && (!F.hx[w] || (fd === 1 ? fv > F.sx[w] : fv < F.sx[w]))) { F.hx[w] = 1; F.sx[w] = fv; }
+            }
+          } // swing()'s first steps, inline
           if (!still && swing(F, w, fv, fs)) {
             q.wT[w * KEEP + q.wAt[w]] = t; q.wAt[w] = (q.wAt[w] + 1) % KEEP; q.ring = t;
           }
