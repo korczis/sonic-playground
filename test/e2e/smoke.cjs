@@ -1588,8 +1588,9 @@ async function shot(page, name) {
       };
       requestAnimationFrame(tick);
     }));
-    check(cut.g0 > 0.99 && cut.gain <= 0.36 && cut.depth < 0.1 && !cut.blind && cut.missed >= 1,
-      `visualiser (flash governor): a frame the eye could not read cuts at once, as the limit does (gain `
+    // To the red floor (0.27): an unread frame's red is unknown (pure red at 0.35 reads 32 of 20).
+    check(cut.g0 > 0.99 && Math.abs(cut.gain - 0.27) < 1e-6 && cut.depth < 0.1 && !cut.blind && cut.missed >= 1,
+      `visualiser (flash governor): a frame the eye could not read cuts at once to the red floor 0.27 (gain `
       + `${cut.g0.toFixed(2)} -> ${cut.gain.toFixed(2)}, depth ${cut.depth.toFixed(2)} after ${cut.ms.toFixed(0)} ms; `
       + `blind ${cut.blind}, ${cut.missed} unread)`);
     await page.evaluate(() => { window.__vizEyeSlots = 1; window.__vizEyeLag = 0.67; });
@@ -3396,6 +3397,114 @@ async function shot(page, name) {
     `visualiser map: the governor cuts on red flashes alone (depth ${rf.red.depth.toFixed(2)}) to the red floor and `
       + `holds it (least gain ${rf.red.least.toFixed(3)}, last ${rf.red.gain.toFixed(3)}, 0.27); on light alone to `
       + `${rf.grey.least.toFixed(3)} (0.35)`);
+    // The meter's transitions judged as far as they go, the blind cut to the red floor, the
+    // governor in a closed loop and its wary margin for red (an independent review of 2bc077c7,
+    // 2026-12-10), on the clock of this run:
+    //   fade    a red strobe over grey 60 with one crossfade frame (102, 42, 42: (R-G-B)x320 28,
+    //           over the swing, R/(R+G+B) 0.74, no saturated red) on each rise to 200, 0, 0, 4.62
+    //           a second: judged on the crossfade frame alone the rise never counted (red 0.5/2.5,
+    //           ungoverned at gain 1); judged as the rise goes on, 5/5 and the red floor 0.27;
+    //   fall    light rising from 0.5 (byte 188) to 1 and falling through 0.85 (byte 237, a state
+    //           not dark) to 0.5, 5 a second: the fall counts when it reaches 0.5 (light 5.5/5.5,
+    //           0.5/3 before);
+    //   blind   a picture laid out and never read, and one frame the eye could not read: the gain
+    //           at the red floor (0.27; 0.35 lets pure red read 32 of 20);
+    //   loop    pure red and black at 5 Hz drawn at the gain the governor hands out (the output
+    //           gain a renderer applies to its bytes), 4 s, then 12.5 s of black, past the 10 s it
+    //           stays wary, then grey and black: once cut, every red frame drawn stays under 20 of
+    //           (R-G-B)x320 (19.0 at the red floor, 32 at 0.35), and with the wary spell over the
+    //           floor is 0.35 again;
+    //   margin  bytes 119, 31, 31 against black at gain 0.6 read 15.99 of 20: under the wary
+    //           margin of 0.8 of the swing (16), so wary the gain came back to 0.66, where they read
+    //           20.5 and flash; at 0.75 of it (15) the margin holds them.
+    const h = await page.evaluate(() => {
+      const base = { bass: 0.5, mid: 0.4, high: 0.3, level: 0.4, flux: 0.2, energy: 0.4, chroma: new Float32Array(12),
+        pitch: 0, key: 0, minor: 0, keyStrength: 0.9, flatness: 0.05, centroid: 0.4, rolloff: 0.5, loudness: 0.5,
+        width: 0.2, balance: 0.4, dynamics: 0.5, bpm: 120, phase: 0, bar: 0, beat: false, kick: 0, section: 0, change: 0 };
+      const P = { react: 1, hue: 0 };
+      const LIN = (b) => { const v = b / 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+      const redOf = (c) => Math.max(0, LIN(c[0]) - LIN(c[1]) - LIN(c[2])) * 320;
+      const probe = window.SonicVizMap.create();
+      const [gw, gh] = probe.meter.layout(1024, 768);
+      const solid = (rgb) => {
+        const a = new Uint8Array(gw * gh * 4);
+        for (let k = 0; k < gw * gh; k++) a.set([rgb[0], rgb[1], rgb[2], 255], k * 4);
+        return a;
+      };
+      const dark = solid([0, 0, 0]);
+      // A mapper fed frame by frame on its own clock: pick(i) the colour of frame i (null for black),
+      // each colour drawn at the gain the mapper last handed out when `closed` (a renderer's output
+      // gain), as it is when not.
+      const drive = (m, seconds, pick, closed, state) => {
+        for (let i = 0; i < seconds * 60; i++) {
+          const t = (state.t += 1 / 60), c = pick(i);
+          const g = closed ? state.gain : 1;
+          const drawn = c ? c.map((v) => Math.round(v * g)) : null;
+          if (state.feed !== false) m.meter.feed(drawn ? solid(drawn) : dark, t);
+          if (state.miss && i === state.miss) m.meter.miss(t);
+          const x = m.frame(Object.assign({}, base, { t, dt: 1 / 60 }), P);
+          if (state.each) state.each(drawn, x, t);
+          state.gain = x.gain; state.least = Math.min(state.least, x.gain);
+        }
+        return state;
+      };
+      const fresh = () => { const m = window.SonicVizMap.create(); m.meter.layout(1024, 768); return m; };
+      const read = (m) => {
+        const r = m.meter.reading;
+        return { red: [r.peakRedConcurrent, r.peakRedField], light: [r.peakConcurrent, r.peakField] };
+      };
+      // A: a red strobe over dark grey, one crossfade frame on each rise, 4.62 Hz (13 frames).
+      const fadeM = fresh(), fade = drive(fadeM, 3, (i) => (i % 13 < 5 ? [60, 60, 60] : i % 13 === 5 ? [102, 42, 42] : [200, 0, 0]),
+        false, { t: 0, gain: 1, least: 1 });
+      // B: light falling through a state of 0.85 (byte 237) to 0.5 (byte 188), 5 Hz.
+      const fallM = fresh(), fall = drive(fallM, 3, (i) => (i % 12 < 6 ? [188, 188, 188] : i % 12 < 11 ? [255, 255, 255] : [237, 237, 237]),
+        false, { t: 0, gain: 1, least: 1 });
+      // C: blind (laid out, never fed) and an unread frame.
+      const blind = drive(fresh(), 1, () => null, false, { t: 0, gain: 1, least: 1, feed: false });
+      const missedM = fresh();
+      const missed = drive(missedM, 1.5, () => [120, 120, 120], false, { t: 0, gain: 1, least: 1, miss: 60 });
+      // D: closed loop: red and black at 5 Hz for 4 s, black 12.5 s, then grey and black for 2 s.
+      const loopM = fresh(), st = { t: 0, gain: 1, least: 1, cut: -1, most: 0 };
+      st.each = (drawn, x, t) => {
+        if (st.cut < 0 && x.gain < 0.5) st.cut = t;
+        else if (st.cut >= 0 && drawn) st.most = Math.max(st.most, redOf(drawn));
+      };
+      drive(loopM, 4, (i) => (i % 12 < 6 ? null : [255, 0, 0]), true, st);
+      const held = st.least, mostRed = st.most;
+      st.each = null;
+      drive(loopM, 12.5, () => null, true, st);
+      const back = st.gain; st.least = 1;
+      drive(loopM, 2, (i) => (i % 12 < 6 ? null : [150, 150, 150]), true, st);
+      // E: the wary margin: bytes 119, 31, 31 at gain 0.6 against black.
+      const margin = (g) => {
+        const m = fresh().meter, on = solid([119, 31, 31].map((v) => Math.round(v * g)));
+        for (let i = 0; i < 90; i++) m.feed(i % 12 < 6 ? dark : on, (i + 1) / 60);
+        return { low: m.reading.low, nRed: m.reading.nRed };
+      };
+      return { fade: Object.assign(read(fadeM), { least: fade.least }), fall: Object.assign(read(fallM), { least: fall.least }),
+        blind: blind.gain, missed: missed.least, loop: { cut: st.cut, held, mostRed, back, grey: st.least },
+        margin: { at: margin(0.6), above: margin(0.66) } };
+    });
+    check(Math.min(...h.fade.red) >= 4 && Math.abs(h.fade.least - 0.27) < 1e-6,
+      `visualiser map: a red strobe with a crossfade frame that is no saturated red on each rise reads `
+      + `${h.fade.red.join('/')} red flashes a second (concurrent/field, 4.62 drawn) and is governed to the red floor `
+      + `(least gain ${h.fade.least.toFixed(3)}, 0.27)`);
+    check(Math.min(...h.fall.light) >= 4,
+      `visualiser map: light falling through a state that is not dark (0.85) to 0.5 counts the fall `
+      + `(${h.fall.light.join('/')} flashes a second, concurrent/field, 5 drawn)`);
+    check(Math.abs(h.blind - 0.27) < 1e-6 && Math.abs(h.missed - 0.27) < 1e-6,
+      `visualiser map: a blind meter and an unread frame cut the gain to the red floor (blind ${h.blind.toFixed(3)}, `
+      + `unread ${h.missed.toFixed(3)}, 0.27: pure red at 0.35 reads 32 of 20)`);
+    check(h.loop.cut > 0 && h.loop.cut < 1.5 && h.loop.mostRed < 20 && h.loop.back > 0.99
+      && Math.abs(h.loop.grey - 0.35) < 1e-6,
+    `visualiser map: a pure red strobe drawn at the governor's gain is cut ${h.loop.cut.toFixed(2)} s in and `
+      + `every red frame drawn after it reads under 20 of (R-G-B)x320 (most ${h.loop.mostRed.toFixed(1)}); 12.5 s `
+      + `later the gain is back (${h.loop.back.toFixed(2)}) and a grey strobe cuts to ${h.loop.grey.toFixed(3)}, the `
+      + `floor 0.35 again once no longer wary`);
+    check(h.margin.at.low >= 6 && h.margin.above.nRed >= 6,
+      `visualiser map: wary, a red picture dimmed under the red swing that would flash 10% brighter is held `
+      + `(bytes 119/31/31 at gain 0.6: ${h.margin.at.low} transitions a second at the wary margin; at 0.66 `
+      + `${h.margin.above.nRed} at the red swing)`);
     check(g.fired === 1, `visualiser map: a big event is latched for a quarter beat (${g.fired} fired from 5 frames of beat)`);
     check(g.s0.variant !== g.s1.variant && g.s1.prevVariant === g.s0.variant && g.s1.morph < 0.05 && g.s1later.morph > 0.95 && g.s1later.variant === g.s1.variant,
       `visualiser map: a new section draws a new variant once, crossfaded (${g.s0.variant.toFixed(2)} -> ${g.s1.variant.toFixed(2)}, morph ${g.s1.morph.toFixed(2)} -> ${g.s1later.morph.toFixed(2)})`);
@@ -7429,6 +7538,73 @@ async function shot(page, name) {
       `visualiser (snare): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
   }
+  // The flash meter's prunes (static/js/viz-map.js count()) skip work only where its result is
+  // known: held here, in Node, to the same meter unpruned (no skip of a red reading, the sums of
+  // recent swings every frame, every signal stepped by swing() itself), reading for reading, on
+  // 6000 frames at 60, 44 and 30 fps of grey, red, part red, cool and noisy pictures, a crossfade
+  // red strobe, light falling through a state not dark, and one red frame then black (a window's
+  // concurrent sign comes up to 50 ms after the cell transitions that make it, and a skip timed
+  // from those transitions alone lost it; an independent review, 2026-12-10).
+  function prunedSame(src, vmod) {
+    // The unpruned meter: no skip of a red reading, the sums of recent swings every frame, and every
+    // signal stepped by swing() itself (no inline step of count()). Matched loosely, so a changed
+    // prune is cut too and its difference shows; a cut that matches nothing fails the check.
+    const cuts = [
+      [/if \(!anyRed && q\.rest && [^\n]*\{/, 'if (false) {'],
+      [/var swung = [^\n]*;/, 'var swung = true;'],
+      [/if \(beyond\) [^\n]*\n\s*else if \(d === 1 \? e - v < th[^\n]*continue;/, ''],
+      [/if \(past[^\n]*\n\s*else still = [^\n]*;/, 'still = false;'],
+    ];
+    const lost = cuts.filter(([a]) => !a.test(src)).map(([a]) => String(a));
+    const load = (text) => {
+      const w = { matchMedia: () => ({ matches: false }) };
+      vmod.runInNewContext(text, { window: w, performance: { now: () => 0 }, Math, Float32Array, Float64Array,
+        Int8Array, Uint8Array, Int32Array });
+      return w.SonicVizMap;
+    };
+    const full = cuts.reduce((s, [a, b]) => s.replace(a, b), src);
+    const A = load(src).create().meter, B = load(full).create().meter;
+    const [gw, gh] = A.layout(1024, 768); B.layout(1024, 768);
+    // A seeded generator: the same 6000 frames every run.
+    let seed = 7;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    const frame = new Uint8Array(gw * gh * 4);
+    const paint = (fn) => { for (let k = 0; k < gw * gh; k++) frame.set(fn(k % gw, Math.floor(k / gw)), k * 4); return frame; };
+    // Each scene a colour for cell (x, y) at frame i of it.
+    const scenes = [
+      (i) => paint(() => (i % 12 < 6 ? [40, 40, 40, 255] : [200, 200, 200, 255])),
+      (i) => paint(() => (i % 12 < 6 ? [0, 0, 0, 255] : [150, 0, 0, 255])),
+      (i) => paint((x) => (x < gw / 2 && i % 10 >= 5 ? [180, 20, 20, 255] : [30, 30, 30, 255])),
+      (i) => paint((x, y) => [20, 60 + ((x + y + i) % 9) * 15, 160 + (i % 7) * 10, 255]),
+      (i) => paint(() => (i % 13 < 5 ? [60, 60, 60, 255] : i % 13 === 5 ? [102, 42, 42, 255] : [200, 0, 0, 255])),
+      (i) => paint(() => (i % 12 < 6 ? [188, 188, 188, 255] : i % 12 < 11 ? [255, 255, 255, 255] : [237, 237, 237, 255])),
+      (i) => paint(() => (i === 0 ? [150, 0, 0, 255] : [0, 0, 0, 255])),
+      () => paint(() => [Math.floor(rnd() * 256), Math.floor(rnd() * 120), Math.floor(rnd() * 120), 255]),
+    ];
+    const keys = ['field', 'concurrent', 'redField', 'redConcurrent', 'n', 'nRed', 'low'];
+    let t = 0, frames = 0, diff = null;
+    while (frames < 6000 && !diff) {
+      const scene = scenes[Math.floor(rnd() * scenes.length)], length = 20 + Math.floor(rnd() * 200);
+      // The step of a 60, 44 or 30 fps picture.
+      const dt = [1 / 60, 1 / 44, 1 / 30][Math.floor(rnd() * 3)];
+      for (let i = 0; i < length && frames < 6000; i++, frames++) {
+        t += dt;
+        const px = scene(i);
+        A.feed(px, t); B.feed(px, t);
+        const k = keys.find((key) => A.reading[key] !== B.reading[key]);
+        if (k) { diff = { frame: frames, t: +t.toFixed(3), key: k, pruned: A.reading[k], unpruned: B.reading[k] }; break; }
+      }
+    }
+    return { lost, frames, diff };
+  }
+  if (part('viz flashes')) {
+    const same = prunedSame(fs.readFileSync(path.join(__dirname, '..', '..', 'static', 'js', 'viz-map.js'), 'utf8'),
+      require('node:vm'));
+    check(!same.lost.length && same.frames === 6000 && !same.diff,
+      `visualiser (flash meter): pruned, it reads as the unpruned meter on every frame (${same.frames} of 6000 frames`
+      + `${same.diff ? `; frame ${same.diff.frame} at ${same.diff.t} s reads ${same.diff.key} ${same.diff.pruned}, `
+        + `unpruned ${same.diff.unpruned}` : ''}${same.lost.length ? `; no prune matches ${same.lost.join(', ')}` : ''})`);
+  }
   if (part('viz flashes')) {
     const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
     await context.grantPermissions(['microphone']);
@@ -7659,6 +7835,10 @@ async function shot(page, name) {
       };
       // Each signal's counted rises and falls: of light, hysteresis 0.1, the darker state below
       // 0.8; of red (Sat, each sample's saturation), hysteresis 20/320, either state saturated.
+      // A transition that reached the hysteresis and did not count is pending (pend, from the
+      // state pv, saturated ps): it counts on the first later frame that carries the extreme
+      // further to a state it counts with (a crossfade frame that is no saturated red on the way
+      // to one; light falling through 0.85 to 0.5), as the page's meter counts it.
       const swings = (L, F, N, Sat) => {
         const th = Sat ? 20 / 320 : 0.1;
         const ok = (a, as, b, bs) => ((Sat ? as || bs : Math.min(a, b) < 0.8) ? 1 : 0);
@@ -7666,6 +7846,19 @@ async function shot(page, name) {
         const dir = new Int8Array(N), ext = new Float32Array(N);
         const lo = new Float32Array(N).fill(9), hi = new Float32Array(N).fill(-9);
         const xs = new Uint8Array(N), los = new Uint8Array(N), his = new Uint8Array(N);
+        const pend = new Uint8Array(N), pv = new Float32Array(N), ps = new Uint8Array(N);
+        // The transition of signal i from (a, as) to (v, s): 1 if it counts, else 0 and pending.
+        const judge = (i, a, as, v, s) => {
+          pend[i] = ok(a, as, v, s) ? 0 : 1; pv[i] = a; ps[i] = as;
+          return 1 - pend[i];
+        };
+        // Signal i carried further to v (s): 1 where its pending transition now counts.
+        const further = (i, v, s) => {
+          ext[i] = v; xs[i] = s;
+          if (!pend[i] || !ok(pv[i], ps[i], v, s)) return 0;
+          pend[i] = 0;
+          return 1;
+        };
         for (let f = 0; f < F; f++) {
           for (let i = 0; i < N; i++) {
             const v = L[f * N + i], s = Sat ? Sat[f * N + i] : 0;
@@ -7674,16 +7867,16 @@ async function shot(page, name) {
               if (v > hi[i]) { hi[i] = v; his[i] = s; }
               if (hi[i] - lo[i] < th) continue;
               ext[i] = v; xs[i] = s;
-              if (v >= hi[i]) { dir[i] = 1; up[f * N + i] = ok(lo[i], los[i], v, s); }
-              else { dir[i] = -1; dn[f * N + i] = ok(hi[i], his[i], v, s); }
+              if (v >= hi[i]) { dir[i] = 1; up[f * N + i] = judge(i, lo[i], los[i], v, s); }
+              else { dir[i] = -1; dn[f * N + i] = judge(i, hi[i], his[i], v, s); }
             } else if (dir[i] === 1) {
-              if (v > ext[i]) { ext[i] = v; xs[i] = s; }
+              if (v > ext[i]) up[f * N + i] = further(i, v, s);
               else if (ext[i] - v >= th) {
-                dn[f * N + i] = ok(ext[i], xs[i], v, s); dir[i] = -1; ext[i] = v; xs[i] = s;
+                dn[f * N + i] = judge(i, ext[i], xs[i], v, s); dir[i] = -1; ext[i] = v; xs[i] = s;
               }
-            } else if (v < ext[i]) { ext[i] = v; xs[i] = s; }
+            } else if (v < ext[i]) dn[f * N + i] = further(i, v, s);
             else if (v - ext[i] >= th) {
-              up[f * N + i] = ok(ext[i], xs[i], v, s); dir[i] = 1; ext[i] = v; xs[i] = s;
+              up[f * N + i] = judge(i, ext[i], xs[i], v, s); dir[i] = 1; ext[i] = v; xs[i] = s;
             }
           }
         }
@@ -7793,7 +7986,15 @@ async function shot(page, name) {
     //   red      byte 150 red and black in turn every 0.1 s: 5 red flashes a second (WCAG 2.3.1's
     //            red threshold: (R-G-B)x320 98 against 20, R/(R+G+B) 1), and no general flash
     //            (its luminance 0.065 swings under 0.1): the governor must cut on red alone;
-    //   redGrey  the same picture in grey (byte 150 each): general flashes, no red one.
+    //   redGrey  the same picture in grey (byte 150 each): general flashes, no red one;
+    //   redFade  grey 60 for 83 ms, a crossfade (102, 42, 42: (R-G-B)x320 28, R/(R+G+B) 0.74, no
+    //            saturated red) for 33 ms, then 200, 0, 0 for 100 ms: 4.62 red flashes a second,
+    //            each rise reaching the red swing on its crossfade and counting only when it
+    //            reaches the saturated red (judged on the crossfade alone, 0.5/2.5 and ungoverned);
+    //   fade     light 0.5 (byte 188) for 100 ms, 1 for 67 ms, 0.85 (byte 237, not dark) for 33 ms:
+    //            5 flashes a second, each fall counting only when it reaches 0.5.
+    // The red fixtures are drawn at window.__gain, the gain of the governor reading them (a
+    // renderer's output gain on its bytes): a closed loop, 1 where no governor reads.
     // The page's meter reads each through its eye both ways it is fed: a 2D canvas uploaded (a p5
     // picture's) and a WebGL drawing buffer blitted (a GPU picture's, eye.drawn()).
     {
@@ -7810,6 +8011,15 @@ async function shot(page, name) {
           plain.data.set([188, 188, 188, 255], i * 4);
         }
         window.__fixture = 'quarter';
+        window.__gain = 1;
+        // The red drawn once the governor has cut (window.__cut): its most (R-G-B)x320.
+        window.__redMost = 0;
+        const lin = (b) => (b / 255 <= 0.04045 ? b / 255 / 12.92 : Math.pow((b / 255 + 0.055) / 1.055, 2.4));
+        const paint = (rgb) => {
+          const c = rgb.map((v) => Math.round(v * window.__gain));
+          if (window.__cut) window.__redMost = Math.max(window.__redMost, Math.max(0, lin(c[0]) - lin(c[1]) - lin(c[2])) * 320);
+          g.fillStyle = `rgb(${c[0]}, ${c[1]}, ${c[2]})`; g.fillRect(0, 0, 1024, 768);
+        };
         const draw = (now) => {
           const on = Math.floor(now / 200) % 2;
           const kind = window.__fixture;
@@ -7826,8 +8036,16 @@ async function shot(page, name) {
             g.putImageData(on ? dither : plain, 0, 0);
           } else if (kind === 'strobe' && Math.floor(now / 100) % 2) {
             g.fillStyle = '#fff'; g.fillRect(0, 0, 1024, 768);
-          } else if ((kind === 'red' || kind === 'redGrey') && Math.floor(now / 100) % 2) {
-            g.fillStyle = kind === 'red' ? 'rgb(150, 0, 0)' : 'rgb(150, 150, 150)'; g.fillRect(0, 0, 1024, 768);
+          } else if (kind === 'red' && Math.floor(now / 100) % 2) {
+            paint([150, 0, 0]);
+          } else if (kind === 'redGrey' && Math.floor(now / 100) % 2) {
+            g.fillStyle = 'rgb(150, 150, 150)'; g.fillRect(0, 0, 1024, 768);
+          } else if (kind === 'redFade') {
+            const ph = now % (1000 / 4.62);
+            paint(ph < 83 ? [60, 60, 60] : ph < 116 ? [102, 42, 42] : [200, 0, 0]);
+          } else if (kind === 'fade') {
+            const ph = now % 200, v = ph < 100 ? 188 : ph < 167 ? 255 : 237;
+            g.fillStyle = `rgb(${v}, ${v}, ${v})`; g.fillRect(0, 0, 1024, 768);
           }
           requestAnimationFrame(draw);
         };
@@ -7853,7 +8071,7 @@ async function shot(page, name) {
       // The red fixture and its grey twin, 1.2 s each (a whole second of 5 flashes in it), judged
       // on the frames each window read (a 0.1 s phase asks for frames closer than it).
       const reds = {};
-      for (const kind of ['red', 'redGrey']) {
+      for (const kind of ['red', 'redGrey', 'redFade', 'fade']) {
         await page.evaluate((k) => { window.__fixture = k; }, kind);
         await page.waitForTimeout(300);
         reds[kind] = await page.evaluate(fieldFlashes, { sel: '#flash-fixture', ms: 1200, red: true });
@@ -7866,6 +8084,14 @@ async function shot(page, name) {
           + `${rr.red.concurrent}/${rr.red.field} a second (5 drawn; general ${rr.wcag.concurrent}/${rr.wcag.field}); the same `
           + `picture in grey reads none (${rg.red.concurrent}/${rg.red.field}; general ${rg.wcag.concurrent}/${rg.wcag.field}; `
           + `${rr.frames} and ${rg.frames} frames)` });
+      // Each transition judged as far as it goes: the crossfade's rise counts at the saturated red,
+      // the fade's fall at 0.5 (judged on the frame that reached the swing, 0.5/2.5 a second each).
+      const rf = reds.redFade, fd = reds.fade;
+      await judgeAtRate(null, { fps: Math.min(rf.frames, fd.frames) / 1.2,
+        ok: Math.min(rf.red.concurrent, rf.red.field) >= 3.5 && Math.min(fd.wcag.concurrent, fd.wcag.field) >= 4,
+        said: `visualiser (flash reader): a red strobe whose rises cross the red swing on a crossfade that is no saturated `
+          + `red reads ${rf.red.concurrent}/${rf.red.field} red flashes a second (4.62 drawn), and light falling through 0.85 `
+          + `to 0.5 ${fd.wcag.concurrent}/${fd.wcag.field} (5 drawn; ${rf.frames} and ${fd.frames} frames)` });
       const meters = await page.evaluate(() => new Promise((done) => {
         const fixture = document.getElementById('flash-fixture');
         const gl = document.createElement('canvas').getContext('webgl2');
@@ -7898,6 +8124,7 @@ async function shot(page, name) {
         // are none (run 46918511915). At most 3 s: an eye that never reads fails the check.
         const run = (kind, lit, dark, then) => {
           window.__fixture = kind;
+          window.__gain = 1; window.__cut = false; window.__redMost = 0;
           const spare = [window.SonicVizMap.create().meter, window.SonicVizMap.create().meter];
           const from = performance.now();
           spare.forEach((m) => m.layout(1024, 768));
@@ -7926,10 +8153,16 @@ async function shot(page, name) {
             bytes.feed(Math.floor(now / 200) % 2 ? lit : dark, now / 1000);
             look.frame(Object.assign({}, base, { t: now / 1000, dt: (now - last) / 1000 }), { react: 1, hue: 0 });
             least = Math.min(least, look.depth()); lowest = Math.min(lowest, look.map.gain);
+            // The red fixtures drawn at the gain of the governor that reads them.
+            if (kind === 'red' || kind === 'redFade') {
+              window.__gain = look.map.gain;
+              window.__cut = window.__cut || look.map.gain <= 0.27 + 1e-9;
+            }
             last = now;
             if (now - t0 < 3000) { requestAnimationFrame(tick); return; }
+            window.__gain = 1;
             const lr = look.meter.reading, br = blit.meter.reading;
-            out[kind] = { look: lr.peakConcurrent, drawn: br.peakConcurrent, gain: lowest,
+            out[kind] = { look: lr.peakConcurrent, drawn: br.peakConcurrent, gain: lowest, redMost: window.__redMost,
               red: [Math.min(lr.peakRedConcurrent, lr.peakRedField), Math.min(br.peakRedConcurrent, br.peakRedField)],
               samples: Math.min(look.meter.reading.samples, blit.meter.reading.samples), frames, least,
               bytes: bytes.reading.peakConcurrent + bytes.reading.peakField };
@@ -7939,10 +8172,10 @@ async function shot(page, name) {
         };
         const grid = (v) => new Uint8Array(64 * 48 * 4).fill(v);
         run('quarter', grid(64), grid(0), () => run('swap', grid(128), grid(188), () => run('strobe', grid(255), grid(0),
-          () => run('red', grid(0), grid(0), () => {
+          () => run('red', grid(0), grid(0), () => run('redFade', grid(0), grid(0), () => {
             eye.drop(); drawn.drop();
             done(out);
-          }))));
+          })))));
       }));
       const q = meters.quarter, sw = meters.swap, st = meters.strobe;
       check(q.bytes === 0,
@@ -7972,6 +8205,17 @@ async function shot(page, name) {
           + `2D canvas ${rd.red[0]} and from a WebGL drawing buffer ${rd.red[1]} a second (general ${rd.look}/${rd.drawn}; `
           + `the white strobe red ${st.red.join('/')}), and the governor cuts on them (depth ${rd.least.toFixed(2)}, gain `
           + `${rd.gain.toFixed(3)}, the red floor 0.27; ${rd.samples} of ${rd.frames} frames read)` });
+      // Drawn at the governor's gain (a closed loop), the red once cut stays under the red swing:
+      // the red strobe's and the crossfade strobe's, which the eye reads as red flashes and the
+      // governor cuts to the red floor (judged on the crossfade frame alone, never cut).
+      const rx = meters.redFade;
+      await judgeAtRate(null, { fps: Math.min(rx.samples, rd.samples) / 3,
+        ok: rx.red.every((v) => v >= 3) && Math.abs(rx.gain - 0.27) < 1e-6 && rx.redMost < 20 && rd.redMost < 20,
+        said: `visualiser (flash governor): a red strobe crossing the red swing on a crossfade that is no saturated red `
+          + `reads ${rx.red.join('/')} red flashes a second through the eye and is cut to the red floor (gain `
+          + `${rx.gain.toFixed(3)}); drawn at the governor's gain, every red frame after the cut reads under 20 of `
+          + `(R-G-B)x320 (most ${rx.redMost.toFixed(1)}, the red strobe's ${rd.redMost.toFixed(1)}; ${rx.samples} of `
+          + `${rx.frames} frames read)` });
       check(errors.length === 0, `visualiser (flash reader): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }
@@ -8020,7 +8264,8 @@ async function shot(page, name) {
       const soon = await gov();
       await page.waitForTimeout(1000);
       const lost = await gov();
-      await judgeAtRate(page, { ok: soon.blind && soon.gain <= 0.36 && soon.depth === 0 && lost.gain <= 0.36,
+      // Cut to the red floor (0.27): an unseen picture's red is unknown (pure red at 0.35 reads 32 of 20).
+      await judgeAtRate(page, { ok: soon.blind && Math.abs(soon.gain - 0.27) < 1e-6 && soon.depth === 0 && lost.gain <= 0.36,
         said: `visualiser (flash meter): back from a hidden tab (5 s; the eye's lag ${shown.lag.toFixed(3)} s), a lost `
           + `WebGL context leaves the meter blind and cuts at once (0.5 s on: blind ${soon.blind}, gain `
           + `${soon.gain.toFixed(2)}, depth ${soon.depth.toFixed(2)}; 1.5 s on: gain ${lost.gain.toFixed(2)})` });
