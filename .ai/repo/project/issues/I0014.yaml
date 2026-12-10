@@ -1,0 +1,26 @@
+id: "I0014"
+milestone: the-visualiser-is-safe-and-checked-on-every-device
+title: "The key check hears C major from a cadence, not from a lone triad"
+slug: "key-check-hears-a-cadence"
+priority: "p2"
+profile: "implementation"
+current_state: "Recorded on 2026-12-10 before any change. Pages run 48568644216 (commit 1a897212), job 'CI / Validate, build and test in a browser', failed `visualiser: the key reads C major, keeps to it (or A minor) through its vi, then F# major (C E G, key Em (0.83), the next class 0.26; C E A, key Em (0.72) ...; C# F G#, key F# (0.78) ...)`. The previous run, b73b225a (48513299115), passed the same check with key C (0.81) and C (0.76). Only static/js/viz-map.js (the flash governor, which does not touch the audio analysis) changed between them, and both CI runs of PR #6 passed the check. With static/js/viz-audio.js's Krumhansl-Schmuckler profiles (KS_MAJOR and KS_MINOR, about line 797) a pure C E G chroma fits C major 0.834 and E minor 0.760; weak 3rd harmonics of E and G (B and D at 0.15) narrow that to 0.841 against 0.797, under the 0.05 lead and 2 s hold that `key()` needs, so a lone C triad is ambiguous between C major and E minor (visualizer-music-grammar: a lone major triad is ambiguous between keys; a cadence is not). The check (test/e2e/smoke.cjs, about lines 3110-3175) plays a lone C triad for 5 s, then A minor, then F# major, B major and C# major, and judges the key at the end of each."
+objective: "test/e2e/smoke.cjs's harmony check establishes C major musically, by a I-IV-V-I cadence (C, F, G, C) before the judged C reading, keeps its A minor (vi) and F# major parts and claims, its 0.6 strength bar and the key estimator as they are, and reports the margin of the key over its nearest rival."
+why: "A check that judges a key the music does not establish fails unrelated commits (1a897212 on 2026-12-10) and blocks production; rerunning it until green would hide a real estimator regression."
+scope:
+  - "test/e2e/smoke.cjs"
+  - "static/js/viz-audio.js"
+  - "test/test_ci_budget.py"
+  - ".ai/repo/project/issues/I0014.yaml"
+  - ".ai/repo/knowledge/curated/visualizer-music-grammar.md"
+depends_on: []
+acceptance_criteria:
+  - "The margin of C major over its nearest rival at the judged C reading is measured locally (at least 5 runs at SMOKE_FPS 60 and 30) before and after the change and written into this record."
+  - "After the cadence the margin is clearly above 0.05 in every local run; the key estimator, the 0.05 lead, the 2 s hold and the 0.6 strength bar are unchanged."
+  - "With KS_MAJOR and KS_MINOR swapped (not committed) the check fails."
+  - "test/test_ci_budget.py, test/test_smoke_judging.py, test/test_smoke_rates.py and scripts/coverage.mjs pass."
+validation:
+  - "bash scripts/verify.sh"
+evidence_required:
+  - "verified"
+created_at: "2026-12-10"
