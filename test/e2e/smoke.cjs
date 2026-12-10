@@ -8867,7 +8867,7 @@ async function shot(page, name) {
           done({ gains, s: t / 1000, fps: (frame() - f0) / (t / 1000), shown: window.SonicVisualizer.shown() });
         }, 100);
       }), 8000);
-      // A blind meter's cut (gain 0.35, depth 0) is the fail-closed answer to no reading, not a
+      // A blind meter's cut (gain 0.27, depth 0) is the fail-closed answer to no reading, not a
       // hold for flashes: it is left out of the share, and a mode blind for most of the window is
       // unread, never a pass; unread at a rule rate (30 fps or more) fails (sonic-playground-36,
       // 2026-12-02: reef drew at 3 fps on CI and sat at the blind floor for its whole window).
