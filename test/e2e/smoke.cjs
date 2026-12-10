@@ -342,6 +342,9 @@ function useFont(family) {
 // passing at 60 fps and failing at 44, 15 or 4 is a time constant counted in frames. SMOKE_ANGLE
 // =<backend> (swiftshader, metal, gl) chooses the WebGL engine instead of the platform's default.
 const FPS = Number(process.env.SMOKE_FPS) || 0;
+// SMOKE_CPU=<n>: every page's main thread runs n times slower (Chrome's CPU throttling), as on a
+// slower CI runner: a check that judges a cost in milliseconds passes on a Mac and fails there.
+const CPU = Number(process.env.SMOKE_CPU) || 0;
 // The registry as committed, and the p5 mode most withheld modes open ("safety"): what a check that only
 // needs some offered p5 picture opens, so that it follows the registry when a mode is withheld.
 const VIZ_CONF = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'data', 'visualizer.json'), 'utf8'));
@@ -538,6 +541,7 @@ async function done(browser) {
   for (const n of notices) console.log(`note ${n}`);
   if (skipped.length) console.log(`smoke: SMOKE_ONLY=${process.env.SMOKE_ONLY} skipped ${skipped.length} part(s): a partial run`);
   if (FPS) console.log(`smoke: every page drew at most ${FPS} frames a second (SMOKE_FPS)`);
+  if (CPU > 1) console.log(`smoke: every page ran its main thread ${CPU} times slower (SMOKE_CPU)`);
   console.log(failures.length ? `smoke: ${failures.length} failure(s)` : `smoke: all checks ${skipped.length ? 'run ' : ''}passed`);
   process.exit(failures.length ? 1 : 0);
 }
@@ -1034,6 +1038,15 @@ async function shot(page, name) {
     browser.newContext = async (...a) => {
       const context = await newContext(...a);
       await context.addInitScript(capFrames, FPS);
+      return context;
+    };
+  }
+  if (CPU > 1) {
+    const newContext = browser.newContext.bind(browser);
+    browser.newContext = async (...a) => {
+      const context = await newContext(...a);
+      context.on('page', (page) => context.newCDPSession(page)
+        .then((cdp) => cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU })).catch(() => {}));
       return context;
     };
   }
@@ -3236,17 +3249,55 @@ async function shot(page, name) {
       const w = /** @type {any} */ (window);
       w.__frames = [];
       w.__kicks = new Map();
+      // One window of the analysis's own work, done beside it every frame: a 2048-sample
+      // Blackman window, its Fourier transform and its power, as static/js/viz-audio.js reads each
+      // window between slow frames (between(), fft()). Repeated for at least 0.5 ms a frame (a
+      // timer of the page ticks in 0.1 ms), its time a window, the median over the window as the
+      // analysis's cost is read, is this machine's speed at this moment, in the analysis's own
+      // unit and under the same load. A mean was not: one stall in one frame doubled it.
+      const n = 2048;
+      const win = Float64Array.from({ length: n }, (_, i) => 0.42 - 0.5 * Math.cos(2 * Math.PI * i / n) + 0.08 * Math.cos(4 * Math.PI * i / n));
+      const cos = Float64Array.from({ length: n / 2 }, (_, i) => Math.cos(2 * Math.PI * i / n));
+      const sin = Float64Array.from({ length: n / 2 }, (_, i) => -Math.sin(2 * Math.PI * i / n));
+      const x = Float32Array.from({ length: n }, (_, i) => Math.sin(i * 0.37) * 0.5 + Math.sin(i * 0.011) * 0.3);
+      const re = new Float64Array(n), im = new Float64Array(n), pw = new Float64Array(n / 2);
+      const window1 = () => {
+        let i, j, b, v;
+        for (i = 0; i < n; i++) { re[i] = x[i] * win[i]; im[i] = 0; }
+        for (i = 1, j = 0; i < n; i++) {
+          for (b = n >> 1; j & b; b >>= 1) j ^= b;
+          j ^= b;
+          if (i < j) { v = re[i]; re[i] = re[j]; re[j] = v; v = im[i]; im[i] = im[j]; im[j] = v; }
+        }
+        for (let len = 2; len <= n; len <<= 1) {
+          const half = len >> 1, turn = n / len;
+          for (let k = 0; k < half; k++) {
+            const wr = cos[k * turn], wi = sin[k * turn];
+            for (i = k; i < n; i += len) {
+              const m = i + half, tr = re[m] * wr - im[m] * wi, ti = re[m] * wi + im[m] * wr;
+              re[m] = re[i] - tr; im[m] = im[i] - ti; re[i] += tr; im[i] += ti;
+            }
+          }
+        }
+        for (let k = 0; k < n / 2; k++) pw[k] += (re[k] * re[k] + im[k] * im[k]) / n / n;
+      };
       const tick = () => {
         const a = w.SonicVisualizer.analysis();
+        const t0 = performance.now();
+        let done = 0, took = 0;
+        do { window1(); done++; took = performance.now() - t0; } while (took < 0.5);
+        const unit = took / done;
         w.__frames.push({ t: performance.now() / 1000, bar: a.bar, downbeat: a.downbeat, section: a.section, change: a.change,
-          novelty: a.novelty, dyn: a.dynamicsDb, dynamics: a.dynamics, bpm: a.bpm, cost: a.cost });
+          novelty: a.novelty, dyn: a.dynamicsDb, dynamics: a.dynamics, bpm: a.bpm, cost: a.cost, frames: a.frames, windows: a.windows, unit });
         a.onsets.forEach((o) => { if (o.name === 'kick' && !w.__kicks.has(o.t)) w.__kicks.set(o.t, a.bar); });
         if (w.__frames.length < 5000) requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
     });
     await page.waitForFunction(() => window.__truth && performance.now() / 1000 > window.__truth.sw + 8, null, { timeout: 45000 }).catch(() => {});
-    const run = await page.evaluate(() => ({ frames: window.__frames, kicks: Array.from(window.__kicks.entries()), truth: window.__truth }));
+    const run = await page.evaluate(() => ({ frames: window.__frames, kicks: Array.from(window.__kicks.entries()), truth: window.__truth,
+      // The analysis's own context is the browser's default, at the default device's rate.
+      sr: (() => { const c = new AudioContext(); const r = c.sampleRate; c.close(); return r; })() }));
     if (!run.truth || run.frames.length < 60) {
       check(false, `visualiser: the bar and the parts: the analysis ran (${run.frames.length} frames, ${run.truth ? 'the groove played' : 'the groove never started'})`);
     } else {
@@ -3289,17 +3340,43 @@ async function shot(page, name) {
       const low = dyn.slice().sort((x, y) => x - y)[dyn.length >> 2];
       check(low > 5 && run.frames.every((f) => f.dynamics >= 0 && f.dynamics <= 1),
         `visualiser: a beat has dynamics (${low.toFixed(1)} dB peak over mean, a steady noise under 3)`);
-      // A slow page's frame analyses all the sound since the last one, so its cost grows with the
-      // gap while the cost of a second of sound stays: 29, 27, 25 and 29 ms a second on CI at 25,
-      // 21, 16 and 13 fps (1.158, 1.305, 1.542 and 2.203 ms a frame; runs 47355829511, 47389326329,
-      // 47416616612, 47688088890). The bar is 2 ms a frame, and under 17.5 fps 35 ms a second:
-      // the analysis that read twice the windows (2.344 ms at 16 fps, 47352817291) still fails.
+      // What a frame's analysis costs, judged on two counts that hold on any machine. Read in
+      // milliseconds it followed the runner, not the code: CI's runners come in two speeds (zola
+      // builds in 4.0-4.8 s or 6.1-6.9 s, the unit suite runs 308-361 s or 485-562 s), and the
+      // same analysis took 0.60-1.31 ms a frame on the fast ones and 1.82-2.20 on the slow ones,
+      // at 12-31 fps (I0010: 13 Validate jobs, 47355829511-48486454652). The bar of 2 ms a frame,
+      // or 35 ms a second under 17.5 fps, failed a slow runner drawing 19-20 fps (2.004 and 2.008
+      // ms; 48478096236, 48486454652) that passed at 12-14 (1.983, 1.815 ms), and the analysis
+      // that read twice the windows read 2.344 ms at 16 fps (47352817291), within the slow
+      // runners' band, though 1.52x the 1.542 of a runner as fast at that rate (47416616612).
+      // - The windows: between slow frames the analysis reads one window every half window (1024
+      //   samples) back over the sound since the last frame, and the frame's own (viz-audio.js
+      //   between()); the frames and windows it counts must stay within that. On a Mac at 16 fps
+      //   it reads 3.00 a frame where the sound needs at most 3.69; the analysis that read twice
+      //   the windows (43a89504 reverted) reads 5.75 and fails at any machine's speed.
+      // - The time, in this machine's unit: one window of the analysis's own work timed beside it
+      //   every frame (above). On a Mac the analysis costs 4.8-4.9 units a frame with no window
+      //   (SMOKE_FPS=60, while the machine's load moved its milliseconds 1.9x) and 1.1-1.4 more a
+      //   window (8.1-10.6 at 13-20 fps); the bar is twice that, 10 + 3 a window read. Under the
+      //   browser's coverage (SMOKE_COVERAGE, as CI's shard 1 runs it) the unit's loop slows more
+      //   than the analysis (0.120 against 0.028 ms a window), and the analysis reads 1.9 units at
+      //   60 fps: the windows, not the time, are what refuse an analysis that reads twice as many.
       const costed = run.frames.filter((f) => f.t > T.sw);
+      const first = costed[0], last = costed[costed.length - 1];
       const cost = costed.map((f) => f.cost).sort((x, y) => x - y);
       const median = cost[cost.length >> 1];
-      const costFps = (costed.length - 1) / (costed[costed.length - 1].t - costed[0].t);
-      const bar = Math.max(2, 35 / costFps);
-      check(median < bar, `visualiser: a frame's analysis costs little (${median.toFixed(3)} ms a frame, median, under ${bar.toFixed(2)}; ${costFps.toFixed(0)} fps)`);
+      const unit = costed.map((f) => f.unit).sort((x, y) => x - y)[costed.length >> 1];
+      const costFps = (costed.length - 1) / (last.t - first.t);
+      const frames = last.frames - first.frames, windows = last.windows - first.windows;
+      // The sound since the last frame, over the frames analysed in the window: the first one's
+      // gap may begin up to a frame before the window does.
+      const need = frames + (last.t - first.t) * (frames + 1) / Math.max(1, frames) * run.sr / 1024;
+      const perFrame = windows / Math.max(1, frames);
+      check(frames > 0 && windows <= need,
+        `visualiser: a frame's analysis reads no more windows than the sound since the last one needs (${perFrame.toFixed(2)} a frame, at most ${(need / Math.max(1, frames)).toFixed(2)}: one every 1024 samples at ${run.sr} Hz and the frame's own; ${frames} frames, ${costFps.toFixed(0)} fps)`);
+      const units = median / unit, bar = 10 + 3 * perFrame;
+      check(units < bar,
+        `visualiser: a frame's analysis costs little (${units.toFixed(1)} windows' work of this machine a frame, median, under ${bar.toFixed(1)}; ${median.toFixed(3)} ms, a window ${unit.toFixed(4)} ms; ${costFps.toFixed(0)} fps)`);
     }
     check(errors.length === 0, `visualiser (bar, sections): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await context.close();
