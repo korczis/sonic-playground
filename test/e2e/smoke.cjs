@@ -8629,31 +8629,48 @@ async function shot(page, name) {
       await judgeAtRate(null, { fps: sw.frames / 3, ok: sw.look === 0 && sw.drawn === 0 && sw.bytes >= 2,
         said: `visualiser (flash meter): byte 188 and a dither in turn read no flash in light (${sw.look}, ${sw.drawn}); `
           + `fed their bytes averaged, a meter reads ${sw.bytes}` });
-      await judgeAtRate(null, { fps: st.samples / 3, ok: st.look >= 3 && st.least < 0.5,
-        said: `visualiser (flash governor): a strobe read through the eye (${st.look} flashes a second) cuts the `
-          + `picture's swing (its depth down to ${st.least.toFixed(2)}; ${st.samples} of ${st.frames} frames read)` });
+      // A count of flashes through the eye is judged apart from the cut it causes, and only where
+      // no two reads fell further apart than the fixture's shortest phase (ms): a longer gap steps
+      // over the phase, and two flashes read as one. The cut is judged at the rate the eye read.
+      // CI's eyes read 25-35 frames a second with gaps of up to 433 ms (run 49291335731) and
+      // counted the red strobe 3/2 (run 49328843982), the pink peak 2.5 of 4.62 (49041468810),
+      // each cut to the red floor; a Mac's at SMOKE_FPS=32 read at most 68 ms apart.
+      const countAt = (gap, phaseMs, ok, said) => judgeAtRate(null, { minFps: Math.floor(1000 / phaseMs),
+        fps: 1000 / Math.max(gap, 1), ok,
+        said: `${said} (the longest gap between two reads ${gap.toFixed(0)} ms, at most ${phaseMs})` });
+      await judgeAtRate(null, { fps: st.samples / 3, ok: st.least < 0.5,
+        said: `visualiser (flash governor): a strobe read through the eye cuts the picture's swing (its depth down to `
+          + `${st.least.toFixed(2)}; ${st.samples} of ${st.frames} frames read)` });
+      await countAt(st.gap, 100, st.look >= 3,
+        `visualiser (flash governor): the eye reads ${st.look} flashes a second of the strobe (5 drawn)`);
       // Red through the eye (its cells encoded as sRGB means of linear light, decoded by the
       // meter): the red fixture reads red flashes both ways it is fed and no general flash, the
       // white strobe no red flash, and the governor cuts on red alone to the red floor, 0.27.
       const rd = meters.red;
       await judgeAtRate(null, { fps: Math.min(rd.samples, st.samples) / 3,
-        ok: rd.red.every((v) => v >= 3) && rd.look === 0 && rd.drawn === 0 && st.red.every((v) => v === 0)
+        ok: rd.look === 0 && rd.drawn === 0 && st.red.every((v) => v === 0)
           && rd.least < 0.5 && Math.abs(rd.gain - 0.27) < 1e-6,
-        said: `visualiser (flash governor): saturated red and black in turn read through the eye as red flashes, from a `
-          + `2D canvas ${rd.red[0]} and from a WebGL drawing buffer ${rd.red[1]} a second (general ${rd.look}/${rd.drawn}; `
-          + `the white strobe red ${st.red.join('/')}), and the governor cuts on them (depth ${rd.least.toFixed(2)}, gain `
-          + `${rd.gain.toFixed(3)}, the red floor 0.27; ${rd.samples} of ${rd.frames} frames read)` });
+        said: `visualiser (flash governor): saturated red and black in turn read through the eye as no general flash `
+          + `(${rd.look}/${rd.drawn}; the white strobe no red flash, ${st.red.join('/')}), and the governor cuts on `
+          + `them (depth ${rd.least.toFixed(2)}, gain ${rd.gain.toFixed(3)}, the red floor 0.27; ${rd.samples} of `
+          + `${rd.frames} frames read)` });
+      await countAt(rd.gap, 100, rd.red.every((v) => v >= 3),
+        `visualiser (flash governor): the eye reads that red strobe as red flashes, from a 2D canvas ${rd.red[0]} and `
+        + `from a WebGL drawing buffer ${rd.red[1]} a second (5 drawn)`);
       // Drawn at the governor's gain (a closed loop), the red once cut stays under the red swing:
       // the red strobe's and the crossfade strobe's, which the eye reads as red flashes and the
       // governor cuts to the red floor (judged on the crossfade frame alone, never cut).
       const rx = meters.redFade;
       await judgeAtRate(null, { fps: Math.min(rx.samples, rd.samples) / 3,
-        ok: rx.red.every((v) => v >= 3) && Math.abs(rx.gain - 0.27) < 1e-6 && rx.redMost < 20 && rd.redMost < 20,
+        ok: Math.abs(rx.gain - 0.27) < 1e-6 && rx.redMost < 20 && rd.redMost < 20,
         said: `visualiser (flash governor): a red strobe crossing the red swing on a crossfade that is no saturated red `
-          + `reads ${rx.red.join('/')} red flashes a second through the eye and is cut to the red floor (gain `
+          + `is cut to the red floor (gain `
           + `${rx.gain.toFixed(3)}); drawn at the governor's gain, every red frame after the cut reads under 20 of `
           + `(R-G-B)x320 (most ${rx.redMost.toFixed(1)}, the red strobe's ${rd.redMost.toFixed(1)}; ${rx.samples} of `
           + `${rx.frames} frames read)` });
+      await countAt(rx.gap, 83, rx.red.every((v) => v >= 3),
+        `visualiser (flash governor): the eye reads ${rx.red.join('/')} red flashes a second of that crossfade strobe `
+        + `(4.62 drawn)`);
       // The pink peak at the plateau's start and at its end, read through the eye, drawn at the gain.
       // The cut is judged at the rate the eyes read; the count of flashes only where no two reads
       // were further apart than the fixtures' shortest dark phase, 83 ms (the peak's; the end's is
@@ -8669,12 +8686,9 @@ async function shot(page, name) {
           + `at its end, is cut to the red floor (gain ${rp.gain.toFixed(3)}, ${re.gain.toFixed(3)}) and reads under 20 `
           + `of (R-G-B)x320 once cut (most ${rp.redMost.toFixed(1)}, ${re.redMost.toFixed(1)}; ${rp.samples} and `
           + `${re.samples} frames read)` });
-      const peakGap = Math.max(rp.gap, re.gap);
-      await judgeAtRate(null, { minFps: 12, fps: 1000 / Math.max(peakGap, 1),
-        ok: [rp, re].every((m) => m.red.every((v) => v >= 3)),
-        said: `visualiser (flash governor): the eye reads ${rp.red.join('/')} red flashes a second of that strobe with `
-          + `the peak at the start and ${re.red.join('/')} at the end (4.62 drawn; the longest gap between two reads `
-          + `${peakGap.toFixed(0)} ms, at most 83: 12 a second)` });
+      await countAt(Math.max(rp.gap, re.gap), 83, [rp, re].every((m) => m.red.every((v) => v >= 3)),
+        `visualiser (flash governor): the eye reads ${rp.red.join('/')} red flashes a second of that strobe with the `
+        + `peak at the start and ${re.red.join('/')} at the end (4.62 drawn)`);
       check(errors.length === 0, `visualiser (flash reader): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }
