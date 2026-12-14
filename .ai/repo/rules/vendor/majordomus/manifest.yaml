@@ -5,7 +5,7 @@ vendor: majordomus
 package: majordomus-standard-rules
 version: 1
 format: ai-rules/v1
-source_revision: 1.0.1
+source_revision: 1.5.0
 rules:
   - id: majordomus.adr-integrity
     version: 1
@@ -154,7 +154,7 @@ rules:
   - id: majordomus.verify-outcomes
     version: 1
     file: rules/principle-08-verify-outcomes.v1.md
-    sha256: 1b01d93b42fa4cb65f9fc1ce098ef6a029babcb62a1e3a82f0b201ba3338f75b
+    sha256: 5e279e50ec6b32ba6660b84f4eaa9feaf05549f46828c0c8151fc3987c9a901b
   - id: majordomus.isolated-parallelism
     version: 1
     file: rules/principle-09-isolated-parallelism.v1.md
