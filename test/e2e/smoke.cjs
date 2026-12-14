@@ -8574,11 +8574,19 @@ async function shot(page, name) {
           const base = { bpm: 120, phase: 0, bar: 0, kick: 0, beat: false, section: 0, change: 0, chroma: new Float32Array(12) };
           const t0 = performance.now();
           let frames = 0, last = t0, least = 1, lowest = 1;
+          // The longest time (ms) between two frames either eye read: a gap longer than a phase
+          // of the fixture can step over it, and the flash it makes is never counted.
+          const seen = [0, 0];
+          let gap = 0;
           const tick = (now) => {
             frames += 1;
             eye.look(look.meter, upload, 1024, 768);
             paint();
             drawn.drawn(blit.meter);
+            [look.meter, blit.meter].forEach((m, i) => {
+              const at = m.reading.at * 1000;
+              if (at > seen[i]) { if (seen[i]) gap = Math.max(gap, at - seen[i]); seen[i] = at; }
+            });
             bytes.feed(Math.floor(now / 200) % 2 ? lit : dark, now / 1000);
             look.frame(Object.assign({}, base, { t: now / 1000, dt: (now - last) / 1000 }), { react: 1, hue: 0 });
             least = Math.min(least, look.depth()); lowest = Math.min(lowest, look.map.gain);
@@ -8593,7 +8601,7 @@ async function shot(page, name) {
             const lr = look.meter.reading, br = blit.meter.reading;
             out[kind] = { look: lr.peakConcurrent, drawn: br.peakConcurrent, gain: lowest, redMost: window.__redMost,
               red: [Math.min(lr.peakRedConcurrent, lr.peakRedField), Math.min(br.peakRedConcurrent, br.peakRedField)],
-              samples: Math.min(look.meter.reading.samples, blit.meter.reading.samples), frames, least,
+              samples: Math.min(look.meter.reading.samples, blit.meter.reading.samples), frames, least, gap,
               bytes: bytes.reading.peakConcurrent + bytes.reading.peakField };
             then();
           };
@@ -8647,14 +8655,26 @@ async function shot(page, name) {
           + `(R-G-B)x320 (most ${rx.redMost.toFixed(1)}, the red strobe's ${rd.redMost.toFixed(1)}; ${rx.samples} of `
           + `${rx.frames} frames read)` });
       // The pink peak at the plateau's start and at its end, read through the eye, drawn at the gain.
+      // The cut is judged at the rate the eyes read; the count of flashes only where no two reads
+      // were further apart than the fixtures' shortest dark phase, 83 ms (the peak's; the end's is
+      // 100): a longer gap steps over a dark phase and two flashes read as one. CI's eyes read 32
+      // frames a second and counted 2.5 of the 4.62 drawn, at the start or at the end, on every
+      // Pages run since the fixtures came (48591297939, 49041468810 twice), each cut to the red
+      // floor and under 20; a Mac's eyes at SMOKE_FPS=32 counted 3.5/3.5 with reads at most 68 ms
+      // apart, and at SMOKE_FPS=20 3.5/4 at 103 ms (not judged). Judged from 12 reads a second.
       const rp = meters.redPeak, re = meters.redEnd;
       await judgeAtRate(null, { fps: Math.min(rp.samples, re.samples) / 3,
-        ok: [rp, re].every((m) => m.red.every((v) => v >= 3) && Math.abs(m.gain - 0.27) < 1e-6 && m.redMost < 20),
-        said: `visualiser (flash governor): a red strobe with a pink peak over its saturated plateau reads `
-          + `${rp.red.join('/')} red flashes a second through the eye with the peak at the start and ${re.red.join('/')} `
-          + `at the end, each cut to the red floor (gain ${rp.gain.toFixed(3)}, ${re.gain.toFixed(3)}) and under 20 `
+        ok: [rp, re].every((m) => Math.abs(m.gain - 0.27) < 1e-6 && m.redMost < 20),
+        said: `visualiser (flash governor): a red strobe with a pink peak over its saturated plateau, at its start and `
+          + `at its end, is cut to the red floor (gain ${rp.gain.toFixed(3)}, ${re.gain.toFixed(3)}) and reads under 20 `
           + `of (R-G-B)x320 once cut (most ${rp.redMost.toFixed(1)}, ${re.redMost.toFixed(1)}; ${rp.samples} and `
           + `${re.samples} frames read)` });
+      const peakGap = Math.max(rp.gap, re.gap);
+      await judgeAtRate(null, { minFps: 12, fps: 1000 / Math.max(peakGap, 1),
+        ok: [rp, re].every((m) => m.red.every((v) => v >= 3)),
+        said: `visualiser (flash governor): the eye reads ${rp.red.join('/')} red flashes a second of that strobe with `
+          + `the peak at the start and ${re.red.join('/')} at the end (4.62 drawn; the longest gap between two reads `
+          + `${peakGap.toFixed(0)} ms, at most 83: 12 a second)` });
       check(errors.length === 0, `visualiser (flash reader): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }
