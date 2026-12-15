@@ -2712,14 +2712,14 @@
         "react",
         "hue"
       ],
-      "concept": "The fire of the DOS demos: a grid whose bottom rows are glowing coals, each cell above taking the average of the cells beneath it and cooling as it rises. The coals burn hotter with loudness and where the spectrum is strong; a run of kicks swells the flames higher over seconds, never at once, a snare's gust sways them, and each section burns its own emblem. Shown smooth in the key's flame colours, never a saturated red, with a core held short of white.",
+      "concept": "The fire of the DOS demos: a grid whose bottom rows are glowing coals, each cell above taking the average of the cells beneath it and cooling as it rises. The coals burn hotter with loudness and where the spectrum is strong; every kick leans the flames' tips over to the other side, a run of kicks swells them higher over seconds, never at once, the bass lifts them, a snare's gust sways them, and each section burns its own emblem. Shown smooth in the key's flame colours, never a saturated red, with a core held short of white.",
       "features": "loudness (exposure), spectrum, bass, kick, snare, tempo, stereo balance, section variant and morph, key colours, flash gain",
       "algorithm": [
         "Read the shared audio snapshot and the frame time once per frame; size the grid by detail (60-300 cells on its short side).",
         "Light the bottom two rows as random coals (0.3 or 0.7 of the heat), hotter with loudness and where the spectrum is strong (eight bands eased in over 0.3 s and out over 0.6 s; low left, high right, shifted by the balance).",
-        "On a kick, at most once per 1.6 beats, raise the swell's goal (fading over 1.5 s), scaled by the flash governor (uFlash); the swell eases to it over 0.6 s and back over 1.2 s and lifts the flames from about 0.4 to 0.5 of the screen.",
+        "On a kick, lean the flames' upper part over to the other side (0.015 of the width at the tips, eased over 0.2 s and held, relaxing over 1.2 s with no kick; bent where it is drawn, so every row keeps its light); at most once per 1.6 beats also raise the swell's goal (fading over 1.5 s), scaled by the flash governor (uFlash): the swell eases to it over 0.6 s and back over 1.2 s and, with the bass (eased in over 0.4 s and out over 0.8 s), lifts the flames from about 0.4 to 0.5 of the screen.",
         "Step the fire 60 times a second at speed 1 (at most 90), whatever the frame rate: each cell averages four below, keeps a share and cools at random; a snare's gust sways it (in over 0.15 s, out over 0.5 s).",
-        "Burn this section's emblem (a ring, the waveform, a chevron or none), crossfaded; show the grid as a smooth B-spline in the key's flame colours (saturation at most 0.55, so no flame is a saturated red) and finish in club()."
+        "Burn this section's emblem (a ring, the waveform, a chevron or none; its heat 0.6-0.8 of the emblem's, at random, never on or off), crossfaded; show the grid as a smooth B-spline in the key's flame colours (saturation at most 0.55, so no flame is a saturated red), its upper part bent by the kick's lean, and finish in club()."
       ],
       "flow": [
         "YouTube URL",
@@ -2731,7 +2731,7 @@
         "Existing WebGL renderer",
         "Visual frame"
       ],
-      "concept_cs": "Oheň z DOSových dem: mřížka, jejíž spodní řady tvoří žhavé uhlíky, a každá buňka nad nimi bere průměr buněk pod sebou a cestou vzhůru chladne. Uhlíky žhnou víc s hlasitostí a tam, kde je spektrum silné; série kopáků plameny během několika sekund pozvedne, nikdy naráz, poryv virblu je rozhoupe a každá část skladby vypálí svůj znak. Plameny jsou vyhlazené v barvách tóniny, nikdy sytě červené, a jejich jádro nikdy nedosáhne čisté bílé.",
+      "concept_cs": "Oheň z DOSových dem: mřížka, jejíž spodní řady tvoří žhavé uhlíky, a každá buňka nad nimi bere průměr buněk pod sebou a cestou vzhůru chladne. Uhlíky žhnou víc s hlasitostí a tam, kde je spektrum silné; každý kopák nakloní špičky plamenů na druhou stranu, série kopáků je během několika sekund pozvedne, nikdy naráz, basy je zvednou, poryv virblu je rozhoupe a každá část skladby vypálí svůj znak. Plameny jsou vyhlazené v barvách tóniny, nikdy sytě červené, a jejich jádro nikdy nedosáhne čisté bílé.",
       "flow_cs": [
         "Odkaz na YouTube",
         "Přehrávač Sonic",
@@ -2743,19 +2743,19 @@
         "Obrazový snímek"
       ],
       "title_cs": "Inferno – vizualizace",
-      "pseudocode": "coals ← random(bottomRows, 0.3 | 0.7) × hot(loudness, eased spectrum)\nif kick and sinceSurge ≥ 1.6 beats: goal ← max(goal, react × flashGain)\nswell ← ease(swell, goal, 0.6 s up, 1.2 s down)\nrepeat 60 × speed per second (≤ 90):\n  heat ← mean(3 below + 2 below) × decay(reach) − cool × noise\n  heat ← max(heat, emblem(section))\ndraw(flame(bspline(heat), key))",
+      "pseudocode": "coals ← random(bottomRows, 0.3 | 0.7) × hot(loudness, eased spectrum)\nif kick: lean ← −side × 0.015 × react (eased 0.2 s, held, relaxing 1.2 s)\nif kick and sinceSurge ≥ 1.6 beats: goal ← max(goal, react × flashGain)\nswell ← ease(swell, goal, 0.6 s up, 1.2 s down); bass ← ease(bass, 0.4 s up, 0.8 s down)\nrepeat 60 × speed per second (≤ 90):\n  heat ← mean(3 below + 2 below) × decay(reach(swell, bass)) − cool × noise\n  heat ← max(heat, emblem(section) × (0.6 … 0.8))\ndraw(flame(bspline(heat at x − lean × height)), key)",
       "mapping": {
-        "continuous": "Loudness heats the coals, the spectrum shapes them across the width, bass lifts the flames' reach",
-        "events": "Kicks swell the flames over seconds (at most one per 1.6 beats, under the flash gain); snare gusts sway the flames",
+        "continuous": "Loudness heats the coals, the spectrum shapes them across the width, bass lifts the flames' reach (eased in over 0.4 s, out over 0.8 s)",
+        "events": "Every kick leans the flames' tips to the other side (motion, no light); kicks swell the flames over seconds (at most one per 1.6 beats, under the flash gain); snare gusts sway the flames",
         "structure": "Each section burns a new emblem, crossfaded",
         "render": "Sim pack gl mode; fallback moire"
       },
       "algorithm_cs": [
         "Jednou za snímek načti sdílený zvukový snímek a časový krok; velikost mřížky urči podle detail (kratší strana 60–300 buněk).",
         "Spodní dvě řady rozsviť jako náhodné uhlíky (0,3 nebo 0,7 tepla), žhavější s hlasitostí a tam, kde je spektrum silné (osm pásem, náběh 0,3 s a dozvuk 0,6 s; hloubky vlevo, výšky vpravo, posunuté podle sterea).",
-        "Na kopák, nejvýš jednou za 1,6 doby, zvedni cíl vzedmutí (slábne 1,5 s), vynásobený regulátorem záblesků (uFlash); vzedmutí k němu stoupá 0,6 s a klesá 1,2 s a plameny zvedne zhruba ze 0,4 na 0,5 výšky obrazu.",
+        "Na kopák nakloň horní část plamenů na druhou stranu (u špiček 0,015 šířky, náběh 0,2 s a drží, bez kopáku se narovná za 1,2 s; ohnutá až při kreslení, takže každá řada si nechá své světlo); nejvýš jednou za 1,6 doby navíc zvedni cíl vzedmutí (slábne 1,5 s), vynásobený regulátorem záblesků (uFlash): vzedmutí k němu stoupá 0,6 s a klesá 1,2 s a spolu s basy (náběh 0,4 s, dozvuk 0,8 s) zvedne plameny zhruba ze 0,4 na 0,5 výšky obrazu.",
         "Oheň krokuj 60× za sekundu při rychlosti 1 (nejvýš 90×) bez ohledu na snímkovou frekvenci: buňka zprůměruje čtyři buňky pod sebou, část tepla si nechá a náhodně chladne; poryv virblu ji rozhoupe (náběh 0,15 s, dozvuk 0,5 s).",
-        "Vypal znak dané části (kruh, vlnu zvuku, lomenou čáru nebo nic) s prolnutím; mřížku zobraz jako hladký B-spline v barvách plamene podle tóniny (sytost nejvýš 0,55, takže žádný plamen není sytě červený) a zakonči funkcí club()."
+        "Vypal znak dané části (kruh, vlnu zvuku, lomenou čáru nebo nic; jeho teplo náhodně 0,6–0,8, nikdy zapnuto či vypnuto) s prolnutím; mřížku zobraz jako hladký B-spline v barvách plamene podle tóniny (sytost nejvýš 0,55, takže žádný plamen není sytě červený), její horní část ohnutou náklonem z kopáku, a zakonči funkcí club()."
       ]
     },
     {
@@ -5562,14 +5562,14 @@
         "react",
         "hue"
       ],
-      "concept": "The fire of the DOS demos: a grid whose bottom rows are glowing coals, each cell above taking the average of the cells beneath it and cooling as it rises. The coals burn hotter with loudness and where the spectrum is strong; a run of kicks swells the flames higher over seconds, never at once, a snare's gust sways them, and each section burns its own emblem. Shown smooth in the key's flame colours, never a saturated red, with a core held short of white.",
+      "concept": "The fire of the DOS demos: a grid whose bottom rows are glowing coals, each cell above taking the average of the cells beneath it and cooling as it rises. The coals burn hotter with loudness and where the spectrum is strong; every kick leans the flames' tips over to the other side, a run of kicks swells them higher over seconds, never at once, the bass lifts them, a snare's gust sways them, and each section burns its own emblem. Shown smooth in the key's flame colours, never a saturated red, with a core held short of white.",
       "features": "loudness (exposure), spectrum, bass, kick, snare, tempo, stereo balance, section variant and morph, key colours, flash gain",
       "algorithm": [
         "Read the shared audio snapshot and the frame time once per frame; size the grid by detail (60-300 cells on its short side).",
         "Light the bottom two rows as random coals (0.3 or 0.7 of the heat), hotter with loudness and where the spectrum is strong (eight bands eased in over 0.3 s and out over 0.6 s; low left, high right, shifted by the balance).",
-        "On a kick, at most once per 1.6 beats, raise the swell's goal (fading over 1.5 s), scaled by the flash governor (uFlash); the swell eases to it over 0.6 s and back over 1.2 s and lifts the flames from about 0.4 to 0.5 of the screen.",
+        "On a kick, lean the flames' upper part over to the other side (0.015 of the width at the tips, eased over 0.2 s and held, relaxing over 1.2 s with no kick; bent where it is drawn, so every row keeps its light); at most once per 1.6 beats also raise the swell's goal (fading over 1.5 s), scaled by the flash governor (uFlash): the swell eases to it over 0.6 s and back over 1.2 s and, with the bass (eased in over 0.4 s and out over 0.8 s), lifts the flames from about 0.4 to 0.5 of the screen.",
         "Step the fire 60 times a second at speed 1 (at most 90), whatever the frame rate: each cell averages four below, keeps a share and cools at random; a snare's gust sways it (in over 0.15 s, out over 0.5 s).",
-        "Burn this section's emblem (a ring, the waveform, a chevron or none), crossfaded; show the grid as a smooth B-spline in the key's flame colours (saturation at most 0.55, so no flame is a saturated red) and finish in club()."
+        "Burn this section's emblem (a ring, the waveform, a chevron or none; its heat 0.6-0.8 of the emblem's, at random, never on or off), crossfaded; show the grid as a smooth B-spline in the key's flame colours (saturation at most 0.55, so no flame is a saturated red), its upper part bent by the kick's lean, and finish in club()."
       ],
       "flow": [
         "YouTube URL",
@@ -5581,7 +5581,7 @@
         "Existing WebGL renderer",
         "Visual frame"
       ],
-      "concept_cs": "Oheň z DOSových dem: mřížka, jejíž spodní řady tvoří žhavé uhlíky, a každá buňka nad nimi bere průměr buněk pod sebou a cestou vzhůru chladne. Uhlíky žhnou víc s hlasitostí a tam, kde je spektrum silné; série kopáků plameny během několika sekund pozvedne, nikdy naráz, poryv virblu je rozhoupe a každá část skladby vypálí svůj znak. Plameny jsou vyhlazené v barvách tóniny, nikdy sytě červené, a jejich jádro nikdy nedosáhne čisté bílé.",
+      "concept_cs": "Oheň z DOSových dem: mřížka, jejíž spodní řady tvoří žhavé uhlíky, a každá buňka nad nimi bere průměr buněk pod sebou a cestou vzhůru chladne. Uhlíky žhnou víc s hlasitostí a tam, kde je spektrum silné; každý kopák nakloní špičky plamenů na druhou stranu, série kopáků je během několika sekund pozvedne, nikdy naráz, basy je zvednou, poryv virblu je rozhoupe a každá část skladby vypálí svůj znak. Plameny jsou vyhlazené v barvách tóniny, nikdy sytě červené, a jejich jádro nikdy nedosáhne čisté bílé.",
       "flow_cs": [
         "Odkaz na YouTube",
         "Přehrávač Sonic",
@@ -5593,19 +5593,19 @@
         "Obrazový snímek"
       ],
       "title_cs": "Inferno – vizualizace",
-      "pseudocode": "coals ← random(bottomRows, 0.3 | 0.7) × hot(loudness, eased spectrum)\nif kick and sinceSurge ≥ 1.6 beats: goal ← max(goal, react × flashGain)\nswell ← ease(swell, goal, 0.6 s up, 1.2 s down)\nrepeat 60 × speed per second (≤ 90):\n  heat ← mean(3 below + 2 below) × decay(reach) − cool × noise\n  heat ← max(heat, emblem(section))\ndraw(flame(bspline(heat), key))",
+      "pseudocode": "coals ← random(bottomRows, 0.3 | 0.7) × hot(loudness, eased spectrum)\nif kick: lean ← −side × 0.015 × react (eased 0.2 s, held, relaxing 1.2 s)\nif kick and sinceSurge ≥ 1.6 beats: goal ← max(goal, react × flashGain)\nswell ← ease(swell, goal, 0.6 s up, 1.2 s down); bass ← ease(bass, 0.4 s up, 0.8 s down)\nrepeat 60 × speed per second (≤ 90):\n  heat ← mean(3 below + 2 below) × decay(reach(swell, bass)) − cool × noise\n  heat ← max(heat, emblem(section) × (0.6 … 0.8))\ndraw(flame(bspline(heat at x − lean × height)), key)",
       "mapping": {
-        "continuous": "Loudness heats the coals, the spectrum shapes them across the width, bass lifts the flames' reach",
-        "events": "Kicks swell the flames over seconds (at most one per 1.6 beats, under the flash gain); snare gusts sway the flames",
+        "continuous": "Loudness heats the coals, the spectrum shapes them across the width, bass lifts the flames' reach (eased in over 0.4 s, out over 0.8 s)",
+        "events": "Every kick leans the flames' tips to the other side (motion, no light); kicks swell the flames over seconds (at most one per 1.6 beats, under the flash gain); snare gusts sway the flames",
         "structure": "Each section burns a new emblem, crossfaded",
         "render": "Sim pack gl mode; fallback moire"
       },
       "algorithm_cs": [
         "Jednou za snímek načti sdílený zvukový snímek a časový krok; velikost mřížky urči podle detail (kratší strana 60–300 buněk).",
         "Spodní dvě řady rozsviť jako náhodné uhlíky (0,3 nebo 0,7 tepla), žhavější s hlasitostí a tam, kde je spektrum silné (osm pásem, náběh 0,3 s a dozvuk 0,6 s; hloubky vlevo, výšky vpravo, posunuté podle sterea).",
-        "Na kopák, nejvýš jednou za 1,6 doby, zvedni cíl vzedmutí (slábne 1,5 s), vynásobený regulátorem záblesků (uFlash); vzedmutí k němu stoupá 0,6 s a klesá 1,2 s a plameny zvedne zhruba ze 0,4 na 0,5 výšky obrazu.",
+        "Na kopák nakloň horní část plamenů na druhou stranu (u špiček 0,015 šířky, náběh 0,2 s a drží, bez kopáku se narovná za 1,2 s; ohnutá až při kreslení, takže každá řada si nechá své světlo); nejvýš jednou za 1,6 doby navíc zvedni cíl vzedmutí (slábne 1,5 s), vynásobený regulátorem záblesků (uFlash): vzedmutí k němu stoupá 0,6 s a klesá 1,2 s a spolu s basy (náběh 0,4 s, dozvuk 0,8 s) zvedne plameny zhruba ze 0,4 na 0,5 výšky obrazu.",
         "Oheň krokuj 60× za sekundu při rychlosti 1 (nejvýš 90×) bez ohledu na snímkovou frekvenci: buňka zprůměruje čtyři buňky pod sebou, část tepla si nechá a náhodně chladne; poryv virblu ji rozhoupe (náběh 0,15 s, dozvuk 0,5 s).",
-        "Vypal znak dané části (kruh, vlnu zvuku, lomenou čáru nebo nic) s prolnutím; mřížku zobraz jako hladký B-spline v barvách plamene podle tóniny (sytost nejvýš 0,55, takže žádný plamen není sytě červený) a zakonči funkcí club()."
+        "Vypal znak dané části (kruh, vlnu zvuku, lomenou čáru nebo nic; jeho teplo náhodně 0,6–0,8, nikdy zapnuto či vypnuto) s prolnutím; mřížku zobraz jako hladký B-spline v barvách plamene podle tóniny (sytost nejvýš 0,55, takže žádný plamen není sytě červený), její horní část ohnutou náklonem z kopáku, a zakonči funkcí club()."
       ]
     },
     "vectorballs": {

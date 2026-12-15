@@ -10,7 +10,8 @@
 //   particles    a particle sculpture of 262 144 points simulated in float textures: a curl flow
 //                around a shape of this section, exploding on a punch and springing back.
 //   inferno      the demoscene's fire: a cellular fire rising from a hot line and cooling as it
-//                rises, swelling with the kicks, in the key's palette with a white-hot core.
+//                rises, its tips leaning over on every kick and swelling with a run of them, in
+//                the key's palette with a white-hot core.
 //   vectorballs  the Amiga's vector balls: shaded spheres in 3D formations (cube, sphere, torus,
 //                wave) over a mirror floor, morphing on sections, turning slowly, bouncing
 //                on the bar's first kick.
@@ -681,8 +682,10 @@
   // blind spell of CI's software GPU), it dims again at 2, stays wary at 6 on that margin and
   // returns only after a second with none there, and the gain stayed at 0.27-0.44: 88% of 8 s
   // under 0.5 on CI (Pages run 49509209615), 100% after a strobe on a Mac. Now the swell follows
-  // the kicks over seconds, the coals an eased spectrum with a narrower chance, and no flame
-  // colour is a saturated red: it reads 1 and 1-2 (test/e2e/smoke.cjs, 'viz flashes').
+  // the kicks over seconds, the bass over 0.4 s up and 0.8 s down, the coals an eased spectrum
+  // with a narrower chance, the emblem burns at 0.6-0.8 of its heat (never on or off), and no
+  // flame colour is a saturated red; the kick is answered by motion alone, the flames' tips
+  // leaning over (frame() below): it reads 1 and 1-2 (test/e2e/smoke.cjs, 'viz flashes').
 
   var IN_STEP = [
     'uniform sampler2D uState; uniform vec2 uSim; uniform float uStep, uHot, uDecay, uCool, uWind, uSway;',
@@ -725,12 +728,14 @@
     '  vec2 p = (vUv - 0.5) * vec2(uSim.x / uSim.y, 1.0);',
     '  float cw = 1.1 / uSim.y;',
     '  float e = mix(emblem(uEmb.y, p, cw), emblem(uEmb.x, p, cw), uEmb.z);',
+    // The emblem burns at 0.6-0.8 of its heat, at random every step (on or off at random, it lit
+    // and darkened the screen's centre as a coal did).
     '  h = max(h, e * uEmb.w * (0.6 + 0.2 * hash(cell * 1.7 + vec2(uStep, 9.0))));',
     '  gl_FragColor = vec4(clamp(h, 0.0, 1.6), 0.0, 0.0, 1.0);',
     '}',
   ].join('\n');
   var IN_SHOW = [
-    'uniform sampler2D uState; uniform vec2 uSim;',
+    'uniform sampler2D uState; uniform vec2 uSim; uniform float uLick;',
     // Four bilinear taps make a cubic B-spline (Sigg and Hadwiger, GPU Gems 2, ch. 20): the grid
     // shows as smooth flame, never as blocks that crawl on a projector.
     'float heat(vec2 uv) {',
@@ -754,7 +759,13 @@
     '  return mix(c, vec3(1.0, 0.96, 0.88) * 0.92, 0.6 * smoothstep(0.95, 1.45, h));',
     '}',
     'void main() {',
-    '  float h = heat(vec2(vUv.x, mix(3.0 / uSim.y, 1.0, vUv.y)));',
+    // A kick's lick (uLick, a share of the width) bends the tongues where they are drawn, never
+    // where they burn: each row is moved sideways, the base still and the tips most, wrapped, so
+    // every row keeps its light. (Moved in the fire's own step, by a share of a cell, the heat was
+    // averaged with its dark neighbours and burned out sooner: shorter flames, a field window's
+    // light swinging on every kick, 2 transitions a second at 0.5 cells a step.)
+    '  float x = fract(vUv.x - uLick * smoothstep(0.1, 0.5, vUv.y));',
+    '  float h = heat(vec2(x, mix(3.0 / uSim.y, 1.0, vUv.y)));',
     '  gl_FragColor = vec4(club(flame(h), vUv), 1.0);',
     '}',
   ].join('\n');
@@ -768,10 +779,11 @@
       var stepP = K.pass(ctx, IN_STEP, { uState: { value: null }, uSim: { value: sim }, uStep: { value: 0 },
         uHot: { value: 1 }, uDecay: { value: 0.97 }, uCool: { value: 0.01 }, uWind: { value: 0.6 }, uSway: { value: 0 }, uEmb: { value: emb },
         uBand: { value: bands } });
-      var show = K.pass(ctx, IN_SHOW, { uState: { value: null }, uSim: { value: sim } });
+      var show = K.pass(ctx, IN_SHOW, { uState: { value: null }, uSim: { value: sim }, uLick: { value: 0 } });
       var copy = K.pass(ctx, COPY, { uSrc: { value: null } });
       var A = null, made = '', detail = -1, acc = 0, count = 0;
-      var st = { punch: 0, goal: 0, surge: 0, gust: 0, bass: 0, section: -1, surged: -9 };
+      var st = { punch: 0, goal: 0, surge: 0, gust: 0, bass: 0, side: 1, kick: 0, lick: 0, section: -1,
+        surged: -9 };
       function make() {
         var g = dims(Math.round(clamp(100 + 80 * detail, 60, 300)), ctx.w, ctx.h);
         var key = g.join('x');
@@ -793,12 +805,24 @@
           // every kick at 175 bpm, speed 3 and detail 2 read 3/1 concurrent/field at 30 fps,
           // 2026-12-03, and at 124 bpm kept the governor's wary return from ever starting.)
           var beatLen = 60 / clamp(an.bpm || 120, 60, 200);
-          if (rise(st, m, p.react, an.t) && an.t - st.surged >= 1.6 * beatLen) {
+          var kick = rise(st, m, p.react, an.t);
+          if (kick && an.t - st.surged >= 1.6 * beatLen) {
             st.surged = an.t;
             st.goal = Math.max(st.goal, Math.min(1.5, p.react) * (0.4 + 0.6 * m.flashGain) * m.motion);
           }
           st.goal *= Math.exp(-h / 1.5);
           st.surge = ease(st.surge, st.goal, 0.6, 1.2, h);
+          // The kick's own answer is motion, never light (owner-answers-2026-11-29, answer 2: the
+          // punch reads through motion, scale and colour): on every kick the flames' upper part
+          // leans over to the other side, 0.015 of the width at the tips, eased there over 0.2 s
+          // and held (with no kick the lean relaxes over 1.2 s), bent where it is drawn (IN_SHOW),
+          // so every row keeps its light. Faster or larger, the lean read as light: eased over 0.1 s
+          // at 0.025, a quarter of a field window's cells swung together (1.5 concurrent flashes a
+          // second, 2026-12-15).
+          if (kick) { st.side = -st.side; st.kick = st.side * 0.015 * rr * m.motion; }
+          st.kick *= Math.exp(-h / 1.2);
+          st.lick = st.kick + (st.lick - st.kick) * Math.exp(-h / 0.2);
+          show.u.uLick.value = st.lick;
           // A snare's gust sways the flames, in over 0.15 s and out over 0.5 s.
           st.gust = ease(st.gust, m.snap * rr * m.motion, 0.15, 0.5, h);
           // The bass lifts the flames, in over 0.4 s and out over 0.8 s.
