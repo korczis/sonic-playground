@@ -9422,6 +9422,20 @@ async function shot(page, name) {
   // WebGL picture strobes five times a second (window.__vizStrobe), and the run must fail.
   const GOVERNOR_MIN_FPS = 29;
   const GOVERNOR_SHARE_BLOCKING = process.env.SMOKE_GOVERNOR_BLOCKING !== '0';
+  // The share of a window of gain reads ({ g, blind, waryBlind }) the governor held under 0.5.
+  // A blind meter's cut (gain 0.27, depth 0) is the fail-closed answer to no reading, not a hold
+  // for flashes, and so is the hold it leaves (the governor wary of the unseen spell alone, about
+  // 10 s): both are left out (the owner, owner-answers-2026-12-15: no mode is withheld for the
+  // eye's blindness, only for its own design). `unread` is the window's blind share, `held` the
+  // share wary of a blind spell, `low` the share under 0.5 of what is left, `lowAll` of every
+  // read that is not blind (the share before 2026-12-15).
+  const governorShare = (gains) => {
+    const seen = gains.filter((x) => !x.blind);
+    const counted = seen.filter((x) => !x.waryBlind);
+    const under = (xs) => xs.filter((x) => x.g < 0.5).length / Math.max(1, xs.length);
+    return { unread: 1 - seen.length / Math.max(1, gains.length),
+      held: (seen.length - counted.length) / Math.max(1, gains.length), low: under(counted), lowAll: under(seen) };
+  };
   const governorShares = async () => {
     const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
     await context.grantPermissions(['microphone']);
@@ -9447,30 +9461,37 @@ async function shot(page, name) {
         const frame = () => Number(st.getAttribute('data-visualizer-frame') || 0);
         const f0 = frame(), t0 = performance.now(), gains = [];
         const id = setInterval(() => {
-          gains.push({ g: window.SonicVisualizer.map().gain,
-            blind: !!(window.SonicVisualizer.flashes() || {}).blind });
+          const f = window.SonicVisualizer.flashes() || {};
+          gains.push({ g: window.SonicVisualizer.map().gain, blind: !!f.blind, waryBlind: !!f.waryBlind });
           const t = performance.now() - t0;
           if (t < ms) return;
           clearInterval(id);
           done({ gains, s: t / 1000, fps: (frame() - f0) / (t / 1000), shown: window.SonicVisualizer.shown() });
         }, 100);
       }), 8000);
-      // A blind meter's cut (gain 0.27, depth 0) is the fail-closed answer to no reading, not a
-      // hold for flashes: it is left out of the share, and a mode blind for most of the window is
-      // unread, never a pass; unread at a rule rate (30 fps or more) fails (sonic-playground-36,
-      // 2026-12-02: reef drew at 3 fps on CI and sat at the blind floor for its whole window).
-      const seen = r.gains.filter((x) => !x.blind);
-      const unread = 1 - seen.length / Math.max(1, r.gains.length);
-      const low = seen.filter((x) => x.g < 0.5).length / Math.max(1, seen.length);
+      // A blind meter's cut and the hold it leaves are left out of the share (governorShare), and
+      // a mode blind for most of the window is unread, never a pass; unread at a rule rate (30 fps
+      // or more) fails (sonic-playground-36, 2026-12-02: reef drew at 3 fps on CI and sat at the
+      // blind floor for its whole window). A mode whose window is mostly the hold after a blind
+      // spell (an eye reading more than 0.25 s late at its change of mode) is unread too, a note,
+      // never a pass: what is left is too little to judge.
+      const { unread, held, low } = governorShare(r.gains);
       const mean = r.gains.reduce((a, x) => a + x.g, 0) / Math.max(1, r.gains.length);
       const tail = `(mean gain ${mean.toFixed(2)}, ${r.gains.length} reads, blind for `
-        + `${(unread * 100).toFixed(0)}%, ${r.fps.toFixed(0)} fps over the window`
-        + `${r.shown === mode ? '' : ', drawn by ' + r.shown})`;
+        + `${(unread * 100).toFixed(0)}%, wary of a blind spell for ${(held * 100).toFixed(0)}%, `
+        + `${r.fps.toFixed(0)} fps over the window${r.shown === mode ? '' : ', drawn by ' + r.shown})`;
       if (unread > 0.5) {
         const said = `visualiser (governor): ${mode} is read by the meter for at least half of `
           + `${r.s.toFixed(1)} s at ${r.fps.toFixed(0)} fps ${tail}`;
         if (GOVERNOR_SHARE_BLOCKING && r.fps >= GOVERNOR_MIN_FPS) check(false, said);
         else console.log(`REPORT unread at ${r.fps.toFixed(0)} fps: ${said}`);
+        continue;
+      }
+      if (unread + held > 0.5) {
+        await judgeAtRate(page, { minFps: GOVERNOR_MIN_FPS, fps: r.fps, ok: false,
+          said: `visualiser (governor): ${mode} is read past a blind spell's hold for at least half of `
+            + `${r.s.toFixed(1)} s ${tail}`,
+          unless: 'unread: the meter blind or the governor wary of a blind spell for most of the window' });
         continue;
       }
       const said = `visualiser (governor): ${mode} is held under gain 0.5 for ${(low * 100).toFixed(0)}% `
@@ -9483,6 +9504,65 @@ async function shot(page, name) {
     await context.close();
   };
   if (part('viz flashes')) await governorShares();
+  // The hold after a blind spell is left out of the governor share, and only that hold (the
+  // owner, owner-answers-2026-12-15). The governor runs here on a clock of its own: frames at 60,
+  // 44 and 30 a second, each read by a modelled eye 0.4 s late (window.__vizEyeLag's hold), so
+  // the meter is blind from 0.25 s to its first read and the governor is wary of that spell for
+  // about 10 s. A calm picture (a white flash once a second, drawn at the governor's gain) is held
+  // under 0.5 for 57-59% of 20 s counting the hold and 11-14% of what the share counts; the hold
+  // is 52% of the window, so the gate reads such a window as unread, a note, never a pass
+  // (2026-12-15). A white strobe five times a second from 2 s reads at the limit after the blind
+  // tail: that makes the hold its own again (the flag cleared by 3.1 s) and the share counts it,
+  // 97% under 0.5.
+  const blindHoldShares = async () => {
+    const { context, page, errors } = await open(browser, at('404.html'), { width: 1024, height: 768 }, 'dark');
+    const loop = (fps, dur, strobeAt) => page.evaluate(({ fps, dur, strobeAt }) => {
+      const gov = window.SonicVizMap.create();
+      gov.meter.layout(1024, 768);
+      const [gw, gh] = gov.meter.reading.grid;
+      const px = {};
+      const frame = (v) => (px[v] = px[v] || new Uint8Array(gw * gh * 4).fill(v));
+      const base = { bpm: 120, phase: 0, bar: 0, kick: 0, beat: false, section: 0, change: 0, chroma: new Float32Array(12) };
+      const T0 = 100, queue = [], gains = [];
+      let last = T0, canvas = 0, next = 0, clearedAt = -1;
+      for (let k = 0; k <= dur * fps; k++) {
+        const now = T0 + k / fps;
+        while (queue.length && now - queue[0].t >= 0.4) {
+          const r = queue.shift();
+          gov.meter.feed(frame(r.v), r.t);
+          gov.meter.late(now, r.t);
+        }
+        queue.push({ t: now, v: canvas });
+        const at = now + 0.001;
+        gov.frame(Object.assign({}, base, { t: at, dt: Math.max(1e-3, at - last) }), { react: 1, hue: 0 });
+        last = at;
+        const s = now - T0, g = gov.map.gain;
+        const on = strobeAt >= 0 && s >= strobeAt ? (s - strobeAt) % 0.2 < 0.1 : s % 1 < 0.1;
+        canvas = Math.round((on ? 255 : 0) * g);
+        if (strobeAt >= 0 && s >= strobeAt && clearedAt < 0 && !gov.waryBlind()) clearedAt = s;
+        if (s >= next - 1e-9) { gains.push({ g, blind: gov.blind(), waryBlind: gov.waryBlind() }); next += 0.1; }
+      }
+      return { gains, clearedAt };
+    }, { fps, dur, strobeAt });
+    const pct = (x) => `${(x * 100).toFixed(0)}%`;
+    for (const fps of [60, 44, 30]) {
+      const calm = await loop(fps, 20, -1);
+      const c = governorShare(calm.gains);
+      check(c.held > 0.4 && c.low <= 0.5 && c.lowAll > 0.5,
+        `visualiser (governor share, ${fps} frames a second): the hold after a blind spell is left out, a calm `
+          + `picture read 0.4 s late is under 0.5 for ${pct(c.low)} of what the share counts and ${pct(c.lowAll)} `
+          + `counting the hold (wary of the blind spell for ${pct(c.held)} of 20 s, blind ${pct(c.unread)})`);
+      const strobe = await loop(fps, 12, 2);
+      const t = governorShare(strobe.gains);
+      check(strobe.clearedAt >= 2 && strobe.clearedAt < 3.5 && t.unread + t.held < 0.5 && t.low > 0.5,
+        `visualiser (governor share, ${fps} frames a second): a strobe at the limit after the blind tail is `
+          + `counted, its own hold: under 0.5 for ${pct(t.low)} of what the share counts (the hold made its own at `
+          + `${strobe.clearedAt.toFixed(1)} s, wary of the blind spell for ${pct(t.held)} of 12 s, blind ${pct(t.unread)})`);
+    }
+    check(errors.length === 0, `visualiser (governor share): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  };
+  if (part('viz flashes')) await blindHoldShares();
   // veil is the safe picture: four withheld modes open it, and a set's fade goes through it
   // (static/js/visualizer.js), so it stays under the limit by its own design, never by the
   // governor's hold (rule viz-flash-safe). Its beat lift and snare gust moved bright edges

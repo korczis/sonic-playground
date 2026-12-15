@@ -122,7 +122,7 @@ longer than the blind bound allows: fail-closed.
   14.9-15.5 s instead of 4.9-5.3 s, under 0.5 for 58-61% instead of 8-9%. Reads held 0-0.2 s
   with gaps of 0.1 s read no spell blind and cost nothing. A shorter hold (wary 1.5 s past the
   spell) let a 4 Hz red strobe dimmed under the red margin draw 28.4-35.0, so the hold is the
-  full wary 10 s.
+  full wary 10 s. The owner accepted this cost, safety first (owner-answers-2026-12-15).
 - A safety reading's negative control uses a non-binary value (a cell partly covered, a grey
   between 0 and 255), so a missing or doubled transfer function fails it; 0 and 255 alone prove
   nothing about linear light.
@@ -138,9 +138,17 @@ longer than the blind bound allows: fail-closed.
   never a check to quiet. Above the line, a look check the governor's dimming bends reads the
   gain over its own window and reports, not judges, where the gain fell under 0.9. A blind
   meter's cut (gain 0.27, depth 0) is the fail-closed answer to no reading, not a hold for
-  flashes: it is left out of the share. A mode blind for more than half its window is unread,
-  never a pass; unread at 30 fps or more it fails (reef drew at 3 fps on CI's run 46990313313
-  and sat at the blind floor for its whole window, a speed defect, not a flash one).
+  flashes: it is left out of the share. So is the hold a blind or unseen spell leaves, the
+  governor wary of the spell alone (about 10 s, until a read at the limit makes the hold the
+  picture's own; `SonicVisualizer.flashes().waryBlind`): it is part of that cut, so no mode is
+  withheld for the eye's blindness, only for its own design (the owner,
+  owner-answers-2026-12-15). A mode blind for more than half its window is unread, never a
+  pass; unread at 30 fps or more it fails (reef drew at 3 fps on CI's run 46990313313 and sat
+  at the blind floor for its whole window, a speed defect, not a flash one). A window left with
+  less than half counted once the hold is out is unread too, a note, never a pass. The smoke
+  function `blindHoldShares` proves both sides: a calm picture read 0.4 s late is under 0.5 for
+  11-14% of what is counted and 57-59% counting the hold, and a strobe at the limit after the
+  blind tail is still counted (97% under 0.5).
 - No smoke loop judges a withheld mode. A loop over modes judges the offered set
   (`SonicVisualizer.modes()`), or reads the whole registry (`SonicVizGL.modes()`, viz-conf's
   `modes`) beside the withheld list and reports a withheld mode as a note. A read of the whole
@@ -155,7 +163,8 @@ withheld. The smoke part `viz safety` fails when a withheld mode is offered, a l
 it, or a slider passes its cap; the part `viz flashes` fails when a measured mode passes three
 flashes a second where the picture draws fast enough to judge (`project.viz-checks-by-time`).
 `test/test_smoke_governor.py` fails when smoke.cjs loses the governor share measurement, its call
-in 'viz flashes', its withheld filter, its 0.5 lines or its window by the clock; its own cases
+in 'viz flashes', its withheld filter, its 0.5 lines, its window by the clock, the hold after a
+blind spell left out, the unread verdict on a window mostly held, or the `blindHoldShares` proof; its own cases
 prove it refuses each of those. `test/test_smoke_judging.py` fails, naming the line, when smoke.cjs reads the whole mode registry
 with no withheld list beside it and no exemption, and when an exemption names a line that is
 gone.

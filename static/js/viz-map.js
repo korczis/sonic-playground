@@ -503,6 +503,7 @@
       glints: /** @type {number[]} */ ([]), shimGain: 1, rate: 1, lastPunch: 0,
       heard: 0, silent: 0, peak: 0, depth: 1, shown: 0.4, easing: false, gain: 1, cutFor: 0, low: 0, share: 1,
       floor: GAIN_FLOOR, watch: -1, drawnAt: -1, blind: false, wary: 0, missSeen: 0, unseenAt: -1,
+      waryBlind: false,
       gains: new Float32Array(GAINS), gainT: new Float64Array(GAINS), gainN: 0,
       bands: /** @type {Float32Array | null} */ (null),
     };
@@ -658,6 +659,13 @@
       if (still || unseen || (st.wary > 0 && low >= 6)) st.wary = 10;
       else st.wary = Math.max(0, st.wary - dt);
       if (st.wary <= 0) st.floor = GAIN_FLOOR;
+      // Wary of an unseen spell alone, no read at the limit since: that hold is part of the blind
+      // cut, and the governor share leaves it out as it leaves out the cut (the owner,
+      // owner-answers-2026-12-15). A read at the limit (a cut, or the wary margin six times a
+      // second) makes the hold the picture's own again, and the hold ends with wary. Only the
+      // share reads this; no cut, floor or return does.
+      if (unseen) st.waryBlind = true;
+      else if (still || low >= 6 || st.wary <= 0) st.waryBlind = false;
       var again = st.wary > 0 && st.gain < 1 && n >= 2;
       // Down to the floor, never up to it (a picture held at the red floor stays there).
       if (still || again) st.gain = Math.min(st.gain, Math.max(st.floor, st.gain - 0.6 * dt));
@@ -830,6 +838,8 @@
       depth: function () { return st.depth; },
       /** Whether the meter is blind (no read for longer than its eye's lag allows). */
       blind: function () { return st.blind; },
+      /** Whether the governor is wary of an unseen spell alone (part of the blind cut). */
+      waryBlind: function () { return st.waryBlind; },
       /** A new picture (a mode change): metered afresh, and the governor lets go of the last one
        *  (its depth and gain were the old picture's flashes). */
       restart: function () {

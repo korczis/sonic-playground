@@ -565,7 +565,8 @@
       map: function () { return mapper.map; },
       /** The flash meter's reading and the governor's depth; reset forgets the peaks. */
       flashes: function (/** @type {boolean | undefined} */ reset) {
-        var r = Object.assign({ depth: mapper.depth(), blind: mapper.blind() }, mapper.meter.reading);
+        var r = Object.assign({ depth: mapper.depth(), blind: mapper.blind(),
+          waryBlind: mapper.waryBlind() }, mapper.meter.reading);
         if (reset) mapper.meter.reset();
         return r;
       },
