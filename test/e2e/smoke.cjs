@@ -8177,7 +8177,7 @@ async function shot(page, name) {
     // red: the red flashes too (WCAG 2.3.1's second threshold, Understanding WCAG 2.0 SC 2.3.1
     // note 3): a transition of (R-G-B)x320 by more than 20, negative values 0, to or from a state
     // with R/(R+G+B) >= 0.8, R, G and B in linear light; counted by both readings as light is.
-    const fieldFlashes = ({ sel, ms, gamma, red }) => new Promise((done) => {
+    const fieldFlashes = ({ sel, ms, gamma, red, bracket }) => new Promise((done) => {
       const GW = 64, GH = 48;
       const old = [], rgb = [];
       const g = document.createElement('canvas');
@@ -8326,7 +8326,7 @@ async function shot(page, name) {
       };
       // Of light (each frame's cells' luminance), or of red where cs holds each frame's cells'
       // linear R and R + G + B.
-      const readings = (gw, gh, fw, fh, need, fr = frames, cs = null) => {
+      const readings = (gw, gh, fw, fh, need, fr = frames, cs = null, span = 0.05) => {
         const F = fr.length, N = gw * gh, L = new Float32Array(F * N);
         const Sat = cs ? new Uint8Array(F * N) : null;
         fr.forEach((f, k) => {
@@ -8341,7 +8341,7 @@ async function shot(page, name) {
           const mu = new Float32Array(N), md = new Float32Array(N);
           // The swings of the last 50 ms, as the page's meter counts them (three frames at 60
           // fps, at least the frame itself): counted in frames, the span grew to 68 ms at 44 fps.
-          for (let k = f; k >= 0 && (k === f || T[f] - T[k] <= 0.05); k--) {
+          for (let k = f; k >= 0 && (k === f || T[f] - T[k] <= span); k--) {
             for (let i = 0; i < N; i++) { mu[i] ||= up[k * N + i]; md[i] ||= dn[k * N + i]; }
           }
           U.push(boxes(mu, gw, gh, fw, fh)); D.push(boxes(md, gw, gh, fw, fh));
@@ -8378,6 +8378,14 @@ async function shot(page, name) {
         if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
         done({ frames: frames.length, top, first: Array.from(frames[0]), wcag: readings(GW, GH, 21, 16, 85),
           gamma: gamma ? readings(GW, GH, 21, 16, 85, old) : null,
+          // bracket: the concurrent reading with its 50 ms span 5 ms shorter and longer. A frame
+          // is stamped here after its read, some ms off the time the page's meter stamps it (at
+          // look()'s start), and at 32-35 fps frame gaps run 33/33/17 ms, so two frames are often
+          // 50 ms apart, on the span's edge: on the same frames (SMOKE_FPS=35, 2026-12-14)
+          // rotozoom read 1.5/3.5/4.5 and marquee 2/3.5/4.5 at 45/50/55 ms.
+          bracket: bracket
+            ? [0.045, 0.055].map((sp) => readings(GW, GH, 21, 16, 85, frames, null, sp))
+            : null,
           red: red ? readings(GW, GH, 21, 16, 85, frames, rgb) : null });
       };
       requestAnimationFrame(tick);
@@ -9072,13 +9080,16 @@ async function shot(page, name) {
         // the 4 s read here, after the cut, held 0.5/0.5 and 1/1.
         await page.evaluate(() => setTimeout(() => window.SonicVisualizer.flashes(true), 1000));
         const sel = '[data-visualizer-stage] canvas';
-        const r = await page.evaluate(fieldFlashes, { sel, ms: 4000, gamma, red: true });
+        const r = await page.evaluate(fieldFlashes,
+          { sel, ms: 4000, gamma, red: true, bracket: true });
         if (r.gamma) {
           console.log(`note visualiser (field flashes, ${kind}): ${r.mode || mode} on the same frames, `
             + `linear ${r.wcag.concurrent}/${r.wcag.field}, gamma ${r.gamma.concurrent}/${r.gamma.field}`);
         }
         const meter = before && await page.evaluate(hook);
-        rows.push({ kind, mode, fps: await vizFps(page), ...r, meter, withheld: withheld.includes(mode) });
+        // The rate of the reading's own 4 s (rule viz-checks-by-time), not a vizFps read after it.
+        rows.push({ kind, mode, fps: r.frames / 4, ...r, meter,
+          withheld: withheld.includes(mode) });
       }
       const errs = errors.length ? ': ' + errors.join(' | ') : '';
       check(errors.length === 0,
@@ -9105,7 +9116,14 @@ async function shot(page, name) {
           : `175 bpm, react ${extreme.react} and density ${extreme.density}`;
       const judged = [];
       for (const r of of) {
-        const agree = same(r) && Math.abs(r.meter.peakConcurrent - r.wcag.concurrent) <= 1
+        // The meter's concurrent peak within one flash of the picture's reading at any span from
+        // 45 to 55 ms: the two readers stamp a frame some ms apart, and at 32-35 fps the 50 ms
+        // span sits on two frames' gap, so one span alone read rotozoom 1.5-4.5 and marquee 2-4.5
+        // on the same frames (SMOKE_FPS=35, 2026-12-14), past a tolerance of one.
+        const cc = [r.wcag.concurrent, ...r.bracket.map((b) => b.concurrent)];
+        const ccLo = Math.min(...cc), ccHi = Math.max(...cc);
+        const agree = same(r)
+          && r.meter.peakConcurrent >= ccLo - 1 && r.meter.peakConcurrent <= ccHi + 1
           && Math.abs(r.meter.peakField - r.wcag.field) <= 1
           && Math.abs(r.meter.peakRedConcurrent - r.red.concurrent) <= 1
           && Math.abs(r.meter.peakRedField - r.red.field) <= 1;
@@ -9128,7 +9146,8 @@ async function shot(page, name) {
           await judgeAtRate(null, { fps: r.fps, minFps, ok: agree,
             said: `visualiser (flash meter, ${kind}): the page's meter agrees with the picture read here `
               + `for ${r.mode} (its peaks ${same(r) ? `${r.meter.peakConcurrent}/${r.meter.peakField}` : 'on no such grid'}${meterRed}, `
-              + `the picture ${r.wcag.concurrent}/${r.wcag.field}, ${redSaid})` });
+              + `the picture ${r.wcag.concurrent}/${r.wcag.field} `
+              + `(concurrent ${ccLo}-${ccHi} at 45-55 ms), ${redSaid})` });
         }
       }
       // The eye's reads per picture (read/drawn in the second up to its last read, the longest
