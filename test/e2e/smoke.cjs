@@ -9453,6 +9453,66 @@ async function shot(page, name) {
       await context.close();
     }
   }
+  // inferno is calm by its own design too, so a wary governor can bring it back. Wary (for 10 s
+  // after a strobe, or a blind spell of over a second, as CI's software GPU has), the governor
+  // dims a picture again at 2 transitions in a second, stays wary at 6 on its quiet margin (0.08
+  // of light, 0.025 of saturated red) and returns the gain only after a second with none there.
+  // inferno's fire, a saturated red that surged on every kick on a coal line lit by the raw
+  // spectrum, read 3 transitions a second at gain 1 and 4-7 on that margin: under the limit, but
+  // enough to keep a wary governor dimming it. CI held it at 0.27-0.44 (88% of 8 s under 0.5,
+  // Pages run 49509209615, 33 fps), a Mac after a strobe 100%, where a Mac's GPU, never wary,
+  // read 0%. Redesigned (the swell, the gust, the bass and the coals' spectrum eased in seconds,
+  // the coals' chance narrowed, no saturated red), its meter reads 1 and 1-2.
+  // Here, at the ordinary and the reachable setting, its meter is read every 100 ms for 10 s of
+  // the clock: at most 2 transitions in any second at WCAG's swing and at most 2 on the quiet
+  // margin, the meter seeing the picture for at least half the reads (a blind spell is the
+  // governor's fail-closed answer, not the picture's reading). Judged from 15 fps: the readings
+  // held from 60 down to 15 (SMOKE_FPS 60, 44, 30, 20, 15 on a Mac's GPU: before 3 and 4-7,
+  // after 1 and 1-2) and on a software GPU at 26 fps (3 and 3-5 before, 1 and 1 after).
+  const INFERNO_CALM_MIN_FPS = 15;
+  if (part('viz flashes')) {
+    const conf = VIZ_CONF.safety;
+    for (const [label, mic] of [['ordinary', { bpm: 124, chord: [0, 4, 7] }],
+      ['reachable', { bpm: 175, chord: [2, 6, 9], hats: 16 }]]) {
+      const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
+      await context.grantPermissions(['microphone']);
+      await page.addInitScript(musicMic, mic);
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.evaluate(() => window.SonicVisualizer.open('inferno'));
+      await showViz(page);
+      await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+      await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic'
+        && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 30000 }).catch(() => {});
+      await page.evaluate((r) => window.SonicVisualizer.param('react', r),
+        label === 'ordinary' ? 1 : conf.react_max);
+      await page.waitForTimeout(1500);
+      const r = await page.evaluate((ms) => new Promise((done) => {
+        const st = document.querySelector('[data-visualizer-stage]');
+        const frame = () => Number(st.getAttribute('data-visualizer-frame') || 0);
+        const f0 = frame(), t0 = performance.now();
+        let most = 0, low = 0, blind = 0, reads = 0;
+        const id = setInterval(() => {
+          const f = window.SonicVisualizer.flashes() || {};
+          most = Math.max(most, f.n || 0);
+          low = Math.max(low, f.low || 0);
+          blind += f.blind ? 1 : 0;
+          reads += 1;
+          const t = performance.now() - t0;
+          if (t < ms) return;
+          clearInterval(id);
+          done({ most, low, blind, reads, fps: (frame() - f0) / (t / 1000),
+            shown: window.SonicVisualizer.shown() });
+        }, 100);
+      }), 10000);
+      await judgeAtRate(page, { minFps: INFERNO_CALM_MIN_FPS, fps: r.fps,
+        ok: r.shown === 'inferno' && r.blind <= r.reads / 2 && r.most <= 2 && r.low <= 2,
+        said: `visualiser (inferno, ${label}): calm on its own, its meter at most ${r.most} transitions in any `
+          + `second at WCAG's swing and ${r.low} at the wary margin (each at most 2) over 10 s `
+          + `(${r.reads} reads, ${r.blind} blind, ${r.fps.toFixed(0)} fps over the window, drawn by ${r.shown})` });
+      check(errors.length === 0, `visualiser (inferno, ${label}): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+  }
   // The WebGL scale steps back up once a slow spell ends (round 2 pass 2, high 2): a frame was
   // calm only below 0.7 of the budget, 15.75 ms, under a 60 Hz frame's 16.7 ms, so the scale only
   // ever stepped down. Here 2.5 s of 40 ms frames (a busy main thread) take it down, and within
