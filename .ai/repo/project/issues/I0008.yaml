@@ -22,3 +22,18 @@ validation:
 evidence_required:
   - "verified"
 created_at: "2026-12-10"
+started_at: 2026-12-15T15:06:49Z
+started_event: sha256:63f8fa2c00f7cb360f7b94f6049902cc67c23073309b4ab0b545dc3f8f96aa95
+updated_at: 2026-12-15T15:06:54Z
+verified_at: 2026-12-15T15:06:50Z
+verified_event: sha256:9c55df595f3bac3c44dbe3d013bd5320fbd49c32daee38f474581b851015c00b
+completed_at: 2026-12-15T15:06:54Z
+completed_event: sha256:68757a1dda5c701a425bcad6144f7c429126a0fe63a2fc79e4edc5c115d8ce08
+evidence:
+  - covers: "verified"
+    type: ci
+    command: "gh run view <run> --log | grep 'moves with the music' (CI / Sweep shard 2 of 6, Verify production (shard 2 of 6)); COVERAGE_BASE=e315ad73 node scripts/coverage.mjs --no-browser (at 15db0794)"
+    result: "Fix 5b2a9360 + 15db0794 on main; criteria 1-2 measured as written in current_state (1.5x kept). Criterion 3, read 2026-12-15: every Pages run since the fix that reached shard 2 judged the club-sim check and passed it, no failure: sweep shard 2 of 48591297939 (vectorballs 0.0569/0.0113, mapping 0.0280/0.0006), 49041468810 (0.0545/0.0104, 0.0329/0.0006), 49328843982 (0.0549/0.0112, 0.0277/0.0006), 49404258189 (0.0533/0.0111, 0.0287/0.0005), 49509209615 (0.0545/0.0109, 0.0269/0.0005); Verify production shard 2 of the three runs that deployed, 49041468810 (mapping ok 0.0293/0.0008; vectorballs not judged under 15 fps), 49404258189 (mapping ok 0.0304/0.0005; vectorballs under 15 fps), 49509209615 (vectorballs ok 0.0557/0.0104, mapping ok 0.0298/0.0006). 49328843982 deployed nothing (sweep shard 4 failed), so it has no Verify production shard. fluid, inferno (governor gain 0.27-0.76) and particles (withheld) are reported, never judged, on CI. Criterion 4: the change is test/e2e/smoke.cjs and test/test_ci_budget.py; scripts/coverage.mjs at 15db0794 from e315ad73: 0 changed line(s), 0 not run."
+    artifact: "https://github.com/korczis/sonic-playground/actions/runs/49509209615"
+    commit: 15db07947e8a49b0fb5b2efb00ab22b791063267
+    recorded_at: 2026-12-15T15:06:52Z
