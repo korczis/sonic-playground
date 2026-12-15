@@ -107,7 +107,13 @@ longer than the blind bound allows: fail-closed.
   picture stays held while its dimmed frames swing 0.08 or more six times a second
   (`reading.low`, the swing it would have 10% brighter: 0.08 x 1.1^2.2 = 0.098), the gain comes
   back only after a second with no such swing, and to at most 1.1 times the gain of the newest
-  frame the meter has read. A blind or unread frame reads six there too.
+  frame the meter has read. A blind or unread frame reads six there too, and so does every
+  frame until the meter has read past the last frame drawn unseen: a picture the meter could not
+  see makes the governor wary, as a picture read at the limit does. Not wary, a blind cut came
+  back the ordinary way (four or fewer transitions of 0.1, which frames dimmed under that swing
+  always read), and a red strobe cut blind at its start climbed from the red floor to gain 0.5
+  and drew 40.8 of the red flash's 20 (Pages run 49520625465, 2026-12-15); smoke 'viz flashes'
+  holds a red strobe that starts at a blind cut to the red floor.
 - A safety reading's negative control uses a non-binary value (a cell partly covered, a grey
   between 0 and 255), so a missing or doubled transfer function fails it; 0 and 255 alone prove
   nothing about linear light.

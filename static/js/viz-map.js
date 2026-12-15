@@ -502,7 +502,7 @@
       section: -1, variant: 0, prevVariant: 0,
       glints: /** @type {number[]} */ ([]), shimGain: 1, rate: 1, lastPunch: 0,
       heard: 0, silent: 0, peak: 0, depth: 1, shown: 0.4, easing: false, gain: 1, cutFor: 0, low: 0, share: 1,
-      floor: GAIN_FLOOR, watch: -1, drawnAt: -1, blind: false, wary: 0, missSeen: 0,
+      floor: GAIN_FLOOR, watch: -1, drawnAt: -1, blind: false, wary: 0, missSeen: 0, unseenAt: -1,
       gains: new Float32Array(GAINS), gainT: new Float64Array(GAINS), gainN: 0,
       bands: /** @type {Float32Array | null} */ (null),
     };
@@ -579,8 +579,8 @@
         // flash's 20): an unseen picture's red is unknown, and at 0.35 pure red still reads 32 of
         // 20 (an independent review, 2026-12-10). For a mode's own clock flashes too, which the
         // depth does not reach; waited for as a picture at the limit is, the gain took 2.1 s.
-        // A hitch of 0.25 s past the lag reads blind too, and costs the picture about 4 s of
-        // dimming while its gain comes back: accepted, as the price of failing closed.
+        // A hitch of 0.25 s past the lag reads blind too, and costs the picture the wary return
+        // (below) while its gain comes back: accepted, as the price of failing closed.
         // A frame the eye drew and could not read (its readback ring full at its cap) is a
         // frame unseen: it reads as at the limit and cuts as blind does (rule viz-flash-safe).
         missed = G.missAt > st.missSeen;
@@ -635,8 +635,19 @@
       // (the swing it would have 10% brighter, 0.08 x 1.1^2.2 = 0.098), the gain returns only
       // after a second with no such swing, and to at most 1.1 times the gain of the newest frame
       // the meter has read. With a meter a frame behind that bound is never reached.
-      var low = st.blind || missed ? 6 : G.low;
-      if (still || (st.wary > 0 && low >= 6)) st.wary = 10;
+      // A picture the meter could not see (blind, or a frame it could not read) reads as at the
+      // limit here too, and so does every frame until the meter has read past the last frame
+      // drawn unseen: the governor is wary of it, as of a picture read at the limit, and its gain
+      // returns the wary way. Not wary, a blind cut came back at 0.15 a second as soon as reads
+      // resumed with four or fewer transitions of 0.1, which frames dimmed under that swing always
+      // read: a red strobe cut blind at its start (the eye's first reads late, its lag not yet
+      // learned) climbed from the red floor to 0.48-0.5 within 2 s while its dimmed frames swung
+      // at the margin 8-10 times a second, and the canvas drew 37-41 of the red flash's 20 before
+      // the red cut came (Pages run 49520625465; 33 fps, every read held 0.3 s, 2026-12-15).
+      if (st.blind || missed) st.unseenAt = a.t || 0;
+      var unseen = st.blind || missed || G.at < st.unseenAt;
+      var low = unseen ? 6 : G.low;
+      if (still || unseen || (st.wary > 0 && low >= 6)) st.wary = 10;
       else st.wary = Math.max(0, st.wary - dt);
       if (st.wary <= 0) st.floor = GAIN_FLOOR;
       var again = st.wary > 0 && st.gain < 1 && n >= 2;
