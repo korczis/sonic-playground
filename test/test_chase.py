@@ -72,6 +72,15 @@ class AChaseStepsOnTheKick(unittest.TestCase):
                 mutant.write_text(source.replace(part, without), encoding="utf-8")
                 self.assertNotEqual(wrong(cases(mutant)), [], "no case notices")
 
+    def test_a_refusal_says_what_each_late_step_bound_was_made_of(self):
+        got = cases()
+        said = got["refuse: one late step at 44"]["said"]
+        self.assertRegex(said, r"1 of 17 past it: lag \d+ over \d+ \(frames \d+ before, \d+ after; "
+                               r"its kick found -?\d+\)$")
+        self.assertRegex(got["refuse: a kick missed, its step late"]["said"], r"its kick missed\)$")
+        self.assertRegex(got["refuse: missed, and no step at 60"]["said"], r"past it$")
+        self.assertNotIn(":", got["pass: on the kick at 60"]["said"].split("past it")[1])
+
     def test_the_pull_is_the_analysis_own(self):
         audio = (ROOT / "static/js/viz-audio.js").read_text(encoding="utf-8")
         pull = re.search(r"name === 'kick' \? ([\d.]+) : [\d.]+\) \* err", audio)
