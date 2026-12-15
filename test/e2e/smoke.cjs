@@ -8978,26 +8978,33 @@ async function shot(page, name) {
       await context.close();
     }
     // A red strobe the governor first cut blind holds the red floor (rule viz-flash-safe: blind
-    // reads as at the limit). Pages run 49520625465 (main a1a835eb): the eye's first reads of the
-    // crossfade fixture came late, its lag not yet learned, so the meter read blind and cut to the
-    // red floor, 0.27; the governor was not wary of a cut it had not seen, so once reads resumed
-    // its gain came back at 0.15 a second on four or fewer transitions of 0.1, a swing frames
-    // dimmed under it never make, and the strobe drew 40.8 of the red flash's 20 (gain 0.5) before
-    // the red cut. Here every read of the eye is held 0.4 s (window.__vizEyeLag, a software GPU's
-    // fences): the meter is blind from 0.25 s to its first read, the strobe (the crossfade fixture
-    // above: grey 60 for 83 ms, 102/42/42 for 33, 200/0/0 for 100, 4.62 a second) starts at the
-    // blind cut and is drawn at the governor's gain, so the frames before it read quiet. The
-    // governor of main drew 37.4-44.3 at gain 0.48-0.53 in 12 of 12 runs (uncapped, 30 and 15
-    // fps); wary of the unseen, 11.8-13.1 in 12 of 12 (2026-12-15). Judged from 12 frames a
-    // second: the fixture's shortest dark phase is 83 ms, and a slower picture aliases the strobe.
+    // reads as at the limit). The crossfade check above failed on Pages run 49520625465 (main
+    // a1a835eb, most 40.8) and run 49580270564 (main 1f886541, most 44.3): the eye's first reads
+    // came late, its lag not yet learned, so the meter read blind and cut to the red floor, 0.27;
+    // the governor was not wary of a cut it had not seen, so once reads resumed its gain came back
+    // at 0.15 a second on four or fewer transitions of 0.1, a swing frames dimmed under it never
+    // make, and the strobe drew twice the red flash's 20 (gain 0.48-0.53) before the red cut. Here
+    // every read of the eye is held 0.4 s (window.__vizEyeLag, a software GPU's fences): the meter
+    // is blind from 0.25 s to its first read, the strobe (the crossfade fixture above: grey 60 for
+    // 83 ms, 102/42/42 for 33, 200/0/0 for 100, 4.62 a second) starts at the blind cut and is drawn
+    // at the governor's gain, so the frames before it read quiet. With reads held 0.4 s the
+    // governor of main drew 37.4-44.3 at gain 0.48-0.53 in 12 of 12 scratch runs (4 each uncapped,
+    // at 30 and at 15 fps) and 37.4-39.9 at gain 0.482-0.495 here (four runs: uncapped twice, at
+    // 30 and at 15 fps); wary of the unseen, 11.8-13.1 in 12 of 12 and 11.8 here in four runs
+    // (2026-12-15). Not vacuous: an eye that never reads, or reads too late to see past the cut
+    // (every read held 1.4 s), holds the floor on main too, so the check needs reads, the meter
+    // seeing again at the end, and its newest read a second past the cut; an eye whose pass does
+    // not build fails it. Judged from 12 frames a second: the fixture's shortest dark phase is
+    // 83 ms, and a slower picture aliases the strobe.
     {
       const { context, page, errors } = await open(browser, at('404.html'), { width: 1024, height: 768 }, 'dark');
       const r = await page.evaluate((lag) => new Promise((done) => {
-        window.__vizEyeLag = lag;
         const c = document.createElement('canvas');
         c.width = 1024; c.height = 768;
         const g = c.getContext('2d');
         const eye = window.SonicVizMap.eye(document.createElement('canvas').getContext('webgl2'));
+        if (!eye) { done({ error: 'the eye did not build' }); return; }
+        window.__vizEyeLag = lag;
         const gov = window.SonicVizMap.create();
         gov.meter.layout(1024, 768);
         const upload = (x, tex) => {
@@ -9007,32 +9014,42 @@ async function shot(page, name) {
         const lin = (b) => (b / 255 <= 0.04045 ? b / 255 / 12.92 : Math.pow((b / 255 + 0.055) / 1.055, 2.4));
         const base = { bpm: 120, phase: 0, bar: 0, kick: 0, beat: false, section: 0, change: 0, chroma: new Float32Array(12) };
         let t0 = -1, last = 0, blind = -1, cut = -1, most = 0, top = 0, frames = 0;
+        const end = (out) => { window.__vizEyeLag = 0; eye.drop(); done(out); };
         const tick = (now) => {
-          if (t0 < 0) { t0 = now; last = now; }
-          const ph = cut < 0 ? 0 : (now - cut) % (1000 / 4.62);
-          const rgb = (ph < 83 ? [60, 60, 60] : ph < 116 ? [102, 42, 42] : [200, 0, 0])
-            .map((v) => Math.round(v * gov.map.gain));
-          if (cut >= 0) most = Math.max(most, Math.max(0, lin(rgb[0]) - lin(rgb[1]) - lin(rgb[2])) * 320);
-          g.fillStyle = `rgb(${rgb.join(', ')})`; g.fillRect(0, 0, 1024, 768);
-          eye.look(gov.meter, upload, 1024, 768);
-          gov.frame(Object.assign({}, base, { t: now / 1000, dt: (now - last) / 1000 }), { react: 1, hue: 0 });
-          frames += 1; last = now;
-          if (blind < 0 && gov.blind()) blind = (now - t0) / 1000;
-          if (cut < 0 && gov.map.gain <= 0.27 + 1e-9) cut = now;
-          if (cut >= 0) top = Math.max(top, gov.map.gain);
-          if (now - t0 < 4000) { requestAnimationFrame(tick); return; }
-          window.__vizEyeLag = 0;
-          eye.drop();
-          done({ blind, cut: cut < 0 ? -1 : (cut - t0) / 1000, most, top, frames, s: (now - t0) / 1000,
-            samples: gov.meter.reading.samples });
+          try {
+            if (t0 < 0) { t0 = now; last = now; }
+            const ph = cut < 0 ? 0 : (now - cut) % (1000 / 4.62);
+            const rgb = (ph < 83 ? [60, 60, 60] : ph < 116 ? [102, 42, 42] : [200, 0, 0])
+              .map((v) => Math.round(v * gov.map.gain));
+            if (cut >= 0) most = Math.max(most, Math.max(0, lin(rgb[0]) - lin(rgb[1]) - lin(rgb[2])) * 320);
+            g.fillStyle = `rgb(${rgb.join(', ')})`; g.fillRect(0, 0, 1024, 768);
+            eye.look(gov.meter, upload, 1024, 768);
+            gov.frame(Object.assign({}, base, { t: now / 1000, dt: (now - last) / 1000 }), { react: 1, hue: 0 });
+            frames += 1; last = now;
+            if (blind < 0 && gov.blind()) blind = (now - t0) / 1000;
+            if (cut < 0 && gov.map.gain <= 0.27 + 1e-9) cut = now;
+            if (cut >= 0) top = Math.max(top, gov.map.gain);
+            if (now - t0 < 4000) { requestAnimationFrame(tick); return; }
+            end({ blind, cut: cut < 0 ? -1 : (cut - t0) / 1000, most, top, frames, s: (now - t0) / 1000,
+              samples: gov.meter.reading.samples, blindAtEnd: gov.blind(),
+              past: cut < 0 ? -1 : gov.meter.reading.at - cut / 1000 });
+          } catch (e) {
+            end({ error: String(e) });
+          }
         };
         requestAnimationFrame(tick);
       }), 0.4);
-      await judgeAtRate(null, { minFps: 12, fps: r.frames / r.s, ok: r.blind >= 0 && r.cut >= 0 && r.most < 20,
-        said: `visualiser (flash governor): a red strobe that starts at a blind cut, every read 0.4 s late, holds the `
-          + `red floor (blind at ${r.blind.toFixed(2)} s, cut at ${r.cut.toFixed(2)} s; drawn at the governor's gain, `
-          + `every red frame after the cut under 20 of (R-G-B)x320: most ${r.most.toFixed(1)}, the gain at most `
-          + `${r.top.toFixed(3)}; ${r.samples} of ${r.frames} frames read)` });
+      if (r.error) {
+        check(false, `visualiser (flash governor): a red strobe that starts at a blind cut: ${r.error}`);
+      } else {
+        await judgeAtRate(null, { minFps: 12, fps: r.frames / r.s,
+          ok: r.samples > 0 && !r.blindAtEnd && r.past >= 1 && r.blind >= 0 && r.cut >= 0 && r.most < 20,
+          said: `visualiser (flash governor): a red strobe that starts at a blind cut, every read 0.4 s late, holds the `
+            + `red floor (blind at ${r.blind.toFixed(2)} s, cut at ${r.cut.toFixed(2)} s, read ${r.past.toFixed(2)} s `
+            + `past the cut, ${r.blindAtEnd ? 'still blind' : 'seeing'} at the end; drawn at the governor's gain, `
+            + `every red frame after the cut under 20 of (R-G-B)x320: most ${r.most.toFixed(1)}, the gain at most `
+            + `${r.top.toFixed(3)}; ${r.samples} of ${r.frames} frames read)` });
+      }
       check(errors.length === 0, `visualiser (blind red strobe): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }

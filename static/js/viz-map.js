@@ -579,8 +579,15 @@
         // flash's 20): an unseen picture's red is unknown, and at 0.35 pure red still reads 32 of
         // 20 (an independent review, 2026-12-10). For a mode's own clock flashes too, which the
         // depth does not reach; waited for as a picture at the limit is, the gain took 2.1 s.
-        // A hitch of 0.25 s past the lag reads blind too, and costs the picture the wary return
-        // (below) while its gain comes back: accepted, as the price of failing closed.
+        // A spell of 0.25 s past the lag reads blind too (a hitch, or a picture's first reads late),
+        // and its gain comes back the wary way (below). The cost, one blind spell at a picture's
+        // start at 30 fps in a closed-loop simulation of 20 s (an independent review, 2026-12-15):
+        // a still grey settles in 7.3-9.2 s, its gain under 0.5 for 15-22% of the time; a white
+        // flash once or twice a second in 14.9-15.5 s, under 0.5 for 58-61%. Not wary of the spell
+        // (before 2026-12-15), each settled in 4.9-5.3 s, under 0.5 for 8-9%. With reads held
+        // 0-0.2 s and gaps of 0.1 s no spell reads blind, and nothing changes. Accepted, as the
+        // price of failing closed: a shorter hold (wary 1.5 s past the spell) let a 4 Hz red strobe
+        // dimmed under the red margin draw 28.4-35.0 of the red flash's 20.
         // A frame the eye drew and could not read (its readback ring full at its cap) is a
         // frame unseen: it reads as at the limit and cuts as blind does (rule viz-flash-safe).
         missed = G.missAt > st.missSeen;
@@ -641,9 +648,10 @@
       // returns the wary way. Not wary, a blind cut came back at 0.15 a second as soon as reads
       // resumed with four or fewer transitions of 0.1, which frames dimmed under that swing always
       // read: a red strobe cut blind at its start (the eye's first reads late, its lag not yet
-      // learned) climbed from the red floor to 0.48-0.5 within 2 s while its dimmed frames swung
-      // at the margin 8-10 times a second, and the canvas drew 37-41 of the red flash's 20 before
-      // the red cut came (Pages run 49520625465; 33 fps, every read held 0.3 s, 2026-12-15).
+      // learned) drew 40.8 and 44.3 of the red flash's 20 before the red cut came (Pages runs
+      // 49520625465 and 49580270564). Traced at 33 fps with every read held 0.3 s, its gain
+      // climbed from the red floor to 0.48 in 2.2 s while its dimmed frames swung at the margin
+      // 3-10 times a second, and the canvas drew 37.4 (2026-12-15).
       if (st.blind || missed) st.unseenAt = a.t || 0;
       var unseen = st.blind || missed || G.at < st.unseenAt;
       var low = unseen ? 6 : G.low;

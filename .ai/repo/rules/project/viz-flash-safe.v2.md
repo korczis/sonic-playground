@@ -111,9 +111,18 @@ longer than the blind bound allows: fail-closed.
   frame until the meter has read past the last frame drawn unseen: a picture the meter could not
   see makes the governor wary, as a picture read at the limit does. Not wary, a blind cut came
   back the ordinary way (four or fewer transitions of 0.1, which frames dimmed under that swing
-  always read), and a red strobe cut blind at its start climbed from the red floor to gain 0.5
-  and drew 40.8 of the red flash's 20 (Pages run 49520625465, 2026-12-15); smoke 'viz flashes'
-  holds a red strobe that starts at a blind cut to the red floor.
+  always read), and a red strobe cut blind at its start climbed from the red floor to gain
+  0.48-0.53 and drew 40.8 and 44.3 of the red flash's 20 (Pages runs 49520625465 and
+  49580270564; 37.4-44.3 locally with every read held 0.4 s, 2026-12-15); smoke 'viz flashes'
+  holds a red strobe that starts at a blind cut to the red floor, and fails when the eye does not
+  read, is still blind at the end or has not read a second past the cut. The cost, one blind
+  spell at a picture's start at 30 fps over 20 s in a closed-loop simulation (an independent
+  review, 2026-12-15): a still grey settles in 7.3-9.2 s instead of 4.9-5.1 s, its gain under
+  0.5 for 15-22% of the time instead of 8-9%; a white flash once or twice a second settles in
+  14.9-15.5 s instead of 4.9-5.3 s, under 0.5 for 58-61% instead of 8-9%. Reads held 0-0.2 s
+  with gaps of 0.1 s read no spell blind and cost nothing. A shorter hold (wary 1.5 s past the
+  spell) let a 4 Hz red strobe dimmed under the red margin draw 28.4-35.0, so the hold is the
+  full wary 10 s.
 - A safety reading's negative control uses a non-binary value (a cell partly covered, a grey
   between 0 and 255), so a missing or doubled transfer function fails it; 0 and 255 alone prove
   nothing about linear light.
