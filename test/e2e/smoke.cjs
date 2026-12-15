@@ -9397,6 +9397,62 @@ async function shot(page, name) {
     await context.close();
   };
   if (part('viz flashes')) await governorShares();
+  // veil is the safe picture: four withheld modes open it, and a set's fade goes through it
+  // (static/js/visualizer.js), so it stays under the limit by its own design, never by the
+  // governor's hold (rule viz-flash-safe). Its beat lift and snare gust moved bright edges
+  // across the cells at once on every beat: its own meter read 4-5 transitions a second at gain
+  // 1 with the ordinary music, 6-7 at its peaks, and the governor cut it to 0.35 and held it
+  // there while wary (86% of 8 s under 0.5 on CI's run 49041468810, 28-34% locally at 35 fps;
+  // 2026-12-14). Redesigned (eased in time, a swell a bar, the shimmer unlit), it read at most
+  // 2-3 at 60, 44 and 30 fps at the ordinary and the reachable setting, the gain at 1 all along.
+  // Here, at both settings, its meter's count is read every 100 ms for 10 s of the clock: at
+  // most 4 transitions in any second (two flashes, a margin under the cut at 6), and the
+  // governor never lowers its gain.
+  if (part('viz flashes')) {
+    const conf = VIZ_CONF.safety;
+    for (const [label, mic] of [['ordinary', { bpm: 124, chord: [0, 4, 7] }],
+      ['reachable', { bpm: 175, chord: [2, 6, 9], hats: 16 }]]) {
+      const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
+      await context.grantPermissions(['microphone']);
+      await page.addInitScript(musicMic, mic);
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.evaluate(() => window.SonicVisualizer.open('veil'));
+      await showViz(page);
+      await vizClick(page, '#visualizer-full [data-viz-source="connect"]');
+      await page.waitForFunction(() => window.SonicVisualizer.source() === 'mic'
+        && window.SonicVisualizer.analysis().level > 0.01, null, { timeout: 30000 }).catch(() => {});
+      await page.evaluate(([r, d]) => {
+        window.SonicVisualizer.param('react', r);
+        window.SonicVisualizer.param('density', d);
+      }, [label === 'ordinary' ? 1 : conf.react_max, label === 'ordinary' ? 1 : conf.density_max]);
+      await page.waitForTimeout(1500);
+      const r = await page.evaluate((ms) => new Promise((done) => {
+        const st = document.querySelector('[data-visualizer-stage]');
+        const frame = () => Number(st.getAttribute('data-visualizer-frame') || 0);
+        const f0 = frame(), t0 = performance.now();
+        let most = 0, least = 1, blind = 0, reads = 0;
+        const id = setInterval(() => {
+          const f = window.SonicVisualizer.flashes() || {};
+          most = Math.max(most, f.n || 0);
+          least = Math.min(least, window.SonicVisualizer.map().gain);
+          blind += f.blind ? 1 : 0;
+          reads += 1;
+          const t = performance.now() - t0;
+          if (t < ms) return;
+          clearInterval(id);
+          done({ most, least, blind, reads, fps: (frame() - f0) / (t / 1000),
+            shown: window.SonicVisualizer.shown() });
+        }, 100);
+      }), 10000);
+      await judgeAtRate(page, { minFps: GOVERNOR_MIN_FPS, fps: r.fps,
+        ok: r.shown === 'veil' && r.blind === 0 && r.most <= 4 && r.least >= 1,
+        said: `visualiser (veil, ${label}): safe on its own, its meter at most ${r.most} transitions in any `
+          + `second (at most 4) and the governor's gain at least ${r.least.toFixed(2)} (1) over 10 s `
+          + `(${r.reads} reads, ${r.blind} blind, ${r.fps.toFixed(0)} fps over the window)` });
+      check(errors.length === 0, `visualiser (veil, ${label}): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+  }
   // The WebGL scale steps back up once a slow spell ends (round 2 pass 2, high 2): a frame was
   // calm only below 0.7 of the budget, 15.75 ms, under a 60 Hz frame's 16.7 ms, so the scale only
   // ever stepped down. Here 2.5 s of 40 ms frames (a busy main thread) take it down, and within

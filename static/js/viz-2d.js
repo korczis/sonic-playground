@@ -34,6 +34,11 @@
   function ease(y, target, dt, up, down) {
     return target + (y - target) * Math.exp(-dt / (target > y ? up : down));
   }
+  // veil's moves on the music, in seconds (veil below).
+  var VEIL_LIFT_IN = 0.25, VEIL_LIFT_OUT = 0.4;
+  var VEIL_SWELL = 0.04, VEIL_SWELL_IN = 0.25, VEIL_SWELL_OUT = 0.45;
+  var VEIL_GUST_IN = 0.12, VEIL_GUST_OUT = 0.45, VEIL_GUST_RUN = 6;
+  var VEIL_RESHAPE = 3, VEIL_HUSH = 0.15;
   /** A CSS colour from hue (degrees, any range), saturation and lightness (%), alpha. */
   function hsla(h, sat, light, alpha) {
     return 'hsla(' + ((h % 360 + 360) % 360).toFixed(1) + ',' + clamp(sat, 0, 100).toFixed(1) + '%,'
@@ -992,26 +997,47 @@
       var N = 36, unit = Math.max(1, M / 600);
       if (!s.ys) { s.ys = new Float32Array(N + 1); s.lift = new Float32Array(N + 1); }
       // The lift, each point its part of the spectrum and how far that band rises above its own
-      // last seconds, followed (fast up, slower down).
+      // last seconds, eased in over VEIL_LIFT_IN and out over VEIL_LIFT_OUT. veil is the safe
+      // picture of the withheld modes, so it stays under three flashes a second by its own
+      // design, never by the governor's hold (rule viz-flash-safe). Every move it makes on the
+      // beat is a ribbon's bright edge crossing cells: a move eased over a beat's share of time
+      // swings a cell less, the faster the beat, the less (a low-pass, counted in seconds).
       var drv = bandDrive(s, a, G.R, G.dt), B = a.bands.length;
+      // How much is heard, falling over VEIL_HUSH when the music stops: every move on the music
+      // is scaled by it, so a silence lets the curtains down at once and holds them still.
+      s.heard = ease(s.heard || 0, Math.min(1, m.level * 1.5), G.dt, 0.3, VEIL_HUSH);
       for (var i0 = 0; i0 <= N; i0++) {
         var target = bandAt(a, i0 / N) * k * (1 + 0.7 * Math.max(0, drv[Math.round(i0 / N * (B - 1))]));
-        s.lift[i0] = lerp(target, s.lift[i0], Math.exp(-G.dt / (target > s.lift[i0] ? 0.06 : 0.35)));
+        s.lift[i0] = ease(s.lift[i0], target, G.dt, VEIL_LIFT_IN, VEIL_LIFT_OUT);
       }
-      var freq = lerp(5 + m.prevVariant * 4, 5 + m.variant * 4, G.mix);
-      // The beat lifts the curtains, a big event more; the hats make them shiver along their
-      // length (a hat drew nothing: round 2 pass 1).
-      var rise = h * (0.03 * G.pulse + 0.012 * G.punch) * G.mo;
+      // A section of the music changes their waves, eased over VEIL_RESHAPE while it is heard; a
+      // silence (which the analysis takes for a new section) leaves them as they were.
+      var shape = lerp(5 + m.prevVariant * 4, 5 + m.variant * 4, G.mix);
+      s.freq = s.freq === undefined ? shape
+        : ease(s.freq, shape, G.dt * s.heard, VEIL_RESHAPE, VEIL_RESHAPE);
+      var freq = s.freq;
+      // The bar swells the curtains: they rise on its downbeat, eased in over VEIL_SWELL_IN, and
+      // settle through it over VEIL_SWELL_OUT, a turn a bar (2.6 s at 92 bpm, 1.4 s at 175).
+      // They rose on every beat and big event, at once: a bright edge over every cell it
+      // crossed, 4-5 transitions a second at 124 bpm, the governor's cut at 6 (2026-12-14). The
+      // hats make them shiver along their length (a hat drew nothing: round 2 pass 1), motion
+      // only: lit, the shimmer brightened all five ribbons at once at the hats' rate.
+      s.swell = ease(s.swell || 0, G.bar * G.mo, G.dt, VEIL_SWELL_IN, VEIL_SWELL_OUT);
+      var rise = h * VEIL_SWELL * s.swell * s.heard;
       var shiver = h * 0.006 * G.shim * G.mo;
       // A snare is a gust through the curtains: a billow runs along each, from the side the gust
-      // comes from (the other side on the next snare), and settles with the snare's envelope.
+      // comes from (the other side on the next snare), and settles over VEIL_GUST_OUT. Each side
+      // keeps its own envelope, so the turn of side on a snare never moves a curtain at once.
       // As a smaller lift, like the kick's, it changed the picture 0.97-1.04x as much after a
       // snare as before it (round 2 pass 2). Motion only.
       if (G.snap > (s.snapWas || 0) + 0.2) s.side = -(s.side || 1);
       s.snapWas = G.snap;
+      var from = s.side || 1;
+      s.gustR = ease(s.gustR || 0, from > 0 ? G.snap : 0, G.dt, VEIL_GUST_IN, VEIL_GUST_OUT);
+      s.gustL = ease(s.gustL || 0, from > 0 ? 0 : G.snap, G.dt, VEIL_GUST_IN, VEIL_GUST_OUT);
       // Half the gust it was drawn with: at h * 0.07 the background (veil, behind every page)
       // changed 0.064-0.071 a cell where it draws calmly below 0.06 (0.039-0.046 before the gust).
-      var gust = h * 0.035 * G.snap * G.mo, from = s.side || 1;
+      var gust = h * 0.035 * G.mo * s.heard;
       // The five curtains fan over a third of the wheel round the key (14 degrees apart they read
       // as one magenta, round 2 pass 1).
       for (var r = 0; r < 5; r++) {
@@ -1022,8 +1048,10 @@
             + Math.sin(f * freq + t * (0.35 + r * 0.11) + r) * h * 0.05
             + Math.sin(f * 2.3 - t * 0.21 + r * 2) * h * 0.035
             + (f - 0.5) * G.pan * h * 0.4
-            - s.lift[i] * h * 0.18 - rise + Math.sin(f * 47 + r * 1.7 + G.beats * 9) * shiver
-            + Math.sin((from > 0 ? f : 1 - f) * 9 + r * 0.9 - G.snap * 12) * gust;
+            - s.lift[i] * h * 0.18 * s.heard - rise
+            + Math.sin(f * 47 + r * 1.7 + G.beats * 9) * shiver
+            + (Math.sin(f * 9 + r * 0.9 - s.gustR * VEIL_GUST_RUN) * s.gustR
+              + Math.sin((1 - f) * 9 + r * 0.9 - s.gustL * VEIL_GUST_RUN) * s.gustL) * gust;
         }
         // The ribbon as a smooth curve through the midpoints.
         g.beginPath();
@@ -1040,7 +1068,10 @@
         g.closePath();
         var top = h * (0.25 + r * 0.065);
         var curtain = g.createLinearGradient(0, top, 0, top + h * 0.4);
-        curtain.addColorStop(0, hsla(hue, G.S, 55, (0.07 * q.glow + 0.03 * G.punch * G.flash) * G.ex));
+        // The swell lights the curtains a little, a big event no longer (a field's light at the
+        // beat's rate).
+        curtain.addColorStop(0, hsla(hue, G.S, 55,
+          (0.07 * q.glow + 0.02 * s.swell * G.flash) * G.ex));
         curtain.addColorStop(1, 'rgba(0,0,0,0)');
         g.fillStyle = curtain;
         g.fill();
@@ -1059,8 +1090,8 @@
         g.lineWidth = 9 * unit;
         g.stroke();
         g.strokeStyle = hsla(r === 4 ? G.A : hue, G.S, G.L + 12,
-          (0.5 + 0.2 * Math.max(0, m.drive.level) + 0.3 * G.shim * G.flash) * G.ex);
-        g.lineWidth = (1.4 + 1.6 * G.shim * G.mo * G.flash) * unit;
+          (0.5 + 0.2 * Math.max(0, m.drive.level)) * G.ex);
+        g.lineWidth = 1.4 * unit;
         g.stroke();
       }
     }),
