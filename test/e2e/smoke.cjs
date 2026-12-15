@@ -4676,16 +4676,23 @@ async function shot(page, name) {
     const fadeOf = () => page.evaluate(() => new Promise((done) => {
       const ov = document.getElementById('viz-player-overlay'), out = [], t0 = performance.now();
       const tick = () => {
-        out.push(ov.hidden ? 0 : Number(getComputedStyle(ov).opacity));
+        out.push({ o: ov.hidden ? 0 : Number(getComputedStyle(ov).opacity), at: performance.now() });
         if (performance.now() - t0 < 700) requestAnimationFrame(tick); else done(out);
       };
       requestAnimationFrame(tick);
     }));
     const fadingIn = fadeOf();
     await page.keyboard.press('y');
-    const faded = await fadingIn;
-    check(faded.some((o) => o > 0.02 && o < 0.58) && Math.abs(faded[faded.length - 1] - 0.6) < 0.01,
-      `viz overlay: Y fades it in (${faded.filter((o, i) => i % 4 === 0).map((o) => o.toFixed(2)).join(' ')})`);
+    const read = await fadingIn, faded = read.map((r) => r.o);
+    const shown = faded.filter((o, i) => i % 4 === 0).map((o) => o.toFixed(2)).join(' ');
+    check(Math.abs(faded[faded.length - 1] - 0.6) < 0.01, `viz overlay: Y ends at its opacity (${shown})`);
+    // A frame between none and full is seen only if the reads come closer than the 400 ms fade
+    // (transition duration-[400ms] in visualizer.html): judged where the longest gap between two
+    // reads is at most a quarter of it, else reported (the production runner drew 4 frames in
+    // 700 ms, run 49404258189).
+    const fadeGap = read.slice(1).reduce((g, r, i) => Math.max(g, r.at - read[i].at), 0);
+    await judgeAtRate(null, { minFps: 10, fps: 1000 / Math.max(fadeGap, 1), ok: faded.some((o) => o > 0.02 && o < 0.58),
+      said: `viz overlay: Y fades it in (${shown}; the longest gap between two reads ${fadeGap.toFixed(0)} ms, at most 100)` });
     const on = await page.evaluate(() => {
       const v = document.querySelector('#player-panel > div').getBoundingClientRect();
       const o = document.getElementById('viz-player-overlay').getBoundingClientRect();
