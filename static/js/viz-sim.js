@@ -759,13 +759,21 @@
     '  return mix(c, vec3(1.0, 0.96, 0.88) * 0.92, 0.6 * smoothstep(0.95, 1.45, h));',
     '}',
     'void main() {',
-    // A kick's lick (uLick, a share of the width) bends the tongues where they are drawn, never
-    // where they burn: each row is moved sideways, the base still and the tips most, wrapped, so
-    // every row keeps its light. (Moved in the fire's own step, by a share of a cell, the heat was
-    // averaged with its dark neighbours and burned out sooner: shorter flames, a field window's
-    // light swinging on every kick, 2 transitions a second at 0.5 cells a step.)
-    '  float x = fract(vUv.x - uLick * smoothstep(0.1, 0.5, vUv.y));',
-    '  float h = heat(vec2(x, mix(3.0 / uSim.y, 1.0, vUv.y)));',
+    // A kick's lean (uLick, a share of the width) bends the tongues where they are drawn, never
+    // where they burn: each row is moved sideways, the base still and the tips most, so the light
+    // is moved, never added: each row keeps its light, and so does a field window, while a cell's
+    // light changes as a tongue passes over it. (Moved in the fire's own step, by a share of a
+    // cell, the heat was averaged with its dark neighbours and burned out sooner: shorter flames,
+    // a field window's light swinging on every kick, 2 transitions a second at 0.5 cells a step.)
+    // The lean fades to nothing over the outer 5% of each side (wrapped, the other edge's flames
+    // were pulled in as a strip with a hard cut, the sides flipping on every kick), where the
+    // row's light shifts a little within the strip. The emblem leans with the flames: kept
+    // upright (0.02-0.06 of the short side round its stroke), it stood still among them, and
+    // under it, where the flames lean alone, their own sway (row by row) read 0.05 of the width
+    // a second at every phase of the beat against the lean's 0.02 (2026-12-15).
+    '  float lean = uLick * smoothstep(0.1, 0.5, vUv.y)',
+    '    * smoothstep(0.0, 0.05, vUv.x) * (1.0 - smoothstep(0.95, 1.0, vUv.x));',
+    '  float h = heat(vec2(clamp(vUv.x - lean, 0.0, 1.0), mix(3.0 / uSim.y, 1.0, vUv.y)));',
     '  gl_FragColor = vec4(club(flame(h), vUv), 1.0);',
     '}',
   ].join('\n');
@@ -813,15 +821,21 @@
           st.goal *= Math.exp(-h / 1.5);
           st.surge = ease(st.surge, st.goal, 0.6, 1.2, h);
           // The kick's own answer is motion, never light (owner-answers-2026-11-29, answer 2: the
-          // punch reads through motion, scale and colour): on every kick the flames' upper part
-          // leans over to the other side, 0.015 of the width at the tips, eased there over 0.2 s
-          // and held (with no kick the lean relaxes over 1.2 s), bent where it is drawn (IN_SHOW),
-          // so every row keeps its light. Faster or larger, the lean read as light: eased over 0.1 s
-          // at 0.025, a quarter of a field window's cells swung together (1.5 concurrent flashes a
-          // second, 2026-12-15).
-          if (kick) { st.side = -st.side; st.kick = st.side * 0.015 * rr * m.motion; }
+          // punch reads through motion, scale and colour): every kick flips the lean's goal to the
+          // other side, 0.007 of the width at the tips, and the goal decays over 1.2 s (to 0.67 of
+          // it by the next kick at 124 bpm); the lean eases to it over 0.12 s. It is bent where it
+          // is drawn (IN_SHOW), so it moves light and adds none, yet it carries light across a
+          // field window's sides: the window is 341x256 CSS px whatever the screen, so on a
+          // projector's 1920x1080 (the ring, 175 bpm, speed 3, detail 2, read every 100 ms for
+          // 30 s) the meter read 2 transitions in a second in 4% of its reads at 0.007 of the
+          // width, 6% at 0.01 and 1.5% without the lean (2 on the quiet margin: 13%, 22%, 8%);
+          // after a strobe the gain came back in 12.6 s with the lean and without it. Eased over
+          // 0.2 s, the kick's flow read only 1.96 times the rest of the beat's at 15 fps. Faster
+          // and larger, it read as light: eased over 0.1 s at 0.025, a quarter of a field window's
+          // cells swung together (1.5 concurrent flashes a second; 2026-12-15 and 16).
+          if (kick) { st.side = -st.side; st.kick = st.side * 0.007 * rr * m.motion; }
           st.kick *= Math.exp(-h / 1.2);
-          st.lick = st.kick + (st.lick - st.kick) * Math.exp(-h / 0.2);
+          st.lick = st.kick + (st.lick - st.kick) * Math.exp(-h / 0.12);
           show.u.uLick.value = st.lick;
           // A snare's gust sways the flames, in over 0.15 s and out over 0.5 s.
           st.gust = ease(st.gust, m.snap * rr * m.motion, 0.15, 0.5, h);
@@ -838,6 +852,10 @@
             st.section = an.section;
             emb.y = Math.floor(m.prevVariant * 4); emb.x = Math.floor(m.variant * 4);
           }
+          // window.__vizEmblem (a test's): that emblem kind whatever the section (the ring, 1,
+          // whose upright strokes the lean moves the most, is first drawn at section 22).
+          var forced = /** @type {any} */ (window).__vizEmblem;
+          if (typeof forced === 'number') emb.x = emb.y = forced;
           emb.z = m.morph;
           var loud = clamp((m.exposure - 0.4) / 0.6, 0, 1);
           var hot = rr * (0.5 + 0.5 * loud) + (1 - rr) * 0.8;
