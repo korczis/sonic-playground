@@ -220,6 +220,10 @@ interface SonicFlashReading {
   missed: number; missAt: number;
   /** The most transitions of swings of 0.08 in the last second (the wary governor's quiet). */
   low: number;
+  /** The transitions a cut decided on the last read will still find in its second on screen
+   *  (those read, and those the eye's lag hides at their own pace), of light or red and of red:
+   *  the governor cuts the gain at 5. */
+  ahead: number; aheadRed: number;
   /** The eye's coverage over the second up to the last read: frames drawn and fed to swing(),
    *  the longest time between two reads and between two frames drawn (s), the ring's slots. */
   cover: { drawn: number; fed: number; gap: number; drawnGap: number; slots: number };
