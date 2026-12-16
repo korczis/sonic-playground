@@ -18,3 +18,18 @@ validation:
 evidence_required:
   - "verified"
 created_at: "2026-12-04"
+started_at: 2026-12-15T15:06:33Z
+started_event: sha256:78f0ec1e7f98d8ded0d5723e7b43ca66051692d6dfe99a4fb349a66263a69614
+updated_at: 2026-12-15T15:06:38Z
+verified_at: 2026-12-15T15:06:34Z
+verified_event: sha256:16f461dfbe15b35c5c6b1060e56f9d57c3ef048c23890058d309784663b750c6
+completed_at: 2026-12-15T15:06:38Z
+completed_event: sha256:32378c67a7b205dca18ba0457beb82af9c2bbea626ea4ea1f6534f3c0926e127
+evidence:
+  - covers: "verified"
+    type: ci
+    command: "gh run view 48515084010 --log --job 149174008594; gh run view 49509209615 --log | grep 'red flashes'"
+    result: "PR #6 merged as 5c09c29f on 2026-12-10. Criterion 1 on CI: Validate of Pages run 49509209615 (15ea1e63) 'saturated red and black in turn five times a second read as red flashes (red 5.5, general 0 ...), the same picture in grey' reads none, and 'the governor cuts on red flashes alone (depth 0.00) to the red floor and holds it (least gain 0.270)'; sweep shard 4 'saturated red and black in turn read as red flashes ... the same picture in grey reads none (0/0)'; Verify production shard 1 passed the same map checks on production. Criterion 2: PR #6's CI run 48515084010 (head 95408639) job 'New code ran in tests' 149174008594: 'coverage: 239 changed line(s) since b73b225a20e8, 0 not run by the tests'."
+    artifact: "https://github.com/korczis/sonic-playground/pull/6"
+    commit: 5c09c29faa252ff892e0a823fe3d9d8198ea92ca
+    recorded_at: 2026-12-15T15:06:36Z
