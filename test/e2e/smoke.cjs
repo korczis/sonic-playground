@@ -4685,7 +4685,15 @@ async function shot(page, name) {
     await page.keyboard.press('y');
     const read = await fadingIn, faded = read.map((r) => r.o);
     const shown = faded.filter((o, i) => i % 4 === 0).map((o) => o.toFixed(2)).join(' ');
-    check(Math.abs(faded[faded.length - 1] - 0.6) < 0.01, `viz overlay: Y ends at its opacity (${shown})`);
+    // Where the fade ends is judged by time, not by the last frame of the 700 ms window: a runner
+    // drawing a frame every 392 ms read 0.00 as its last frame there while the fade still ran (Pages
+    // run 49633894799, PR #17). The 400 ms fade must have ended within 3 s of the key.
+    const ended = await page.waitForFunction(() => {
+      const ov = /** @type {HTMLElement} */ (document.getElementById('viz-player-overlay'));
+      return !ov.hidden && Math.abs(Number(getComputedStyle(ov).opacity) - 0.6) < 0.01;
+    }, null, { timeout: 3000 }).then(() => true, () => false);
+    const endAt = await page.evaluate(() => Number(getComputedStyle(/** @type {HTMLElement} */ (document.getElementById('viz-player-overlay'))).opacity));
+    check(ended, `viz overlay: Y ends at its opacity within 3 s (${endAt.toFixed(2)}; the 700 ms after the key read ${shown})`);
     // A frame between none and full is seen only if the reads come closer than the 400 ms fade
     // (transition duration-[400ms] in visualizer.html): judged where the longest gap between two
     // reads is at most a quarter of it, else reported (the production runner drew 4 frames in
@@ -8900,7 +8908,10 @@ async function shot(page, name) {
       // Settling without the strobe takes at most the spell (0.25 s past a lag of 0.67 s), wary's
       // 10 s and the return from 0.35 at 0.15 a second (4.3 s): 15.3 s. Wary, the return follows
       // the gain the meter has seen and takes about 8 s, so a longer spell fits too: settled in
-      // 5.0-5.3 s here, 9.5-10.5 s with the first reads held 1.5 s. The count takes the reads' lag,
+      // 5.0-5.3 s here, 9.5-10.5 s with the first reads held 1.5 s, while a spell under a second
+      // left the governor unwary; wary of every unseen spell since (2026-12-15), the return is
+      // the wary one from the spell's last frame read: 11.0, 11.7 and 12.5 s uncapped, at 30 and
+      // at 15 fps. The count takes the reads' lag,
       // the second frame of the pair the eye reads together at 15 fps (0.13 s) and a second for the
       // meter's window to hold six transitions of a 6.5 Hz strobe (13 a second): 1.8 s; the sixth
       // came 1.15-1.35 s after the strobe's first frame here.
@@ -8972,6 +8983,82 @@ async function shot(page, name) {
         said: `visualiser (flash governor): a 6.5 Hz strobe read 0.67 s late stays under the limit on screen after the cut `
           + `(the canvas ${seen.wcag.concurrent}/${seen.wcag.field} flashes a second, at most 2.5; gain ${gain.toFixed(2)})` });
       check(errors.length === 0, `visualiser (strobe, late reads): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
+    // A red strobe the governor first cut blind holds the red floor (rule viz-flash-safe: blind
+    // reads as at the limit). The crossfade check above failed on Pages run 49520625465 (main
+    // a1a835eb, most 40.8) and run 49580270564 (main 1f886541, most 44.3): the eye's first reads
+    // came late, its lag not yet learned, so the meter read blind and cut to the red floor, 0.27;
+    // the governor was not wary of a cut it had not seen, so once reads resumed its gain came back
+    // at 0.15 a second on four or fewer transitions of 0.1, a swing frames dimmed under it never
+    // make, and the strobe drew twice the red flash's 20 (gain 0.48-0.53) before the red cut. Here
+    // every read of the eye is held 0.4 s (window.__vizEyeLag, a software GPU's fences): the meter
+    // is blind from 0.25 s to its first read, the strobe (the crossfade fixture above: grey 60 for
+    // 83 ms, 102/42/42 for 33, 200/0/0 for 100, 4.62 a second) starts at the blind cut and is drawn
+    // at the governor's gain, so the frames before it read quiet. With reads held 0.4 s the
+    // governor of main drew 37.4-44.3 at gain 0.48-0.53 in 12 of 12 scratch runs (4 each uncapped,
+    // at 30 and at 15 fps) and 37.4-39.9 at gain 0.482-0.495 here (four runs: uncapped twice, at
+    // 30 and at 15 fps); wary of the unseen, 11.8-13.1 in 12 of 12 and 11.8 here in four runs
+    // (2026-12-15). Not vacuous: an eye that never reads, or reads too late to see past the cut
+    // (every read held 1.4 s), holds the floor on main too, so the check needs reads, the meter
+    // seeing again at the end, and its newest read a second past the cut; an eye whose pass does
+    // not build fails it. Judged from 12 frames a second: the fixture's shortest dark phase is
+    // 83 ms, and a slower picture aliases the strobe.
+    {
+      const { context, page, errors } = await open(browser, at('404.html'), { width: 1024, height: 768 }, 'dark');
+      const r = await page.evaluate((lag) => new Promise((done) => {
+        const c = document.createElement('canvas');
+        c.width = 1024; c.height = 768;
+        const g = c.getContext('2d');
+        const eye = window.SonicVizMap.eye(document.createElement('canvas').getContext('webgl2'));
+        if (!eye) { done({ error: 'the eye did not build' }); return; }
+        window.__vizEyeLag = lag;
+        const gov = window.SonicVizMap.create();
+        gov.meter.layout(1024, 768);
+        const upload = (x, tex) => {
+          x.bindTexture(x.TEXTURE_2D, tex);
+          x.texSubImage2D(x.TEXTURE_2D, 0, 0, 0, x.RGBA, x.UNSIGNED_BYTE, c);
+        };
+        const lin = (b) => (b / 255 <= 0.04045 ? b / 255 / 12.92 : Math.pow((b / 255 + 0.055) / 1.055, 2.4));
+        const base = { bpm: 120, phase: 0, bar: 0, kick: 0, beat: false, section: 0, change: 0, chroma: new Float32Array(12) };
+        let t0 = -1, last = 0, blind = -1, cut = -1, most = 0, top = 0, frames = 0;
+        const end = (out) => { window.__vizEyeLag = 0; eye.drop(); done(out); };
+        const tick = (now) => {
+          try {
+            if (t0 < 0) { t0 = now; last = now; }
+            const ph = cut < 0 ? 0 : (now - cut) % (1000 / 4.62);
+            const rgb = (ph < 83 ? [60, 60, 60] : ph < 116 ? [102, 42, 42] : [200, 0, 0])
+              .map((v) => Math.round(v * gov.map.gain));
+            if (cut >= 0) most = Math.max(most, Math.max(0, lin(rgb[0]) - lin(rgb[1]) - lin(rgb[2])) * 320);
+            g.fillStyle = `rgb(${rgb.join(', ')})`; g.fillRect(0, 0, 1024, 768);
+            eye.look(gov.meter, upload, 1024, 768);
+            gov.frame(Object.assign({}, base, { t: now / 1000, dt: (now - last) / 1000 }), { react: 1, hue: 0 });
+            frames += 1; last = now;
+            if (blind < 0 && gov.blind()) blind = (now - t0) / 1000;
+            if (cut < 0 && gov.map.gain <= 0.27 + 1e-9) cut = now;
+            if (cut >= 0) top = Math.max(top, gov.map.gain);
+            if (now - t0 < 4000) { requestAnimationFrame(tick); return; }
+            end({ blind, cut: cut < 0 ? -1 : (cut - t0) / 1000, most, top, frames, s: (now - t0) / 1000,
+              samples: gov.meter.reading.samples, blindAtEnd: gov.blind(),
+              past: cut < 0 ? -1 : gov.meter.reading.at - cut / 1000 });
+          } catch (e) {
+            end({ error: String(e) });
+          }
+        };
+        requestAnimationFrame(tick);
+      }), 0.4);
+      if (r.error) {
+        check(false, `visualiser (flash governor): a red strobe that starts at a blind cut: ${r.error}`);
+      } else {
+        await judgeAtRate(null, { minFps: 12, fps: r.frames / r.s,
+          ok: r.samples > 0 && !r.blindAtEnd && r.past >= 1 && r.blind >= 0 && r.cut >= 0 && r.most < 20,
+          said: `visualiser (flash governor): a red strobe that starts at a blind cut, every read 0.4 s late, holds the `
+            + `red floor (blind at ${r.blind.toFixed(2)} s, cut at ${r.cut.toFixed(2)} s, read ${r.past.toFixed(2)} s `
+            + `past the cut, ${r.blindAtEnd ? 'still blind' : 'seeing'} at the end; drawn at the governor's gain, `
+            + `every red frame after the cut under 20 of (R-G-B)x320: most ${r.most.toFixed(1)}, the gain at most `
+            + `${r.top.toFixed(3)}; ${r.samples} of ${r.frames} frames read)` });
+      }
+      check(errors.length === 0, `visualiser (blind red strobe): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }
     {
@@ -9343,6 +9430,20 @@ async function shot(page, name) {
   // WebGL picture strobes five times a second (window.__vizStrobe), and the run must fail.
   const GOVERNOR_MIN_FPS = 29;
   const GOVERNOR_SHARE_BLOCKING = process.env.SMOKE_GOVERNOR_BLOCKING !== '0';
+  // The share of a window of gain reads ({ g, blind, waryBlind }) the governor held under 0.5.
+  // A blind meter's cut (gain 0.27, depth 0) is the fail-closed answer to no reading, not a hold
+  // for flashes, and so is the hold it leaves (the governor wary of the unseen spell alone, about
+  // 10 s): both are left out (the owner, owner-answers-2026-12-15: no mode is withheld for the
+  // eye's blindness, only for its own design). `unread` is the window's blind share, `held` the
+  // share wary of a blind spell, `low` the share under 0.5 of what is left, `lowAll` of every
+  // read that is not blind (the share before 2026-12-15).
+  const governorShare = (gains) => {
+    const seen = gains.filter((x) => !x.blind);
+    const counted = seen.filter((x) => !x.waryBlind);
+    const under = (xs) => xs.filter((x) => x.g < 0.5).length / Math.max(1, xs.length);
+    return { unread: 1 - seen.length / Math.max(1, gains.length),
+      held: (seen.length - counted.length) / Math.max(1, gains.length), low: under(counted), lowAll: under(seen) };
+  };
   const governorShares = async () => {
     const { context, page, errors } = await open(browser, at('404.html'), desktop, 'dark');
     await context.grantPermissions(['microphone']);
@@ -9368,30 +9469,37 @@ async function shot(page, name) {
         const frame = () => Number(st.getAttribute('data-visualizer-frame') || 0);
         const f0 = frame(), t0 = performance.now(), gains = [];
         const id = setInterval(() => {
-          gains.push({ g: window.SonicVisualizer.map().gain,
-            blind: !!(window.SonicVisualizer.flashes() || {}).blind });
+          const f = window.SonicVisualizer.flashes() || {};
+          gains.push({ g: window.SonicVisualizer.map().gain, blind: !!f.blind, waryBlind: !!f.waryBlind });
           const t = performance.now() - t0;
           if (t < ms) return;
           clearInterval(id);
           done({ gains, s: t / 1000, fps: (frame() - f0) / (t / 1000), shown: window.SonicVisualizer.shown() });
         }, 100);
       }), 8000);
-      // A blind meter's cut (gain 0.27, depth 0) is the fail-closed answer to no reading, not a
-      // hold for flashes: it is left out of the share, and a mode blind for most of the window is
-      // unread, never a pass; unread at a rule rate (30 fps or more) fails (sonic-playground-36,
-      // 2026-12-02: reef drew at 3 fps on CI and sat at the blind floor for its whole window).
-      const seen = r.gains.filter((x) => !x.blind);
-      const unread = 1 - seen.length / Math.max(1, r.gains.length);
-      const low = seen.filter((x) => x.g < 0.5).length / Math.max(1, seen.length);
+      // A blind meter's cut and the hold it leaves are left out of the share (governorShare), and
+      // a mode blind for most of the window is unread, never a pass; unread at a rule rate (30 fps
+      // or more) fails (sonic-playground-36, 2026-12-02: reef drew at 3 fps on CI and sat at the
+      // blind floor for its whole window). A mode whose window is mostly the hold after a blind
+      // spell (an eye reading more than 0.25 s late at its change of mode) is unread too, a note,
+      // never a pass: what is left is too little to judge.
+      const { unread, held, low } = governorShare(r.gains);
       const mean = r.gains.reduce((a, x) => a + x.g, 0) / Math.max(1, r.gains.length);
       const tail = `(mean gain ${mean.toFixed(2)}, ${r.gains.length} reads, blind for `
-        + `${(unread * 100).toFixed(0)}%, ${r.fps.toFixed(0)} fps over the window`
-        + `${r.shown === mode ? '' : ', drawn by ' + r.shown})`;
+        + `${(unread * 100).toFixed(0)}%, wary of a blind spell for ${(held * 100).toFixed(0)}%, `
+        + `${r.fps.toFixed(0)} fps over the window${r.shown === mode ? '' : ', drawn by ' + r.shown})`;
       if (unread > 0.5) {
         const said = `visualiser (governor): ${mode} is read by the meter for at least half of `
           + `${r.s.toFixed(1)} s at ${r.fps.toFixed(0)} fps ${tail}`;
         if (GOVERNOR_SHARE_BLOCKING && r.fps >= GOVERNOR_MIN_FPS) check(false, said);
         else console.log(`REPORT unread at ${r.fps.toFixed(0)} fps: ${said}`);
+        continue;
+      }
+      if (unread + held > 0.5) {
+        await judgeAtRate(page, { minFps: GOVERNOR_MIN_FPS, fps: r.fps, ok: false,
+          said: `visualiser (governor): ${mode} is read past a blind spell's hold for at least half of `
+            + `${r.s.toFixed(1)} s ${tail}`,
+          unless: 'unread: the meter blind or the governor wary of a blind spell for most of the window' });
         continue;
       }
       const said = `visualiser (governor): ${mode} is held under gain 0.5 for ${(low * 100).toFixed(0)}% `
@@ -9404,6 +9512,65 @@ async function shot(page, name) {
     await context.close();
   };
   if (part('viz flashes')) await governorShares();
+  // The hold after a blind spell is left out of the governor share, and only that hold (the
+  // owner, owner-answers-2026-12-15). The governor runs here on a clock of its own: frames at 60,
+  // 44 and 30 a second, each read by a modelled eye 0.4 s late (window.__vizEyeLag's hold), so
+  // the meter is blind from 0.25 s to its first read and the governor is wary of that spell for
+  // about 10 s. A calm picture (a white flash once a second, drawn at the governor's gain) is held
+  // under 0.5 for 57-59% of 20 s counting the hold and 11-14% of what the share counts; the hold
+  // is 52% of the window, so the gate reads such a window as unread, a note, never a pass
+  // (2026-12-15). A white strobe five times a second from 2 s reads at the limit after the blind
+  // tail: that makes the hold its own again (the flag cleared by 3.1 s) and the share counts it,
+  // 97% under 0.5.
+  const blindHoldShares = async () => {
+    const { context, page, errors } = await open(browser, at('404.html'), { width: 1024, height: 768 }, 'dark');
+    const loop = (fps, dur, strobeAt) => page.evaluate(({ fps, dur, strobeAt }) => {
+      const gov = window.SonicVizMap.create();
+      gov.meter.layout(1024, 768);
+      const [gw, gh] = gov.meter.reading.grid;
+      const px = {};
+      const frame = (v) => (px[v] = px[v] || new Uint8Array(gw * gh * 4).fill(v));
+      const base = { bpm: 120, phase: 0, bar: 0, kick: 0, beat: false, section: 0, change: 0, chroma: new Float32Array(12) };
+      const T0 = 100, queue = [], gains = [];
+      let last = T0, canvas = 0, next = 0, clearedAt = -1;
+      for (let k = 0; k <= dur * fps; k++) {
+        const now = T0 + k / fps;
+        while (queue.length && now - queue[0].t >= 0.4) {
+          const r = queue.shift();
+          gov.meter.feed(frame(r.v), r.t);
+          gov.meter.late(now, r.t);
+        }
+        queue.push({ t: now, v: canvas });
+        const at = now + 0.001;
+        gov.frame(Object.assign({}, base, { t: at, dt: Math.max(1e-3, at - last) }), { react: 1, hue: 0 });
+        last = at;
+        const s = now - T0, g = gov.map.gain;
+        const on = strobeAt >= 0 && s >= strobeAt ? (s - strobeAt) % 0.2 < 0.1 : s % 1 < 0.1;
+        canvas = Math.round((on ? 255 : 0) * g);
+        if (strobeAt >= 0 && s >= strobeAt && clearedAt < 0 && !gov.waryBlind()) clearedAt = s;
+        if (s >= next - 1e-9) { gains.push({ g, blind: gov.blind(), waryBlind: gov.waryBlind() }); next += 0.1; }
+      }
+      return { gains, clearedAt };
+    }, { fps, dur, strobeAt });
+    const pct = (x) => `${(x * 100).toFixed(0)}%`;
+    for (const fps of [60, 44, 30]) {
+      const calm = await loop(fps, 20, -1);
+      const c = governorShare(calm.gains);
+      check(c.held > 0.4 && c.low <= 0.5 && c.lowAll > 0.5,
+        `visualiser (governor share, ${fps} frames a second): the hold after a blind spell is left out, a calm `
+          + `picture read 0.4 s late is under 0.5 for ${pct(c.low)} of what the share counts and ${pct(c.lowAll)} `
+          + `counting the hold (wary of the blind spell for ${pct(c.held)} of 20 s, blind ${pct(c.unread)})`);
+      const strobe = await loop(fps, 12, 2);
+      const t = governorShare(strobe.gains);
+      check(strobe.clearedAt >= 2 && strobe.clearedAt < 3.5 && t.unread + t.held < 0.5 && t.low > 0.5,
+        `visualiser (governor share, ${fps} frames a second): a strobe at the limit after the blind tail is `
+          + `counted, its own hold: under 0.5 for ${pct(t.low)} of what the share counts (the hold made its own at `
+          + `${strobe.clearedAt.toFixed(1)} s, wary of the blind spell for ${pct(t.held)} of 12 s, blind ${pct(t.unread)})`);
+    }
+    check(errors.length === 0, `visualiser (governor share): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await context.close();
+  };
+  if (part('viz flashes')) await blindHoldShares();
   // veil is the safe picture: four withheld modes open it, and a set's fade goes through it
   // (static/js/visualizer.js), so it stays under the limit by its own design, never by the
   // governor's hold (rule viz-flash-safe). Its beat lift and snare gust moved bright edges

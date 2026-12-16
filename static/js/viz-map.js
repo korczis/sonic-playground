@@ -502,7 +502,8 @@
       section: -1, variant: 0, prevVariant: 0,
       glints: /** @type {number[]} */ ([]), shimGain: 1, rate: 1, lastPunch: 0,
       heard: 0, silent: 0, peak: 0, depth: 1, shown: 0.4, easing: false, gain: 1, cutFor: 0, low: 0, share: 1,
-      floor: GAIN_FLOOR, watch: -1, drawnAt: -1, blind: false, wary: 0, missSeen: 0,
+      floor: GAIN_FLOOR, watch: -1, drawnAt: -1, blind: false, wary: 0, missSeen: 0, unseenAt: -1,
+      waryBlind: false,
       gains: new Float32Array(GAINS), gainT: new Float64Array(GAINS), gainN: 0,
       bands: /** @type {Float32Array | null} */ (null),
     };
@@ -579,8 +580,15 @@
         // flash's 20): an unseen picture's red is unknown, and at 0.35 pure red still reads 32 of
         // 20 (an independent review, 2026-12-10). For a mode's own clock flashes too, which the
         // depth does not reach; waited for as a picture at the limit is, the gain took 2.1 s.
-        // A hitch of 0.25 s past the lag reads blind too, and costs the picture about 4 s of
-        // dimming while its gain comes back: accepted, as the price of failing closed.
+        // A spell of 0.25 s past the lag reads blind too (a hitch, or a picture's first reads late),
+        // and its gain comes back the wary way (below). The cost, one blind spell at a picture's
+        // start at 30 fps in a closed-loop simulation of 20 s (an independent review, 2026-12-15):
+        // a still grey settles in 7.3-9.2 s, its gain under 0.5 for 15-22% of the time; a white
+        // flash once or twice a second in 14.9-15.5 s, under 0.5 for 58-61%. Not wary of the spell
+        // (before 2026-12-15), each settled in 4.9-5.3 s, under 0.5 for 8-9%. With reads held
+        // 0-0.2 s and gaps of 0.1 s no spell reads blind, and nothing changes. Accepted, as the
+        // price of failing closed: a shorter hold (wary 1.5 s past the spell) let a 4 Hz red strobe
+        // dimmed under the red margin draw 28.4-35.0 of the red flash's 20.
         // A frame the eye drew and could not read (its readback ring full at its cap) is a
         // frame unseen: it reads as at the limit and cuts as blind does (rule viz-flash-safe).
         missed = G.missAt > st.missSeen;
@@ -635,10 +643,29 @@
       // (the swing it would have 10% brighter, 0.08 x 1.1^2.2 = 0.098), the gain returns only
       // after a second with no such swing, and to at most 1.1 times the gain of the newest frame
       // the meter has read. With a meter a frame behind that bound is never reached.
-      var low = st.blind || missed ? 6 : G.low;
-      if (still || (st.wary > 0 && low >= 6)) st.wary = 10;
+      // A picture the meter could not see (blind, or a frame it could not read) reads as at the
+      // limit here too, and so does every frame until the meter has read past the last frame
+      // drawn unseen: the governor is wary of it, as of a picture read at the limit, and its gain
+      // returns the wary way. Not wary, a blind cut came back at 0.15 a second as soon as reads
+      // resumed with four or fewer transitions of 0.1, which frames dimmed under that swing always
+      // read: a red strobe cut blind at its start (the eye's first reads late, its lag not yet
+      // learned) drew 40.8 and 44.3 of the red flash's 20 before the red cut came (Pages runs
+      // 49520625465 and 49580270564). Traced at 33 fps with every read held 0.3 s, its gain
+      // climbed from the red floor to 0.48 in 2.2 s while its dimmed frames swung at the margin
+      // 3-10 times a second, and the canvas drew 37.4 (2026-12-15).
+      if (st.blind || missed) st.unseenAt = a.t || 0;
+      var unseen = st.blind || missed || G.at < st.unseenAt;
+      var low = unseen ? 6 : G.low;
+      if (still || unseen || (st.wary > 0 && low >= 6)) st.wary = 10;
       else st.wary = Math.max(0, st.wary - dt);
       if (st.wary <= 0) st.floor = GAIN_FLOOR;
+      // Wary of an unseen spell alone, no read at the limit since: that hold is part of the blind
+      // cut, and the governor share leaves it out as it leaves out the cut (the owner,
+      // owner-answers-2026-12-15). A read at the limit (a cut, or the wary margin six times a
+      // second) makes the hold the picture's own again, and the hold ends with wary. Only the
+      // share reads this; no cut, floor or return does.
+      if (unseen) st.waryBlind = true;
+      else if (still || low >= 6 || st.wary <= 0) st.waryBlind = false;
       var again = st.wary > 0 && st.gain < 1 && n >= 2;
       // Down to the floor, never up to it (a picture held at the red floor stays there).
       if (still || again) st.gain = Math.min(st.gain, Math.max(st.floor, st.gain - 0.6 * dt));
@@ -811,6 +838,8 @@
       depth: function () { return st.depth; },
       /** Whether the meter is blind (no read for longer than its eye's lag allows). */
       blind: function () { return st.blind; },
+      /** Whether the governor is wary of an unseen spell alone (part of the blind cut). */
+      waryBlind: function () { return st.waryBlind; },
       /** A new picture (a mode change): metered afresh, and the governor lets go of the last one
        *  (its depth and gain were the old picture's flashes). */
       restart: function () {

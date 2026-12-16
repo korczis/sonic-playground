@@ -274,6 +274,8 @@ interface SonicVizMapper {
   depth(): number;
   /** Whether the meter is blind (no read for longer than its eye's lag allows). */
   blind(): boolean;
+  /** Whether the governor is wary of an unseen spell alone (part of the blind cut). */
+  waryBlind(): boolean;
   /** A new picture: the meter and the governor start afresh. */
   restart(): void;
 }
@@ -492,7 +494,8 @@ interface Window {
     /** A copy of the full screen's shared signals, or null while it is closed. */
     map(): SonicVizMap | null;
     /** The full screen's flash meter and the governor's depth (null while closed). */
-    flashes(reset?: boolean): (SonicFlashReading & { depth: number; blind: boolean }) | null;
+    flashes(reset?: boolean): (SonicFlashReading & { depth: number; blind: boolean;
+      waryBlind: boolean }) | null;
     /** The full screen's flash meter (null while closed). */
     meter(): SonicFlashMeter | null;
     /** The full screen's p5 eye canvas (null for a WebGL picture or a CPU read). */
