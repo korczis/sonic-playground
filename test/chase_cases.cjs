@@ -57,6 +57,8 @@ for (const fps of [60, 50, 44, 30]) {
     add('deaf: another tempo', { said: [124, 83] });
   }
 }
+// A late step at a kick the analysis missed says so in its refusal.
+cases['refuse: a kick missed, its step late'] = run({ miss: (k) => k === 8, step: (t, k) => [t + (k === 8 ? beat / 4 : 0)] });
 cases['unjudged: too slow to tell'] = run({ fps: 8 });
 cases['unjudged: a hitch at most kicks'] = run({ frame: (k) => (k % 4 === 3 ? 3.3 : 1) });
 // One kick found 60 ms late widens its own bound by PULL of that, not by it all.

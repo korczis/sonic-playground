@@ -73,6 +73,17 @@ function judgeChase({ played, found, steps, frames, from, to, bpm, said }) {
     return { analysis, judged: false, why: `frames over ${ms(2 * frame)} ms at more than half of the kicks` };
   }
   const late = held.filter(({ at, s, bound }) => Math.abs(s - at) > bound);
+  // Each step past its bound, with what its bound was made of, so a failure on CI is read rather
+  // than rerun: its lag, its bound, the frames on either side of the step and how far its kick was
+  // found from the run's delay.
+  const before = (t) => Math.max(...frames.filter((f) => f < t), from);
+  const after = (t) => Math.min(...frames.filter((f) => f > t), to);
+  const past = late.map(({ at, s, bound }) => {
+    const k = played.findIndex((p) => Math.abs(p + delay - at) < 1e-9);
+    const off = heard[k] === undefined ? 'missed' : `found ${ms(heard[k] - played[k] - delay)}`;
+    return `lag ${ms(s - at)} over ${ms(bound)} (frames ${ms(s - before(s))} before, `
+      + `${ms(after(s) - s)} after; its kick ${off})`;
+  });
   const lags = held.map(({ at, s }) => s - at);
   const worst = Math.max(0, ...lags.map(Math.abs));
   return {
@@ -81,7 +92,8 @@ function judgeChase({ played, found, steps, frames, from, to, bpm, said }) {
     ok: kicks.length >= 4 && once === kicks.length && late.length === 0,
     said: `one step for ${once} of ${kicks.length} kicks; a median lag of `
       + `${lags.length ? ms(median(lags)) : '-'} ms, the worst ${ms(worst)}, at most `
-      + `${ms(Math.max(0, ...kicks.map((k) => k.bound)))}; ${late.length} of ${held.length} past it`,
+      + `${ms(Math.max(0, ...kicks.map((k) => k.bound)))}; ${late.length} of ${held.length} past it`
+      + `${past.length ? ': ' + past.join('; ') : ''}`,
   };
 }
 

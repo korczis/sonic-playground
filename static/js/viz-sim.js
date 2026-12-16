@@ -10,7 +10,8 @@
 //   particles    a particle sculpture of 262 144 points simulated in float textures: a curl flow
 //                around a shape of this section, exploding on a punch and springing back.
 //   inferno      the demoscene's fire: a cellular fire rising from a hot line and cooling as it
-//                rises, surging on the kicks, in the key's palette with a white-hot core.
+//                rises, its tips leaning over on every kick and swelling with a run of them, in
+//                the key's palette with a white-hot core.
 //   vectorballs  the Amiga's vector balls: shaded spheres in 3D formations (cube, sphere, torus,
 //                wave) over a mirror floor, morphing on sections, turning slowly, bouncing
 //                on the bar's first kick.
@@ -91,6 +92,10 @@
     if (e >= 1) want -= Math.floor(e);
     else if (e < -0.5) want += Math.ceil(-0.5 - e);
     return { at: at + clamp(want - at, 0, cap * h), want: want };
+  }
+  /** x eased toward want over `up` seconds rising and `down` falling (the frame's elapsed h). */
+  function ease(x, want, up, down, h) {
+    return want + (x - want) * Math.exp(-h / (want > x ? up : down));
   }
   function vec4s(n) { var out = []; for (var i = 0; i < n; i++) out.push(new THREE.Vector4()); return out; }
   // A copy of one target into another of any size (a grid kept across a resize).
@@ -664,13 +669,33 @@
   //
   // The fire of the DOS demos: a grid whose bottom rows are hot coals, each cell above taking the
   // mean of the three below it and the one two below, less a little at random, sixty steps a
-  // second whatever the frame rate. The flames surge on a kick (hotter coals, slower cooling),
-  // sway with a snare's gust, burn this section's emblem (a ring, the waveform, a chevron, or
-  // none), and are shown smooth (a B-spline of the grid) in the key's flame colours.
+  // second whatever the frame rate. The flames swell with the kicks (hotter coals, slower
+  // cooling), sway with a snare's gust, burn this section's emblem (a ring, the waveform, a
+  // chevron, or none), and are shown smooth (a B-spline of the grid) in the key's flame colours.
+  //
+  // Calm by its own design (rule viz-flash-safe), every envelope eased in seconds. A surge latched
+  // at once on every kick, a coal line lit by the raw spectrum and the bass's fast drive brightened
+  // the fire all at once about twice a second, in a saturated red (the meter reads red on a swing
+  // of 0.0625 and the governor's wary return on 0.025). Its own meter read 3 transitions a second
+  // at gain 1 and 3-7 at the wary margin (124 bpm, react 1; the same on a Mac's GPU and on a
+  // software one): under the limit, never quiet. Once the governor was wary (after a strobe, or a
+  // blind spell of CI's software GPU), it dims again at 2, stays wary at 6 on that margin and
+  // returns only after a second with none there, and the gain stayed at 0.27-0.44: 88% of 8 s
+  // under 0.5 on CI (Pages run 49509209615), 100% after a strobe on a Mac. Now the swell follows
+  // the kicks over seconds, the bass over 0.4 s up and 0.8 s down, the coals an eased spectrum
+  // with a narrower chance, the emblem burns at 0.6-0.8 of its heat (never on or off), and no
+  // flame colour is a saturated red; the kick is answered by motion alone, the flames' tips
+  // leaning over (frame() below): it reads 1 and 1-2 (test/e2e/smoke.cjs, 'viz flashes').
 
   var IN_STEP = [
     'uniform sampler2D uState; uniform vec2 uSim; uniform float uStep, uHot, uDecay, uCool, uWind, uSway;',
-    'uniform vec4 uEmb;',
+    'uniform vec4 uEmb; uniform float uBand[8];',
+    // The coals' spectrum: eight bands eased in time (frame() below), a tent between them.
+    'float band(float x) {',
+    '  float b = 0.0, f = clamp(x, 0.0, 1.0) * 7.0;',
+    '  for (int i = 0; i < 8; i++) b += uBand[i] * max(0.0, 1.0 - abs(f - float(i)));',
+    '  return b;',
+    '}',
     // The emblem kind k in cells p (centred, the short side 1): its stroke, at least two cells.
     'float emblem(float k, vec2 p, float cw) {',
     '  k = mod(k, 4.0);',
@@ -691,22 +716,26 @@
     // more than 4; the share sets the flames' height) and loses a little more at random, so a
     // tongue burns out instead of fading for ever.
     '  h = h * uDecay - uCool * hash(cell + vec2(uStep, 3.0));',
-    // The hot line: coals two cells wide, each lit at random every step, hotter where the
-    // spectrum is (low bands left, high right, placed by the balance) and on a kick.
+    // The hot line: coals two cells wide, each lit at random every step between 0.3 and 0.7 of
+    // the heat (on or off, the coals' chance moved a window's mean red by a red swing in its
+    // own right), hotter where the spectrum is (low bands left, high right, placed by the
+    // balance; eased, never a hit's instant) and with the kicks' swell.
     '  if (cell.y < 2.0) {',
     '    float xs = clamp(vUv.x - uPan * 0.5, 0.0, 1.0);',
-    '    float coal = step(0.5, hash(vec2(floor(cell.x / 2.0), uStep)));',
-    '    h = coal * uHot * (0.85 + 0.6 * spec(xs));',
+    '    float coal = 0.3 + 0.4 * step(0.5, hash(vec2(floor(cell.x / 2.0), uStep)));',
+    '    h = coal * uHot * (0.85 + 0.3 * band(xs));',
     '  }',
     '  vec2 p = (vUv - 0.5) * vec2(uSim.x / uSim.y, 1.0);',
     '  float cw = 1.1 / uSim.y;',
     '  float e = mix(emblem(uEmb.y, p, cw), emblem(uEmb.x, p, cw), uEmb.z);',
-    '  h = max(h, e * uEmb.w * step(0.3, hash(cell * 1.7 + vec2(uStep, 9.0))));',
+    // The emblem burns at 0.6-0.8 of its heat, at random every step (on or off at random, it lit
+    // and darkened the screen's centre as a coal did).
+    '  h = max(h, e * uEmb.w * (0.6 + 0.2 * hash(cell * 1.7 + vec2(uStep, 9.0))));',
     '  gl_FragColor = vec4(clamp(h, 0.0, 1.6), 0.0, 0.0, 1.0);',
     '}',
   ].join('\n');
   var IN_SHOW = [
-    'uniform sampler2D uState; uniform vec2 uSim;',
+    'uniform sampler2D uState; uniform vec2 uSim; uniform float uLick;',
     // Four bilinear taps make a cubic B-spline (Sigg and Hadwiger, GPU Gems 2, ch. 20): the grid
     // shows as smooth flame, never as blocks that crawl on a projector.
     'float heat(vec2 uv) {',
@@ -720,16 +749,31 @@
     '}',
     // The key's flames: black, the key's hue deep, its tone, a hotter neighbour, and a core held
     // short of white in a thin band over the coals (and short of full light: it never flashes,
-    // whatever the heat).
+    // whatever the heat). Saturation at most 0.55, so that no flame is a saturated red (R at
+    // least 0.8 of R + G + B in light) in a red key: a red's swing counts from 0.025.
     'vec3 flame(float h) {',
-    '  float H = baseH(), s = satK();',
-    '  vec3 c = hsv(H - 0.02, min(1.0, s * 1.15), 1.0) * 0.5 * smoothstep(0.1, 0.34, h);',
+    '  float H = baseH(), s = min(satK(), 0.55);',
+    '  vec3 c = hsv(H - 0.02, s, 1.0) * 0.5 * smoothstep(0.1, 0.34, h);',
     '  c = mix(c, hsv(H + 0.035, s, 1.0) * 0.95, smoothstep(0.28, 0.58, h));',
     '  c = mix(c, hsv(H + 0.09, s * 0.7, 1.0) * 1.1, smoothstep(0.52, 0.85, h));',
     '  return mix(c, vec3(1.0, 0.96, 0.88) * 0.92, 0.6 * smoothstep(0.95, 1.45, h));',
     '}',
     'void main() {',
-    '  float h = heat(vec2(vUv.x, mix(3.0 / uSim.y, 1.0, vUv.y)));',
+    // A kick's lean (uLick, a share of the width) bends the tongues where they are drawn, never
+    // where they burn: each row is moved sideways, the base still and the tips most, so the light
+    // is moved, never added: each row keeps its light, and so does a field window, while a cell's
+    // light changes as a tongue passes over it. (Moved in the fire's own step, by a share of a
+    // cell, the heat was averaged with its dark neighbours and burned out sooner: shorter flames,
+    // a field window's light swinging on every kick, 2 transitions a second at 0.5 cells a step.)
+    // The lean fades to nothing over the outer 5% of each side (wrapped, the other edge's flames
+    // were pulled in as a strip with a hard cut, the sides flipping on every kick), where the
+    // row's light shifts a little within the strip. The emblem leans with the flames: kept
+    // upright (0.02-0.06 of the short side round its stroke), it stood still among them, and
+    // under it, where the flames lean alone, their own sway (row by row) read 0.05 of the width
+    // a second at every phase of the beat against the lean's 0.02 (2026-12-15).
+    '  float lean = uLick * smoothstep(0.1, 0.5, vUv.y)',
+    '    * smoothstep(0.0, 0.05, vUv.x) * (1.0 - smoothstep(0.95, 1.0, vUv.x));',
+    '  float h = heat(vec2(clamp(vUv.x - lean, 0.0, 1.0), mix(3.0 / uSim.y, 1.0, vUv.y)));',
     '  gl_FragColor = vec4(club(flame(h), vUv), 1.0);',
     '}',
   ].join('\n');
@@ -739,12 +783,15 @@
     build: function (ctx) {
       var sim = new THREE.Vector2(1, 1);
       var emb = new THREE.Vector4(0, 0, 1, 0.6);
+      var bands = new Float32Array(8);
       var stepP = K.pass(ctx, IN_STEP, { uState: { value: null }, uSim: { value: sim }, uStep: { value: 0 },
-        uHot: { value: 1 }, uDecay: { value: 0.97 }, uCool: { value: 0.01 }, uWind: { value: 0.6 }, uSway: { value: 0 }, uEmb: { value: emb } });
-      var show = K.pass(ctx, IN_SHOW, { uState: { value: null }, uSim: { value: sim } });
+        uHot: { value: 1 }, uDecay: { value: 0.97 }, uCool: { value: 0.01 }, uWind: { value: 0.6 }, uSway: { value: 0 }, uEmb: { value: emb },
+        uBand: { value: bands } });
+      var show = K.pass(ctx, IN_SHOW, { uState: { value: null }, uSim: { value: sim }, uLick: { value: 0 } });
       var copy = K.pass(ctx, COPY, { uSrc: { value: null } });
       var A = null, made = '', detail = -1, acc = 0, count = 0;
-      var st = { punch: 0, surge: 0, gust: 0, section: -1, surged: -9 };
+      var st = { punch: 0, goal: 0, surge: 0, gust: 0, bass: 0, side: 1, kick: 0, lick: 0, section: -1,
+        surged: -9 };
       function make() {
         var g = dims(Math.round(clamp(100 + 80 * detail, 60, 300)), ctx.w, ctx.h);
         var key = g.join('x');
@@ -759,33 +806,67 @@
         frame: function (an, s) {
           var m = s.m, p = s.params, rr = Math.min(1, p.react), h = step(an);
           if (Math.abs(p.detail - detail) > 0.05) { detail = p.detail; make(); }
-          // The surge: a kick's heat, its light under the flash gain, decaying over 0.35 s; one in
-          // 1.6 beats at most (a surge on every kick at 175 bpm, speed 3 and detail 2 read 3/1
-          // concurrent/field at 30 fps in linear light, 2026-12-03: the flames rise over the field
-          // at once).
+          // The swell: the kicks' heat, its light under the flash gain. A kick (one in 1.6 beats at
+          // most) raises its goal, which fades over 1.5 s; the swell eases to the goal over 0.6 s
+          // and back over 1.2 s, so a run of kicks raises the fire and holds it raised, and no
+          // kick lights the field at once. (Latched at once and decaying over 0.35 s, a surge on
+          // every kick at 175 bpm, speed 3 and detail 2 read 3/1 concurrent/field at 30 fps,
+          // 2026-12-03, and at 124 bpm kept the governor's wary return from ever starting.)
           var beatLen = 60 / clamp(an.bpm || 120, 60, 200);
-          if (rise(st, m, p.react, an.t) && an.t - st.surged >= 1.6 * beatLen) {
+          var kick = rise(st, m, p.react, an.t);
+          if (kick && an.t - st.surged >= 1.6 * beatLen) {
             st.surged = an.t;
-            st.surge = Math.min(1.5, p.react) * (0.4 + 0.6 * m.flashGain) * m.motion;
+            st.goal = Math.max(st.goal, Math.min(1.5, p.react) * (0.4 + 0.6 * m.flashGain) * m.motion);
           }
-          st.surge *= Math.exp(-h / 0.35);
-          st.gust = Math.max(st.gust * Math.exp(-h / 0.25), m.snap * rr * m.motion);
+          st.goal *= Math.exp(-h / 1.5);
+          st.surge = ease(st.surge, st.goal, 0.6, 1.2, h);
+          // The kick's own answer is motion, never light (owner-answers-2026-11-29, answer 2: the
+          // punch reads through motion, scale and colour): every kick flips the lean's goal to the
+          // other side, 0.007 of the width at the tips, and the goal decays over 1.2 s (to 0.67 of
+          // it by the next kick at 124 bpm); the lean eases to it over 0.12 s. It is bent where it
+          // is drawn (IN_SHOW), so it moves light and adds none, yet it carries light across a
+          // field window's sides: the window is 341x256 CSS px whatever the screen, so on a
+          // projector's 1920x1080 (the ring, 175 bpm, speed 3, detail 2, read every 100 ms for
+          // 30 s) the meter read 2 transitions in a second in 4% of its reads at 0.007 of the
+          // width, 6% at 0.01 and 1.5% without the lean (2 on the quiet margin: 13%, 22%, 8%);
+          // after a strobe the gain came back in 12.6 s with the lean and without it. Eased over
+          // 0.2 s, the kick's flow read only 1.96 times the rest of the beat's at 15 fps. Faster
+          // and larger, it read as light: eased over 0.1 s at 0.025, a quarter of a field window's
+          // cells swung together (1.5 concurrent flashes a second; 2026-12-15 and 16).
+          if (kick) { st.side = -st.side; st.kick = st.side * 0.007 * rr * m.motion; }
+          st.kick *= Math.exp(-h / 1.2);
+          st.lick = st.kick + (st.lick - st.kick) * Math.exp(-h / 0.12);
+          show.u.uLick.value = st.lick;
+          // A snare's gust sways the flames, in over 0.15 s and out over 0.5 s.
+          st.gust = ease(st.gust, m.snap * rr * m.motion, 0.15, 0.5, h);
+          // The bass lifts the flames, in over 0.4 s and out over 0.8 s.
+          st.bass = ease(st.bass, rr * clamp(m.drive.bass, 0, 1), 0.4, 0.8, h);
+          // The coals' spectrum: eight bands of the analysis's 48, in over 0.3 s, out over 0.6 s.
+          for (var b = 0; b < 8; b++) {
+            var v = 0;
+            for (var j = 0; j < 6; j++) v += (an.bands && an.bands[b * 6 + j]) || 0;
+            bands[b] = ease(bands[b], rr * v / 6, 0.3, 0.6, h);
+          }
           // A section burns a new emblem, crossfaded.
           if (an.section !== st.section) {
             st.section = an.section;
             emb.y = Math.floor(m.prevVariant * 4); emb.x = Math.floor(m.variant * 4);
           }
+          // window.__vizEmblem (a test's): that emblem kind whatever the section (the ring, 1,
+          // whose upright strokes the lean moves the most, is first drawn at section 22).
+          var forced = /** @type {any} */ (window).__vizEmblem;
+          if (typeof forced === 'number') emb.x = emb.y = forced;
           emb.z = m.morph;
           var loud = clamp((m.exposure - 0.4) / 0.6, 0, 1);
           var hot = rr * (0.5 + 0.5 * loud) + (1 - rr) * 0.8;
-          stepP.u.uHot.value = 1.1 * hot + 0.5 * st.surge;
-          // The flames reach about 0.4 of the screen, 0.6 on a surge: the heat falls to a twentieth
+          stepP.u.uHot.value = 1.1 * hot + 0.2 * st.surge;
+          // The flames reach about 0.4 of the screen, 0.5 on a swell: the heat falls to a twentieth
           // over that many rows.
-          var reach = 0.38 + 0.25 * st.surge + 0.06 * rr * clamp(m.drive.bass, 0, 1);
+          var reach = 0.38 + 0.1 * st.surge + 0.06 * st.bass;
           stepP.u.uDecay.value = Math.pow(0.05, 1 / (reach * sim.y));
           stepP.u.uCool.value = 1.6 / sim.y;
           stepP.u.uWind.value = 0.7 + 7 * st.gust;
-          emb.w = 0.75 + 0.5 * st.surge;
+          emb.w = 0.75 + 0.2 * st.surge;
           // Sixty steps a second at speed 1 (slower in a quiet passage), whatever the frame rate, at
           // most ninety (speed 1.5): at speed 3 and detail 2, with the sway stepped with the fire,
           // tongues of flame crossed the field fast enough to read 4.5/1.5 concurrent/field at 44
