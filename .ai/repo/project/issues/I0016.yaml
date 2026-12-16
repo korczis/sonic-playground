@@ -1,0 +1,25 @@
+id: "I0016"
+milestone: the-visualiser-is-safe-and-checked-on-every-device
+title: "A change of mode keeps the eye's learned lag, so a slow eye's mode change is not a blind spell"
+slug: "eye-lag-across-restart"
+priority: "p2"
+profile: "implementation"
+current_state: "Open. Since PR #19 (fix/red-floor-slow-eye, 2026-12-15) the flash governor stays wary for 10 s of any spell the meter could not see, and the governor share leaves that hold out (the owner, knowledge owner-answers-2026-12-15). `restart()` at a change of mode resets the meter, so an eye whose reads come more than 0.25 s late (CI's software GPU, about 0.67 s; slow phones) reads blind at every change of mode and the next picture starts with that hold: by the review's closed-loop simulation a white flash once or twice a second is held under gain 0.5 for 58-61% of 20 s instead of 8-9%."
+objective: "In static/js/viz-map.js keep the eye's learned lag across `restart()` when the eye is unchanged (the same eye and canvas, a change of mode only), so a slow eye's change of mode is not read as a blind spell and the post-blind hold is not paid at every change of mode. A new eye, a lost context or a resized canvas still starts from no allowance."
+why: "The owner accepted the hold's cost on 2026-12-15 and asked for this change to lower it, reviewed on its own: an inherited allowance delays blind detection on a new eye by up to 1 s, a flash-safety change of its own."
+scope:
+  - "static/js/viz-map.js"
+  - "static/js/visualizer.js"
+  - "test/e2e/smoke.cjs"
+  - ".ai/repo/rules/project/viz-flash-safe.v2.md"
+depends_on: []
+acceptance_criteria:
+  - "With every read held 0.4 s and 0.67 s, a change of mode on the same eye reads no blind spell and starts with no hold; a new eye, a lost WebGL context and a resized canvas still read blind 0.25 s past their first frame with no read, each proved by a smoke check that fails with the change reverted."
+  - "The red strobe that starts at a blind cut (smoke 'viz flashes') still holds the red floor, and the review's closed-loop scenarios are never worse than before at 60, 44 and 30 fps."
+  - "An independent read-only review finds no fail-open path, in particular no inherited allowance that keeps a new eye unblind for longer than the bound the rule states."
+  - "Every changed line is run by the tests (scripts/coverage.mjs)."
+validation:
+  - "bash scripts/verify.sh"
+evidence_required:
+  - "verified"
+created_at: "2026-12-15"
