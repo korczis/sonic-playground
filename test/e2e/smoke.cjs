@@ -4685,7 +4685,15 @@ async function shot(page, name) {
     await page.keyboard.press('y');
     const read = await fadingIn, faded = read.map((r) => r.o);
     const shown = faded.filter((o, i) => i % 4 === 0).map((o) => o.toFixed(2)).join(' ');
-    check(Math.abs(faded[faded.length - 1] - 0.6) < 0.01, `viz overlay: Y ends at its opacity (${shown})`);
+    // Where the fade ends is judged by time, not by the last frame of the 700 ms window: a runner
+    // drawing a frame every 392 ms read 0.00 as its last frame there while the fade still ran (Pages
+    // run 49633894799, PR #17). The 400 ms fade must have ended within 3 s of the key.
+    const ended = await page.waitForFunction(() => {
+      const ov = /** @type {HTMLElement} */ (document.getElementById('viz-player-overlay'));
+      return !ov.hidden && Math.abs(Number(getComputedStyle(ov).opacity) - 0.6) < 0.01;
+    }, null, { timeout: 3000 }).then(() => true, () => false);
+    const endAt = await page.evaluate(() => Number(getComputedStyle(/** @type {HTMLElement} */ (document.getElementById('viz-player-overlay'))).opacity));
+    check(ended, `viz overlay: Y ends at its opacity within 3 s (${endAt.toFixed(2)}; the 700 ms after the key read ${shown})`);
     // A frame between none and full is seen only if the reads come closer than the 400 ms fade
     // (transition duration-[400ms] in visualizer.html): judged where the longest gap between two
     // reads is at most a quarter of it, else reported (the production runner drew 4 frames in
