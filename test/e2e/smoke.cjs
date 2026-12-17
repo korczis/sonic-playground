@@ -7994,7 +7994,7 @@ async function shot(page, name) {
         : i % 12 === 10 ? [140, 70, 70, 255] : [104, 50, 50, 255])),
       () => paint(() => [Math.floor(rnd() * 256), Math.floor(rnd() * 120), Math.floor(rnd() * 120), 255]),
     ];
-    const keys = ['field', 'concurrent', 'redField', 'redConcurrent', 'n', 'nRed', 'low'];
+    const keys = ['field', 'concurrent', 'redField', 'redConcurrent', 'n', 'nRed', 'low', 'ahead', 'aheadRed'];
     let t = 0, frames = 0, diff = null;
     while (frames < 6000 && !diff) {
       const scene = scenes[Math.floor(rnd() * scenes.length)], length = 20 + Math.floor(rnd() * 200);
@@ -8192,7 +8192,9 @@ async function shot(page, name) {
     // red: the red flashes too (WCAG 2.3.1's second threshold, Understanding WCAG 2.0 SC 2.3.1
     // note 3): a transition of (R-G-B)x320 by more than 20, negative values 0, to or from a state
     // with R/(R+G+B) >= 0.8, R, G and B in linear light; counted by both readings as light is.
-    const fieldFlashes = ({ sel, ms, gamma, red, bracket }) => new Promise((done) => {
+    // strobe: the test's strobe (window.__vizStrobe, static/js/viz-gl.js) starts once the first
+    // frame is read, so the reading holds its onset from the picture before it on.
+    const fieldFlashes = ({ sel, ms, gamma, red, bracket, strobe }) => new Promise((done) => {
       const GW = 64, GH = 48;
       const old = [], rgb = [];
       const g = document.createElement('canvas');
@@ -8390,6 +8392,7 @@ async function shot(page, name) {
       const tick = () => {
         frames.push(cells());
         T.push(performance.now() / 1000);
+        if (strobe && frames.length === 1) window.__vizStrobe = strobe;
         if (performance.now() - t0 < ms) { requestAnimationFrame(tick); return; }
         done({ frames: frames.length, top, first: Array.from(frames[0]), wcag: readings(GW, GH, 21, 16, 85),
           gamma: gamma ? readings(GW, GH, 21, 16, 85, old) : null,
@@ -8574,7 +8577,9 @@ async function shot(page, name) {
         // The eye's reads lag a frame or two at 60 fps and more on a slow GPU: CI's fed the
         // quarter-white cells' frames to the swap's meters, which read 1.5 flashes where there
         // are none (run 46918511915). At most 3 s: an eye that never reads fails the check.
-        const run = (kind, lit, dark, then) => {
+        // open: the red fixture drawn at full gain whatever the governor reading it decides, so
+        // the eye's count of its red flashes is read where no cut takes them off the screen.
+        const run = (kind, lit, dark, then, open) => {
           window.__fixture = kind;
           window.__gain = 1; window.__cut = false; window.__redMost = 0;
           const spare = [window.SonicVizMap.create().meter, window.SonicVizMap.create().meter];
@@ -8586,11 +8591,11 @@ async function shot(page, name) {
             drawn.drawn(spare[1]);
             const fresh = spare.every((m) => m.reading.at * 1000 > from + 100);
             if (now - from < 300 || (!fresh && now - from < 3000)) requestAnimationFrame(drain);
-            else start(kind, lit, dark, then);
+            else start(kind, lit, dark, then, open);
           };
           requestAnimationFrame(drain);
         };
-        const start = (kind, lit, dark, then) => {
+        const start = (kind, lit, dark, then, open) => {
           const look = window.SonicVizMap.create(), blit = window.SonicVizMap.create();
           const bytes = window.SonicVizMap.create().meter;
           [look.meter, blit.meter, bytes].forEach((m) => m.layout(1024, 768));
@@ -8614,7 +8619,7 @@ async function shot(page, name) {
             look.frame(Object.assign({}, base, { t: now / 1000, dt: (now - last) / 1000 }), { react: 1, hue: 0 });
             least = Math.min(least, look.depth()); lowest = Math.min(lowest, look.map.gain);
             // The red fixtures drawn at the gain of the governor that reads them.
-            if (kind === 'red' || kind === 'redFade' || kind === 'redPeak' || kind === 'redEnd') {
+            if (!open && (kind === 'red' || kind === 'redFade' || kind === 'redPeak' || kind === 'redEnd')) {
               window.__gain = look.map.gain;
               window.__cut = window.__cut || look.map.gain <= 0.27 + 1e-9;
             }
@@ -8622,7 +8627,7 @@ async function shot(page, name) {
             if (now - t0 < 3000) { requestAnimationFrame(tick); return; }
             window.__gain = 1;
             const lr = look.meter.reading, br = blit.meter.reading;
-            out[kind] = { look: lr.peakConcurrent, drawn: br.peakConcurrent, gain: lowest, redMost: window.__redMost,
+            out[open ? kind + 'Open' : kind] = { look: lr.peakConcurrent, drawn: br.peakConcurrent, gain: lowest, redMost: window.__redMost,
               red: [Math.min(lr.peakRedConcurrent, lr.peakRedField), Math.min(br.peakRedConcurrent, br.peakRedField)],
               samples: Math.min(look.meter.reading.samples, blit.meter.reading.samples), frames, least, gap,
               bytes: bytes.reading.peakConcurrent + bytes.reading.peakField };
@@ -8633,10 +8638,11 @@ async function shot(page, name) {
         const grid = (v) => new Uint8Array(64 * 48 * 4).fill(v);
         run('quarter', grid(64), grid(0), () => run('swap', grid(128), grid(188), () => run('strobe', grid(255), grid(0),
           () => run('red', grid(0), grid(0), () => run('redFade', grid(0), grid(0), () => run('redPeak', grid(0), grid(0),
-            () => run('redEnd', grid(0), grid(0), () => {
-              eye.drop(); drawn.drop();
-              done(out);
-            })))))));
+            () => run('redEnd', grid(0), grid(0), () => run('red', grid(0), grid(0), () => run('redFade', grid(0), grid(0),
+              () => run('redPeak', grid(0), grid(0), () => run('redEnd', grid(0), grid(0), () => {
+                eye.drop(); drawn.drop();
+                done(out);
+              }, true), true), true), true))))))));
       }));
       const q = meters.quarter, sw = meters.swap, st = meters.strobe;
       check(q.bytes === 0,
@@ -8669,31 +8675,37 @@ async function shot(page, name) {
       // Red through the eye (its cells encoded as sRGB means of linear light, decoded by the
       // meter): the red fixture reads red flashes both ways it is fed and no general flash, the
       // white strobe no red flash, and the governor cuts on red alone to the red floor, 0.27.
-      const rd = meters.red;
+      // The eye's count of red flashes is read on the fixtures drawn at full gain (`open`, 5 to 5.5
+      // a second at 60 fps): drawn at the governor's gain, a cut ahead of the eye's lag leaves 2 to
+      // 3 of them on screen (60, 44 and 30 fps, 2026-12-15), and the count of 3 these checks asked
+      // for there was the third flash the cut at the limit let through. Drawn at its gain, the
+      // screen holds at most WCAG's 3.
+      const rd = meters.red, rdo = meters.redOpen;
       await judgeAtRate(null, { fps: Math.min(rd.samples, st.samples) / 3,
         ok: rd.look === 0 && rd.drawn === 0 && st.red.every((v) => v === 0)
-          && rd.least < 0.5 && Math.abs(rd.gain - 0.27) < 1e-6,
+          && rd.least < 0.5 && Math.abs(rd.gain - 0.27) < 1e-6 && rd.red.every((v) => v <= 3),
         said: `visualiser (flash governor): saturated red and black in turn read through the eye as no general flash `
           + `(${rd.look}/${rd.drawn}; the white strobe no red flash, ${st.red.join('/')}), and the governor cuts on `
-          + `them (depth ${rd.least.toFixed(2)}, gain ${rd.gain.toFixed(3)}, the red floor 0.27; ${rd.samples} of `
-          + `${rd.frames} frames read)` });
-      await countAt(rd.gap, 100, rd.red.every((v) => v >= 3),
-        `visualiser (flash governor): the eye reads that red strobe as red flashes, from a 2D canvas ${rd.red[0]} and `
-        + `from a WebGL drawing buffer ${rd.red[1]} a second (5 drawn)`);
+          + `them (depth ${rd.least.toFixed(2)}, gain ${rd.gain.toFixed(3)}, the red floor 0.27; ${rd.red.join('/')} `
+          + `red flashes a second on screen, at most 3; ${rd.samples} of ${rd.frames} frames read)` });
+      await countAt(rdo.gap, 100, rdo.red.every((v) => v >= 3),
+        `visualiser (flash governor): the eye reads that red strobe as red flashes, from a 2D canvas ${rdo.red[0]} and `
+        + `from a WebGL drawing buffer ${rdo.red[1]} a second (5 drawn at full gain)`);
       // Drawn at the governor's gain (a closed loop), the red once cut stays under the red swing:
       // the red strobe's and the crossfade strobe's, which the eye reads as red flashes and the
       // governor cuts to the red floor (judged on the crossfade frame alone, never cut).
-      const rx = meters.redFade;
+      const rx = meters.redFade, rxo = meters.redFadeOpen;
       await judgeAtRate(null, { fps: Math.min(rx.samples, rd.samples) / 3,
-        ok: Math.abs(rx.gain - 0.27) < 1e-6 && rx.redMost < 20 && rd.redMost < 20,
+        ok: Math.abs(rx.gain - 0.27) < 1e-6 && rx.redMost < 20 && rd.redMost < 20 && rx.red.every((v) => v <= 3),
         said: `visualiser (flash governor): a red strobe crossing the red swing on a crossfade that is no saturated red `
           + `is cut to the red floor (gain `
-          + `${rx.gain.toFixed(3)}); drawn at the governor's gain, every red frame after the cut reads under 20 of `
+          + `${rx.gain.toFixed(3)}, ${rx.red.join('/')} red flashes a second on screen, at most 3); drawn at the `
+          + `governor's gain, every red frame after the cut reads under 20 of `
           + `(R-G-B)x320 (most ${rx.redMost.toFixed(1)}, the red strobe's ${rd.redMost.toFixed(1)}; ${rx.samples} of `
           + `${rx.frames} frames read)` });
-      await countAt(rx.gap, 83, rx.red.every((v) => v >= 3),
-        `visualiser (flash governor): the eye reads ${rx.red.join('/')} red flashes a second of that crossfade strobe `
-        + `(4.62 drawn)`);
+      await countAt(rxo.gap, 83, rxo.red.every((v) => v >= 3),
+        `visualiser (flash governor): the eye reads ${rxo.red.join('/')} red flashes a second of that crossfade strobe `
+        + `(4.62 drawn at full gain)`);
       // The pink peak at the plateau's start and at its end, read through the eye, drawn at the gain.
       // The cut is judged at the rate the eyes read; the count of flashes only where no two reads
       // were further apart than the fixtures' shortest dark phase, 83 ms (the peak's; the end's is
@@ -8702,16 +8714,17 @@ async function shot(page, name) {
       // Pages run since the fixtures came (48591297939, 49041468810 twice), each cut to the red
       // floor and under 20; a Mac's eyes at SMOKE_FPS=32 counted 3.5/3.5 with reads at most 68 ms
       // apart, and at SMOKE_FPS=20 3.5/4 at 103 ms (not judged). Judged from 12 reads a second.
-      const rp = meters.redPeak, re = meters.redEnd;
+      const rp = meters.redPeak, re = meters.redEnd, rpo = meters.redPeakOpen, reo = meters.redEndOpen;
       await judgeAtRate(null, { fps: Math.min(rp.samples, re.samples) / 3,
-        ok: [rp, re].every((m) => Math.abs(m.gain - 0.27) < 1e-6 && m.redMost < 20),
+        ok: [rp, re].every((m) => Math.abs(m.gain - 0.27) < 1e-6 && m.redMost < 20 && m.red.every((v) => v <= 3)),
         said: `visualiser (flash governor): a red strobe with a pink peak over its saturated plateau, at its start and `
           + `at its end, is cut to the red floor (gain ${rp.gain.toFixed(3)}, ${re.gain.toFixed(3)}) and reads under 20 `
-          + `of (R-G-B)x320 once cut (most ${rp.redMost.toFixed(1)}, ${re.redMost.toFixed(1)}; ${rp.samples} and `
+          + `of (R-G-B)x320 once cut (most ${rp.redMost.toFixed(1)}, ${re.redMost.toFixed(1)}; on screen `
+          + `${rp.red.join('/')} and ${re.red.join('/')} red flashes a second, at most 3; ${rp.samples} and `
           + `${re.samples} frames read)` });
-      await countAt(Math.max(rp.gap, re.gap), 83, [rp, re].every((m) => m.red.every((v) => v >= 3)),
-        `visualiser (flash governor): the eye reads ${rp.red.join('/')} red flashes a second of that strobe with the `
-        + `peak at the start and ${re.red.join('/')} at the end (4.62 drawn)`);
+      await countAt(Math.max(rpo.gap, reo.gap), 83, [rpo, reo].every((m) => m.red.every((v) => v >= 3)),
+        `visualiser (flash governor): the eye reads ${rpo.red.join('/')} red flashes a second of that strobe with the `
+        + `peak at the start and ${reo.red.join('/')} at the end (4.62 drawn at full gain)`);
       check(errors.length === 0, `visualiser (flash reader): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await context.close();
     }
@@ -8826,6 +8839,34 @@ async function shot(page, name) {
         + `${own2.length ? ': ' + own2.join(' | ') : ''}`);
       await context.close();
     }
+    // A strobe's onset in the canvas, from the picture before it (fieldFlashes starts the strobe
+    // once its first frame is read), held to WCAG's three flashes in its worst second. The
+    // governor's cut reaches the screen the eye's lag and a frame after the read it was decided
+    // on: cut at six transitions read, the frames drawn meanwhile let a seventh on, and the canvas
+    // read 3.5 flashes at 44, 35 and 30 fps (2026-12-14); it cuts where the transitions it will
+    // find on screen, those the lag hides at their pace too, come to five (static/js/viz-map.js
+    // frame()). lag holds every read of the eye that long (window.__vizEyeLag, as a slower GPU
+    // signals its fences): at 0.12 s the cut on six read lands after the strobe's seventh at
+    // every rate, so the reverted governor fails the reading every run (4/4 at 60, 44 and 30 fps).
+    const strobeOnset = async (lag) => {
+      const { context, page, errors } = await open(browser, 'about:blank', { width: 1024, height: 768 }, 'dark');
+      if (lag) await page.addInitScript((l) => { window.__vizEyeLag = l; }, lag);
+      await page.goto(at(''), { waitUntil: 'load' });
+      await page.evaluate(() => window.SonicVisualizer.open('liquid'));
+      await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid'
+        && window.SonicVisualizer.flashes().samples > 0 && !window.SonicVisualizer.flashes().blind
+        && window.SonicVisualizer.map().gain >= 0.999, null, { timeout: 15000 }).catch(() => {});
+      const onset = await page.evaluate(fieldFlashes, { sel: '[data-visualizer-stage] canvas', ms: 1500, strobe: true });
+      return { context, page, errors, onset };
+    };
+    {
+      const { context, errors, onset } = await strobeOnset(0.12);
+      await judgeAtRate(null, { fps: onset.frames / 1.5, ok: onset.wcag.concurrent <= 3 && onset.wcag.field <= 3,
+        said: `visualiser (flash governor): a strobe's onset is cut ahead of an eye 0.12 s late (the canvas over its first `
+          + `1.5 s: ${onset.wcag.concurrent}/${onset.wcag.field} flashes in the worst second, at most 3)` });
+      check(errors.length === 0, `visualiser (strobe, late eye): no console error${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await context.close();
+    }
     // A strobing WebGL picture is stopped on screen, not only in the meter: liquid with
     // window.__vizStrobe draws the whole frame white every other 0.1 s (5 flashes a second). Seen
     // by its eye, the governor dims it; with an eye that does not compile (window.__vizEyeBreak)
@@ -8833,16 +8874,10 @@ async function shot(page, name) {
     // a second: white at a gain of 0.35 is 0.0999 in light, under WCAG's swing. An eye that does not compile
     // is never made, and a p5 picture then reads on the CPU, never blind.
     {
-      const { context, page, errors } = await open(browser, 'about:blank', { width: 1024, height: 768 }, 'dark');
-      await page.addInitScript(() => { window.__vizStrobe = true; });
-      await page.goto(at(''), { waitUntil: 'load' });
-      await page.evaluate(() => window.SonicVisualizer.open('liquid'));
-      await page.waitForFunction(() => window.SonicVisualizer.shown() === 'liquid'
-        && window.SonicVisualizer.flashes().samples > 0, null, { timeout: 15000 }).catch(() => {});
-      // Its onset: the canvas read from the first reads of the strobe for 1.5 s. The gain is cut
-      // at once when the meter counts the limit (six transitions in a second), so at most three
-      // flashes get through in any one second, WCAG's limit, and then none.
-      const onset = await page.evaluate(fieldFlashes, { sel: '[data-visualizer-stage] canvas', ms: 1500 });
+      // Its onset: the canvas read from the frame before the strobe for 1.5 s (strobeOnset). The
+      // gain is cut before the transitions on screen pass six, so at most three flashes get
+      // through in any one second, WCAG's limit, and then none.
+      const { context, page, errors, onset } = await strobeOnset(0);
       await judgeAtRate(null, { fps: onset.frames / 1.5, ok: onset.wcag.concurrent <= 3 && onset.wcag.field <= 3,
         said: `visualiser (flash governor): a strobe's onset is cut at the limit (the canvas over its first 1.5 s: `
           + `${onset.wcag.concurrent}/${onset.wcag.field} flashes in the worst second, at most 3)` });
