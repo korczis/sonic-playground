@@ -26,8 +26,13 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
       - name: Probe every external link of the reviews and pages
-        run: python3 scripts/probe-links.py
+        run: node scripts/probe-links.mjs
 
   versions:
     name: Listed versions still match YouTube

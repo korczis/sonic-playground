@@ -194,7 +194,7 @@ npm run typecheck          # tsc --checkJs over static/js, pyright over scripts/
 bash scripts/verify.sh     # the whole gate CI runs, browser smoke test included
                            # (CHROME_PATH=<local Chrome> without Playwright's chromium)
 python3 scripts/probe-videos.py   # which videos disappeared from YouTube (network)
-python3 scripts/probe-links.py    # which external links stopped answering (network)
+node scripts/probe-links.mjs      # which external links stopped answering (network)
 ```
 
 ### Ports

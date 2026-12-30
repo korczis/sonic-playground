@@ -46,7 +46,7 @@ questions = [
 
 [[extra.sources]]
 title = "Super Flu - Mygut (Solomun Remix) [Monaberry] | Review"
-url = "https://bgdgrotto.com/2017/08/29/super-flu-mygut-solomun-remix-monaberry-review/"
+url = "https://web.archive.org/web/20220701112630/https://bgdgrotto.com/2017/08/29/super-flu-mygut-solomun-remix-monaberry-review/"
 publisher = "Grotto"
 kind = "review"
 year = "2017"

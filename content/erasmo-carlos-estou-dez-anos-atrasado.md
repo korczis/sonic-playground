@@ -46,7 +46,7 @@ questions = [
 
 [[extra.sources]]
 title = "Quando Erasmo Carlos se livrou da Jovem Guarda"
-url = "https://www.prensa.li/p/quando-erasmo-carlos-se-livrou-da-jovem-guarda"
+url = "https://web.archive.org/web/20260820002240/https://www.prensa.li/p/quando-erasmo-carlos-se-livrou-da-jovem-guarda"
 publisher = "Prensa"
 kind = "article"
 year = "2022"

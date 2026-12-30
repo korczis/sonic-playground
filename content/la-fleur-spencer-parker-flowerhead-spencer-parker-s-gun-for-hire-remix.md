@@ -71,7 +71,7 @@ year = "2018"
 
 [[extra.sources]]
 title = "La Fleur - Flowerhead (Spencer Parker) 12-inch"
-url = "https://www.groovedis.com/shop/La-Fleur-FLOWERHEAD-SPENCER-PARKER-12-p-811626.html"
+url = "https://web.archive.org/web/20250624073822/http://www.groovedis.com/shop/La-Fleur-FLOWERHEAD-SPENCER-PARKER-12-p-811626.html"
 publisher = "Groove Distribution"
 kind = "label"
 

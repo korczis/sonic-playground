@@ -67,7 +67,7 @@ year = "2024"
 
 [[extra.sources]]
 title = "Top Ten Dre Songs, #6 – Forgot About Dre"
-url = "https://www.rapanalysis.com/2012/09/top-ten-dre-songs-6-forgot-about-dre/"
+url = "https://web.archive.org/web/20251212030856/https://www.rapanalysis.com/2012/09/top-ten-dre-songs-6-forgot-about-dre/"
 publisher = "Rap Analysis"
 kind = "article"
 year = "2012"

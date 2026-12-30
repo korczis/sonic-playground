@@ -57,7 +57,7 @@ year = "2021"
 
 [[extra.sources]]
 title = "Counting with Mathias Modica"
-url = "https://www.electronicbeats.net/counting-with-mathias-modica"
+url = "https://web.archive.org/web/20250618023616/https://www.electronicbeats.net/counting-with-mathias-modica/"
 publisher = "Electronic Beats"
 kind = "interview"
 year = "2012"

@@ -67,7 +67,7 @@ year = "2013"
 
 [[extra.sources]]
 title = "Darkside - Paper Trails"
-url = "https://theedgesusu.co.uk/records/singles/2013/10/06/darkside-paper-trails/"
+url = "https://web.archive.org/web/20260510025251/https://theedgesusu.co.uk/records/singles/2013/10/06/darkside-paper-trails/"
 publisher = "The Edge"
 kind = "review"
 year = "2013"

@@ -52,10 +52,16 @@ publisher = "YouTube"
 kind = "video"
 
 [[extra.sources]]
-title = "Louie Austen: Ein 80er auf den Spuren des Rat Pack"
-url = "https://www.news.at/news/louie-austen-ein-80er-auf-den-spuren-des-rat-pack"
-publisher = "News.at"
-kind = "article"
+title = "Louie Austen"
+url = "https://en.wikipedia.org/wiki/Louie_Austen"
+publisher = "Wikipedia"
+kind = "encyclopedia"
+
+[[extra.sources]]
+title = "Louie Austen (German Wikipedia)"
+url = "https://de.wikipedia.org/wiki/Louie_Austen"
+publisher = "Wikipedia"
+kind = "encyclopedia"
 
 [[extra.sources]]
 title = "One Night in Rio (recording)"
@@ -94,4 +100,4 @@ Its {{ <concept_link name="hook" /> }} is a list: a count of nights and days in 
 
 ## Artistic Context
 
-Louie Austen, born Alois Luef in Vienna in 1946, was a classic bar singer and jazz crooner in the Rat Pack tradition, performing in the Cascade Bar of Vienna's Marriott Hotel, when the electronic producer Mario Neugebauer discovered him in 1998 and paired his voice with techno beats; Patrick Pulsinger later joined the collaboration. "One Night in Rio" appeared on his album *Only Tonight*, released on 19 October 2001 on the Cheap / Kitty-Yo labels, and later on the compilation *Hear My Song* (2006).
+Louie Austen, born Alois Luef in Vienna in 1946, was a classic bar singer and jazz crooner in the Rat Pack tradition, performing in the Cascade Bar of Vienna's Marriott Hotel, when the electronic producer Mario Neugebauer paired his voice with club sounds, first on the album *Consequences* (1999); Patrick Pulsinger later joined the collaboration. "One Night in Rio" appeared on his album *Only Tonight*, released on 19 October 2001 on the Cheap / Kitty-Yo labels, and later on the compilation *Hear My Song* (2006).
