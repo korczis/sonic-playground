@@ -74,8 +74,8 @@ year = "2025"
 
 [[extra.sources]]
 title = "Clara Moto"
-url = "https://jericho.orf.at/soundpark/c/claramoto/main"
-publisher = "FM4 Soundpark"
+url = "https://elevate.at/websites/2011/en/arts/artist/clara_moto/index.html"
+publisher = "Elevate Festival"
 kind = "artist"
 
 [[extra.sources]]
@@ -107,7 +107,7 @@ No source describes either version section by section, so the breakdown names on
 
 ### The Voice
 
-Mimu sings the lyric she wrote. Clara Moto's listeners know her voice from Silently, the 2008 single that FM4 says shows the producer's pop side, and from Deer & Fox.
+Mimu sings the lyric she wrote. Clara Moto's listeners know her voice from Silently, the 2008 single that the Elevate festival's portrait says shows her penchant for pop, and from Deer & Fox.
 
 ### The Bassline
 
@@ -127,7 +127,7 @@ The {{ <concept_link name="bassline" /> }} carries the emotion. In the label's d
 
 ## Artistic Context
 
-**Clara Moto** is a DJ and producer from Graz. FM4 tells how a chance meeting with Agoria at Geneva Airport brought her to InFiné, which released her single Glove Affair in 2007, her debut album Polyamour in 2010 and Blue Distance in 2013, an album Resident Advisor described as ambient techno with dance-floor moments. She told Inverted Audio that she works mostly alone at her computer, adding recorded instruments, field recordings and her own voice.
+**Clara Moto** is a DJ and producer from Graz. The Elevate festival's portrait tells how a chance meeting with Agoria at Geneva Airport brought her to InFiné, which released her single Glove Affair in 2007, her debut album Polyamour in 2010 and Blue Distance in 2013, an album Resident Advisor described as ambient techno with dance-floor moments. She told Inverted Audio that she works mostly alone at her computer, adding recorded instruments, field recordings and her own voice.
 
 ## Impact and Reception
 

@@ -62,7 +62,7 @@ year = "2013"
 
 [[extra.sources]]
 title = "From Neo-Trance To Melodic Techno: 6 Tracks You Need To Hear By Konstantin Sibold"
-url = "https://www.electronicbeats.net/neo-trance-melodic-techno-6-tracks-need-hear-konstantin-sibold/"
+url = "https://web.archive.org/web/20250814231214/https://www.electronicbeats.net/neo-trance-melodic-techno-6-tracks-need-hear-konstantin-sibold/"
 publisher = "Telekom Electronic Beats"
 kind = "article"
 year = "2018"

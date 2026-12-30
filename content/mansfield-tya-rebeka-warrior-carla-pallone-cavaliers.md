@@ -88,7 +88,7 @@ year = "2015"
 
 [[extra.sources]]
 title = "Mansfield.TYA - Nyx"
-url = "https://www.festivalinfo.nl/recensie/5276/Nyx/Mansfield-TYA/"
+url = "https://web.archive.org/web/20210125204140/https://www.festivalinfo.nl/recensie/5276/Nyx/Mansfield-TYA/"
 publisher = "Festivalinfo"
 kind = "review"
 year = "2012"

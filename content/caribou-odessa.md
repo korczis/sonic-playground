@@ -81,7 +81,7 @@ year = "2010"
 
 [[extra.sources]]
 title = "More Madness Than Method: Dan Snaith on the poetics of a blank slate"
-url = "https://www.electronicbeats.net/more-madness-than-method-dan-snaith-on-the-poetics-of-a-blank-slate"
+url = "https://web.archive.org/web/20260816012306/https://www.electronicbeats.net/more-madness-than-method-dan-snaith-on-the-poetics-of-a-blank-slate/"
 publisher = "Electronic Beats"
 kind = "interview"
 year = "2013"

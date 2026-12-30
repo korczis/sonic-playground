@@ -10,7 +10,7 @@ concept = ["radio edit", "featured artist", "bassline"]
 instrument = ["vocals", "bass"]
 
 [extra.translation]
-of = "cdf1c90932fa"
+of = "9ed515dfe350"
 
 [extra]
 connections = [
@@ -42,7 +42,7 @@ Píseň je titulní skladbou EP Gone by the Morning, které InFiné vydal 15. ú
 
 ### Hlas
 
-Mimu zpívá text, který sama napsala. Posluchači Clary Moto znají její hlas ze Silently, singlu z roku 2008, který podle FM4 ukazuje popovou stránku producentky, a z Deer & Fox.
+Mimu zpívá text, který sama napsala. Posluchači Clary Moto znají její hlas ze Silently, singlu z roku 2008, který podle portrétu festivalu Elevate ukazuje její slabost pro pop, a z Deer & Fox.
 
 ### Basová linka
 
@@ -62,7 +62,7 @@ Kredit, který označuje {{ <concept_link name="featured artist" text="hostujíc
 
 ## Umělecký kontext
 
-**Clara Moto** je DJka a producentka ze Štýrského Hradce. FM4 vypráví, jak ji náhodné setkání s Agorií na letišti v Ženevě přivedlo k InFiné, který vydal její singl Glove Affair v roce 2007, debutové album Polyamour v roce 2010 a Blue Distance v roce 2013, album, které Resident Advisor popsal jako ambient techno s tanečními momenty. Serveru Inverted Audio řekla, že pracuje většinou sama u počítače a přidává nahrané nástroje, terénní nahrávky a vlastní hlas.
+**Clara Moto** je DJka a producentka ze Štýrského Hradce. Portrét festivalu Elevate vypráví, jak ji náhodné setkání s Agorií na letišti v Ženevě přivedlo k InFiné, který vydal její singl Glove Affair v roce 2007, debutové album Polyamour v roce 2010 a Blue Distance v roce 2013, album, které Resident Advisor popsal jako ambient techno s tanečními momenty. Serveru Inverted Audio řekla, že pracuje většinou sama u počítače a přidává nahrané nástroje, terénní nahrávky a vlastní hlas.
 
 ## Ohlas a dopad
 

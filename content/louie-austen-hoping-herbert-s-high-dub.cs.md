@@ -9,7 +9,7 @@ sentiment = ["warm", "groovy"]
 concept = ["remix", "dub", "compilation album"]
 
 [extra.translation]
-of = "27949074bf91"
+of = "2390e0cba134"
 
 [extra]
 connections = [
@@ -50,7 +50,7 @@ Remix žije také na {{ <concept_link name="compilation album" text="kompilaci" 
 
 ## Umělecký kontext
 
-Austen, rodným jménem Alois Luef, narozený ve Vídni v roce 1946, byl jazzový a barový crooner, když ho Neugebauer v roce 1998 objevil v hotelovém baru a zasadil jeho hlas do technových beatů; výsledku sám říkal electrocrooning. Herbert, narozený v roce 1972, je britský producent microhouse, který často staví skladby ze zvuků všedních předmětů. Srovnejte se skladbou {{ <track_link source="louie-austen-one-night-in-rio.md" lang="cs" /> }}.
+Austen, rodným jménem Alois Luef, narozený ve Vídni v roce 1946, byl jazzový crooner z hotelových barů, když Neugebauer zasadil jeho hlas do klubových zvuků alba Consequences (1999); výsledku sám říkal electrocrooning. Herbert, narozený v roce 1972, je britský producent microhouse, který často staví skladby ze zvuků všedních předmětů. Srovnejte se skladbou {{ <track_link source="louie-austen-one-night-in-rio.md" lang="cs" /> }}.
 
 ## Ohlas a dopad
 

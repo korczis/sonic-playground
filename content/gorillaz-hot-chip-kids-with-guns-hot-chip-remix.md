@@ -49,7 +49,7 @@ questions = [
 
 [[extra.sources]]
 title = "These Are The 7 Best Gorillaz Remixes Ever To Grace Vinyl"
-url = "https://www.electronicbeats.net/gorillaz-remixes"
+url = "https://web.archive.org/web/20251205152747/https://www.electronicbeats.net/gorillaz-remixes/"
 publisher = "Telekom Electronic Beats"
 kind = "article"
 year = "2017"

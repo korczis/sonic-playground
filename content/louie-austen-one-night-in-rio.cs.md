@@ -10,7 +10,7 @@ concept = ["call and response", "hook", "spoken word"]
 instrument = ["vocals", "backing vocals", "electronic beats"]
 
 [extra.translation]
-of = "80803d3e85c6"
+of = "ec7378735a63"
 
 [extra]
 connections = [
@@ -59,4 +59,4 @@ Její {{ <concept_link name="hook" lang="cs" /> }} tvoří výčet: počet nocí
 
 ## Umělecký kontext
 
-Louie Austen, rodným jménem Alois Luef, narozený v roce 1946 ve Vídni, byl klasický barový zpěvák a jazzový crooner v tradici Rat Pack a vystupoval v Cascade Baru vídeňského hotelu Marriott, když ho v roce 1998 objevil elektronický producent Mario Neugebauer a spojil jeho hlas s technovými beaty; později se ke spolupráci přidal Patrick Pulsinger. „One Night in Rio“ vyšla na jeho albu *Only Tonight*, vydaném 19. října 2001 na labelech Cheap / Kitty-Yo, a později na kompilaci *Hear My Song* (2006).
+Louie Austen, rodným jménem Alois Luef, narozený v roce 1946 ve Vídni, byl klasický barový zpěvák a jazzový crooner v tradici Rat Pack a vystupoval v Cascade Baru vídeňského hotelu Marriott, když elektronický producent Mario Neugebauer spojil jeho hlas s klubovými zvuky, poprvé na albu *Consequences* (1999); později se ke spolupráci přidal Patrick Pulsinger. „One Night in Rio“ vyšla na jeho albu *Only Tonight*, vydaném 19. října 2001 na labelech Cheap / Kitty-Yo, a později na kompilaci *Hear My Song* (2006).

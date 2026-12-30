@@ -56,7 +56,7 @@ year = "2018"
 
 [[extra.sources]]
 title = "Bronski Beat - The Age of Consent"
-url = "https://pennyblackmusic.co.uk/Home/Details?id=25359"
+url = "https://web.archive.org/web/20251207020131/https://pennyblackmusic.co.uk/Home/Details?id=25359"
 publisher = "Penny Black Music"
 kind = "review"
 

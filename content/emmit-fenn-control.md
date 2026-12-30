@@ -46,7 +46,7 @@ questions = [
 
 [[extra.sources]]
 title = "Emmit Fenn - Control"
-url = "https://www.wearetheguard.com/music/emmit-fenn-control"
+url = "https://web.archive.org/web/20260710133038/https://www.wearetheguard.com/music/emmit-fenn-control"
 publisher = "We Are: The Guard"
 kind = "review"
 year = "2019"

@@ -68,10 +68,10 @@ publisher = "Wikipedia"
 kind = "encyclopedia"
 
 [[extra.sources]]
-title = "Louie Austen: Ein 80er auf den Spuren des Rat Pack"
-url = "https://www.news.at/news/louie-austen-ein-80er-auf-den-spuren-des-rat-pack"
-publisher = "News.at"
-kind = "article"
+title = "Louie Austen (German Wikipedia)"
+url = "https://de.wikipedia.org/wiki/Louie_Austen"
+publisher = "Wikipedia"
+kind = "encyclopedia"
 
 [[extra.sources]]
 title = "Herbert - A Pair Of Remixes"
@@ -137,7 +137,7 @@ The remix also lives on a {{ <concept_link name="compilation album" /> }}. Secon
 
 ## Artistic Context
 
-Austen, born Alois Luef in Vienna in 1946, was a jazz and bar crooner when Neugebauer discovered him in a hotel bar in 1998 and set his voice to techno beats; he called the result electrocrooning. Herbert, born in 1972, is a British producer of microhouse who often builds tracks from the sounds of everyday objects. Compare {{ <track_link source="louie-austen-one-night-in-rio.md" /> }}.
+Austen, born Alois Luef in Vienna in 1946, was a jazz and hotel-bar crooner when Neugebauer set his voice to club sounds for the album Consequences (1999); he called the result electrocrooning. Herbert, born in 1972, is a British producer of microhouse who often builds tracks from the sounds of everyday objects. Compare {{ <track_link source="louie-austen-one-night-in-rio.md" /> }}.
 
 ## Impact and Reception
 
