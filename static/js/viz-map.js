@@ -79,6 +79,11 @@
     LIN[li] = cv <= 0.04045 ? cv / 12.92 : Math.pow((cv + 0.055) / 1.055, 2.4);
   }
   var SWING = 0.1, DARK = 0.8, SPAN = 0.05, KEEP = 16;
+  // The governor's cut anticipates the eye's lag (create() frame()): it cuts once the
+  // transitions still in the second when its cut can reach the screen, and those the lag hides
+  // at their own pace, come to AHEAD; a pace is read from PACE transitions or more, never from
+  // one flash's two (see meter()'s onScreen()).
+  var AHEAD = 5, PACE = 3;
   // The quiet reading the governor's wary return asks of a dimmed picture (create() frame()).
   var LOW = 0.08;
   // The red flash (WCAG 2.3.1's second threshold; Understanding WCAG 2.0, SC 2.3.1, note 3:
@@ -186,7 +191,7 @@
    *  It reads at WCAG's swing of 0.1 (a second reading at 0.08, the margin round 2 pass 2
    *  governed on, made ordinary music trip it: see the governor in frame()). */
   function meter() {
-    var gw = 0, gh = 0, fw = 0, fh = 0, need = 0, nx = 0, ny = 0, cssKey = '', last = 0;
+    var gw = 0, gh = 0, fw = 0, fh = 0, need = 0, nx = 0, ny = 0, cssKey = '', last = 0, lead = 0;
     /** @type {any[]} */
     var reads = [];
     /** @type {any} */
@@ -195,6 +200,7 @@
       field: 0, concurrent: 0, n: 0, peakField: 0, peakConcurrent: 0, samples: 0, ms: 0, at: 0,
       redField: 0, redConcurrent: 0, nRed: 0, peakRedField: 0, peakRedConcurrent: 0,
       lag: 0, since: -Infinity, grid: [0, 0], window: [0, 0], need: 0, missed: 0, missAt: 0, low: 0,
+      ahead: 0, aheadRed: 0,
       cover: { drawn: 0, fed: 0, gap: 0, drawnGap: 0, slots: 0 },
     };
     // The eye's coverage: the times of the frames drawn and of the frames read, newest last, so
@@ -251,12 +257,12 @@
           sign: new Int8Array(nw), wT: new Float64Array(nw * KEEP).fill(-9),
           sT: new Float64Array(nw * KEEP).fill(-9),
           wAt: new Uint8Array(nw), sAt: new Uint8Array(nw),
-          field: 0, concurrent: 0, last: -9, ring: -9, signAt: -9, rest: false,
+          field: 0, concurrent: 0, ahead: 0, last: -9, ring: -9, signAt: -9, rest: false,
         };
       });
       last = 0;
       R.grid = [gw, gh]; R.window = [fw, fh]; R.need = need;
-      R.field = R.concurrent = R.n = R.redField = R.redConcurrent = R.nRed = 0;
+      R.field = R.concurrent = R.n = R.redField = R.redConcurrent = R.nRed = R.ahead = R.aheadRed = 0;
       return R.grid;
     }
     /** The transitions of window w within the second up to t (a ring of the last KEEP, its next
@@ -266,6 +272,19 @@
       var n = 0, j = w * KEEP;
       while (n < KEEP && ring[j + (at + KEEP - 1 - n) % KEEP] > t - 1) n++;
       return n;
+    }
+    /** The transitions of window w a cut decided now still has in its second when it reaches the
+     *  screen, lead (s) after the newest read (the eye's lag and a frame): those of the ring
+     *  newer than t + lead - 1, and as many again as their own pace, (t - the oldest) / their
+     *  count, puts in the lead, frames drawn that no read has reached yet. The pace is read
+     *  from PACE transitions or more (a flash's two can be one frame apart), and counted to t,
+     *  not to the newest, so a strobe read just before its next transition is still fast and a
+     *  burst that stopped slows as it ages. */
+    function onScreen(ring, w, t, at) {
+      var c = within(ring, w, t + lead, at);
+      if (c < PACE) return c;
+      var oldest = ring[w * KEEP + (at + KEEP - c) % KEEP];
+      return c + lead * c / Math.max(t - oldest, 1e-3);
     }
     function box(T, x, y) {
       var s = gw + 1;
@@ -294,7 +313,7 @@
     function count(q, t) {
       if (q.red) {
         if (!anyRed && q.rest && t - Math.max(q.last, q.ring, q.signAt) > 1) {
-          q.field = q.concurrent = 0;
+          q.field = q.concurrent = q.ahead = 0;
           return;
         }
         q.rest = !anyRed;
@@ -336,7 +355,7 @@
           q.SU[o] = q.SU[o - s] + ru; q.SD[o] = q.SD[o - s] + rd;
         }
       }
-      var most = 0, mostS = 0, F = q.fields, FV = q.red ? fieldR : fieldL;
+      var most = 0, mostS = 0, ahead = 0, F = q.fields, FV = q.red ? fieldR : fieldL;
       for (var wy = 0, w = 0; wy < ny; wy++) {
         for (var wx = 0; wx < nx; wx++, w++) {
           var fv = FV[w], fd = F.dir[w], fe = F.ext[w], fs = q.red ? fieldS[w] : 0, still = false;
@@ -360,11 +379,13 @@
             q.sign[w] = sg;
             q.sT[w * KEEP + q.sAt[w]] = t; q.sAt[w] = (q.sAt[w] + 1) % KEEP; q.signAt = t;
           }
-          most = Math.max(most, within(q.wT, w, t, q.wAt[w]));
-          mostS = Math.max(mostS, within(q.sT, w, t, q.sAt[w]));
+          var cw = within(q.wT, w, t, q.wAt[w]), cs = within(q.sT, w, t, q.sAt[w]);
+          most = Math.max(most, cw); mostS = Math.max(mostS, cs);
+          if (cw >= PACE) ahead = Math.max(ahead, onScreen(q.wT, w, t, q.wAt[w]));
+          if (cs >= PACE) ahead = Math.max(ahead, onScreen(q.sT, w, t, q.sAt[w]));
         }
       }
-      q.field = most; q.concurrent = mostS;
+      q.field = most; q.concurrent = mostS; q.ahead = ahead;
     }
     /** One frame drawn at time t (s), as sRGB-encoded RGBA bytes, rows in either order: `cell` x
      *  `cell` pixels a cell (each pixel made linear, then averaged: a box filter of light, as
@@ -420,6 +441,9 @@
     /** The frame in lum, read at time t: its signals stepped and the reading updated. */
     function commit(t) {
       var s = gw + 1;
+      // The time a cut decided on this read takes to reach the screen: the eye's lag (the older
+      // frame of its pair, so a frame more than the newest) and the frame the governor draws it on.
+      lead = R.lag + (last > 0 ? t - last : 0);
       last = t; anyRed = false;
       for (var y = 0, k = 0; y < gh; y++) {
         var row = 0, rowR = 0, rowA = 0;
@@ -446,6 +470,9 @@
       R.nRed = most[2];
       R.n = Math.max(most[0], most[2]);
       R.low = Math.max(most[1], most[3]);
+      // ahead and aheadRed, which the governor cuts on: the transitions it will see on screen.
+      R.aheadRed = reads[2].ahead;
+      R.ahead = Math.max(reads[0].ahead, R.aheadRed);
       R.peakField = Math.max(R.peakField, R.field);
       R.peakConcurrent = Math.max(R.peakConcurrent, R.concurrent);
       R.peakRedField = Math.max(R.peakRedField, R.redField);
@@ -623,10 +650,24 @@
       // Wary (below), the cut comes a transition earlier: a strobe going on through a change of
       // mode reached the next picture at full gain, and at a capped 30 fps, the eye's reads a
       // frame or two behind, 3.5 flashes got through in its first second.
+      // And it anticipates the eye: a cut reaches the screen the eye's lag and a frame after the
+      // read it is decided on, and the frames drawn meanwhile flash on at full gain. A strobe of
+      // five flashes a second was cut at six transitions read, a frame or two late, and the canvas
+      // read 3.5 flashes in its first second at 44, 35 and 30 fps (smoke 'viz flashes',
+      // 2026-12-14): the frames the lag hid held a seventh transition, or the cut itself fell
+      // from the white it had let on. So the gain is cut too where the transitions that will be
+      // on screen when the cut lands, those read and those the lag hides at their pace
+      // (`ahead`), come to five: with the fall the cut may make, six, three flashes.
+      // Cut ahead, the count read never reaches the limit, so the depth, which falls only while
+      // it does, stayed at 1: a red strobe was dimmed to the red floor with its swing whole
+      // (smoke 'viz flashes', depth 1.00 where the cut at the limit left 0.00, 2026-12-15). Ahead
+      // of the limit the depth falls to 0 at once, as blind's does: the gain is cut in the same
+      // frame, to 0.35 at the most, so its fall is under WCAG's swing and never a flash.
       var limit = st.wary > 0 ? 5 : 6;
-      if (n >= limit && st.gain > GAIN_FLOOR) { st.gain = GAIN_FLOOR; still = true; }
+      if (G.ahead >= AHEAD) st.depth = 0;
+      if ((n >= limit || G.ahead >= AHEAD) && st.gain > GAIN_FLOOR) { st.gain = GAIN_FLOOR; still = true; }
       // A red flash at the limit cuts to the red floor, which holds while the governor is wary.
-      if (G.nRed >= limit) {
+      if (G.nRed >= limit || G.aheadRed >= AHEAD) {
         st.floor = RED_FLOOR;
         if (st.gain > RED_FLOOR) { st.gain = RED_FLOOR; still = true; }
       }
