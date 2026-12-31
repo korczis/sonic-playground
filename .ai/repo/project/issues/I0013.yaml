@@ -20,3 +20,18 @@ validation:
 evidence_required:
   - "verified"
 created_at: "2026-12-10"
+started_at: 2026-12-15T15:05:48Z
+started_event: sha256:70c073d105b5e8c9ecd1a315b1448b00cad68cffcfaa04c8a7e7627fbe65c903
+updated_at: 2026-12-15T15:05:50Z
+verified_at: 2026-12-15T15:05:48Z
+verified_event: sha256:b881337879ba28e28ccf8aa2ba4d7aaad52fccc1fcf360e0b82a3c580589dc59
+completed_at: 2026-12-15T15:05:50Z
+completed_event: sha256:c9ba28daedb22bec1642fc7aa4853175dc83e4743f140c8e8b99817b399b2ffe
+evidence:
+  - covers: "verified"
+    type: ci
+    command: "gh run view 49509209615 --log; curl -s https://korczis.github.io/sonic-playground/revision.txt; python3 -m unittest discover -s test -p test_ci_budget.py"
+    result: "pages.yml on main: first deploy-pages attempt timeout 1500000 ms (25 min, over twice the slowest sync 9.7 min), second 900000 ms, job timeout-minutes 50. test_ci_budget.py: 13 tests OK on main; with 1a897212^'s pages.yml restored it fails test_the_deploy_job_waits_for_the_sync ('the first attempt waits 10 min, under twice the slowest sync (19.4)'). Pages runs deploying after the fix: 49041468810 (9694b215, deploy 05:00:06-05:00:51 2026-12-13, first attempt), 49404258189 (f5fde41e, 45 s), 49509209615 (15ea1e63, Deploy job 152504636154 success, created 12:09:21, success 12:10:33); production revision.txt read 15ea1e638b3c3601a91d4e4cf121f854016b086e on 2026-12-15."
+    artifact: "https://github.com/korczis/sonic-playground/actions/runs/49509209615"
+    commit: 1a8972129a2a469c22c3a864c9a19ff24ac1f942
+    recorded_at: 2026-12-15T15:05:49Z
